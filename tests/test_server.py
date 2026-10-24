@@ -1,0 +1,239 @@
+"""FastAPI 行情服务测试。
+
+网络层全部用 httpx.MockTransport 拦截，指标层复用真实实现，测试不触网。
+"""
+
+from __future__ import annotations
+
+import itertools
+from collections.abc import Callable
+
+import numpy as np
+import pandas as pd
+import pytest
+from fastapi.testclient import TestClient
+from httpx import Client, MockTransport, Request, Response
+
+import chart_pattern_recognition.server.app as api_module
+from chart_pattern_recognition.alpha_trend_indicator_v2 import alpha_trend_indicator
+from chart_pattern_recognition.server.binance import (
+    BinanceError,
+    fetch_klines,
+    klines_to_frame,
+)
+from chart_pattern_recognition.server.schemas import ChartResponse
+from chart_pattern_recognition.zigzag import zigzag_indicator
+
+_RAW_KLINES: list[list[str | int | float]] = [
+    [1700000000000, "100.0", "110.0", "90.0", "105.0", "12.5", 1700003599999, "0"],
+    [1700003600000, "105.0", "115.0", "95.0", "100.0", "8.0", 1700007199999, "0"],
+]
+
+
+def _triangle_frame(n: int = 120) -> pd.DataFrame:
+    """三角波行情：保证 AlphaTrend 多次反转，产生多个 zigzag 折点。"""
+    i = np.arange(n, dtype=np.float64)
+    phase = np.mod(i, 12.0)
+    close = 100.0 + np.where(phase <= 6.0, phase * 2.0, (12.0 - phase) * 2.0)
+    return pd.DataFrame(
+        {
+            "time": np.arange(n, dtype=np.int64) * 3600 + 1_700_000_000,
+            "open": close,
+            "high": close + 1.0,
+            "low": close - 1.0,
+            "close": close,
+            "volume": np.full(n, 1000.0),
+        }
+    )
+
+
+def _mock_client(handler: Callable[[Request], Response]) -> Client:
+    return Client(transport=MockTransport(handler))
+
+
+def _stub_fetch(symbol: str, interval: str, limit: int) -> pd.DataFrame:
+    return _triangle_frame()
+
+
+# ---------------------------------------------------------------------------
+# Binance 行情解析
+# ---------------------------------------------------------------------------
+
+
+def test_fetch_klines_sends_params_and_returns_rows() -> None:
+    seen: dict[str, str] = {}
+
+    def handler(request: Request) -> Response:
+        seen.update(request.url.params)
+        return Response(200, json=_RAW_KLINES)
+
+    with _mock_client(handler) as client:
+        rows = fetch_klines("BTCUSDT", "1h", 500, client=client)
+
+    assert seen == {"symbol": "BTCUSDT", "interval": "1h", "limit": "500"}
+    assert len(rows) == 2
+
+
+def test_fetch_klines_raises_on_http_error() -> None:
+    with (
+        _mock_client(lambda _: Response(500, json={"msg": "boom"})) as client,
+        pytest.raises(BinanceError, match="500"),
+    ):
+        fetch_klines("BTCUSDT", "1h", 500, client=client)
+
+
+def test_fetch_klines_raises_on_non_list_payload() -> None:
+    with (
+        _mock_client(lambda _: Response(200, json={"code": -1121})) as client,
+        pytest.raises(BinanceError, match="格式"),
+    ):
+        fetch_klines("BTCUSDT", "1h", 500, client=client)
+
+
+def test_fetch_klines_raises_on_short_row() -> None:
+    with (
+        _mock_client(lambda _: Response(200, json=[[1, 2, 3]])) as client,
+        pytest.raises(BinanceError, match="字段"),
+    ):
+        fetch_klines("BTCUSDT", "1h", 500, client=client)
+
+
+def test_klines_to_frame_maps_binance_fields() -> None:
+    frame = klines_to_frame(_RAW_KLINES)
+
+    assert list(frame.columns) == ["time", "open", "high", "low", "close", "volume"]
+    assert frame["time"].tolist() == [1700000000, 1700003600], "毫秒应转成 UTC 秒"
+    assert frame["open"].tolist() == [100.0, 105.0]
+    assert frame["high"].tolist() == [110.0, 115.0]
+    assert frame["low"].tolist() == [90.0, 95.0]
+    assert frame["close"].tolist() == [105.0, 100.0]
+    assert frame["volume"].tolist() == [12.5, 8.0]
+    assert frame["close"].dtype == np.float64
+
+
+def test_klines_to_frame_rejects_empty_rows() -> None:
+    with pytest.raises(BinanceError, match="空"):
+        klines_to_frame([])
+
+
+# ---------------------------------------------------------------------------
+# API 载荷
+# ---------------------------------------------------------------------------
+
+
+def test_build_chart_response_maps_bars_alpha_and_pivots() -> None:
+    frame = _triangle_frame()
+    result = api_module.build_chart_response(frame, "BTCUSDT", "1h")
+
+    assert isinstance(result, ChartResponse)
+    assert result.symbol == "BTCUSDT"
+    assert result.interval == "1h"
+    assert len(result.bars) == len(frame)
+    assert result.bars[0].time == int(frame["time"].iloc[0])
+    assert result.bars[0].high == float(frame["high"].iloc[0])
+
+    valid_alpha = alpha_trend_indicator(frame)["alpha_value"].dropna()
+    assert [point.value for point in result.alpha_trend] == valid_alpha.tolist()
+    assert [point.time for point in result.alpha_trend] == [
+        int(frame["time"].iloc[i]) for i in valid_alpha.index
+    ]
+
+    zz = zigzag_indicator(frame)
+    assert len(result.pivots) == len(zz.pivots) >= 2
+    assert [pivot.time for pivot in result.pivots] == [
+        int(frame["time"].iloc[p.index]) for p in zz.pivots
+    ]
+    assert [pivot.value for pivot in result.pivots] == [p.price for p in zz.pivots]
+    assert [pivot.confirmed for pivot in result.pivots] == [
+        p.confirmed for p in zz.pivots
+    ]
+    assert all(
+        a.kind != b.kind for a, b in itertools.pairwise(result.pivots)
+    ), "折点方向必须交替"
+
+
+# ---------------------------------------------------------------------------
+# /api/chart
+# ---------------------------------------------------------------------------
+
+
+def test_chart_endpoint_returns_payload(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(api_module, "fetch_ohlcv", _stub_fetch)
+
+    response = TestClient(api_module.app).get(
+        "/api/chart",
+        params={"symbol": "BTCUSDT", "interval": "1h", "limit": 500},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["symbol"] == "BTCUSDT"
+    assert len(payload["bars"]) == 120
+    assert payload["alpha_trend"]
+    assert len(payload["pivots"]) >= 2
+
+
+def test_chart_endpoint_uppercases_symbol(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[str] = []
+
+    def fake_fetch(symbol: str, interval: str, limit: int) -> pd.DataFrame:
+        seen.append(symbol)
+        return _triangle_frame()
+
+    monkeypatch.setattr(api_module, "fetch_ohlcv", fake_fetch)
+    TestClient(api_module.app).get(
+        "/api/chart",
+        params={"symbol": "btcusdt", "interval": "1h", "limit": 500},
+    )
+
+    assert seen == ["BTCUSDT"]
+
+
+def test_chart_endpoint_returns_502_on_upstream_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def boom(symbol: str, interval: str, limit: int) -> pd.DataFrame:
+        raise BinanceError("行情源不可用")
+
+    monkeypatch.setattr(api_module, "fetch_ohlcv", boom)
+
+    response = TestClient(api_module.app).get(
+        "/api/chart",
+        params={"symbol": "BTCUSDT", "interval": "1h", "limit": 500},
+    )
+
+    assert response.status_code == 502
+    assert "行情源不可用" in response.json()["detail"]
+
+
+def test_chart_endpoint_rejects_invalid_symbol(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(api_module, "fetch_ohlcv", _stub_fetch)
+
+    response = TestClient(api_module.app).get(
+        "/api/chart",
+        params={"symbol": "BTC/USDT", "interval": "1h", "limit": 500},
+    )
+
+    assert response.status_code == 422
+
+
+def test_chart_endpoint_rejects_invalid_interval(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(api_module, "fetch_ohlcv", _stub_fetch)
+
+    response = TestClient(api_module.app).get(
+        "/api/chart",
+        params={"symbol": "BTCUSDT", "interval": "7h", "limit": 500},
+    )
+
+    assert response.status_code == 422
+
+
+def test_chart_endpoint_rejects_limit_out_of_range(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(api_module, "fetch_ohlcv", _stub_fetch)
+
+    response = TestClient(api_module.app).get(
+        "/api/chart",
+        params={"symbol": "BTCUSDT", "interval": "1h", "limit": 5},
+    )
+
+    assert response.status_code == 422
