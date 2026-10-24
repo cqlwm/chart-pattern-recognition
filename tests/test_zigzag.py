@@ -138,6 +138,45 @@ def test_kinds_alternate_and_only_last_is_unconfirmed() -> None:
     assert [p.price for p in pivots] == [10.0, 20.0, 2.0, 30.0]
 
 
+def test_unconfirmed_pivot_has_no_confirm_index() -> None:
+    pivots = _build(
+        trend=[-1, -2, -3],
+        breakout=[True, False, False],
+        high=[10.0, 11.0, 12.0],
+        low=[9.0, 8.0, 5.0],
+    )
+
+    assert pivots[0].confirmed is False
+    assert pivots[0].confirm_index is None, "未闭合折点尚不可知，confirm_index 必须为 None"
+
+
+def test_confirmed_pivot_records_the_next_breakout_bar() -> None:
+    # 段首 = [0, 1, 2, 3]，每段一根 K 线，故段 k 的确认根就是 starts[k+1]
+    pivots = _build(
+        trend=[-1, 1, -1, 1],
+        breakout=[True, True, True, True],
+        high=[12.0, 20.0, 15.0, 30.0],
+        low=[10.0, 5.0, 2.0, 8.0],
+    )
+
+    assert [p.index for p in pivots] == [0, 1, 2, 3]
+    assert [p.confirm_index for p in pivots] == [1, 2, 3, None]
+
+
+def test_confirm_index_is_the_breakout_bar_not_the_extreme_bar() -> None:
+    # 段 0 = [0, 2]，极值落在 idx=2，但可知时刻是下一段突破根 idx=3
+    pivots = _build(
+        trend=[-1, -2, -3, 1, 2],
+        breakout=[True, False, False, True, False],
+        high=[11.0, 12.0, 13.0, 15.0, 20.0],
+        low=[10.0, 9.0, 5.0, 6.0, 7.0],
+    )
+
+    assert pivots[0].index == 2
+    assert pivots[0].confirm_index == 3
+    assert pivots[0].index < pivots[0].confirm_index
+
+
 def test_tied_extreme_picks_the_earliest_bar() -> None:
     pivots = _build(
         trend=[-1, -2, -3, -4],
@@ -284,6 +323,14 @@ def test_zigzag_indicator_pivots_follow_domain_invariants() -> None:
         expected = row["low"] if pivot.kind is PivotKind.LOW else row["high"]
         assert pivot.price == expected, f"idx={pivot.index} 折点价格应为段内极值"
         assert pivot.datetime == row["datetime"]
+
+        if pivot.confirmed:
+            assert pivot.confirm_index is not None
+            assert pivot.index < pivot.confirm_index, (
+                f"idx={pivot.index} 的确认根 {pivot.confirm_index} 必须晚于极值根"
+            )
+        else:
+            assert pivot.confirm_index is None
 
 
 def test_zigzag_indicator_matches_core_on_alpha_trend_columns() -> None:

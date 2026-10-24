@@ -10,6 +10,7 @@ zigzag 折线。
 - 段区间为 `[start_k, start_{k+1} - 1]`：含段首突破根，不含下一段突破根。
 - 空头段取段内 `low` 最低点，多头段取段内 `high` 最高点；并列取最早一根。
 - 折点位置为极值 K 线，价格即该根 `low` / `high`（不取 close）。
+- 折点的**可知时刻**是下一段的突破根，记在 `confirm_index`；末折点尚不可知，为 None。
 - 最后一段尚未闭合，输出 `confirmed=False` 的临时折点，可能随新 K 线移动；
   其余折点一经产出不再改变（无重绘）。
 """
@@ -58,6 +59,9 @@ class ZigzagPivot:
         折点类型，LOW（空头段低点）/ HIGH（多头段高点）。
     confirmed : bool
         该段是否已闭合。False 表示最后一段尚未出现下一段突破根，折点可能变化。
+    confirm_index : int | None
+        该折点**可知**的 K 线位置，即下一段的突破根。未闭合时为 None。
+        任何"当时能看到什么"的判断必须用它，不能用 `index`。
     """
 
     index: int
@@ -65,6 +69,7 @@ class ZigzagPivot:
     price: float
     kind: PivotKind
     confirmed: bool
+    confirm_index: int | None
 
 
 @dataclass(slots=True)
@@ -156,6 +161,7 @@ def build_zigzag(
                 price=price,
                 kind=kind,
                 confirmed=confirmed,
+                confirm_index=starts[k + 1] if confirmed else None,
             )
         )
 
