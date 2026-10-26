@@ -26,6 +26,13 @@ import type {
   VertexRole,
 } from "./types";
 import { PatternLayer } from "./patternLayer";
+import {
+  chartViewKey,
+  type ChartViewStateStore,
+} from "./prefs";
+
+/** 滚轮缩放会连续触发事件，等手势停下来再写 localStorage。 */
+const VIEW_PERSIST_DELAY_MS = 250;
 
 const priceFormatter = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 4,
@@ -115,13 +122,21 @@ export class ChartView {
   private readonly markers: ISeriesMarkersPluginApi<Time>;
   private readonly patternLayer: PatternLayer;
   private readonly legend: HTMLElement;
+  private readonly viewStore: ChartViewStateStore;
   private data: ChartResponse | null = null;
   private pivotByTime = new Map<number, Pivot>();
   private pivotMarkers: SeriesMarker<Time>[] = [];
   private patternMarkers: SeriesMarker<Time>[] = [];
+  private viewKey: string | null = null;
+  private persistTimer: number | null = null;
 
-  constructor(container: HTMLElement, legend: HTMLElement) {
+  constructor(
+    container: HTMLElement,
+    legend: HTMLElement,
+    viewStore: ChartViewStateStore,
+  ) {
     this.legend = legend;
+    this.viewStore = viewStore;
     this.chart = createChart(container, {
       autoSize: true,
       layout: {
@@ -171,6 +186,16 @@ export class ChartView {
     this.markers = createSeriesMarkers(this.candles, []);
     this.patternLayer = new PatternLayer(this.chart, this.candles);
 
+    // 只跟随用户手势记录视图：setData / fitContent 是程序行为，不能覆盖用户的选择。
+    const onGesture = (): void => {
+      this.schedulePersist();
+    };
+    container.addEventListener("wheel", onGesture, { passive: true });
+    container.addEventListener("pointerup", onGesture);
+    window.addEventListener("pagehide", () => {
+      this.flushViewState();
+    });
+
     this.chart.subscribeCrosshairMove((param) => {
       const bar = param.seriesData.get(this.candles);
       if (param.time === undefined || bar === undefined || !("open" in bar)) {
@@ -203,6 +228,10 @@ export class ChartView {
   }
 
   render(data: ChartResponse): void {
+    // 换标的/周期前先把上一份视图写回它自己的 key，避免被新数据覆盖。
+    this.flushViewState();
+    this.viewKey = chartViewKey(data.symbol, data.interval);
+
     this.data = data;
     this.pivotByTime = new Map(data.pivots.map((pivot) => [pivot.time, pivot]));
 
@@ -213,7 +242,17 @@ export class ChartView {
     this.patternMarkers = [];
     this.patternLayer.clear();
     this.refreshMarkers();
-    this.chart.timeScale().fitContent();
+
+    const saved = this.viewStore.load(this.viewKey);
+    if (saved === null) {
+      this.chart.timeScale().fitContent();
+    } else {
+      this.chart.timeScale().applyOptions({
+        barSpacing: saved.barSpacing,
+        rightOffset: saved.rightOffset,
+      });
+    }
+
     this.renderSummary();
   }
 
@@ -226,6 +265,7 @@ export class ChartView {
       toPatternMarker(point, pattern.status),
     );
     this.refreshMarkers();
+    this.schedulePersist();
   }
 
   clearPattern(): void {
@@ -246,6 +286,36 @@ export class ChartView {
     ];
     merged.sort((left, right) => Number(left.time) - Number(right.time));
     this.markers.setMarkers(merged);
+  }
+
+  private schedulePersist(): void {
+    if (this.persistTimer !== null) {
+      window.clearTimeout(this.persistTimer);
+    }
+    this.persistTimer = window.setTimeout(() => {
+      this.persistTimer = null;
+      this.persistViewState();
+    }, VIEW_PERSIST_DELAY_MS);
+  }
+
+  private persistViewState(): void {
+    if (this.viewKey === null) {
+      return;
+    }
+    const timeScale = this.chart.timeScale();
+    this.viewStore.save(this.viewKey, {
+      barSpacing: timeScale.options().barSpacing,
+      rightOffset: timeScale.scrollPosition(),
+    });
+  }
+
+  private flushViewState(): void {
+    if (this.persistTimer === null) {
+      return;
+    }
+    window.clearTimeout(this.persistTimer);
+    this.persistTimer = null;
+    this.persistViewState();
   }
 
   private renderSummary(): void {

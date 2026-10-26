@@ -2,6 +2,11 @@ import "./style.css";
 
 import { fetchChart } from "./api";
 import { ChartView } from "./chart";
+import {
+  createChartViewStateStore,
+  loadPrefs,
+  savePrefs,
+} from "./prefs";
 import type { ChartResponse, Pattern } from "./types";
 
 const LIMIT = 1000;
@@ -46,10 +51,30 @@ const patternList = requireElement<HTMLUListElement>("#pattern-list");
 const patternCount = requireElement<HTMLSpanElement>("#pattern-count");
 const patternEmpty = requireElement<HTMLParagraphElement>("#pattern-empty");
 
-const view = new ChartView(chartContainer, legend);
+const view = new ChartView(
+  chartContainer,
+  legend,
+  createChartViewStateStore(),
+);
 
 let patterns: Pattern[] = [];
 let activeId: string | null = null;
+
+/** 恢复上次选择的交易对与周期；周期不在下拉选项内时保持默认。 */
+function restorePrefs(): void {
+  const prefs = loadPrefs();
+  if (prefs === null) {
+    return;
+  }
+  symbolInput.value = prefs.symbol;
+  const intervals = Array.from(
+    intervalSelect.options,
+    (option) => option.value,
+  );
+  if (intervals.includes(prefs.interval)) {
+    intervalSelect.value = prefs.interval;
+  }
+}
 
 function setLoading(loading: boolean): void {
   submitButton.disabled = loading;
@@ -165,6 +190,7 @@ async function load(): Promise<void> {
     return;
   }
 
+  savePrefs({ symbol, interval: intervalSelect.value });
   setLoading(true);
   errorBox.hidden = true;
   try {
@@ -198,4 +224,5 @@ patternSearch.addEventListener("input", () => {
   applyFilter();
 });
 
+restorePrefs();
 void load();

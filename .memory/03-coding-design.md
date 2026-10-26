@@ -255,6 +255,13 @@ def simulate_exit(
 - `web/src/patternLayer.ts` 封装形态叠加：区间高亮 primitive、颈线/轨道 LineSeries、
   跳转逻辑。`chart.ts` 只负责合并 markers 与转发 `focusPattern`。
 - `web/src/main.ts` 只做 DOM 事件与状态编排（加载中 / 错误 / 数据 / 搜索过滤 / 列表选中）。
+- `web/src/prefs.ts` 只负责 localStorage 读写与校验：symbol/interval 偏好、按
+  `symbol:interval` 分 key 的时间轴视图（`barSpacing` + `rightOffset`）。读取失败的
+  缓存一律当作不存在，写入失败（隐私模式/配额）静默忽略，不影响主流程。
+- 时间轴视图只由用户手势驱动落盘：`wheel` / `pointerup` / 点击形态跳转后 250ms 防抖写入，
+  `pagehide` 时补写。`setData`、`fitContent` 是程序行为，不写缓存，避免中途状态覆盖用户选择。
+- 加载数据时：有缓存就 `applyOptions({barSpacing, rightOffset})` 恢复，没有才 `fitContent()`；
+  换 symbol/interval 前先把旧 key 的待写视图落盘。
 - 时间统一 `UTCTimestamp`（秒），图表按 UTC 展示，符合项目时区约定。
 - 未确认折点用灰色 marker，已确认高点红色、低点绿色；图例注明。
 - 形态区间高亮用 `ISeriesPrimitive.drawBackground`，不用 DOM 覆盖层：`autoSize` 下容器尺寸
