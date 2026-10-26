@@ -267,8 +267,10 @@ def simulate_exit(
 - 形态区间高亮用 `ISeriesPrimitive.drawBackground`，不用 DOM 覆盖层：`autoSize` 下容器尺寸
   与价格轴宽度会变，primitive 每次绘制实时取坐标，缩放/平移天然跟随。
 - 骨架线用常驻 LineSeries（每个 `GuideRole` 一条），`setData([])` 清空，不反复 add/remove。
-- 点击列表项用 `timeToIndex` + `setVisibleLogicalRange` 跳转，不用 `setVisibleRange`
-  （后者依赖时间刻度与留白，边界不可控）。
+- 点击列表项跳转只横向滚动、不改缩放：`timeToIndex` 求形态中心，按
+  `timeScale().width() / barSpacing` 换算成 `rightOffset` 后 `scrollToPosition`。
+  不用 `setVisibleLogicalRange` / `setVisibleRange`，二者都会按区间重算 `barSpacing`，
+  破坏用户当前的坐标精度（形态宽于视口时居中显示，两侧裁剪）。
 
 ## 测试策略
 
