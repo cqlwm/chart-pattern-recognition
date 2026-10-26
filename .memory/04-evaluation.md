@@ -1,0 +1,433 @@
+# 评估口径
+
+## 定位
+
+回答唯一一个问题：**某个结构模式是否带来可重复、可交易、扣成本后仍为正的优势。**
+
+本层不产生信号，只产生"证据"。它消费 L3 的折点，产出 `Episode` 表；
+L4a / L4b 只负责给 `Episode` 打模式标签，统计与结论全部回到本层。
+
+```
+L3 折点 ──┐
+ATR/EMA ──┼─→ L4.0 评估底座 ──→ Episode 表 ──→ 统计 / lift / 闸门
+          │                            ↑
+          └──────── L4a 规则形态 ──────┤ 只打标签，不算收益
+                    L4b 相似性 ────────┘
+```
+
+**模式无权自己计算收益。** 它只能给已经算好收益的 `Episode` 打标签，这是防止
+"用同一段代码既定义模式又定义成败"的唯一手段。
+
+## 一、两层标签，严禁混用
+
+| | 标签层（label） | 验证层（validation） |
+| --- | --- | --- |
+| 目的 | 模式发现、kNN 目标变量 | 判断能否交易 |
+| 入场 | `close[confirm_index]` | `close[confirm_index]` |
+| 出场 | 下一个 `confirm_index`（结构边界） | 三重屏障，见第三节 |
+| 止损 | 无 | ATR 屏障 |
+| 成本 | 不计 | 计 |
+| 覆盖 | 所有已确认段 | 所有已确认段 |
+| 输出 | `label_atr`、`label_sign` | `r_net`、`outcome` |
+
+两层用的是同一批样本、同一个入场价，唯一区别是**出场规则**。这让"预测力"与
+"可交易性"可以分开归因。
+
+诊断规则：
+
+| 标签层 | 验证层 | 结论 |
+| --- | --- | --- |
+| 有 edge | 有 edge | 形态有效，可进入执行研究 |
+| 有 edge | 无 edge | 预测力真实，但被出场规则吃掉 → 改出场 |
+| 无 edge | 有 edge | 标签定义错了，先查标签 |
+| 无 edge | 无 edge | 形态无效 |
+
+## 二、Episode（评估底座的核心实体）
+
+一个已确认段 = 一个 episode = 一行样本。段边界由 `confirm_index` 决定，
+因此**样本天然非重叠**——这是本框架最重要的统计优势，任何改动都不得破坏它。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| symbol / interval | str | 交易对与周期 |
+| episode_id | str | `{symbol}:{interval}:{confirm_index}`，幂等主键 |
+| pivot_index / pivot_kind | int / PivotKind | 被确认折点的位置与类型 |
+| confirm_index | int | 段起点 = 入场根 |
+| direction | int | `-pivot_kind`（低点确认 → 做多） |
+| entry_price | float | `close[confirm_index]`，**恒有值** |
+| atr_at_entry | float | 入场根 ATR，即风险单位与归一化分母 |
+| segment_bars | int \| None | 段长（到下一个确认根）；未平仓为 None |
+| tp_price / sl_price | float \| None | 屏障价位；未平仓为 None |
+| outcome | Outcome | `TARGET` / `STOP` / `TIMEOUT` / `UNRESOLVED` |
+| exit_index / exit_price | int \| None / float \| None | 出场位置与价格 |
+| r_gross / r_net | float \| None | 毛 / 净 R，见第四节 |
+| mfe_atr / mae_atr | float \| None | 段内最大有利 / 不利偏移（ATR 计，含入场根） |
+| label_atr / label_sign | float \| None / int \| None | 结构标签，见第五节 |
+| regime | str | 见第六节，格式 `{vol}/{trend}` |
+
+不变式：
+
+1. `episode_id` 唯一；同一 `(symbol, interval, confirm_index)` 只产一行。
+2. `outcome == UNRESOLVED` 当且仅当没有下一个确认根；此时 `segment_bars / tp_price /
+   sl_price / exit_* / r_* / mfe / mae / label_*` 全为 None。
+3. 已判定时 `confirm_index < exit_index <= confirm_index + segment_bars`。
+4. `label_atr` 与 `label_sign` 对已判定段恒有值；符号为 0 时 `label_sign` 为 None。
+5. 相邻 episode 首尾衔接：`episode[k].confirm_index + segment_bars ==
+   episode[k+1].confirm_index`。
+
+## 三、三重屏障
+
+风险单位固定为**入场根的 1 个 ATR**，不依赖任何策略止损：
+
+```
+tp_price = entry + direction * tp_atr * ATR
+sl_price = entry - direction * sl_atr * ATR
+vertical = 下一个 confirm_index（结构段末）
+```
+
+从入场后一根开始逐根判定，先到者为准：
+
+| 结果 | 条件 |
+| --- | --- |
+| `TARGET` | 触及 `tp_price` |
+| `STOP` | 触及 `sl_price` |
+| `TIMEOUT` | 到段末都未触及，按 `close[boundary]` 出场 |
+| `UNRESOLVED` | 没有下一个确认根 |
+
+两条判定规则是硬约定：
+
+1. **同一根同时触及止盈与止损时，按止损成交。** 没有分笔数据就无法知道先后，
+   取保守假设。
+2. **按屏障价成交。** 这是乐观假设：真实跳空会以更差价格成交。`mae_atr` 与
+   `mfe_atr` 用来观察这个偏差有多大。
+
+默认 `tp_atr = 2.0`、`sl_atr = 1.0`，是**临时值**，不代表任何结论；
+屏障宽度必须作为敏感性分析项报告，不得只报一档。
+
+## 四、R 倍数
+
+```
+r_gross = direction * (exit_price - entry_price) / ATR
+cost_price = entry_price * (2 * fee + 2 * slippage)
+r_net = r_gross - cost_price / ATR
+```
+
+- `fee` 默认 `0.0005`（taker），`slippage` 默认 `0.0002`（单边）
+- 所有统计一律使用 `r_net`；`r_gross` 只用于诊断成本占比
+
+> **成本以 R 计，不随屏障放宽而下降。** 因为风险单位是 1 ATR，而成本是价格的
+> 固定比例。ATR/价格 越小，成本占比越高。BTC 1h 上 ATR ≈ 价格的 0.66%，
+> 往返成本 ≈ 0.21R。这是 1h 周期的结构性门槛，换周期比调参数更有效。
+
+## 五、标签层
+
+```
+label_atr = direction * (close[boundary] - entry_price) / ATR
+label_sign = sign(label_atr)   # 0 → None
+```
+
+- 用 `close[confirm_index]` 而非 `pivot.price`：后者是过去的极值，不可能成交。
+- 不使用任何屏障，因此它回答的是"这段结构本身朝哪走、走多远"，与出场规则无关。
+- `label_sign` 是 kNN / 分类的离散目标，`label_atr` 是连续目标；两者同时落库。
+
+## 六、regime 标注
+
+只取两维，均为**因果可算**（只用 `confirm_index` 及之前的数据）：
+
+| 维度 | 定义 | 取值 |
+| --- | --- | --- |
+| vol | `atr / close` 在**过去 500 根**中的分位 | `vol_low` / `vol_mid` / `vol_high` / `vol_na` |
+| trend | `close` 相对 EMA200 的位置 | `above` / `below` / `trend_na` |
+
+`vol_na` = 回溯窗口内没有有效样本；`trend_na` = 未传入 EMA 或仍为 NaN。
+
+分位窗口严格不含当前根，否则 regime 本身带未来信息。EMA 由 `atr.py` 的
+`ema_series` 计算后传入，评估层不 import 指标层。
+
+## 七、基线
+
+**基线 = 同一 symbol × interval × 时间段 × regime 格子内，全部已判定的 episode。**
+
+因为每段都是一笔假设性交易，基线天然覆盖全样本，不存在"门禁未通过"的空洞。
+形态的价值只能表示为相对基线的增量：
+
+```
+lift = E[r_net | pattern] - E[r_net | baseline]
+```
+
+没有基线的"胜率 73%"不是证据。
+
+基线的硬性要求：
+
+1. 与形态样本**同时间段、同品种、同周期、同 regime**。
+2. 使用同一套 `r_net` 口径（同屏障、同费率、同滑点）。
+3. 必须给出去掉形态过滤后的原始分布（均值、中位数、胜率、n），而不只是均值。
+
+## 八、统计报告口径
+
+| 指标 | 要求 |
+| --- | --- |
+| `n` | 必须给；`n < 30` 只输出"样本不足"，不下结论 |
+| 均值 / 中位数 `r_net` | 两者都给，均值单独会掩盖尾部 |
+| 胜率 | 仅作参考，不得作为结论 |
+| `lift` | 相对同格子基线的差值 |
+| 95% CI | circular block bootstrap；块长以**样本**计，默认 1 |
+| `p` | 置换检验（打乱标签重算 lift），报告校正后 p |
+
+**多重检验**：必须记录累计尝试过的形态数 `M`，并用 Bonferroni 或 BH-FDR 校正。
+屏障宽度、K、阈值这些调参项也要计入 `M`。
+
+## 九、独立性与去重
+
+- 一个段一个 episode，天然不重叠。
+- 模式标签的锚点固定为 `as_of_index == confirm_index`，一段内唯一，禁止滑窗多次取样。
+- 若同一形态命中连续多段，需报告"相邻命中占比"：该比例高时有效样本量接近独立段数。
+
+## 十、时间切分
+
+| 集合 | 规则 |
+| --- | --- |
+| train | 按时间前 70% |
+| holdout | 后 30%，**只允许看一次** |
+| walk-forward | 参数与阈值只允许在滚动窗口内选择 |
+| embargo | 切分点前后各留 `max(segment_bars)` 根隔离带 |
+
+## 十一、go/no-go 闸门
+
+| 闸门 | 条件 | 不通过的含义 |
+| --- | --- | --- |
+| G1 | 全样本 `E[r_net] > 0` | 结构信号在该市场无优势，形态择时救不回来 |
+| G2 | 至少 2 个 regime 格子 `E[r_net] > 0` | 优势只存在于单一环境，大概率过拟合 |
+| G3 | ≥ 2 个 symbol 符号一致 | 单品种结果不可外推 |
+| G4 | 1h 与 4h 符号一致 | 结果由单周期噪音驱动 |
+| G5 | train 与 holdout 的 `E[r_net]` 差 < 0.2R | 参数不稳，先解决稳定性 |
+
+**G1/G3 任一不通过即停止 L4 工作**，转而处理周期选择、屏障口径或市场选择。
+
+## 十二、已确定的语义决策
+
+| 决策 | 结论 | 理由 |
+| --- | --- | --- |
+| 样本单位 | 一个已确认段 = 一行 | 非重叠，绕开近邻自相关 |
+| 入场价 | `confirm_index` 根收盘价 | `pivot.price` 是过去极值，不可成交 |
+| 风险单位 | 入场根 1 个 ATR | 跨品种、跨波动率可比；不依赖策略止损 |
+| 出场 | 三重屏障，段末为垂直屏障 | 自定规则，不复刻任何外部策略 |
+| 同根双触发 | 按止损成交 | 无分笔数据，取保守 |
+| 成交价 | 屏障价 | 乐观假设，用 MFE/MAE 观察偏差 |
+| 末段 | `UNRESOLVED`，统计排除 | 无下一个确认根，收益未知 |
+| 统计口径 | 只用 `r_net` | `r_gross` 仅供诊断成本占比 |
+| 模式职责 | 只打标签，不算收益 | 防止模式与成败互相定义 |
+| 显著性 | 必须报 `n`、CI、校正后 `p`、`M` | 无 CI 的 lift 无法区分信号与噪音 |
+
+## 十三、实现与测试
+
+```
+evaluation/
+  episodes.py     # 已实现：段 → Episode（纯函数，输入 df + pivots + atr + ema）
+  stats.py        # 已实现：分布 / bootstrap CI / lift / 置换检验（纯函数）
+  pattern_exits.py # 已实现：形态 × 出场模式聚合（纯函数）
+  pattern_report.py # 已实现：读取 .data 缓存并打印 L4c 报告
+  history.py      # 已实现：分页拉取 + parquet 缓存（唯一有 IO 的模块）
+```
+
+`episodes.py` / `stats.py` 与 IO 解耦，测试用手工构造的 DataFrame 与浮点序列。
+`stats.py` 只接受**已过滤**的 `r_net` 序列（已判定段），不感知 Episode 类型。
+`history.py` 允许 import `server.binance`（行情客户端），但评估层不得 import `server.app`。
+
+### 语料库（`history.py`）
+
+- 缓存按 `{symbol}_{interval}.parquet`，`time` 为 UTC 秒，与全项目口径一致。
+- 缓存被当作**已覆盖区间** `[min_time, max_time]`：请求超出两端时只补缺口。
+  该模型依赖交易所数据连续；遇到数据空洞需改成显式空洞检测。
+- 分页游标 = 上一页最后一根时间 + 一个周期，`page_limit` 上限 1000。
+- 写入用临时文件再 `replace`，中断不会留下半个缓存。
+- 拉取失败收敛为 `BinanceError`，评估层不吞异常——语料缺口必须暴露。
+
+### 必测场景
+
+| 场景 | 用例 |
+| --- | --- |
+| 正常路径 | 三种 outcome 各构造一条，`r_net` 与手算一致 |
+| 边界：同根双触发 | 同一根触及两侧屏障 → `STOP` |
+| 边界：超时 | 未触及屏障 → 段末收盘价出场 |
+| 边界：末段 | 无下一个确认根 → `UNRESOLVED`，收益字段全 None |
+| 边界：屏障宽度 | 改 `tp_atr` / `sl_atr` 后屏障价与结果随之变化 |
+| 空值 | 空 pivots / 单折点 → 空表 |
+| 幂等 | 同一输入重复生成，`episode_id` 与结果一致 |
+| 隔离 | 不同 symbol / interval 的 episode 不得混行 |
+| 非重叠 | 相邻 episode 首尾衔接 |
+| 统计 | 已知小样本的均值、CI、lift 与手算一致 |
+| 时间切分 | embargo 内的 episode 不出现在 train 或 holdout |
+| 语料库 | 分页游标前进、缓存命中不触网、只补头尾缺口 |
+
+## 附：首个真实基线（BTCUSDT 1h，2023-10-01 ~ 2026-10-24）
+
+586 个已判定段，默认屏障 2:1：
+
+| 指标 | 值 |
+| --- | --- |
+| outcome | stop 381 / target 199 / timeout 6 |
+| `r_net` | 均值 **-0.223**，中位数 -1.157，胜率 0.34，CI [-0.337, -0.102] |
+| `label_atr` | 均值 **+0.746**，中位数 -1.043，正比例 0.38 |
+| 成本 | 0.21R / 笔 |
+| 全段 MAE | 中位数 2.22 ATR，p90 4.83 ATR |
+
+### 八品种池化（1h，同期，4,873 段）
+
+| 品种 | n | 均值 | 中位数 | 胜率 |
+| --- | --- | --- | --- | --- |
+| BTC / ETH / SOL / BNB | 586 / 604 / 602 / 631 | -0.223 / -0.197 / -0.101 / -0.200 | ≈ -1.1 | 0.32–0.34 |
+| XRP / DOGE / ADA / LINK | 588 / 605 / 610 / 647 | -0.125 / -0.050 / -0.043 / -0.150 | ≈ -1.1 | 0.32–0.36 |
+
+池化：`n = 4873`，均值 **-0.136**，CI [-0.174, -0.096]，**0/8 品种为正**。
+
+屏障敏感性（池化）：`(tp,sl)` 取 (2,1)/(1,1)/(1,2)/(1,3) 均值分别为
+-0.136 / -0.140 / -0.133 / -0.142。**方向反过来也不行**：`(1,2)` 胜率 0.67、
+中位数 +0.805，均值仍是 -0.133。毛期望在各形态下都接近 0，净值为负几乎全部来自成本。
+
+### 三条结论
+
+1. **方向命中率 38%**（`label_atr > 0` 的比例）。信号在段级尺度上是**反预测**的，
+   正均值完全由少数大赢家贡献（前 5% 贡献约 175% 的总收益，后 50% 均值 -2.97 ATR）。
+   因此形态研究的目标不是"提高胜率"，而是找到命中率 > 50% 且幅度不塌的子集。
+2. **换周期无效**。4h 上 MAE 中位数、收益集中度、中位数 R 与 1h 几乎相同，
+   只有成本从 0.21R 降到 0.10R。ATR 归一化让结果尺度不变。
+3. **不要用段长做条件**。按本段长度分层，"长段"均值 +0.201、短段 -0.513，跨度 0.714，
+   看起来很诱人——但段长要到段末才知道，是纯回溯。改用**上一段**长度（入场时已知）
+   后跨度塌到 0.072。这是本项目最容易踩的陷阱，任何新条件变量都必须先自问
+   "这个值在 confirm_index 那一刻是否已知"。
+
+G1 / G3 均不通过。继续做 L4 的前提是先把闸门改成"lift 超过成本 + 多重检验校正"，
+并以**命中率**（而非 `r_net` 均值）作为形态的第一评估指标——因为 `r_net` 被屏障形状
+和尾部主导，命中率才是结构方向信息量的直接度量。
+
+## 十四、L4c 交易计划评估
+
+L4c 引入“结构止损 + 分层止盈 + 跟踪退出”后，不能直接复用单屏障的 `Episode`：
+分层成交、保本移动与 runner 跟踪需要逐笔成交序列。评估层因此新增
+`evaluation/pattern_exits.py`，消费 `TradeResult`，口径如下。
+
+### 样本定义
+
+- 只评估 `status == confirmed` 且 `confirmed_at_index is not None` 的形态。
+- 入场 = `close[confirmed_at_index]`，方向由形态给出（看涨 +1 / 看跌 -1）。
+- 同一形态、同一入场，比较不同出场模式；**入场必须完全相同**，否则无法归因。
+- 一个形态 = 一个样本；同一形态不因出场模式不同而重复计入统计基数。
+
+### 出场模式
+
+| 模式 | 说明 |
+| --- | --- |
+| `fixed_1r` / `fixed_2r` | 同入场的固定 ATR 单屏障，作基线 |
+| `structure_ladder` | 结构止损 + TP1/TP2 + runner 保本/跟踪 |
+| `structure_single` | 结构止损 + 单一结构目标，用于拆解分层贡献 |
+
+### 指标
+
+| 指标 | 要求 |
+| --- | --- |
+| `n` | 必须给；`n < 30` 只报“样本不足” |
+| TP1 / TP2 命中率 | 分层模式必须单独报，不能只报最终胜率 |
+| `r_net` 均值 / 中位数 | 两者都给；权重按成交份额 |
+| 胜率 | 仅作参考 |
+| MFE 捕获率 | `max(r_gross, 0) / mfe_atr` 的均值，亏损单记 0 |
+| 出场原因分布 | stop / breakeven / tp1 / tp2 / trail / timeout |
+| 95% CI | 对 `r_net` 做 bootstrap，块长默认 1 |
+| 多重检验 | `M` 计入形态 × 入场 × 出场模式；报告校正后 p |
+
+### 与固定 ATR 的对照
+
+结构出场必须和**同入场、同成本**的固定 ATR 出场比较，不能用不同样本的“2:1 基线”冒充。
+至少报告：
+
+- `fixed_1r`：TP 1 ATR / SL 1 ATR
+- `fixed_2r`：TP 2 ATR / SL 1 ATR
+- `structure_ladder`
+- 若结构止损距离不是 1 ATR，额外报 `r_risk = PnL / (entry - stop)`，避免只看 ATR 归一化。
+
+### 时点与独立性
+
+- 所有结构位必须满足 `confirm_index <= entry_index`；回抽高低点只能在回抽收盘后使用。
+- 时间边界 = `min(下一个折点 confirm_index, entry_index + max_hold_bars)`。
+- 同一形态只产生一个样本；不允许在持仓期间滑动窗口重复取样。
+- 若同一形态在相邻段重复命中，报告“相邻命中占比”，提示有效独立样本量。
+
+### 结论口径
+
+结构出场的第一目标是**提高命中率与 MFE 捕获率**，不是单纯拉高平均 R。
+若结构出场的 `r_net` 均值没有超过固定 ATR，但 TP1 命中率与 MFE 捕获率显著更高，
+应把它视为风险更平滑的变体，而不是“更赚钱的形态”。
+
+### 入场变体矩阵
+
+入场与出场必须分开归因，矩阵口径：
+
+| 维度 | 取值 |
+| --- | --- |
+| 入场 | `breakout / retest_neckline / retest_continuation / alpha_retest / alpha_resumption` |
+| 出场 | `fixed_1r / fixed_2r / structure_ladder` |
+| 形态 | 双顶 / 双底（当前） |
+
+指标：
+
+- **fill rate**：某入场模式触发次数 / 该形态机会数。未触发必须计入分母，不能只统计成交样本。
+- `n`：触发后的样本数；`n < 30` 只报样本不足。
+- `r_net` 均值/中位数、胜率、TP1/TP2 命中率、MFE 捕获率。
+- 按 `entry × exit` 分组，**同一入场**下比较不同出场；不能拿不同入场的样本互相比。
+- train/holdout 按形态整体切分，同一形态的三种出场不得跨集合。
+- `M` 计入形态 × 入场 × 出场；报告校正后 p 或至少标注未校正。
+
+判读：
+
+1. 先看 fill rate。alpha 回抽/回落可能长期不触发，低 fill rate 的高均值没有意义。
+2. 再看同一入场下，结构出场是否优于固定 ATR；若没有，说明该入场的瓶颈在止损/目标形状。
+3. 最后看 holdout。若 train 与 holdout 符号相反，视为未验证，不得上线。
+
+### 首轮入场 × 出场矩阵结果（2026-10-25）
+
+数据：9 个缓存文件（8 品种 1h + BTC 4h），214 个双顶/双底，1070 个形态×入场机会，
+2643 个形态×入场×出场样本。
+
+| 入场 | fill rate | structure_ladder 全样本均值 | train 70% | holdout 30% |
+| --- | --- | --- | --- | --- |
+| breakout | 100.0% | **+0.053R** | +0.191 | -0.264 |
+| retest_neckline | 85.0% | +0.030R | +0.130 | -0.200 |
+| retest_continuation | 60.3% | +0.007R | -0.010 | +0.040（n=34） |
+| alpha_retest | 90.7% | -0.228R | -0.190 | -0.320 |
+| alpha_resumption | 75.7% | -0.176R | -0.160 | -0.220 |
+
+结论：
+
+1. **breakout 的结构出场仍是全样本最好的组合，但没有通过 holdout**；train +0.191、
+   holdout -0.264，差距 0.455R，超过 G5 的 0.2R 阈值。
+2. **retest_neckline 略低于 breakout**，但 train/holdout 同样符号反转。
+3. **retest_continuation 的 holdout 为正（+0.040R），但 n=34、train 为负**，不构成证据。
+4. **AlphaTrend 回抽/回落（alpha_retest / alpha_resumption）全样本与 train/holdout 均为负**，
+   不应作为默认入场；它们更适合作为方向过滤或失效条件，而不是入场触发。
+5. 当前瓶颈不在入场/出场的组合数量，而在形态本身与 regime；下一步应按 regime/品种/
+   周期分层并做 walk-forward，而不是继续增加入场变体。
+
+### 首轮 regime 分层 walk-forward 结果（2026-10-25）
+
+配置：expanding train=365d，test=180d，step=180d，按 `vol × trend` regime 在训练窗内选
+入场×出场（训练 n>=10 且均值>=0），测试窗只评估。baseline = 同窗口/同 regime 的
+`breakout × structure_ladder`。
+
+| 指标 | selected | baseline |
+| --- | --- | --- |
+| n | 86 | 114 |
+| mean r_net | **-0.041R** | +0.001R |
+| median | +0.367R | +0.481R |
+| win rate | 54.7% | 66.7% |
+| 95% CI | [-0.394, +0.321] | [-0.298, +0.321] |
+
+结论：
+
+1. **按 regime 选择策略没有跑赢简单基线**：selected 均值 -0.041R，baseline +0.001R；
+   胜率 54.7% vs 66.7%。
+2. 选择频繁在 `breakout×structure`、`breakout×fixed_2r`、`alpha_resumption×...` 之间切换，
+   训练均值高（常见 +0.6~+1.0）但测试均值经常转负，是典型的选择过拟合。
+3. 分 regime 看，`vol_mid/above`、`vol_mid/below`、`vol_high/below` 的基线为正；
+   但除 `vol_mid/below`（n=31）外样本都 <30，且 selected 在这些格子没有更好。
+4. **regime 分层不能修复形态本身的弱 edge**；继续调 regime 切分/窗口只是在同一份数据上
+   做更多选择。下一步应换更高周期/趋势过滤/形态定义，或扩大样本，而不是继续增加条件。

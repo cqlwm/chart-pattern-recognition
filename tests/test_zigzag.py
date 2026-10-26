@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from chart_pattern_recognition.alpha_trend_indicator_v2 import alpha_trend_indicator
+from chart_pattern_recognition.alpha_trend_indicator import alpha_trend_indicator
 from chart_pattern_recognition.zigzag import (
     PivotKind,
     ZigzagPivot,
@@ -331,6 +331,28 @@ def test_zigzag_indicator_pivots_follow_domain_invariants() -> None:
             )
         else:
             assert pivot.confirm_index is None
+
+
+def test_pivot_sequence_is_pinned_on_a_fixed_fixture() -> None:
+    """特征化测试：固定夹具上的折点必须逐值稳定。
+
+    换指标实现时这条会第一时间变红——否则"结构看起来没变"的静默漂移
+    只能靠肉眼发现。
+    """
+    result = zigzag_indicator(_triangle_bars())
+
+    assert len(result.pivots) == 18
+    assert [
+        (p.index, p.price, int(p.kind), p.confirm_index)
+        for p in result.pivots[:6]
+    ] == [
+        (18, 113.0, 1, 23),
+        (24, 99.0, -1, 29),
+        (30, 113.0, 1, 35),
+        (36, 99.0, -1, 41),
+        (42, 113.0, 1, 47),
+        (48, 99.0, -1, 53),
+    ]
 
 
 def test_zigzag_indicator_matches_core_on_alpha_trend_columns() -> None:

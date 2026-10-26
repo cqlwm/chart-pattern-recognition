@@ -8,6 +8,7 @@ dependencies = [
     "fastapi>=0.162.0",
     "httpx>=0.28.1",
     "pandas>=3.1.0",
+    "pyarrow>=26.0.0",
     "ta-lib>=0.8.2",
     "uvicorn>=0.54.0",
 ]

@@ -36,6 +36,8 @@
 - is_breakout    : 趋势突破根标记（bool）
 - ema200         : 同周期 EMA(200)，前 200 根为 NaN（1h 均线）
 - htf_ema200     : 高时间级别 EMA(200)，按收盘时间 backward 对齐到 LTF（仅传 htf_df 时输出，4h 均线）
+- long_entry_event: 多头入场事件 = 看涨突破 AND 门禁通过（**不含**持仓过滤）
+- short_entry_event: 空头入场事件 = 看跌突破 AND 门禁通过（**不含**持仓过滤）
 - long_entry     : 多头进场 = 无多头持仓 AND 看涨突破 AND close>1h ema200 AND close>4h ema200
 - short_entry    : 空头进场 = 无空头持仓 AND 看跌突破 AND close<1h ema200 AND close<4h ema200
 - long_exit      : 多头离场 = 持仓期内（浮盈：alpha 止盈 OR 看跌突破；浮亏：前段极值硬止损）
@@ -91,6 +93,8 @@ _long_entry = "long_entry"
 _long_exit = "long_exit"
 _short_entry = "short_entry"
 _short_exit = "short_exit"
+_long_entry_event = "long_entry_event"
+_short_entry_event = "short_entry_event"
 _ema_period = 200
 
 
@@ -486,6 +490,8 @@ def _compute_entry_exit_columns(
     # ---- 进场信号（独立事件，状态机内部再按持仓过滤）----
     long_entry_event = (ema_valid & bullish_breakout & long_side).fillna(False)
     short_entry_event = (ema_valid & bearish_breakout & short_side).fillna(False)
+    ldf[_long_entry_event] = long_entry_event.to_numpy(dtype=np.bool_)
+    ldf[_short_entry_event] = short_entry_event.to_numpy(dtype=np.bool_)
 
     # ---- 状态机：单仓模型，逐行迭代 ----
     long_entry, short_entry, long_exit, short_exit = _compute_entry_exit_state_machine(

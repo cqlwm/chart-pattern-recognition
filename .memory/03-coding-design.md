@@ -16,18 +16,44 @@
 
 ```
 chart_pattern_recognition/
-  alpha_trend_indicator_v2.py   # L1 指标 + L2 信号
+  alpha_trend_indicator.py      # L1 指标（项目自有，唯一 L1 事实来源）
+  alpha_trend_indicator_v2.py   # L1 + L2 遗留：无生产引用，待删除
   zigzag.py                     # L3 结构
-  legs.py                       # L3.5 腿：过滤 + 归一化
-  structure.py                  # L3.6 编码：特征向量 + 符号串
+  atr.py                        # ATR 叶子工具（L3.5 / L4.0 / L4a 共用）
+  patterns.py                   # L4a 规则形态：折点窗口 + ATR + 收盘价
+  entries.py                    # L4c 入场变体：突破/回抽/延续/AlphaTrend
+  exits.py                      # L4c 交易计划：结构止损 + 分层止盈 + 跟踪退出
+  legs.py                       # L3.5 腿：过滤 + 归一化（L4b 用，规划中）
+  structure.py                  # L3.6 编码：特征向量 + 符号串（L4b 用，规划中）
+  pipeline.py                   # 拼装：指标 → 折点 → ATR → Episode
+  evaluation/
+    episodes.py                 # L4.0 段 → Episode 表（纯函数）
+    stats.py                    # L4.0 基线 / lift / CI / 置换检验（纯函数）
+    pattern_exits.py            # L4c 形态 × 出场模式聚合与报告
+    entry_exit_matrix.py        # L4c 入场 × 出场矩阵聚合
+    entry_exit_report.py        # L4c 读取缓存并打印矩阵报告
+    walk_forward.py             # L4c regime 分层 walk-forward
+    walk_forward_report.py      # L4c 读取缓存并打印 walk-forward 报告
+    pattern_report.py           # L4c 读取缓存行情并打印报告
+    history.py                  # L4.0 分页拉取 + parquet 缓存（唯一 IO 模块）
   server/
     binance.py                  # 行情客户端 + 纯解析函数
     schemas.py                  # API DTO
     app.py                      # FastAPI 应用
 tests/
-  test_zigzag.py                # 纯函数核心 + 包装器
+  test_zigzag.py                # 纯函数核心 + 包装器 + 折点特征化
+  test_signals.py               # L2 遗留测试：V2 唯一引用，随其删除
+  test_patterns.py              # L4a 形态识别：规则、状态、时点、去重
+  test_entries.py               # L4c 入场变体
+  test_exits.py                 # L4c 结构止损/分层止盈/跟踪退出
+  test_entry_exit_matrix.py     # L4c 入场 × 出场矩阵
+  test_walk_forward.py          # L4c regime 分层 walk-forward
   test_legs.py                  # 腿过滤、合并、时点
   test_structure.py             # 编码、符号、特征布局
+  test_episodes.py              # Episode 生成、出场分支、成本口径
+  test_stats.py                 # 基线、lift、CI、置换检验
+  test_pipeline.py              # 胶水层
+  test_history.py               # 分页、缓存、增量
   test_server.py                # 行情解析 + API
 web/
   src/                          # Vite + TS 前端
@@ -35,9 +61,9 @@ web/
 
 ## 结构中间层设计（L3.5 / L3.6）
 
-两层都是 `pivots → legs → window` 的纯函数，只吃数组，不 import 指标层。ATR 由调用方传入，
-`atr_series` 只是第三方 `ta` 库的薄封装，不复制任何指标逻辑——这样换掉 AlphaTrend
-（例如换成真正的 ATR 阈值 ZigZag）时，这两层一行都不用改。
+两层都是 `pivots → legs → window` 的纯函数，只吃数组，不 import 指标层。ATR 由调用方传入；
+`atr.py` 是第三方 `ta` 库的薄封装，放在**叶子位置**，让 `legs.py` 与 `evaluation/` 都能依赖它
+而不互相依赖。这样换掉 AlphaTrend（例如换成真正的 ATR 阈值 ZigZag）时，这两层一行都不用改。
 
 ```python
 # legs.py
@@ -47,8 +73,6 @@ class LegSpec:
     min_duration_bars: int = 1
 
 DEFAULT_LEG_SPEC = LegSpec()
-
-def atr_series(high, low, close, period: int = 8) -> NDArray[np.float64]: ...
 
 def build_legs(
     pivots: Sequence[ZigzagPivot],
@@ -106,6 +130,108 @@ def encode_window(
 > L3.5 是 L4 的输入边界，因此在这里做防御性校验是"参数校验在边界"的落点，
 > 不是在核心分段逻辑里重复校验。
 
+## L4a 形态层设计
+
+`patterns.py` 是纯函数核心：只吃 `pivots + atr + close`，不 import 指标层、`legs.py`、
+`structure.py`、`evaluation/` 或 `server/`。
+
+```python
+def detect_patterns(
+    pivots: Sequence[ZigzagPivot],
+    atr: ArrayLike,
+    close: ArrayLike,
+    *,
+    settled_index: int | None = None,
+    spec: PatternSpec = DEFAULT_PATTERN_SPEC,
+) -> list[PatternMatch]: ...
+```
+
+设计要点：
+
+1. **窗口直接来自折点**：3 折点（双顶/底）、5 折点（头肩）、6 折点（三角/楔形）。
+   不合并腿——合并会丢掉肩部与颈线第二触点；末折点未确认时仍作为 forming 候选。
+2. **噪声是谓词不是变换**：窗口内每条腿必须满足 `min_leg_bars` / `min_leg_atr`，
+   否则整窗丢弃。这样不会改变折点序列，形态顶点与前端 zigzag 完全对齐。
+3. **几何与状态分离**：每个 matcher 只返回几何候选（顶点、guide、几何分、触发线），
+   由统一的 `_finalize` 计算突破、状态、`confirmed_at`、评分与 guide 延伸，避免 6 类形态
+   各写一遍时点逻辑。
+4. **单一容差表**：所有阈值集中在 `PatternSpec`，禁止在 matcher 内写魔法数字。
+5. **无未来数据**：只使用 `confirm_index` 与 `<= settled_index` 的收盘价；
+   `confirmed_at_index = max(突破根, 窗口内最大 confirm_index)`。
+6. **去重**：同类型按 `score desc, end_index desc` 贪心，共享 `>=2` 个折点即抑制；
+   跨类型严格包含时保留主导结构——confirmed 优先，小窗口分数高出
+   `cross_kind_score_margin=0.15` 才保留小窗口；非包含的部分重叠允许共存。
+7. **输入校验在边界**：`atr`/`close` 等长、折点 index 严格递增且 kind 交替、
+   index 不越界；违反抛 `ValueError`。`settled_index < 0` 或折点不足 3 返回 `[]`。
+
+## L4c 交易计划层设计
+
+### 入场变体（entries.py）
+
+```python
+def build_entry_plan(
+    pattern: PatternMatch,
+    bars: DataFrame,
+    atr: ArrayLike,
+    pivots: Sequence[ZigzagPivot],
+    alpha_value: ArrayLike,
+    trend: ArrayLike,
+    is_breakout: ArrayLike,
+    mode: EntryMode,
+    spec: EntrySpec = DEFAULT_ENTRY_SPEC,
+) -> EntryPlan | None: ...
+```
+
+- 五种模式：`breakout / retest_neckline / retest_continuation / alpha_retest /
+  alpha_resumption`；只返回已触发入场，未触发返回 `None`。
+- 回抽用颈线 + `retest_tolerance_atr` 判定触碰，并要求收盘回到突破方向；
+  延续用回抽窗口的极值作为二次突破位。
+- AlphaTrend 回抽先等反向 `is_breakout`，再等收盘失守 `alpha_value`；
+  回落再等同向 `is_breakout`。所有等待从形态确认点起算，超过上限即无入场。
+- 入场计划只描述“在哪里进”，不重复止损/止盈；`exits.build_exit_plan` 接收
+  `entry_index` 覆盖默认确认根。
+
+### 出场计划（exits.py）
+
+`exits.py` 只做两件事：**把形态翻译成价位**，**按 K 线模拟成交**。不识别形态、不计算统计。
+
+```python
+def build_exit_plan(
+    pattern: PatternMatch,
+    bars: DataFrame,          # 或等长数组
+    atr: ArrayLike,
+    pivots: Sequence[ZigzagPivot],
+    alpha_value: ArrayLike,
+    spec: ExitSpec = DEFAULT_EXIT_SPEC,
+) -> ExitPlan | None: ...
+
+def simulate_exit(
+    plan: ExitPlan,
+    bars: DataFrame,
+    atr: ArrayLike,
+    alpha_value: ArrayLike,
+    trend: ArrayLike,
+    is_breakout: ArrayLike,
+    spec: ExitSpec = DEFAULT_EXIT_SPEC,
+) -> TradeResult: ...
+```
+
+设计要点：
+
+1. **纯函数**：不 import `server/`、`evaluation/` 或指标层；AlphaTrend 数组由调用方传入。
+2. **计划与模拟分离**：`build_exit_plan` 只使用入场时已知的信息；`simulate_exit` 才逐根
+   推进，回抽高低点、保本与跟踪止损都在模拟中更新。
+3. **结构优先，ATR 兜底**：止损 `max(颈线 + ATR 下限, alpha_value + 缓冲)`；TP1 取最近
+   反向折点并与最小 ATR 距离比较；TP2 取下一结构位或 ATR 目标中较近者。
+4. **分层成交**：TP1/TP2/runner 的份额与成交价都进入 `TradeResult`；`r_net` 按份额加权，
+   成本只按全仓位计一次。
+5. **同根优先级**：止损优先于止盈，TP1 与 TP2 可同根成交；不引入分笔假设。
+6. **无未来数据**：结构位必须满足 `confirm_index <= entry_index`；首版不使用回抽高低点做
+   动态止损，避免“先被初始止损扫掉、再谈收紧”的顺序问题；时间边界 =
+   `min(下个折点 confirm, entry + max_hold_bars)`。
+7. **固定 ATR 对照**：同一 `ExitPlan` 结构可构造 `tp1_fraction=1.0`、`tp2=runner=0`
+   的单屏障计划，用于和结构出场做同入场、同成本的对照。
+
 ## 后端设计
 
 1. **网络与解析分离**：`parse_klines` / `klines_to_frame` 是纯函数，可直接构造数据测试；
@@ -116,15 +242,26 @@ def encode_window(
    内部函数不再重复校验。
 4. **不在服务端拼折线**：只返回 `pivots`，折线由前端连线，避免同一语义两处实现。
 5. **依赖注入点最小**：`app` 只依赖模块级 `fetch_ohlcv`，测试 monkeypatch 这一处即可。
+6. **ATR 周期单一常量**：`_ATR_PERIOD = 8` 同时显式传给 `zigzag_indicator` 与
+   `atr_series`，禁止两处默认值各自漂移。
+7. **形态 index→time 映射**：与 `pivots` 同口径，用 `times[pivot.index]`，不依赖
+   DataFrame 标签；`patterns` 必填，空数组表示未命中。
 
 ## 前端设计
 
 - `web/src/types.ts` 手写 API 类型，与 `schemas.py` 一一对应；不做代码生成，字段少且稳定。
 - `web/src/api.ts` 只负责 fetch 与错误提取（FastAPI 的 `detail`）。
 - `web/src/chart.ts` 封装 lightweight-charts：创建图表、设置数据、更新 markers、十字光标图例。
-- `web/src/main.ts` 只做 DOM 事件与状态编排（加载中 / 错误 / 数据）。
+- `web/src/patternLayer.ts` 封装形态叠加：区间高亮 primitive、颈线/轨道 LineSeries、
+  跳转逻辑。`chart.ts` 只负责合并 markers 与转发 `focusPattern`。
+- `web/src/main.ts` 只做 DOM 事件与状态编排（加载中 / 错误 / 数据 / 搜索过滤 / 列表选中）。
 - 时间统一 `UTCTimestamp`（秒），图表按 UTC 展示，符合项目时区约定。
 - 未确认折点用灰色 marker，已确认高点红色、低点绿色；图例注明。
+- 形态区间高亮用 `ISeriesPrimitive.drawBackground`，不用 DOM 覆盖层：`autoSize` 下容器尺寸
+  与价格轴宽度会变，primitive 每次绘制实时取坐标，缩放/平移天然跟随。
+- 骨架线用常驻 LineSeries（每个 `GuideRole` 一条），`setData([])` 清空，不反复 add/remove。
+- 点击列表项用 `timeToIndex` + `setVisibleLogicalRange` 跳转，不用 `setVisibleRange`
+  （后者依赖时间刻度与留白，边界不可控）。
 
 ## 测试策略
 
@@ -167,6 +304,55 @@ L3.5 / L3.6 全部手工构造 `pivots` 与 `atr` 数组，不跑指标：
 > 「确认滞后」是本项目最容易被漏掉的回归点：任何新增的时点字段都要有一条
 > `assert confirm_index > index` 的测试，防止未来某个改动把信息悄悄前移。
 
+L4a 全部手工构造 `pivots / atr / close`，不跑指标：
+
+| 场景 | 用例 |
+| --- | --- |
+| 正常路径 | 7 个 kind 各 1 条命中：顶点下标、guide 端点、direction、score ∈ [0,1] |
+| 头肩 | 头高不足、肩差超限、颈线倾斜超限分别拒绝；头肩底镜像 |
+| 双顶/底 | 峰差超限、谷深不足、缺前置腿分别拒绝；双底镜像 |
+| 三角/楔形 | 收敛不足、非单调、宽度比超限拒绝；三角与楔形互斥 |
+| 状态 | 末顶点未确认 → forming；结构完成未突破 → forming；超龄未突破 → 丢弃 |
+| 时点 | `confirmed_at >= 所有 confirm_index` 且 `<= settled`；突破在 `settled+1` 仍为 forming |
+| 去重 | 三角窗口平移 2 折点只留 1 条；双顶平移 2 折点保留 2 条；跨类型严格包含保留主导结构，小窗口分数显著更高/confirmed 优先时才保留小窗口 |
+| 噪声 | 任一腿幅度/时长不达标整窗拒绝；ATR 为 NaN 跳过 |
+| 空/异常 | 空折点、2 个折点、`settled < 0` → `[]`；长度不符/未交替 → `ValueError` |
+| 幂等 | 同一输入连续调用结果完全一致 |
+
+L4c 入场变体手工构造 `PatternMatch / bars / AlphaTrend`：
+
+| 场景 | 用例 |
+| --- | --- |
+| 正常路径 | 五种模式各 1 条命中最少用例，entry_index/price 与手算一致 |
+| 回抽 | 触碰颈线但收盘未回到突破方向 → 不触发；容差内触碰可触发 |
+| 延续 | 有效回抽后跌破回抽低点/突破回抽高点才触发；回抽前极值不算 |
+| AlphaTrend | 无反向 breakout → 不触发；有反向但未失守 alpha → 不触发 |
+| 时点 | entry_index >= confirmed_at；所有判断只用已收盘 K 线 |
+| 超时 | 超过 `max_retest_bars` / `max_alpha_wait_bars` → None |
+| 镜像 | 双底做多的回抽/延续/AlphaTrend 方向全部镜像 |
+| 空/异常 | forming、无 entry、数组长度不一致 → None / ValueError |
+| 幂等 | 同一输入重复调用结果一致 |
+
+L4c 交易计划全部手工构造 `PatternMatch / bars / atr / pivots / alpha`，不跑指标：
+
+| 场景 | 用例 |
+| --- | --- |
+| 正常路径 | 双顶做空：止损、TP1、TP2、分层成交与加权 R 与手算一致 |
+| 镜像 | 双底做多：止损/目标方向、TP1 最近前高、runner 跟踪 |
+| 止损选择 | 颈线+ATR 与 alpha+缓冲取较宽者，并按 `max_stop_atr` 截断 |
+| 目标选择 | TP1 至少 1 ATR；TP2 取下一结构位与 1.8 ATR 的较近者；无结构时回退 ATR |
+| 同根优先级 | 同根触及止损与止盈 → 止损；TP1/TP2 同根 → 两笔都成交 |
+| 保本 | TP1 后止损移到入场价；runner 在保本处退出 |
+| 跟踪 | 反向 is_breakout / alpha 收盘穿越 / Chandelier 三种 runner 退出 |
+| 时间边界 | 下个折点 confirm 与 max_hold_bars 取较早者；超时按边界收盘 |
+| 无未来数据 | 入场后确认的折点不得作为 TP1/TP2；回抽高/低点不得提前使用 |
+| 空/异常 | forming 形态、无 entry、数组长度不一致、份额和不为 1 → `None` / `ValueError` |
+| 幂等 | 同一输入重复模拟，成交序列与 R 完全一致 |
+
+评估层（`evaluation/`）的口径与测试清单见 `04-evaluation.md`，本文件不重复。
+其铁律：`episodes.py` / `stats.py` 不触网、不读盘，测试全部手工构造 DataFrame；
+模式侧（L4a / L4b）不得 import 评估层，只能接收已算好的 Episode。
+
 后端测试：
 
 - `httpx.MockTransport` 校验请求路径/参数并返回构造的 K 线，覆盖非 200、非列表、短行、空数组。
@@ -189,7 +375,12 @@ uv run ruff check .
 
 ## 扩展点
 
-- 形态识别（L4）消费 `StructureWindow`，只读，不反向修改指标层与编码层。
-- 最小腿长 / 最小振幅过滤已落在 `legs.py`，**不要**把可选开关塞回 `build_zigzag`。
+- L4a 规则形态消费 `pivots + atr + close`，只读，不反向修改指标层；新增形态只加
+  matcher 与 `PatternKind`，状态/评分/去重统一走 `_finalize`，不得各写一份时点逻辑。
+- L4c 交易计划消费 `PatternMatch + bars + atr + pivots + AlphaTrend`，只读；新增出场方式只加
+  `ExitSpec` 字段或一个分支，不得把结构判定塞回 `patterns.py`。
+- L4b 相似性引擎消费 `StructureWindow`，只读；不要与 L4a 共用腿合并。
+- 最小腿长 / 最小振幅过滤已落在 `legs.py`（L4b）与 `PatternSpec`（L4a），**不要**
+  把可选开关塞回 `build_zigzag`。
 - 编码特征增删只改 `structure.py` 并提升 `encoder_version`；不同版本的窗口与语料库严禁混用。
 - 若未来增加语料库 / 回测层，按 `as_of_index` 分区与查询，不得按 `end_index`。

@@ -64,8 +64,9 @@
 
 ## Leg（L3.5，派生对象，不落库）
 
-一条腿 = 两个已确认折点之间的量化线段。**腿是形态识别与相似性匹配的真正原子单位**，
-`ZigzagPivot` 只描述"在哪里转折"，不描述"这一折有多重"。
+一条腿 = 两个已确认折点之间的量化线段。**腿是相似性编码（L4b）的原子单位**，
+`ZigzagPivot` 只描述"在哪里转折"，不描述"这一腿有多重"。规则形态（L4a）直接消费折点
+窗口，不经过该合并流程，原因见 `PatternMatch` 一节。
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
@@ -150,6 +151,195 @@
 - `symbols` 需要窗口外**再前一个同类折点**，因此 `encode_window` 接收完整 `pivots`
   而不只是窗口内的腿；无法计算符号时同样返回 `None`，不产出半成品窗口。
 
+## PatternMatch（L4a，派生对象，不落库）
+
+规则形态的一次命中。**L4a 直接消费折点窗口，不经过 Leg / StructureWindow**：
+
+- `build_legs` 会合并小腿并挂起末腿，拿不到「形成中」的末折点，也会丢掉小回撤的
+  右肩与颈线第二触点。
+- 头肩 4 腿、三角/楔形 5 腿，固定 3 腿的 `StructureWindow` 表达不了。
+- 前端 zigzag 由原始折点连线，形态顶点必须来自同一批折点，否则骨架与画面不一致。
+
+### 枚举
+
+| 枚举 | 取值 |
+| --- | --- |
+| `PatternKind` | `head_shoulders_top / head_shoulders_bottom / double_top / double_bottom / symmetric_triangle / rising_wedge / falling_wedge` |
+| `PatternDirection` | `bullish / bearish / neutral` |
+| `PatternStatus` | `confirmed / forming` |
+| `FormingReason` | `unconfirmed_vertex / no_breakout` |
+| `VertexRole` | `left_shoulder / head / right_shoulder / neckline / first_peak / second_peak / first_trough / second_trough / high / low` |
+| `GuideRole` | `neckline / upper / lower` |
+
+### 字段
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| id | str | `{kind}-{first_index}-{last_index}`，前端保持选中态 |
+| kind | PatternKind | 形态类型 |
+| direction | PatternDirection | 看涨/看跌/中性；三角 forming 时为中性 |
+| status | PatternStatus | `confirmed` / `forming` |
+| forming_reason | FormingReason \| None | 仅 forming 有值 |
+| score | float | 0..1，仅排序与展示，不设门槛 |
+| start_index / end_index | int | 窗口首/末折点的 `index` |
+| confirmed_at_index | int \| None | 形态可知时点；forming 为 None |
+| points | tuple[PatternVertex, ...] | 关键点，按时间升序 |
+| guides | tuple[PatternGuide, ...] | 颈线/上轨/下轨，端点可延伸到确认或当前 K 线 |
+
+`PatternVertex(index, price, role, kind)`；`PatternGuide(role, start_index, start_price,
+end_index, end_price)`。
+
+### 识别规则
+
+记 `a = atr[window[-1].index]`。腿 `p→q` 有效 = `q.index-p.index >= min_leg_bars`
+且 `abs(q.price-p.price)/a >= min_leg_atr`。窗口跨度不超过 `max_span_bars`。
+
+| 形态 | 折点窗口 | 几何谓词 | 触发 / 方向 |
+| --- | --- | --- | --- |
+| 头肩顶 | `H L H L H` | 头高于两肩 `>=0.5a`；肩差、颈差 `<=1.0a`；4 腿有效 | 收盘跌破颈线 p1→p3，看跌 |
+| 头肩底 | `L H L H L` | 镜像 | 收盘突破颈线，看涨 |
+| 双顶 | `H L H` | 双峰差 `<=0.5a`；谷深 `>=1.0a`；前置上涨腿 `>=1.0a` | 收盘跌破水平颈线，看跌 |
+| 双底 | `L H L` | 镜像 | 收盘突破水平颈线，看涨 |
+| 对称三角形 | `H L H L H L` / `L H L H L H` | 三高点逐级降 `>=0.25a`；三低点逐级升 `>=0.25a`；`width_end <= 0.6*width_start` 且 `>=0.3a` | 突破上轨看涨、跌破下轨看跌；forming 中性 |
+| 上升楔形 | 同上 6 点 | 高低点均升 `>=0.2a`；宽度比 `<=0.75`；`s_low >= s_high + 0.02` | 跌破下轨，看跌 |
+| 下降楔形 | 同上 6 点 | 高低点均降 `>=0.2a`；宽度比 `<=0.75`；`s_high <= s_low - 0.02` | 突破上轨，看涨 |
+
+互斥性由斜率方向与容差空档保证：三角要求高点降、低点升；楔形要求两线同向；
+双顶峰差 `0.5a` 与头肩头高 `0.5a` 语义不同，跨类型命中按各自结构独立判断。
+跨类型**严格包含**时保留主导结构（确认优先，小窗口分数高出 `0.15` 才保留小窗口）；
+非包含的部分重叠允许共存。
+
+### 状态机
+
+| 状态 | 条件 |
+| --- | --- |
+| `confirmed` | 窗口全部顶点已确认（`confirmed=True` 且 `confirm_index <= settled`），且末顶点后 `max_breakout_bars`（默认 60）内收盘价越过触发线 |
+| `forming` | 结构完成但未突破（`no_breakout`），或末顶点未确认（`unconfirmed_vertex`），且 `last.index >= settled - max_forming_age_bars`（默认 60） |
+| 丢弃 | 老结构且从未突破；不进入列表 |
+
+- `settled = len(bars) - 2`，最后一根未收盘 K 线不参与任何判断。
+- 只看收盘价，影线穿刺不算突破。
+- `confirmed_at_index = max(突破根, 窗口内最大 confirm_index)`，不得早于任何顶点的确认时点。
+- `score`：forming 取几何分；confirmed 取 `0.8*几何分 + 0.2*突破强度`，均 clamp 到 `[0,1]`。
+
+### 不变式
+
+1. `start_index` / `end_index` 等于窗口首/末折点下标，所有顶点下标严格递增。
+2. `status == confirmed` 当且仅当 `confirmed_at_index is not None`；且
+   `confirmed_at_index > end_index`、`<= settled`、`>= 所有 confirm_index`。
+3. `status == forming` 当且仅当 `forming_reason is not None` 且 `confirmed_at_index is None`。
+4. guide 端点下标落在 `[start_index, max(end_index, settled)]`；forming 的末折点可能晚于 `settled`。
+5. 同类型两条命中不共享 `>=2` 个折点（贪心按 `score desc, end_index desc` 去重）。
+6. 任何状态判断只使用 `<= settled` 的收盘价与 `confirm_index`，不读取未来；
+   末折点位于 `settled` 之后时只能输出 forming，不能输出 confirmed。
+
+## EntryPlan（L4c，派生对象，不落库）
+
+同一形态可以挂多种入场；入场只返回**已触发**的计划，未触发返回 `None`，由评估层计入
+fill rate。所有入场必须晚于 `pattern.confirmed_at_index`，且只用已收盘 K 线。
+
+| 模式 | 触发 | 入场价 |
+| --- | --- | --- |
+| `breakout` | 形态确认根收盘越过颈线/趋势线 | 确认根收盘 |
+| `retest_neckline` | 确认后在 `max_retest_bars` 内触及颈线（容差 `retest_tolerance_atr`），并收盘回到突破方向 | 回抽确认根收盘 |
+| `retest_continuation` | 有效回抽后，收盘跌破回抽低点（做空）/突破回抽高点（做多） | 二次突破收盘 |
+| `alpha_retest` | 确认后出现**反向** `is_breakout`（回抽），随后收盘跌破/突破 `alpha_value` | AlphaTrend 失守根收盘 |
+| `alpha_resumption` | `alpha_retest` 之后出现**同向** `is_breakout` | 同向翻转根收盘 |
+
+字段：`mode / pattern_id / kind / direction / entry_index / entry_price / neckline_price /
+retest_index / retest_extreme / pullback_index / alpha_loss_index / resumption_index`。
+
+`EntrySpec`：`max_retest_bars=30`、`max_alpha_wait_bars=60`、
+`retest_tolerance_atr=0.25`。回抽/AlphaTrend 等待窗口从确认点起算，超时即无入场。
+
+不变式：
+
+1. `entry_index >= pattern.confirmed_at_index`，且 `< len(bars)`。
+2. 回抽/延续只用 `<= entry_index` 的已收盘 K 线；不读取未来。
+3. `retest_continuation` 的触发位来自有效回抽窗口的极值，不是回抽之前的低点/高点。
+4. `alpha_resumption` 必须先有反向 `is_breakout` 与 AlphaTrend 失守，不能跳过回抽直接入场。
+5. 未触发返回 `None`；不返回“等待中”的半成品计划。
+
+## ExitPlan / TradeResult（L4c，派生对象，不落库）
+
+形态只提供结构；交易计划负责**结构止损、分层止盈、跟踪退出与成交模拟**。入场锚点默认是
+`pattern.confirmed_at_index` 的收盘价，也可由 `EntryPlan.entry_index` 覆盖（回抽/延续入场），
+方向由形态给出；forming 形态不生成计划。
+
+### ExitSpec
+
+| 字段 | 默认 | 说明 |
+| --- | --- | --- |
+| stop_atr_floor | 1.0 | 结构止损之外的最小 ATR 距离 |
+| stop_buffer_atr | 0.1 | AlphaTrend 止损线的缓冲 |
+| max_stop_atr | 2.0 | 结构止损的最大风险距离；超过时按该 ATR 距离截断 |
+| min_tp1_atr | 1.0 | TP1 的最小 ATR 距离，避免目标被成本吃掉 |
+| tp2_atr | 1.8 | TP2 的 ATR 目标 |
+| tp1_fraction / tp2_fraction / runner_fraction | 0.5 / 0.3 / 0.2 | 分层仓位；无 TP2 时 runner 合并 TP2 份额 |
+| move_stop_to_breakeven | True | TP1 成交后止损移到入场价 |
+| trail_mode | `alpha_breakout` | runner 的退出方式：反向 is_breakout / 收盘穿越 alpha / Chandelier |
+| chandelier_atr | 3.0 | Chandelier 跟踪距离 |
+| max_hold_bars | 60 | 最长持仓，和下一个折点确认取较早者 |
+| fee / slippage | 0.0005 / 0.0002 | 与 Episode 同一成本口径 |
+
+### 结构止损
+
+- 做空：`stop = max(颈线 + stop_atr_floor*ATR, alpha_value[entry] + stop_buffer_atr*ATR)`
+- 做多：`stop = min(颈线 - stop_atr_floor*ATR, alpha_value[entry] - stop_buffer_atr*ATR)`
+- 最后用 `max_stop_atr` 截断：做空 `stop = min(stop, entry + max_stop_atr*ATR)`，
+  做多 `stop = max(stop, entry - max_stop_atr*ATR)`。这是风险上限，允许止损落在结构位内侧。
+
+颈线优先取形态的 `GuideRole.NECKLINE`；没有颈线时用形态极值。要求 stop 在入场价的正确一侧，
+否则退回 `entry ± stop_atr_floor*ATR`。
+
+使用 AlphaTrend 线的理由：颈线 + 1 ATR 在急回抽中很容易被扫掉；`alpha_value` 是同一时刻
+已知的动态阻力/支撑，能把止损放在形态噪音之外。首版**不把回抽高低点作为动态止损**：
+回抽高点若低于初始止损，等回抽收盘再收紧时价格可能已经打掉初始止损；若高于初始止损，
+收紧反而扩大风险。回抽高低点仅作诊断，后续若要动态止损，必须单独验证成交顺序。
+
+### 结构止盈
+
+- **TP1**：入场前已确认的最近反向折点（做空找下方 LOW，做多找上方 HIGH），再与
+  `entry ± min_tp1_atr*ATR` 比较：
+  - 做空 `tp1 = min(最近前低, entry - min_tp1_atr*ATR)`
+  - 做多 `tp1 = max(最近前高, entry + min_tp1_atr*ATR)`
+  - 取较远者，保证 TP1 至少覆盖最小 ATR 距离。
+- **TP2**：TP1 之外的下一个已确认结构位，或 `entry ± tp2_atr*ATR`，取**较近者**：
+  - 做空 `tp2 = max(候选)`（价格较高 = 较近）
+  - 做多 `tp2 = min(候选)`（价格较低 = 较近）
+  - 没有候选时不设 TP2，其份额并入 runner。
+- **runner**：TP1/TP2 后剩余仓位按 `trail_mode` 退出；TP1 后止损移到保本。
+
+### 成交模拟
+
+- 从 `entry_index + 1` 开始逐根判定；时间边界 =
+  `min(下一个折点 confirm_index, entry_index + max_hold_bars)`。
+- **同一根同时触及止损与止盈时，按止损成交**（与 Episode 的保守假设一致）。
+- TP1 与 TP2 可以同根成交；成交后更新剩余仓位与保本止损。
+- 超时按边界收盘价退出；所有成交价按屏障价，不做乐观滑点补偿。
+- `r_gross = Σ fraction × direction × (fill_price - entry) / ATR`；
+  `r_net = r_gross - entry_price*(2*fee + 2*slippage)/ATR`。
+- `mfe_atr / mae_atr` 取入场到最后一笔成交之间的最大有利/不利偏移。
+
+### 字段
+
+`ExitPlan`：pattern_id、kind、direction、entry_index、entry_price、atr、stop_price、
+tp1_price、tp2_price、neckline_price、有效 tp1/tp2/runner 份额、trail_mode、boundary_index。
+
+`ExitFill`：fraction、index、price、reason（stop / breakeven / tp1 / tp2 / trail / timeout）。
+
+`TradeResult`：plan、fills、r_gross、r_net、mfe_atr、mae_atr、exit_index、final_reason。
+
+### 不变式
+
+1. 只有 `status == confirmed` 且 `confirmed_at_index is not None` 的形态生成计划。
+2. TP1 在入场方向的正确一侧且至少 `min_tp1_atr*ATR`；TP2 在 TP1 之外。
+3. 所有结构位只来自 `confirm_index <= entry_index` 的折点或入场时已知的 AlphaTrend 值。
+4. 各层成交份额之和为 1；无 TP2 时 runner 份额吸收 TP2 份额。
+5. 止损优先于止盈；成交顺序确定、可复现。
+6. `r_net` 使用全仓位成本；不因分层成交而重复计费。
+
+
 
 
 | 决策 | 结论 | 理由 |
@@ -166,6 +356,12 @@
 | 回撤口径 | 只存 `retrace_ratio`，废弃 `z` | `z = 1 − retrace_ratio`，冗余语义会分叉 |
 | 符号容差 | 以 ATR 归一化（`epsilon_atr`） | 绝对容差跨品种不可比 |
 | 特征维度 | 硬上限 6 维 | 高维下距离集中，最近邻失去区分度 |
+| L4a 输入 | 原始折点窗口 + ATR + 收盘价 | 腿合并会丢肩/颈细节；固定 3 腿窗口表达不了 4/5 腿形态 |
+| 形态确认 | 结构完成 + 收盘突破触发线 | 仅结构完成会把未突破的失败形态当成既成事实 |
+| 形态可知时点 | `max(突破根, 窗口内最大 confirm_index)` | 颈线可能早于右肩确认就破了，只记突破根等于偷看未来 |
+| 形态去重 | 同类型共享 `>=2` 个折点抑制；跨类型严格包含时保留主导结构，确认优先，小窗口分数高出 `0.15` 才保留小窗口 | 减少同一结构的重复展示；非包含的部分重叠可能是不同结构，允许共存 |
+| 形态评分 | 仅排序与展示，不设门槛 | 结构谓词已经足够严，门槛会造成「画得出来却不显示」 |
+| 未收盘 K 线 | `settled = n - 2` | 避免 confirmed 状态随最后一根 K 线抖动 |
 
 ## 行情输入（Binance K 线）
 
@@ -194,17 +390,24 @@ Binance `GET /api/v3/klines` 每行字段映射（只取前 6 个）：
 | Bar | time, open, high, low, close, volume | time 为 UTC 秒 |
 | AlphaPoint | time, value | AlphaTrend 的 `alpha_value`，已剔除 NaN |
 | Pivot | time, value, kind, confirmed | kind 为 `"high"` / `"low"` |
-| ChartResponse | symbol, interval, bars, alpha_trend, pivots | 前端一次请求拿全量 |
+| PatternPoint | time, value, role, kind | 形态关键点；kind 为 `"high"` / `"low"`，供 marker 定位 |
+| PatternLine | role, start_time, start_value, end_time, end_value | 颈线/上轨/下轨，端点已延伸 |
+| Pattern | id, kind, name, direction, status, forming_reason, score, start_time, end_time, confirmed_at_time, points, lines | 一次形态命中 |
+| ChartResponse | symbol, interval, bars, alpha_trend, pivots, patterns | 前端一次请求拿全量 |
 
-- `pivots` 与 `AlphaPoint` 的 `time` 都由折点 `index` 映射到对应 K 线的 `time`，
-  不使用 DataFrame 标签，避免索引类型差异。
+- `pivots`、`patterns[].points`、`patterns[].lines` 的 `time` 都由 `index` 映射到对应
+  K 线的 `time`，不使用 DataFrame 标签，避免索引类型差异。
 - zigzag 折线由前端用 `pivots` 直接连线，服务端不重复输出折线列。
+- `patterns` 必填（可以是空数组），不做缺省兼容。
 
 ## 下游消费约定
 
-L4 一律消费 `StructureWindow`，不直接读折点：
+L4a 与 L4b 的输入不同，不得互相复用归一化逻辑：
 
-- **L4a 规则形态**读 `legs` 与 `symbols`（可解释、可单测，不需要历史库）。
-- **L4b 相似性引擎**读 `features`，并以 `as_of_index` 做时点对齐与近邻去重；
+- **L4a 规则形态**读 `pivots + atr + close`，按窗口做确定性几何谓词；可解释、可单测，
+  不需要历史库，也不经过 `legs.py` / `StructureWindow`。
+- **L4b 相似性引擎**读 `StructureWindow.features`，并以 `as_of_index` 做时点对齐与近邻去重；
   `symbols` 只做过滤，**不得作为匹配主键**（它是 `legs` 的确定性函数，不携带额外信息）。
-- 实时展示可使用全部折点，但任何产出信号或概率的路径只允许走 `confirmed=True` 的链路。
+- 展示层可使用 confirmed 与 forming；任何产出信号、概率或回测的路径必须同时满足
+  `status == confirmed` 且以 `confirmed_at_index` 对齐，禁止用 `start_index` / `end_index` 代替。
+

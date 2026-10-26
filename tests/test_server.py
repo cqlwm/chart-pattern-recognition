@@ -15,14 +15,24 @@ from fastapi.testclient import TestClient
 from httpx import Client, MockTransport, Request, Response
 
 import chart_pattern_recognition.server.app as api_module
-from chart_pattern_recognition.alpha_trend_indicator_v2 import alpha_trend_indicator
+from chart_pattern_recognition.alpha_trend_indicator import alpha_trend_indicator
+from chart_pattern_recognition.patterns import (
+    GuideRole,
+    PatternDirection,
+    PatternGuide,
+    PatternKind,
+    PatternMatch,
+    PatternStatus,
+    PatternVertex,
+    VertexRole,
+)
 from chart_pattern_recognition.server.binance import (
     BinanceError,
     fetch_klines,
     klines_to_frame,
 )
 from chart_pattern_recognition.server.schemas import ChartResponse
-from chart_pattern_recognition.zigzag import zigzag_indicator
+from chart_pattern_recognition.zigzag import PivotKind, zigzag_indicator
 
 _RAW_KLINES: list[list[str | int | float]] = [
     [1700000000000, "100.0", "110.0", "90.0", "105.0", "12.5", 1700003599999, "0"],
@@ -152,6 +162,56 @@ def test_build_chart_response_maps_bars_alpha_and_pivots() -> None:
     ), "折点方向必须交替"
 
 
+def test_pattern_payload_maps_indices_to_bar_times(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    match = PatternMatch(
+        id="double_top-10-20",
+        kind=PatternKind.DOUBLE_TOP,
+        direction=PatternDirection.BEARISH,
+        status=PatternStatus.CONFIRMED,
+        forming_reason=None,
+        score=0.8,
+        start_index=10,
+        end_index=20,
+        confirmed_at_index=25,
+        points=(
+            PatternVertex(10, 110.0, VertexRole.FIRST_PEAK, PivotKind.HIGH),
+            PatternVertex(14, 100.0, VertexRole.NECKLINE, PivotKind.LOW),
+            PatternVertex(20, 110.0, VertexRole.SECOND_PEAK, PivotKind.HIGH),
+        ),
+        guides=(PatternGuide(GuideRole.NECKLINE, 10, 100.0, 20, 100.0),),
+    )
+
+    def fake_detect(*_args: object, **_kwargs: object) -> list[PatternMatch]:
+        return [match]
+
+    monkeypatch.setattr(api_module, "detect_patterns", fake_detect)
+    frame = _triangle_frame()
+
+    result = api_module.build_chart_response(frame, "BTCUSDT", "1h")
+
+    assert len(result.patterns) == 1
+    pattern = result.patterns[0]
+    assert pattern.id == "double_top-10-20"
+    assert pattern.kind is PatternKind.DOUBLE_TOP
+    assert pattern.name == "双顶"
+    assert pattern.direction is PatternDirection.BEARISH
+    assert pattern.status is PatternStatus.CONFIRMED
+    assert pattern.start_time == int(frame["time"].iloc[10])
+    assert pattern.end_time == int(frame["time"].iloc[20])
+    assert pattern.confirmed_at_time == int(frame["time"].iloc[25])
+    assert [point.time for point in pattern.points] == [
+        int(frame["time"].iloc[10]),
+        int(frame["time"].iloc[14]),
+        int(frame["time"].iloc[20]),
+    ]
+    assert pattern.points[0].kind == "high"
+    assert pattern.points[1].kind == "low"
+    assert pattern.lines[0].start_time == int(frame["time"].iloc[10])
+    assert pattern.lines[0].end_time == int(frame["time"].iloc[20])
+
+
 # ---------------------------------------------------------------------------
 # /api/chart
 # ---------------------------------------------------------------------------
@@ -171,6 +231,7 @@ def test_chart_endpoint_returns_payload(monkeypatch: pytest.MonkeyPatch) -> None
     assert len(payload["bars"]) == 120
     assert payload["alpha_trend"]
     assert len(payload["pivots"]) >= 2
+    assert isinstance(payload["patterns"], list)
 
 
 def test_chart_endpoint_uppercases_symbol(monkeypatch: pytest.MonkeyPatch) -> None:

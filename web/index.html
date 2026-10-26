@@ -36,16 +36,37 @@
       </header>
 
       <main class="stage">
-        <div id="chart" class="chart"></div>
-        <div id="legend" class="legend">加载中…</div>
-        <div class="hints">
-          <span><i class="dot alpha"></i>AlphaTrend</span>
-          <span><i class="dot zigzag"></i>Zigzag</span>
-          <span><i class="dot high"></i>已确认高点</span>
-          <span><i class="dot low"></i>已确认低点</span>
-          <span><i class="dot provisional"></i>未确认折点</span>
+        <div class="chart-wrap">
+          <div id="chart" class="chart"></div>
+          <div id="legend" class="legend">加载中…</div>
+          <div class="hints">
+            <span><i class="dot alpha"></i>AlphaTrend</span>
+            <span><i class="dot zigzag"></i>Zigzag</span>
+            <span><i class="dot high"></i>已确认高点</span>
+            <span><i class="dot low"></i>已确认低点</span>
+            <span><i class="dot provisional"></i>未确认折点</span>
+          </div>
+          <div id="error" class="error" hidden></div>
         </div>
-        <div id="error" class="error" hidden></div>
+
+        <aside class="patterns" aria-label="形态匹配">
+          <header class="patterns-head">
+            <div class="patterns-title">
+              <h2>形态匹配</h2>
+              <span id="pattern-count" class="pattern-count"></span>
+            </div>
+            <input
+              id="pattern-search"
+              class="pattern-search"
+              type="search"
+              placeholder="搜索形态，如 头肩 / 三角"
+              autocomplete="off"
+              spellcheck="false"
+            />
+          </header>
+          <ul id="pattern-list" class="pattern-list"></ul>
+          <p id="pattern-empty" class="pattern-empty">加载后显示当前行情的形态</p>
+        </aside>
       </main>
     </div>
     <noscript>该页面需要启用 JavaScript。</noscript>

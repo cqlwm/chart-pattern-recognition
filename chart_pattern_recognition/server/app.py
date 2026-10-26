@@ -6,13 +6,25 @@ import re
 
 import numpy as np
 from fastapi import FastAPI, HTTPException, Query
+from numpy.typing import NDArray
 from pandas import DataFrame
 
+from ..atr import atr_series
+from ..patterns import PATTERN_NAMES, PatternMatch, detect_patterns
 from ..zigzag import PivotKind, zigzag_indicator
 from .binance import SUPPORTED_INTERVALS, BinanceError, fetch_ohlcv
-from .schemas import AlphaPoint, Bar, ChartResponse, Pivot
+from .schemas import (
+    AlphaPoint,
+    Bar,
+    ChartResponse,
+    Pattern,
+    PatternLine,
+    PatternPoint,
+    Pivot,
+)
 
 _SYMBOL_PATTERN = re.compile(r"[A-Z0-9]{5,20}")
+_ATR_PERIOD = 8
 
 app = FastAPI(title="Chart Pattern Recognition API", version="0.1.0")
 
@@ -53,7 +65,7 @@ def build_chart_response(
 
     折点时间由 `ZigzagPivot.index` 映射到对应 K 线的 `time`，不依赖 DataFrame 标签。
     """
-    result = zigzag_indicator(df)
+    result = zigzag_indicator(df, period=_ATR_PERIOD)
     enriched = result.df
 
     times = enriched["time"].to_numpy(dtype=np.int64)
@@ -93,10 +105,68 @@ def build_chart_response(
         for pivot in result.pivots
     ]
 
+    atr = atr_series(
+        enriched["high"],
+        enriched["low"],
+        enriched["close"],
+        period=_ATR_PERIOD,
+    )
+    matches = detect_patterns(
+        result.pivots,
+        atr,
+        enriched["close"],
+        settled_index=len(enriched) - 2,
+    )
+    patterns = [_pattern_payload(match, times) for match in matches]
+
     return ChartResponse(
         symbol=symbol,
         interval=interval,
         bars=bars,
         alpha_trend=alpha_trend,
         pivots=pivots,
+        patterns=patterns,
+    )
+
+
+def _pattern_payload(
+    match: PatternMatch,
+    times: NDArray[np.int64],
+) -> Pattern:
+    """把形态命中的下标映射为 UTC 秒，与 pivots 使用同一口径。"""
+    confirmed_at_time = (
+        None
+        if match.confirmed_at_index is None
+        else int(times[match.confirmed_at_index])
+    )
+    return Pattern(
+        id=match.id,
+        kind=match.kind,
+        name=PATTERN_NAMES[match.kind],
+        direction=match.direction,
+        status=match.status,
+        forming_reason=match.forming_reason,
+        score=match.score,
+        start_time=int(times[match.start_index]),
+        end_time=int(times[match.end_index]),
+        confirmed_at_time=confirmed_at_time,
+        points=[
+            PatternPoint(
+                time=int(times[point.index]),
+                value=point.price,
+                role=point.role,
+                kind="high" if point.kind is PivotKind.HIGH else "low",
+            )
+            for point in match.points
+        ],
+        lines=[
+            PatternLine(
+                role=guide.role,
+                start_time=int(times[guide.start_index]),
+                start_value=guide.start_price,
+                end_time=int(times[guide.end_index]),
+                end_value=guide.end_price,
+            )
+            for guide in match.guides
+        ],
     )

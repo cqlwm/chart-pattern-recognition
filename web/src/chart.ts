@@ -16,7 +16,16 @@ import {
   type UTCTimestamp,
 } from "lightweight-charts";
 
-import type { Bar, ChartResponse, Pivot } from "./types";
+import type {
+  Bar,
+  ChartResponse,
+  Pattern,
+  PatternPoint,
+  PatternStatus,
+  Pivot,
+  VertexRole,
+} from "./types";
+import { PatternLayer } from "./patternLayer";
 
 const priceFormatter = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 4,
@@ -67,6 +76,36 @@ function toMarker(pivot: Pivot): SeriesMarker<Time> {
   return marker;
 }
 
+const ROLE_LABELS: Record<VertexRole, string> = {
+  left_shoulder: "左肩",
+  head: "头",
+  right_shoulder: "右肩",
+  neckline: "颈",
+  first_peak: "顶1",
+  second_peak: "顶2",
+  first_trough: "底1",
+  second_trough: "底2",
+  high: "",
+  low: "",
+};
+
+function toPatternMarker(
+  point: PatternPoint,
+  status: PatternStatus,
+): SeriesMarker<Time> {
+  const marker: SeriesMarker<Time> = {
+    time: point.time as UTCTimestamp,
+    position: point.kind === "high" ? "aboveBar" : "belowBar",
+    shape: "circle",
+    color: status === "confirmed" ? "#58a6ff" : "#d29922",
+  };
+  const label = ROLE_LABELS[point.role];
+  if (label !== "") {
+    marker.text = label;
+  }
+  return marker;
+}
+
 /** 封装 lightweight-charts 的创建、数据更新与十字光标图例。 */
 export class ChartView {
   private readonly chart: IChartApi;
@@ -74,9 +113,12 @@ export class ChartView {
   private readonly alpha: ISeriesApi<"Line">;
   private readonly zigzag: ISeriesApi<"Line">;
   private readonly markers: ISeriesMarkersPluginApi<Time>;
+  private readonly patternLayer: PatternLayer;
   private readonly legend: HTMLElement;
   private data: ChartResponse | null = null;
   private pivotByTime = new Map<number, Pivot>();
+  private pivotMarkers: SeriesMarker<Time>[] = [];
+  private patternMarkers: SeriesMarker<Time>[] = [];
 
   constructor(container: HTMLElement, legend: HTMLElement) {
     this.legend = legend;
@@ -127,6 +169,7 @@ export class ChartView {
       title: "Zigzag",
     });
     this.markers = createSeriesMarkers(this.candles, []);
+    this.patternLayer = new PatternLayer(this.chart, this.candles);
 
     this.chart.subscribeCrosshairMove((param) => {
       const bar = param.seriesData.get(this.candles);
@@ -166,9 +209,43 @@ export class ChartView {
     this.candles.setData(data.bars.map(toCandle));
     this.alpha.setData(data.alpha_trend.map(toLine));
     this.zigzag.setData(data.pivots.map(toLine));
-    this.markers.setMarkers(data.pivots.map(toMarker));
+    this.pivotMarkers = data.pivots.map(toMarker);
+    this.patternMarkers = [];
+    this.patternLayer.clear();
+    this.refreshMarkers();
     this.chart.timeScale().fitContent();
     this.renderSummary();
+  }
+
+  focusPattern(pattern: Pattern): void {
+    if (this.data === null) {
+      return;
+    }
+    this.patternLayer.focus(pattern, this.data.bars.length);
+    this.patternMarkers = pattern.points.map((point) =>
+      toPatternMarker(point, pattern.status),
+    );
+    this.refreshMarkers();
+  }
+
+  clearPattern(): void {
+    this.patternLayer.clear();
+    this.patternMarkers = [];
+    this.refreshMarkers();
+  }
+
+  private refreshMarkers(): void {
+    const patternTimes = new Set(
+      this.patternMarkers.map((marker) => Number(marker.time)),
+    );
+    const merged = [
+      ...this.pivotMarkers.filter(
+        (marker) => !patternTimes.has(Number(marker.time)),
+      ),
+      ...this.patternMarkers,
+    ];
+    merged.sort((left, right) => Number(left.time) - Number(right.time));
+    this.markers.setMarkers(merged);
   }
 
   private renderSummary(): void {

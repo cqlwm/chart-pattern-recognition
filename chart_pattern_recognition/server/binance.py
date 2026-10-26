@@ -56,12 +56,19 @@ def fetch_klines(
     limit: int,
     *,
     client: httpx.Client | None = None,
+    start_time: int | None = None,
+    end_time: int | None = None,
 ) -> list[KlineRow]:
     """请求 Binance K 线接口并返回校验后的原始行。
 
     `client` 仅用于测试注入；为 None 时自行创建并关闭连接。
+    `start_time` / `end_time` 为毫秒时间戳，用于翻页拉取历史。
     """
     params = {"symbol": symbol, "interval": interval, "limit": str(limit)}
+    if start_time is not None:
+        params["startTime"] = str(start_time)
+    if end_time is not None:
+        params["endTime"] = str(end_time)
     if client is not None:
         return _request_klines(client, params)
     with httpx.Client(timeout=_TIMEOUT_SECONDS) as owned:

@@ -26,7 +26,7 @@ import pandas as pd
 from numpy.typing import ArrayLike, NDArray
 from pandas import DataFrame
 
-from .alpha_trend_indicator_v2 import alpha_trend_indicator
+from .alpha_trend_indicator import alpha_trend_indicator
 
 _high = "high"
 _low = "low"
