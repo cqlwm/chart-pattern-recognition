@@ -268,10 +268,10 @@ export class ChartView {
     if (saved === null) {
       this.chart.timeScale().fitContent();
     } else {
-      this.chart.timeScale().applyOptions({
-        barSpacing: saved.barSpacing,
-        rightOffset: saved.rightOffset,
-      });
+      // 位置必须走 scrollToPosition：applyOptions({rightOffset}) 会把时间轴的
+      // 「配置项」rightOffset 一起改掉，之后 fitContent / 回到最新都会以它为基准。
+      this.chart.timeScale().applyOptions({ barSpacing: saved.barSpacing });
+      this.chart.timeScale().scrollToPosition(saved.rightOffset, false);
     }
 
     this.syncLayout();

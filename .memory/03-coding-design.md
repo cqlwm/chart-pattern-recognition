@@ -260,8 +260,11 @@ def simulate_exit(
   缓存一律当作不存在，写入失败（隐私模式/配额）静默忽略，不影响主流程。
 - 时间轴视图只由用户手势驱动落盘：`wheel` / `pointerup` / 点击形态跳转后 250ms 防抖写入，
   `pagehide` 时补写。`setData`、`fitContent` 是程序行为，不写缓存，避免中途状态覆盖用户选择。
-- 加载数据时：有缓存就 `applyOptions({barSpacing, rightOffset})` 恢复，没有才 `fitContent()`；
-  换 symbol/interval 前先把旧 key 的待写视图落盘。
+- 加载数据时：有缓存就 `applyOptions({barSpacing})` + `scrollToPosition(rightOffset, false)`
+  恢复，没有才 `fitContent()`；换 symbol/interval 前先把旧 key 的待写视图落盘。
+- **位置不能用 `applyOptions({rightOffset})` 恢复**：那会连带改写时间轴的配置项
+  `rightOffset`（默认 4），此后 `fitContent()` 的留白计算和「回到最新」的目标都会被
+  污染成历史位置，表现为切周期后点「回到最新」没反应。运行时位置只走 `scrollToPosition`。
 - 时间统一 `UTCTimestamp`（秒），图表按 UTC 展示，符合项目时区约定。
 - 未确认折点用灰色 marker，已确认高点红色、低点绿色；图例注明。
 - 形态区间高亮用 `ISeriesPrimitive.drawBackground`，不用 DOM 覆盖层：`autoSize` 下容器尺寸
