@@ -151,8 +151,10 @@ export class PatternLayer {
       return;
     }
     const visibleBars = width / barSpacing;
+    const centered = center + visibleBars / 2 - (barCount - 1);
+    // 居中不能把视口推到最新 K 线之外，否则右侧会出现大片空白。
     timeScale.scrollToPosition(
-      center + visibleBars / 2 - (barCount - 1),
+      Math.min(centered, timeScale.options().rightOffset),
       false,
     );
   }

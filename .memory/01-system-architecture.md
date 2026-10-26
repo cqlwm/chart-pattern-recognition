@@ -140,6 +140,7 @@ Vite + TypeScript 单页应用，`lightweight-charts` v5 渲染：
 - 形态：右侧列表（名称搜索）+ 点击跳转；叠加区间高亮（series primitive）、
   颈线/上下轨（LineSeries）、关键点 marker
 - 控件：symbol、interval、加载按钮
+- 图表右下角「回到最新」按钮：横向跳回最新 K 线（不改缩放），最新 K 线已在视口内时隐藏
 - 本地缓存（localStorage，`web/src/prefs.ts`）：上次的 symbol/interval；按
   `symbol:interval` 分别保存时间轴视图（barSpacing + rightOffset），刷新、点加载、
   切换周期后都回到各自的缩放与横向位置。缓存不可用时静默降级

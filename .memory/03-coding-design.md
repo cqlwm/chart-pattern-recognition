@@ -270,7 +270,13 @@ def simulate_exit(
 - 点击列表项跳转只横向滚动、不改缩放：`timeToIndex` 求形态中心，按
   `timeScale().width() / barSpacing` 换算成 `rightOffset` 后 `scrollToPosition`。
   不用 `setVisibleLogicalRange` / `setVisibleRange`，二者都会按区间重算 `barSpacing`，
-  破坏用户当前的坐标精度（形态宽于视口时居中显示，两侧裁剪）。
+  破坏用户当前的坐标精度（形态宽于视口时居中显示，两侧裁剪）。居中目标还要
+  `Math.min(centered, rightOffset)`，避免把视口推到最新 K 线右侧留下空白。
+- 右下角「回到最新」按钮：`scrollToPosition(options().rightOffset, false)` 瞬时跳回，
+  不用 `scrollToRealTime()`（它走 400ms 动画，且末帧不会精确落在目标位置）。
+  按钮位置按 `priceScale('right').width()` 与 `timeScale().height()` 动态计算，
+  尺寸变化时重算；最新 K 线在视口内（`getVisibleLogicalRange().to >= 最后一根索引`）
+  时隐藏，点击跳转后立即落盘。
 
 ## 测试策略
 

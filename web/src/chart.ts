@@ -113,7 +113,14 @@ function toPatternMarker(
   return marker;
 }
 
-/** 封装 lightweight-charts 的创建、数据更新与十字光标图例。 */
+export interface ChartViewOptions {
+  container: HTMLElement;
+  legend: HTMLElement;
+  jumpLatest: HTMLButtonElement;
+  viewStore: ChartViewStateStore;
+}
+
+/** 封装 lightweight-charts 的创建、数据更新、十字光标图例与「回到最新」按钮。 */
 export class ChartView {
   private readonly chart: IChartApi;
   private readonly candles: ISeriesApi<"Candlestick">;
@@ -122,6 +129,7 @@ export class ChartView {
   private readonly markers: ISeriesMarkersPluginApi<Time>;
   private readonly patternLayer: PatternLayer;
   private readonly legend: HTMLElement;
+  private readonly jumpLatest: HTMLButtonElement;
   private readonly viewStore: ChartViewStateStore;
   private data: ChartResponse | null = null;
   private pivotByTime = new Map<number, Pivot>();
@@ -130,12 +138,10 @@ export class ChartView {
   private viewKey: string | null = null;
   private persistTimer: number | null = null;
 
-  constructor(
-    container: HTMLElement,
-    legend: HTMLElement,
-    viewStore: ChartViewStateStore,
-  ) {
+  constructor(options: ChartViewOptions) {
+    const { container, legend, jumpLatest, viewStore } = options;
     this.legend = legend;
+    this.jumpLatest = jumpLatest;
     this.viewStore = viewStore;
     this.chart = createChart(container, {
       autoSize: true,
@@ -196,6 +202,21 @@ export class ChartView {
       this.flushViewState();
     });
 
+    this.jumpLatest.addEventListener("click", () => {
+      // scrollToRealTime() 走动画，末帧不会精确落到目标位置，这里直接瞬时跳转。
+      const timeScale = this.chart.timeScale();
+      timeScale.scrollToPosition(timeScale.options().rightOffset, false);
+      this.syncJumpLatest();
+      this.schedulePersist();
+    });
+    this.chart.timeScale().subscribeVisibleLogicalRangeChange(() => {
+      this.syncJumpLatest();
+    });
+    this.chart.timeScale().subscribeSizeChange(() => {
+      this.syncLayout();
+    });
+    this.syncLayout();
+
     this.chart.subscribeCrosshairMove((param) => {
       const bar = param.seriesData.get(this.candles);
       if (param.time === undefined || bar === undefined || !("open" in bar)) {
@@ -253,6 +274,8 @@ export class ChartView {
       });
     }
 
+    this.syncLayout();
+    this.syncJumpLatest();
     this.renderSummary();
   }
 
@@ -286,6 +309,30 @@ export class ChartView {
     ];
     merged.sort((left, right) => Number(left.time) - Number(right.time));
     this.markers.setMarkers(merged);
+  }
+
+  /** 按钮贴在价格轴左侧、时间轴上方；两者尺寸随数据和窗口变化，所以动态计算。 */
+  private syncLayout(): void {
+    const priceWidth = this.chart.priceScale("right").width();
+    const axisHeight = this.chart.timeScale().height();
+    this.jumpLatest.style.right = `${Math.round(priceWidth) + 10}px`;
+    this.jumpLatest.style.bottom = `${Math.round(axisHeight) + 10}px`;
+  }
+
+  private syncJumpLatest(): void {
+    const bars = this.data?.bars;
+    const hasData = bars !== undefined && bars.length > 0;
+    this.jumpLatest.hidden = !hasData || this.isShowingLatest();
+  }
+
+  /** 最新一根 K 线是否已在视口内（右侧留白也算）。 */
+  private isShowingLatest(): boolean {
+    const bars = this.data?.bars;
+    if (bars === undefined || bars.length === 0) {
+      return false;
+    }
+    const range = this.chart.timeScale().getVisibleLogicalRange();
+    return range !== null && range.to >= bars.length - 1;
   }
 
   private schedulePersist(): void {

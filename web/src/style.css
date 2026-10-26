@@ -135,6 +135,50 @@ body {
   inset: 0;
 }
 
+/* 右下角「回到最新 K 线」按钮：right/bottom 由 chart.ts 按价格轴/时间轴尺寸覆盖 */
+.jump-latest {
+  position: absolute;
+  right: 96px;
+  bottom: 44px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  color: var(--text);
+  background: rgba(17, 24, 38, 0.92);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.jump-latest:hover {
+  color: var(--accent);
+  background: rgba(88, 166, 255, 0.12);
+  border-color: var(--accent);
+}
+
+.jump-latest:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.jump-latest svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.jump-latest[hidden] {
+  display: none;
+}
+
 .patterns {
   display: flex;
   flex-direction: column;

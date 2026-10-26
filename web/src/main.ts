@@ -44,6 +44,7 @@ const intervalSelect = requireElement<HTMLSelectElement>("#interval");
 const submitButton = requireElement<HTMLButtonElement>("#load");
 const chartContainer = requireElement<HTMLDivElement>("#chart");
 const legend = requireElement<HTMLDivElement>("#legend");
+const jumpLatest = requireElement<HTMLButtonElement>("#jump-latest");
 const status = requireElement<HTMLDivElement>("#status");
 const errorBox = requireElement<HTMLDivElement>("#error");
 const patternSearch = requireElement<HTMLInputElement>("#pattern-search");
@@ -51,11 +52,12 @@ const patternList = requireElement<HTMLUListElement>("#pattern-list");
 const patternCount = requireElement<HTMLSpanElement>("#pattern-count");
 const patternEmpty = requireElement<HTMLParagraphElement>("#pattern-empty");
 
-const view = new ChartView(
-  chartContainer,
+const view = new ChartView({
+  container: chartContainer,
   legend,
-  createChartViewStateStore(),
-);
+  jumpLatest,
+  viewStore: createChartViewStateStore(),
+});
 
 let patterns: Pattern[] = [];
 let activeId: string | null = null;

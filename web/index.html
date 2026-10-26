@@ -38,6 +38,19 @@
       <main class="stage">
         <div class="chart-wrap">
           <div id="chart" class="chart"></div>
+          <button
+            id="jump-latest"
+            class="jump-latest"
+            type="button"
+            title="回到最新 K 线"
+            aria-label="回到最新 K 线"
+            hidden
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M3.5 3.5 8 8l-4.5 4.5" />
+              <path d="M8.5 3.5 13 8l-4.5 4.5" />
+            </svg>
+          </button>
           <div id="legend" class="legend">加载中…</div>
           <div class="hints">
             <span><i class="dot alpha"></i>AlphaTrend</span>
