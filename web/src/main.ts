@@ -7,9 +7,14 @@ import {
   loadPrefs,
   savePrefs,
 } from "./prefs";
-import type { ChartResponse, Pattern } from "./types";
+import type { ChartResponse, Market, Pattern } from "./types";
 
 const LIMIT = 1000;
+
+const MARKET_LABELS: Record<Market, string> = {
+  spot: "现货",
+  futures: "合约",
+};
 
 const DIRECTION_LABELS: Record<Pattern["direction"], string> = {
   bullish: "看涨",
@@ -204,7 +209,7 @@ async function load(): Promise<void> {
     view.render(data);
     renderPatterns(data.patterns);
     status.textContent =
-      `${data.symbol} · ${data.interval} · ` +
+      `${data.symbol} · ${data.interval} · ${MARKET_LABELS[data.market]} · ` +
       `${data.bars.length} 根 K 线 · ${data.pivots.length} 个折点 · ` +
       `${data.patterns.length} 个形态`;
   } catch (error) {

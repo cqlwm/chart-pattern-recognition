@@ -14,6 +14,7 @@ from ..patterns import (
     PatternStatus,
     VertexRole,
 )
+from .binance import Market
 
 
 class Bar(BaseModel):
@@ -84,6 +85,7 @@ class ChartResponse(BaseModel):
 
     symbol: str
     interval: str
+    market: Market
     bars: list[Bar]
     alpha_trend: list[AlphaPoint]
     pivots: list[Pivot]

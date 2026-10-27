@@ -28,7 +28,11 @@ from chart_pattern_recognition.patterns import (
 )
 from chart_pattern_recognition.server.binance import (
     BinanceError,
+    Market,
+    OhlcvResult,
+    UnknownSymbolError,
     fetch_klines,
+    fetch_ohlcv,
     klines_to_frame,
 )
 from chart_pattern_recognition.server.schemas import ChartResponse
@@ -61,8 +65,14 @@ def _mock_client(handler: Callable[[Request], Response]) -> Client:
     return Client(transport=MockTransport(handler))
 
 
-def _stub_fetch(symbol: str, interval: str, limit: int) -> pd.DataFrame:
-    return _triangle_frame()
+def _stub_fetch(
+    symbol: str,
+    interval: str,
+    limit: int,
+    *,
+    market: Market | None = None,
+) -> OhlcvResult:
+    return OhlcvResult(market or Market.SPOT, _triangle_frame())
 
 
 # ---------------------------------------------------------------------------
@@ -124,6 +134,108 @@ def test_klines_to_frame_maps_binance_fields() -> None:
 def test_klines_to_frame_rejects_empty_rows() -> None:
     with pytest.raises(BinanceError, match="空"):
         klines_to_frame([])
+
+
+def test_fetch_klines_uses_futures_endpoint_for_futures_market() -> None:
+    seen: list[str] = []
+
+    def handler(request: Request) -> Response:
+        seen.append(f"{request.url.host}{request.url.path}")
+        return Response(200, json=_RAW_KLINES)
+
+    with _mock_client(handler) as client:
+        fetch_klines("ZHIPUUSDT", "1h", 500, market=Market.FUTURES, client=client)
+
+    assert seen == ["fapi.binance.com/fapi/v1/klines"], "合约行情必须走 fapi 域名"
+
+
+def test_fetch_klines_raises_unknown_symbol_on_code_1121() -> None:
+    with (
+        _mock_client(
+            lambda _: Response(400, json={"code": -1121, "msg": "Invalid symbol."})
+        ) as client,
+        pytest.raises(UnknownSymbolError, match="ZHIPUUSDT"),
+    ):
+        fetch_klines("ZHIPUUSDT", "1h", 500, client=client)
+
+
+def _dual_market_handler(
+    spot: Callable[[], Response],
+    futures: Callable[[], Response],
+    hosts: list[str],
+) -> Callable[[Request], Response]:
+    def handler(request: Request) -> Response:
+        hosts.append(request.url.host)
+        if request.url.host == "api.binance.com":
+            return spot()
+        if request.url.host == "fapi.binance.com":
+            return futures()
+        raise AssertionError(f"未预期的行情域名: {request.url.host}")
+
+    return handler
+
+
+def _invalid_symbol() -> Response:
+    return Response(400, json={"code": -1121, "msg": "Invalid symbol."})
+
+
+def test_fetch_ohlcv_falls_back_to_futures_when_absent_on_spot() -> None:
+    hosts: list[str] = []
+
+    with _mock_client(
+        _dual_market_handler(
+            _invalid_symbol, lambda: Response(200, json=_RAW_KLINES), hosts
+        )
+    ) as client:
+        result = fetch_ohlcv("ZHIPUUSDT", "1h", 500, client=client)
+
+    assert hosts == ["api.binance.com", "fapi.binance.com"], "现货缺失后才切合约"
+    assert result.market is Market.FUTURES
+    assert len(result.frame) == 2
+
+
+def test_fetch_ohlcv_keeps_spot_when_symbol_is_listed() -> None:
+    hosts: list[str] = []
+
+    with _mock_client(
+        _dual_market_handler(
+            lambda: Response(200, json=_RAW_KLINES), _invalid_symbol, hosts
+        )
+    ) as client:
+        result = fetch_ohlcv("BTCUSDT", "1h", 500, client=client)
+
+    assert hosts == ["api.binance.com"], "现货已存在时不应请求合约"
+    assert result.market is Market.SPOT
+
+
+def test_fetch_ohlcv_explicit_market_does_not_fall_back() -> None:
+    hosts: list[str] = []
+
+    with (
+        _mock_client(
+            _dual_market_handler(
+                lambda: Response(200, json=_RAW_KLINES), _invalid_symbol, hosts
+            )
+        ) as client,
+        pytest.raises(UnknownSymbolError, match="BTCUSDT"),
+    ):
+        fetch_ohlcv("BTCUSDT", "1h", 500, market=Market.FUTURES, client=client)
+
+    assert hosts == ["fapi.binance.com"], "显式指定市场时不得回退到另一个市场"
+
+
+def test_fetch_ohlcv_raises_when_symbol_absent_on_both_markets() -> None:
+    hosts: list[str] = []
+
+    with (
+        _mock_client(
+            _dual_market_handler(_invalid_symbol, _invalid_symbol, hosts)
+        ) as client,
+        pytest.raises(UnknownSymbolError, match="NOPEUSDT"),
+    ):
+        fetch_ohlcv("NOPEUSDT", "1h", 500, client=client)
+
+    assert hosts == ["api.binance.com", "fapi.binance.com"]
 
 
 # ---------------------------------------------------------------------------
@@ -228,6 +340,7 @@ def test_chart_endpoint_returns_payload(monkeypatch: pytest.MonkeyPatch) -> None
     assert response.status_code == 200
     payload = response.json()
     assert payload["symbol"] == "BTCUSDT"
+    assert payload["market"] == "spot"
     assert len(payload["bars"]) == 120
     assert payload["alpha_trend"]
     assert len(payload["pivots"]) >= 2
@@ -237,9 +350,15 @@ def test_chart_endpoint_returns_payload(monkeypatch: pytest.MonkeyPatch) -> None
 def test_chart_endpoint_uppercases_symbol(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[str] = []
 
-    def fake_fetch(symbol: str, interval: str, limit: int) -> pd.DataFrame:
+    def fake_fetch(
+        symbol: str,
+        interval: str,
+        limit: int,
+        *,
+        market: Market | None = None,
+    ) -> OhlcvResult:
         seen.append(symbol)
-        return _triangle_frame()
+        return OhlcvResult(Market.SPOT, _triangle_frame())
 
     monkeypatch.setattr(api_module, "fetch_ohlcv", fake_fetch)
     TestClient(api_module.app).get(
@@ -250,10 +369,54 @@ def test_chart_endpoint_uppercases_symbol(monkeypatch: pytest.MonkeyPatch) -> No
     assert seen == ["BTCUSDT"]
 
 
+def test_chart_endpoint_requests_explicit_market(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[Market | None] = []
+
+    def fake_fetch(
+        symbol: str,
+        interval: str,
+        limit: int,
+        *,
+        market: Market | None = None,
+    ) -> OhlcvResult:
+        seen.append(market)
+        return OhlcvResult(Market.FUTURES, _triangle_frame())
+
+    monkeypatch.setattr(api_module, "fetch_ohlcv", fake_fetch)
+
+    response = TestClient(api_module.app).get(
+        "/api/chart",
+        params={"symbol": "ZHIPUUSDT", "interval": "1h", "limit": 500, "market": "futures"},
+    )
+
+    assert response.status_code == 200
+    assert seen == [Market.FUTURES]
+    assert response.json()["market"] == "futures"
+
+
+def test_chart_endpoint_rejects_unknown_market(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(api_module, "fetch_ohlcv", _stub_fetch)
+
+    response = TestClient(api_module.app).get(
+        "/api/chart",
+        params={"symbol": "BTCUSDT", "interval": "1h", "limit": 500, "market": "margin"},
+    )
+
+    assert response.status_code == 422
+
+
 def test_chart_endpoint_returns_502_on_upstream_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def boom(symbol: str, interval: str, limit: int) -> pd.DataFrame:
+    def boom(
+        symbol: str,
+        interval: str,
+        limit: int,
+        *,
+        market: Market | None = None,
+    ) -> OhlcvResult:
         raise BinanceError("行情源不可用")
 
     monkeypatch.setattr(api_module, "fetch_ohlcv", boom)

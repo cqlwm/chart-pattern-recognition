@@ -80,9 +80,12 @@ export interface Pattern {
   lines: PatternLine[];
 }
 
+export type Market = "spot" | "futures";
+
 export interface ChartResponse {
   symbol: string;
   interval: string;
+  market: Market;
   bars: Bar[];
   alpha_trend: AlphaPoint[];
   pivots: Pivot[];

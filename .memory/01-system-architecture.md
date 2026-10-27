@@ -123,7 +123,7 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 
 | 模块 | 职责 |
 | --- | --- |
-| `binance.py` | Binance 公共 REST 行情拉取与解析（`fetch_ohlcv`），统一抛 `BinanceError` |
+| `binance.py` | Binance 公共 REST 行情拉取与解析：显式指定 `Market`（现货 / U 本位合约），`fetch_ohlcv` 缺省自动先现货后合约，统一抛 `BinanceError` |
 | `schemas.py` | API 层 Pydantic DTO（Bar / AlphaPoint / Pivot / Pattern / ChartResponse） |
 | `app.py` | FastAPI 应用，`GET /api/chart`，参数校验 + 上游异常转 502 |
 

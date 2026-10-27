@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from typing import Annotated
 
 import numpy as np
 from fastapi import FastAPI, HTTPException, Query
@@ -12,7 +13,7 @@ from pandas import DataFrame
 from ..atr import atr_series
 from ..patterns import PATTERN_NAMES, PatternMatch, detect_patterns
 from ..zigzag import PivotKind, zigzag_indicator
-from .binance import SUPPORTED_INTERVALS, BinanceError, fetch_ohlcv
+from .binance import SUPPORTED_INTERVALS, BinanceError, Market, fetch_ohlcv
 from .schemas import (
     AlphaPoint,
     Bar,
@@ -34,8 +35,12 @@ def get_chart(
     symbol: str = Query(default="BTCUSDT", min_length=5, max_length=20),
     interval: str = Query(default="1h"),
     limit: int = Query(default=500, ge=50, le=1000),
+    market: Annotated[Market | None, Query()] = None,
 ) -> ChartResponse:
-    """返回指定交易对的 K 线、AlphaTrend 曲线与 zigzag 折点。"""
+    """返回指定交易对的 K 线、AlphaTrend 曲线与 zigzag 折点。
+
+    `market` 缺省时先取现货，交易对只在合约市场存在时自动回退到合约。
+    """
     normalized = symbol.strip().upper()
     if _SYMBOL_PATTERN.fullmatch(normalized) is None:
         raise HTTPException(
@@ -49,17 +54,21 @@ def get_chart(
         )
 
     try:
-        frame = fetch_ohlcv(normalized, interval, limit)
+        result = fetch_ohlcv(normalized, interval, limit, market=market)
     except BinanceError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
-    return build_chart_response(frame, normalized, interval)
+    return build_chart_response(
+        result.frame, normalized, interval, market=result.market
+    )
 
 
 def build_chart_response(
     df: DataFrame,
     symbol: str,
     interval: str,
+    *,
+    market: Market = Market.SPOT,
 ) -> ChartResponse:
     """把 OHLCV DataFrame（含 time 列）转换为 API 载荷。
 
@@ -122,6 +131,7 @@ def build_chart_response(
     return ChartResponse(
         symbol=symbol,
         interval=interval,
+        market=market,
         bars=bars,
         alpha_trend=alpha_trend,
         pivots=pivots,

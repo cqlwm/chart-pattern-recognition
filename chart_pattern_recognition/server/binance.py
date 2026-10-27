@@ -1,18 +1,20 @@
 """Binance 公共行情客户端与 K 线解析。
 
-只使用公开的 `/api/v3/klines` 接口，不需要 API Key。
-网络错误、非 JSON、字段不足、空数组统一收敛为 `BinanceError`。
+支持现货（`/api/v3/klines`）与 U 本位合约（`/fapi/v1/klines`）两个公开接口，
+不需要 API Key。网络错误、非 JSON、字段不足、空数组统一收敛为 `BinanceError`；
+交易对在指定市场不存在时抛 `UnknownSymbolError`（Binance code -1121）。
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
+from enum import StrEnum
 from typing import cast
 
 import httpx
 import pandas as pd
 
-BINANCE_KLINES_URL = "https://api.binance.com/api/v3/klines"
 SUPPORTED_INTERVALS = (
     "1m",
     "3m",
@@ -30,13 +32,43 @@ SUPPORTED_INTERVALS = (
     "1w",
 )
 _TIMEOUT_SECONDS = 10.0
+_INVALID_SYMBOL_CODE = -1121
 
 # Binance K 线行的前 6 个字段：open_time, open, high, low, close, volume
 KlineRow = Sequence[str | int | float]
 
 
+class Market(StrEnum):
+    """行情市场。"""
+
+    SPOT = "spot"
+    FUTURES = "futures"
+
+
+_KLINES_URLS: dict[Market, str] = {
+    Market.SPOT: "https://api.binance.com/api/v3/klines",
+    Market.FUTURES: "https://fapi.binance.com/fapi/v1/klines",
+}
+_MARKET_LABELS: dict[Market, str] = {
+    Market.SPOT: "现货",
+    Market.FUTURES: "合约",
+}
+
+
 class BinanceError(RuntimeError):
     """行情拉取或解析失败。"""
+
+
+class UnknownSymbolError(BinanceError):
+    """交易对在指定市场不存在（Binance code -1121）。"""
+
+
+@dataclass(frozen=True, slots=True)
+class OhlcvResult:
+    """一次行情拉取的结果：实际命中的市场与 OHLCV 数据。"""
+
+    market: Market
+    frame: pd.DataFrame
 
 
 def fetch_ohlcv(
@@ -44,10 +76,18 @@ def fetch_ohlcv(
     interval: str,
     limit: int,
     *,
+    market: Market | None = None,
     client: httpx.Client | None = None,
-) -> pd.DataFrame:
-    """拉取 K 线并转换为内部 OHLCV DataFrame（time 为 UTC 秒）。"""
-    return klines_to_frame(fetch_klines(symbol, interval, limit, client=client))
+) -> OhlcvResult:
+    """拉取 K 线并转换为内部 OHLCV DataFrame（time 为 UTC 秒）。
+
+    返回实际命中的市场与数据。`market` 为 None 时自动选择市场：先现货，
+    交易对不存在（-1121）再试合约；显式指定市场时不回退，直接抛 `UnknownSymbolError`。
+    """
+    if client is not None:
+        return _fetch_ohlcv(symbol, interval, limit, market, client)
+    with httpx.Client(timeout=_TIMEOUT_SECONDS) as owned:
+        return _fetch_ohlcv(symbol, interval, limit, market, owned)
 
 
 def fetch_klines(
@@ -55,6 +95,7 @@ def fetch_klines(
     interval: str,
     limit: int,
     *,
+    market: Market = Market.SPOT,
     client: httpx.Client | None = None,
     start_time: int | None = None,
     end_time: int | None = None,
@@ -70,9 +111,9 @@ def fetch_klines(
     if end_time is not None:
         params["endTime"] = str(end_time)
     if client is not None:
-        return _request_klines(client, params)
+        return _request_klines(client, params, market)
     with httpx.Client(timeout=_TIMEOUT_SECONDS) as owned:
-        return _request_klines(owned, params)
+        return _request_klines(owned, params, market)
 
 
 def klines_to_frame(klines: Sequence[KlineRow]) -> pd.DataFrame:
@@ -94,15 +135,37 @@ def klines_to_frame(klines: Sequence[KlineRow]) -> pd.DataFrame:
     return pd.DataFrame.from_records(records)
 
 
+def _fetch_ohlcv(
+    symbol: str,
+    interval: str,
+    limit: int,
+    market: Market | None,
+    client: httpx.Client,
+) -> OhlcvResult:
+    candidates = (Market.SPOT, Market.FUTURES) if market is None else (market,)
+    for candidate in candidates:
+        try:
+            rows = fetch_klines(symbol, interval, limit, market=candidate, client=client)
+        except UnknownSymbolError:
+            continue
+        return OhlcvResult(candidate, klines_to_frame(rows))
+    raise UnknownSymbolError(f"交易对 {symbol} 在现货与合约市场均不存在")
+
+
 def _request_klines(
     client: httpx.Client,
     params: dict[str, str],
+    market: Market,
 ) -> list[KlineRow]:
     try:
-        response = client.get(BINANCE_KLINES_URL, params=params)
+        response = client.get(_KLINES_URLS[market], params=params)
         response.raise_for_status()
         payload: object = response.json()
     except httpx.HTTPStatusError as exc:
+        if _error_code(exc.response) == _INVALID_SYMBOL_CODE:
+            raise UnknownSymbolError(
+                f"交易对 {params['symbol']} 在{_MARKET_LABELS[market]}市场不存在"
+            ) from exc
         raise BinanceError(
             f"Binance 返回 HTTP {exc.response.status_code}"
         ) from exc
@@ -112,6 +175,18 @@ def _request_klines(
     if not isinstance(payload, list):
         raise BinanceError("Binance 返回格式非法：期望 K 线数组")
     return _validate_rows(cast("list[object]", payload))
+
+
+def _error_code(response: httpx.Response) -> int | None:
+    """读取 Binance 错误体里的 `code`；缺失或非整数时返回 None。"""
+    try:
+        payload: object = response.json()
+    except ValueError:
+        return None
+    if not isinstance(payload, dict):
+        return None
+    code = cast("dict[str, object]", payload).get("code")
+    return code if isinstance(code, int) else None
 
 
 def _validate_rows(payload: list[object]) -> list[KlineRow]:

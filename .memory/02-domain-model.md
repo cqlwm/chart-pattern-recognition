@@ -393,7 +393,7 @@ Binance `GET /api/v3/klines` 每行字段映射（只取前 6 个）：
 | PatternPoint | time, value, role, kind | 形态关键点；kind 为 `"high"` / `"low"`，供 marker 定位 |
 | PatternLine | role, start_time, start_value, end_time, end_value | 颈线/上轨/下轨，端点已延伸 |
 | Pattern | id, kind, name, direction, status, forming_reason, score, start_time, end_time, confirmed_at_time, points, lines | 一次形态命中 |
-| ChartResponse | symbol, interval, bars, alpha_trend, pivots, patterns | 前端一次请求拿全量 |
+| ChartResponse | symbol, interval, market, bars, alpha_trend, pivots, patterns | 前端一次请求拿全量；market 为实际命中的现货/合约市场 |
 
 - `pivots`、`patterns[].points`、`patterns[].lines` 的 `time` 都由 `index` 映射到对应
   K 线的 `time`，不使用 DataFrame 标签，避免索引类型差异。

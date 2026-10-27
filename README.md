@@ -9,7 +9,7 @@
   按段序连成高低交替的折线；末段折点标记为未确认，避免误用会重绘的信号。
 - **形态识别**：在折点窗口上识别头肩顶/底、双顶/底、对称三角形、上升/下降楔形；
   结构完成且收盘突破触发线为已确认，否则标记为形成中。
-- **API**：FastAPI 从 Binance 公共接口拉取 K 线，服务端计算指标、折点与形态后返回 JSON。
+- **API**：FastAPI 从 Binance 公共接口（现货 / U 本位合约）拉取 K 线，服务端计算指标、折点与形态后返回 JSON。
 - **页面**：Vite + TypeScript + lightweight-charts v5，展示 K 线、AlphaTrend、zigzag 与折点标记；
   右侧形态列表支持按名称搜索，点击条目跳转到对应区间并高亮骨架。
 
@@ -60,6 +60,11 @@ GET /api/chart?symbol=BTCUSDT&interval=1h&limit=500
 | `symbol` | 5-20 位字母数字，自动转大写 | `BTCUSDT` |
 | `interval` | `1m/3m/5m/15m/30m/1h/2h/4h/6h/8h/12h/1d/3d/1w` | `1h` |
 | `limit` | 50-1000 | `500` |
+| `market` | `spot` / `futures` | 自动：先现货，不存在再切合约 |
+
+> `market` 缺省时先请求现货；交易对只在合约市场挂牌（如 `ZHIPUUSDT`）时自动回退到合约。
+> 显式指定 `market` 则不做回退，该市场没有此交易对时返回 502。响应里的 `market`
+> 是本次实际命中的市场。
 
 响应：
 
@@ -67,6 +72,7 @@ GET /api/chart?symbol=BTCUSDT&interval=1h&limit=500
 {
   "symbol": "BTCUSDT",
   "interval": "1h",
+  "market": "spot",
   "bars": [{ "time": 1791756000, "open": 83529.48, "high": 83697.58, "low": 83456.0, "close": 83652.01, "volume": 176.5 }],
   "alpha_trend": [{ "time": 1791784800, "value": 83334.56 }],
   "pivots": [{ "time": 1791792000, "value": 83991.52, "kind": "high", "confirmed": true }],

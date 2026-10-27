@@ -237,14 +237,18 @@ def simulate_exit(
 1. **网络与解析分离**：`parse_klines` / `klines_to_frame` 是纯函数，可直接构造数据测试；
    `fetch_klines` 只负责 HTTP，接受可注入的 `httpx.Client`，测试用 `MockTransport`，不触网。
 2. **错误收敛**：HTTP 错误、非 JSON、字段不足、空数组统一转 `BinanceError`，
-   API 层捕获后返回 502，不把第三方异常细节透传给前端。
-3. **参数校验在边界**：symbol 正则、interval 白名单、limit 上下界在 API 层完成；
+   API 层捕获后返回 502，不把第三方异常细节透传给前端。Binance `code=-1121`
+   （交易对不存在）单独转 `UnknownSymbolError`，它是 `BinanceError` 子类，仍走 502。
+3. **市场选择**：`Market` 枚举区分现货与 U 本位合约，两个市场用各自的 K 线 URL；
+   `fetch_klines` 只认显式市场，市场回退只发生在 `fetch_ohlcv` 的 `market=None` 分支
+   （先现货、-1121 再试合约），避免把"不存在"之外的上游错误也当成回退信号。
+4. **参数校验在边界**：symbol 正则、interval 白名单、limit 上下界在 API 层完成；
    内部函数不再重复校验。
-4. **不在服务端拼折线**：只返回 `pivots`，折线由前端连线，避免同一语义两处实现。
-5. **依赖注入点最小**：`app` 只依赖模块级 `fetch_ohlcv`，测试 monkeypatch 这一处即可。
-6. **ATR 周期单一常量**：`_ATR_PERIOD = 8` 同时显式传给 `zigzag_indicator` 与
+5. **不在服务端拼折线**：只返回 `pivots`，折线由前端连线，避免同一语义两处实现。
+6. **依赖注入点最小**：`app` 只依赖模块级 `fetch_ohlcv`，测试 monkeypatch 这一处即可。
+7. **ATR 周期单一常量**：`_ATR_PERIOD = 8` 同时显式传给 `zigzag_indicator` 与
    `atr_series`，禁止两处默认值各自漂移。
-7. **形态 index→time 映射**：与 `pivots` 同口径，用 `times[pivot.index]`，不依赖
+8. **形态 index→time 映射**：与 `pivots` 同口径，用 `times[pivot.index]`，不依赖
    DataFrame 标签；`patterns` 必填，空数组表示未命中。
 
 ## 前端设计
