@@ -21,11 +21,11 @@ const HIGHLIGHT_BORDER = "rgba(88, 166, 255, 0.55)";
 
 const GUIDE_STYLES: Record<
   GuideRole,
-  { color: string; lineStyle: LineStyle; title: string }
+  { color: string; lineStyle: LineStyle }
 > = {
-  neckline: { color: "#f0b90b", lineStyle: LineStyle.Dashed, title: "颈线" },
-  upper: { color: "#a371f7", lineStyle: LineStyle.Solid, title: "上轨" },
-  lower: { color: "#3fb950", lineStyle: LineStyle.Solid, title: "下轨" },
+  neckline: { color: "#f0b90b", lineStyle: LineStyle.Dashed },
+  upper: { color: "#a371f7", lineStyle: LineStyle.Solid },
+  lower: { color: "#3fb950", lineStyle: LineStyle.Solid },
 };
 
 /** 在 K 线背景层绘制形态区间，随缩放/平移实时重算坐标。 */
@@ -202,7 +202,6 @@ export class PatternLayer {
       lastValueVisible: false,
       crosshairMarkerVisible: false,
       pointMarkersVisible: false,
-      title: style.title,
     });
     this.guides.set(role, series);
     return series;

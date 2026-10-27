@@ -178,7 +178,6 @@ export class ChartView {
       priceLineVisible: false,
       lastValueVisible: false,
       crosshairMarkerVisible: false,
-      title: "AlphaTrend",
     });
     this.zigzag = this.chart.addSeries(LineSeries, {
       color: "#f0b90b",
@@ -187,7 +186,6 @@ export class ChartView {
       priceLineVisible: false,
       lastValueVisible: false,
       crosshairMarkerVisible: false,
-      title: "Zigzag",
     });
     this.markers = createSeriesMarkers(this.candles, []);
     this.patternLayer = new PatternLayer(this.chart, this.candles);
