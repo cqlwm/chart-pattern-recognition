@@ -431,3 +431,194 @@ L4c 引入“结构止损 + 分层止盈 + 跟踪退出”后，不能直接复�
    但除 `vol_mid/below`（n=31）外样本都 <30，且 selected 在这些格子没有更好。
 4. **regime 分层不能修复形态本身的弱 edge**；继续调 regime 切分/窗口只是在同一份数据上
    做更多选择。下一步应换更高周期/趋势过滤/形态定义，或扩大样本，而不是继续增加条件。
+
+## 十五、P0：as-of 快照与回放审计
+
+P0 不产生信号、不计算 R、不判断 setup 是否可交易；它只建立后续所有阶段都必须站立的
+**事实地基**与**反未来函数审计**。
+
+### 快照的定位
+
+- `MarketSnapshot` 是描述性的：结构状态、regime、关键位、形态状态、数据质量。
+- P0 只收 `confirmed` 折点与 `confirmed` 形态；未确认折点的价格是整段极值，可能被
+  未来 K 线改写，不能作为 as-of 事实。`forming` 字段保留，但 P0 恒为 None。
+- 它不能作为证据行，也不能直接授权交易；证据仍只能由 `evaluation/` 的 Episode + 基线
+  + CI 产生。
+- 快照里的 `regime` 与 `evaluation/episodes.py` 的 `regime` 必须同口径：
+  `atr/close` 在**过去 500 根**中的分位（不含当前根）+ EMA200 上下方。
+  P0 允许实现落在 `analysis/snapshot.py`，但口径变更必须同步两处，并由测试锁住。
+
+### 回放审计铁律
+
+对每个采样下标 `i`：
+
+1. 用**全历史行情**计算指标、折点与形态，但 `settled_index = i`；
+2. `build_snapshot(..., as_of_index=i)`；
+3. 把 `i` 之后的 K 线替换成极端值（未来污染），重复 1–2；
+4. 两次快照的 `snapshot_to_dict` 必须完全相等。
+
+任何差异都视为未来函数，必须修复后才能进入 P1。审计必须走“全历史输入 + 内部过滤”
+路径，不能只用 `df.iloc[:i+1]` 重算——后者会把泄漏藏在输入切片里。
+
+### 决策日志
+
+P0 只记录 `no_trade` / `watch` / `trade`、理由、快照哈希与证据引用（P0 为空）。
+日志是 append-only JSONL；`decision_id` 由
+`symbol:interval:as_of_index:action:snapshot_hash` 稳定生成。
+
+### P1 准入条件
+
+| 条件 | 要求 |
+| --- | --- |
+| 回放 | 至少覆盖 3 个品种 × 1h/4h 的采样点，全部通过未来污染审计 |
+| 数据质量 | warmup、ATR/EMA 未就绪时显式输出 `na` / None，不抛异常也不伪装 |
+| 快照稳定 | 同一输入重复运行，`snapshot_hash` 完全一致 |
+| 日志 | 同一决策重复写入的 `decision_id` 稳定；坏行读取报错 |
+| 边界 | 不产生任何入场、收益或“建议”字段 |
+
+> P0 不追求“有用信号”。它的成功标准是：**以后任何一个快照字段被问“当时知道吗”，
+> 都能用一条 replay 测试回答“知道”。**
+
+## 十六、P1：最小决策面
+
+P1 把快照接到 API 与页面，但**仍然不产生证据、不产生交易卡**。
+
+### 输出契约
+
+- `Guidance.action` 恒为 `no_trade`；`watch` / `trade` 只为后续阶段保留。
+- 理由至少包含 `no_validated_setup`，并按数据质量、结构可判性、关键位可得性追加。
+- 情景只描述“站上阻力 / 跌破支撑后结构如何变化”，不包含仓位、止损、目标或买卖建议。
+- `/api/analysis` 只读：不写决策日志、不改状态；`/api/chart` 保持原样。
+
+### 验收标准
+
+| 条件 | 要求 |
+| --- | --- |
+| 指导 | 任何快照都返回 `no_trade`，理由非空且可展示 |
+| 情景 | 有阻力/支撑才生成对应情景；没有关键位不硬凑 |
+| API | 正常载荷、symbol 大写、非法参数 422、上游错误 502 |
+| 解耦 | 分析请求失败不影响图表渲染 |
+| 前端 | `npm run typecheck` 与 `npm run build` 通过；决策面不显示胜率/置信度 |
+| 边界 | 不出现 entry / stop / target / size 字段 |
+
+> P1 的价值是“让系统把不交易的理由说清楚”，不是“让系统开始给交易建议”。
+> 在 P2 的证据闸门通过之前，任何 `trade` 动作都不允许出现。
+
+## 十七、P2：Setup 证据闸门
+
+P2 注册三个 pivot-anchored setup，用与 P0/P1 相同的 `r_net` 口径评估；结论写入
+`evidence/setup_evidence.json`。P2 不接前端、不改 `/api/analysis`。
+
+### Setup 与基线
+
+| Setup | 假设 | 方向 |
+| --- | --- | --- |
+| `S1_TREND_PULLBACK` | 趋势中的已确认回撤折点，顺趋势入场 | `-pivot.kind` |
+| `S2_RANGE_REVERSAL` | 区间边界附近的已确认折点，向区间内入场 | `-pivot.kind` |
+| `S3_RANGE_BREAKOUT` | 区间边界被收盘突破，顺突破入场 | `+pivot.kind` |
+
+- 基线 = 同 `symbol × interval × pivot_kind × direction` 的全部已判定 episode；
+  不使用 setup 条件过滤。
+- setup 与基线必须使用同一屏障（默认 2:1）、同一费率/滑点、同一时间段。
+- 一个折点最多一个同方向样本；未判定 episode 不进入统计。
+
+### 指标
+
+| 指标 | 要求 |
+| --- | --- |
+| `n / baseline_n` | 必须给；`n < 30` 只报样本不足 |
+| `mean / median r_net` | 两者都给；成本已计入 |
+| `win_rate` | `r_net > 0` 的比例 |
+| `direction_hit` | `label_sign == 1` 的比例，与 win_rate 分开 |
+| `lift` | setup 均值 - 同方向同折点类型基线均值 |
+| 95% CI | setup 与基线各自 bootstrap CI |
+| `p_value` | 置换检验；主检验按 `M = n>=30 的 setup 数` 做 BH-FDR |
+| train / holdout | 按 `trigger_time` 前 70% / 后 30%；两者均值都要报 |
+| 符号一致性 | 有样本的 symbol 中均值为正的比例 |
+| 周期一致性 | 1h 与 4h 都有样本时，均值符号必须一致 |
+
+### Tier 与 kill list
+
+| Tier | 条件 | 用途 |
+| --- | --- | --- |
+| A | `n/baseline_n >= 30`；`mean > 0`；`lift > 0`；`p_adj < 0.05`；train/holdout 均值都 > 0；正 symbol 占比 >= 0.5；1h/4h 同号 | 可进入 P3 交易卡 |
+| B | 满足 A 的样本与均值条件，但 `p_adj < 0.10` 或广度/周期一致性不足 | 小仓/paper，不默认上线 |
+| C | `n >= 30` 但未达 B | 仅描述，不进入 P3 |
+| REJECTED | `n >= 30` 且 `mean <= 0` 或 `lift <= 0` | 进 kill list，停止该假设 |
+| INSUFFICIENT | `n < 30` | 不结论，不 kill，等更多样本 |
+
+- 主检验只包含 `n >= 30` 的 setup；regime 分层与单品种结果只作探索性报告，不参与 Tier。
+- 任何参数调整都视为新 setup 版本，必须重新走 P2；不得在同一份数据上改阈值再宣称通过。
+- 没有 Tier A/B 时，P3-live 不得开始；P3-paper 只用于流程验证与案例 fixture。
+  继续做的是扩大样本、换周期或换假设，而不是调参。
+
+### 验收标准
+
+| 条件 | 要求 |
+| --- | --- |
+| 可复现 | `uv run python -m chart_pattern_recognition.evaluation.setup_report` 生成同一份 JSON |
+| 因果 | setup 触发只用 `confirm_index` 及之前的数据；基线同口径 |
+| 统计 | 每个 setup 有 n、CI、lift、p_adj、train/holdout、符号/周期一致性 |
+| 结论 | 明确列出 Tier A/B/C/REJECTED/INSUFFICIENT 与 kill list |
+| 边界 | P2 不修改 `/api/analysis`、前端与任何交易动作 |
+
+### 首轮结果（2026-10-28）
+
+数据：`.data` 9 个缓存文件（8 品种 1h + BTC 4h），区间 2023-10-01 ~ 2026-10-24；
+屏障 2:1，成本 0.0005 手续费 + 0.0002 单边滑点。`primary M = 2`。
+
+| setup | n | baseline n | mean R | lift | p_adj | train | holdout | Tier |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| S1_TREND_PULLBACK | 1372 | 5032 | -0.127 | +0.007 | 0.860 | -0.113 | -0.160 | REJECTED |
+| S2_RANGE_REVERSAL | 439 | 5032 | -0.066 | +0.068 | 0.684 | -0.069 | -0.058 | REJECTED |
+| S3_RANGE_BREAKOUT | 11 | 3053 | +0.523 | +0.649 | 1.000 | +1.031 | -0.364 | INSUFFICIENT |
+
+结论：
+
+1. **S1/S2 的 lift 为正但绝对期望为负**：baseline 均值 -0.134，S1 -0.127、S2 -0.066；
+   相对基线略好，但扣成本后仍亏损。**lift 不能替代绝对净期望**。
+2. **S1/S2 的 p_adj 远高于 0.10**，且 S1 的 8 个品种全部为负；不构成证据。
+3. **S3 样本只有 11 条**：均值 +0.523 看似诱人，但 CI [-0.299, +1.341]，
+   train +1.031 / holdout -0.364；这是“少数大赢家 + 样本外反转”的典型形态，
+   **不得调参去救**。
+4. 本轮无 Tier A/B；P3-live 不启动（P3-paper 只用于流程验证）。下一步是扩大样本、换周期/换假设，而不是在同一份
+   数据上改 `range_lookback`、`boundary_tolerance_atr` 或屏障宽度。
+5. 证据已落盘 `evidence/setup_evidence.json`；`generated_at` 是运行时间，证据行本身
+   可复现。
+
+## 十八、P3-paper / P4 监控
+
+P3 的交易卡必须分 paper / live 两条路径：
+
+| 路径 | 条件 | 输出 |
+| --- | --- | --- |
+| paper | 任意注册假设；`evidence_tier` 可为 C/INSUFFICIENT | 交易卡带 `mode=paper` 与 warning |
+| live | 仅 `SetupTier.A/B` | 交易卡可进入执行；P2 当前没有 A/B，live 关闭 |
+
+### ETH 案例的定位
+
+- ETH 2026-10-27、entry 2310 / stop 2278 / target 2775 是 **case_study fixture**；
+- 它只用于 P3 卡渲染、P4 监控与 CLI 复现，不进入 P2 的统计样本；
+- `evidence_tier=INSUFFICIENT`，因此只能生成 paper 卡，不能生成 live 卡；
+- 案例的 outcome（当前 +1.87R）是事后观察，不是假设验证。
+
+### P4 监控指标
+
+| 指标 | 要求 |
+| --- | --- |
+| outcome | `target / stop / timeout / open` |
+| `r_gross / r_net` | 以 entry 到 stop 的距离为 1R；成本按全仓位 |
+| `mfe_r / mae_r` | 入场后的最大有利/不利偏移 |
+| `bars_held` | 入场后的 K 线数 |
+| 同根双触发 | 按 stop 成交（保守） |
+| 时点 | 只用 `entry_time` 之后的 K 线；未触发为 `open` |
+
+### 验收标准
+
+| 条件 | 要求 |
+| --- | --- |
+| paper 卡 | ETH fixture 生成 paper 卡，live 被拒绝 |
+| 监控 | target/stop/timeout/open 四分支可复现 |
+| 日志 | paper 卡 JSONL 往返、坏行报错 |
+| 边界 | P4 不修改证据、不产生 live 授权 |
+| 结论 | 监控用于观察偏差与漂移，不用于宣称 edge |

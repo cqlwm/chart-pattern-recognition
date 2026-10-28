@@ -393,12 +393,223 @@ Binance `GET /api/v3/klines` 每行字段映射（只取前 6 个）：
 | PatternPoint | time, value, role, kind | 形态关键点；kind 为 `"high"` / `"low"`，供 marker 定位 |
 | PatternLine | role, start_time, start_value, end_time, end_value | 颈线/上轨/下轨，端点已延伸 |
 | Pattern | id, kind, name, direction, status, forming_reason, score, start_time, end_time, confirmed_at_time, points, lines | 一次形态命中 |
+| AnalysisResponse | symbol, interval, market, snapshot, guidance | `/api/analysis`；snapshot 为快照 DTO，guidance 为 P1 指导 |
 | ChartResponse | symbol, interval, market, bars, alpha_trend, pivots, patterns | 前端一次请求拿全量；market 为实际命中的现货/合约市场 |
 
 - `pivots`、`patterns[].points`、`patterns[].lines` 的 `time` 都由 `index` 映射到对应
   K 线的 `time`，不使用 DataFrame 标签，避免索引类型差异。
+- `AnalysisResponse.snapshot` 与 `MarketSnapshot` 一一对应；pivot 的 `kind` 用
+  `"high" / "low"`，其余枚举用值字符串；`guidance` 与 `Guidance` 一一对应。
 - zigzag 折线由前端用 `pivots` 直接连线，服务端不重复输出折线列。
 - `patterns` 必填（可以是空数组），不做缺省兼容。
+
+## MarketSnapshot（L4.5a，派生对象，不落库）
+
+一次 as-of 市场状态快照。它只描述**事实**：结构、regime、关键位、形态状态与数据质量；
+不包含 setup、入场、收益或概率。所有字段必须能由 `as_of_index`（最后一根已收盘 K 线）
+及之前的数据算出。
+
+### 枚举
+
+| 枚举 | 取值 |
+| --- | --- |
+| `StructureState` | `uptrend / downtrend / range / unknown` |
+| `VolBand` | `low / mid / high / na` |
+| `TrendSide` | `above / below / na` |
+| `PivotLabel` | `HH / HL / LH / LL / EQH / EQL / NA` |
+| `LevelKind` | `support / resistance` |
+| `LevelSource` | `pivot / alpha` |
+
+### 字段
+
+P0 只收 **confirmed** 折点与 **confirmed** 形态：未确认折点的价格是“整段极值”，
+可能被未来 K 线改写，不是 as-of 事实；`forming` 字段保留给后续“按 as-of 因果重算
+当前段”的实现，P0 恒为 None。
+
+| 对象 | 字段 | 说明 |
+| --- | --- | --- |
+| `RegimeSnapshot` | `vol, trend, atr_pct, ema_distance_atr` | `atr_pct = atr/close`；`ema_distance_atr = (close-ema)/atr`；不可算时为 None |
+| `PivotFact` | `index, time, price, kind, confirmed, confirm_index, label, amplitude_atr` | P0 全部 `confirmed=True`；`label` 只在有同类前值时计算 |
+| `StructureSnapshot` | `state, pivots, last_confirmed, forming, last_high_label, last_low_label` | `pivots` 为最近 N 个 confirmed 折点；`forming` 在 P0 恒为 None |
+| `KeyLevel` | `price, kind, source, index, time, distance_atr` | `distance_atr` 有符号：`(price - last_price)/atr` |
+| `PatternFact` | `id, kind, direction, status, forming_reason, score, start_index, end_index, confirmed_at_index` | P0 只保留 confirmed 且 `confirmed_at_index <= as_of_index` |
+| `DataQuality` | `bars, first_time, last_time, warmup_ok, atr_ready, ema_ready` | 缺失数据显式暴露，不用默认值伪装 |
+| `MarketSnapshot` | `version, symbol, interval, as_of_index, as_of_time, last_price, alpha_value, regime, structure, levels, patterns, quality` | 一次决策时点的完整事实 |
+
+### 不变式
+
+1. `0 <= as_of_index < len(bars)`；`last_price = close[as_of_index]` 且有限。
+2. `structure.pivots` 按 `index` 升序，只含 confirmed 折点；每个折点必须
+   `confirmed=True`、`confirm_index is not None` 且 `confirm_index <= as_of_index`。
+3. `last_confirmed` 是最后一个 confirmed 折点；`forming` 在 P0 恒为 None。
+4. 标签只比较**同类**前一个 confirmed 折点，`Δ = (price - prev.price)/atr[index]`：
+   `abs(Δ) <= epsilon_atr` 为 `EQH` / `EQL`，否则按 `kind` 与符号给 `HH/HL/LH/LL`。
+   第一个同类折点或 ATR 不可算时为 `NA`。
+5. `structure.state`：最近同类标签为 `HH + HL` → `uptrend`；`LH + LL` → `downtrend`；
+   两者都不可得 → `unknown`；其余 → `range`。`EQ*` 不构成趋势。
+6. `levels` 只来自 `confirm_index <= as_of_index` 的折点与 `as_of_index` 的 AlphaTrend
+   值；支撑价 `<= last_price`，阻力价 `>= last_price`；`distance_atr` 不可算时为 None。
+7. `patterns` 只含 `status == confirmed` 且 `confirmed_at_index <= as_of_index` 的形态；
+   且 `end_index >= as_of_index - pattern_max_age_bars`。过老或 forming 形态不进入 P0
+   快照；按 `end_index` 升序、`id` 次序稳定。
+8. `version` 是快照契约版本；字段增删必须提升版本，禁止同版本改变语义。
+9. `snapshot_to_dict` 是稳定序列化，不得含 NaN；`snapshot_hash` 是对规范化 JSON
+   （`sort_keys=True`、紧凑分隔符）取 SHA-256。
+
+## SetupTrigger / SetupSample（L4.5b / L4.5c，派生对象，不落库）
+
+P2 的交易假设只使用**已确认折点**作为触发锚点，一个折点最多产生一个同方向样本。
+Setup 层只回答“是否触发、方向是什么”，收益由 `Episode` 的三重屏障计算。
+
+### 枚举
+
+| 枚举 | 取值 |
+| --- | --- |
+| `SetupId` | `S1_TREND_PULLBACK / S2_RANGE_REVERSAL / S3_RANGE_BREAKOUT` |
+| `SetupTier` | `A / B / C / REJECTED / INSUFFICIENT` |
+
+### 规则
+
+记 `a = atr[as_of]`，`facts` 为 `<= as_of` 的 confirmed 折点，`state` 由最近同类标签判定，
+`range_high/range_low` 取最近 `range_lookback` 个 confirmed 折点的最高 high / 最低 low。
+
+| ID | 前置 | 触发（收盘/折点） | 方向 |
+| --- | --- | --- | --- |
+| S1 趋势回撤 | `state=uptrend` 且最近折点 LOW 且 `close > ema[as_of]`；或镜像 | 在折点 `confirm_index` 入场 | `-pivot.kind` |
+| S2 区间反转 | `state=range`；最近折点 LOW 距 `range_low <= tolerance*a` 且收盘仍在区间内；或镜像 | 同上 | `-pivot.kind` |
+| S3 区间突破 | `state=range`；`close > range_high + buffer*a` 或 `close < range_low - buffer*a` | 同上 | 上破 +1 / 下破 -1 |
+
+- S2 与 S3 由“收盘在区间内 / 外”互斥；S1 与 S2/S3 由 `state` 互斥。
+- `range_high - range_low >= min_range_width_atr * a`，否则区间不成立。
+- 不满足 ATR 有限、EMA 有限（S1）、区间宽度或折点不足时，不触发。
+
+### 字段
+
+| 对象 | 字段 | 说明 |
+| --- | --- | --- |
+| `SetupSpec` | `version, range_lookback, boundary_tolerance_atr, breakout_buffer_atr, min_range_width_atr, epsilon_atr` | 规则参数，预注册后不得原地调参 |
+| `SetupTrigger` | `setup_id, direction, trigger_index, trigger_price, state, ema_side, range_high, range_low, atr, distance_to_boundary_atr` | 单次触发；`trigger_index = confirm_index` |
+| `SetupSample` | `setup_id, setup_version, symbol, interval, pivot_kind, direction, trigger_index, trigger_time, trigger_price, state, ema_side, regime, episode` | 一行样本；`episode.r_net` 为收益 |
+| `SetupEvidence` | `setup_id, version, n, baseline_n, mean, median, win_rate, direction_hit, ci_low, ci_high, baseline_mean, lift, p_value, p_adjusted, train_mean, holdout_mean, positive_symbols, total_symbols, timeframe_consistent, tier, reason` | 一个 setup 的证据行 |
+
+### 不变式
+
+1. `trigger_index` 必须是当前折点的 `confirm_index`；所有 context 只使用
+   `index/confirm_index <= trigger_index` 的数据。
+2. 一个 `(setup_id, symbol, interval, trigger_index)` 只产一行；`episode.r_net` 为
+   None 的未判定样本不进入统计。
+3. 基线 = 同 `symbol × interval × pivot_kind × direction` 的**全部已判定 episode**，
+   不加 setup 过滤；setup 与基线使用同一屏障、同一成本。
+4. S1/S2 的 `direction = -pivot.kind`；S3 的 `direction` 由收盘突破方向决定
+   （上破 +1 / 下破 -1）；方向不得由未来收益决定。
+5. `direction_hit = mean(episode.label_sign == 1)`；`win_rate = mean(r_net > 0)`，
+   两者必须分开报告。
+6. Tier 只由 `setup_evidence.json` 产生；没有 Tier A/B 的 setup 不得进入 P3 交易卡；
+   `REJECTED` 进入 kill list，`INSUFFICIENT` 只表示样本不足，不 kill。
+
+## Hypothesis / TradeCard / PaperTradeResult（P3-paper / P4）
+
+### Hypothesis
+
+| 字段 | 说明 |
+| --- | --- |
+| `id` | `H1_MTF_REVERSAL` |
+| `version` | `mtf-reversal-v1` |
+| `status` | `REGISTERED / INSUFFICIENT / REJECTED / VALIDATED` |
+| `precondition / trigger / invalidation / target` | 文本规则，必须可复现 |
+| `evidence_ref` | 证据行或 case study 引用；没有证据时为 case id |
+
+`H1_MTF_REVERSAL` 的 ETH 2026-10-27 案例是 **case_study**，不是 P2 统计样本；
+status 固定为 `INSUFFICIENT`，只能走 paper。
+
+### TradeIntent / TradeCard
+
+| 对象 | 字段 | 说明 |
+| --- | --- | --- |
+| `TradeIntent` | `hypothesis_id, symbol, interval, direction, entry_time, entry_price, stop_price, target_price, invalidation_price, expires_at, snapshot_hash` | 一次可执行意图；来自假设触发，不来自收益 |
+| `TradeCard` | `card_id, hypothesis_id, mode, symbol, interval, direction, entry_time, entry_price, stop_price, target_price, invalidation_price, expires_at, risk, reward, r_multiple, evidence_tier, warning, snapshot_hash, created_at` | 给 P3/P4 的完整卡 |
+
+枚举：`TradeMode = paper / live`。
+
+不变式：
+
+1. `direction ∈ {+1, -1}`；做多 `stop < entry < target`，做空镜像。
+2. `risk = abs(entry-stop)`、`reward = abs(target-entry)`、`r_multiple = reward/risk`。
+3. `mode=live` 仅当 `evidence_tier ∈ {A, B}`；否则 `ValueError`。`paper` 始终允许，
+   但必须带 `warning`。
+4. `card_id` 由 hypothesis、intent、mode、evidence_tier 稳定生成；重复构建不变。
+5. `expires_at` 之后不得再视为有效卡。
+
+### PaperTradeResult
+
+| 字段 | 说明 |
+| --- | --- |
+| `card_id` | 对应交易卡 |
+| `outcome` | `target / stop / timeout / open` |
+| `exit_time / exit_price` | 未触发时为空 |
+| `r_gross / r_net` | 按风险距离归一化；成本按全仓位计一次 |
+| `mfe_r / mae_r` | 入场后最大有利/不利偏移，以 R 计 |
+| `bars_held` | 已持有 K 线数 |
+
+不变式：同一根同时触及 target 与 stop 时按 stop；`open` 时收益字段为空；
+`r_net <= r_gross`（成本非负）；只使用 `entry_time` 之后的 K 线。
+
+## Guidance（L4.5d，派生对象，不落库）
+
+P1 的最小指导对象。它不是交易卡：没有入场、止损、目标、仓位，只回答
+“现在能不能交易、不能的理由是什么、哪些价位会改变结构判断”。
+
+### 枚举
+
+| 枚举 | 取值 |
+| --- | --- |
+| `GuidanceAction` | `no_trade / watch / trade` |
+| `GuidanceReasonCode` | `no_validated_setup / warmup_incomplete / atr_not_ready / ema_not_ready / structure_unknown / no_key_levels` |
+| `ScenarioDirection` | `up / down` |
+
+### 字段
+
+| 对象 | 字段 | 说明 |
+| --- | --- | --- |
+| `GuidanceReason` | `code, message` | 一个否决理由；message 必须能直接展示 |
+| `Scenario` | `direction, trigger_price, invalidation_price, label` | 条件情景：收盘触及 trigger 后结构如何变化；invalidation 可为 None |
+| `Guidance` | `action, reasons, scenarios, watch_levels, snapshot_hash, snapshot_version, disclaimer` | 一次指导；P1 的 action 恒为 `no_trade` |
+
+### 不变式
+
+1. P1 中 `action == no_trade`，且 `reasons` 非空、必含 `no_validated_setup`。
+2. 数据质量不满足时追加 `warmup_incomplete` / `atr_not_ready` / `ema_not_ready`；
+   结构不可判追加 `structure_unknown`；没有任何关键位追加 `no_key_levels`。
+3. `watch_levels` 来自快照 `levels`，按 `abs(distance_atr)` 升序，只做展示，不是挂单价。
+4. `Scenario` 只描述“站上阻力 / 跌破支撑后结构如何变化”，不包含仓位、止损、目标或
+   “建议买入/卖出”。上行情景 `trigger=最近阻力`、`invalidation=最近支撑`；下行镜像。
+5. `snapshot_hash` 必须等于对应 `MarketSnapshot` 的 `snapshot_hash`；`snapshot_version`
+   与快照版本一致。
+6. `disclaimer` 固定说明“P1 只提供事实与观察位，不构成交易建议”。
+
+## DecisionRecord（L4.5e，落库日志）
+
+一次决策记录，append-only。P0 阶段通常只有 `no_trade`，但字段按最终形态定义。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `decision_id` | str | `symbol:interval:as_of_index:action:snapshot_hash` 的 SHA-256 前 16 位 |
+| `symbol / interval` | str | 品种与周期 |
+| `as_of_index` | int | 决策时点 |
+| `as_of_time` | int \| None | UTC 秒 |
+| `action` | `DecisionAction` | `no_trade / watch / trade` |
+| `reason` | str | 人类可读理由；no-trade 必须写清失败的门槛 |
+| `snapshot_version` | str | 快照契约版本 |
+| `snapshot_hash` | str | 快照规范化 JSON 的 SHA-256 |
+| `evidence_refs` | tuple[str, ...] | 证据行 ID；P0 为空 |
+| `created_at` | str | ISO 8601 UTC |
+
+不变式：
+
+1. 同一 `(symbol, interval, as_of_index, action, snapshot_hash)` 的 `decision_id` 稳定。
+2. 日志只追加，不修改历史行；重复写入同一记录是允许的（幂等 ID，不做去重）。
+3. `evidence_refs` 非空时，每个引用必须能在证据库中找到；P0 不校验，P2 接入。
+4. 读取时字段缺失或枚举非法直接报错，不允许静默跳过坏行。
 
 ## 下游消费约定
 

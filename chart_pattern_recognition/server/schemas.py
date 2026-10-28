@@ -6,6 +6,26 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from ..analysis.guidance import (
+    Guidance,
+    GuidanceAction,
+    GuidanceReasonCode,
+    ScenarioDirection,
+)
+from ..analysis.snapshot import (
+    DataQuality,
+    KeyLevel,
+    LevelKind,
+    LevelSource,
+    MarketSnapshot,
+    PatternFact,
+    PivotFact,
+    PivotLabel,
+    RegimeSnapshot,
+    StructureState,
+    TrendSide,
+    VolBand,
+)
 from ..patterns import (
     FormingReason,
     GuideRole,
@@ -14,6 +34,7 @@ from ..patterns import (
     PatternStatus,
     VertexRole,
 )
+from ..zigzag import PivotKind
 from .binance import Market
 
 
@@ -90,3 +111,242 @@ class ChartResponse(BaseModel):
     alpha_trend: list[AlphaPoint]
     pivots: list[Pivot]
     patterns: list[Pattern]
+
+
+class RegimeSnapshotDTO(BaseModel):
+    """快照的 regime 事实。"""
+
+    vol: VolBand
+    trend: TrendSide
+    atr_pct: float | None
+    ema_distance_atr: float | None
+
+
+class PivotFactDTO(BaseModel):
+    """快照中的 confirmed 折点。"""
+
+    index: int
+    time: int | None
+    price: float
+    kind: Literal["high", "low"]
+    confirmed: bool
+    confirm_index: int | None
+    label: PivotLabel
+    amplitude_atr: float | None
+
+
+class StructureSnapshotDTO(BaseModel):
+    """快照中的结构与折点序列。"""
+
+    state: StructureState
+    pivots: list[PivotFactDTO]
+    last_confirmed: PivotFactDTO | None
+    forming: PivotFactDTO | None
+    last_high_label: PivotLabel | None
+    last_low_label: PivotLabel | None
+
+
+class KeyLevelDTO(BaseModel):
+    """快照中的关键价位。"""
+
+    price: float
+    kind: LevelKind
+    source: LevelSource
+    index: int
+    time: int | None
+    distance_atr: float | None
+
+
+class PatternFactDTO(BaseModel):
+    """快照中的 confirmed 形态。"""
+
+    id: str
+    kind: PatternKind
+    direction: PatternDirection
+    status: PatternStatus
+    forming_reason: FormingReason | None
+    score: float
+    start_index: int
+    end_index: int
+    confirmed_at_index: int | None
+
+
+class DataQualityDTO(BaseModel):
+    """快照的数据可用性。"""
+
+    bars: int
+    first_time: int | None
+    last_time: int | None
+    warmup_ok: bool
+    atr_ready: bool
+    ema_ready: bool
+
+
+class MarketSnapshotDTO(BaseModel):
+    """as-of 市场状态快照的 API 形态。"""
+
+    version: str
+    symbol: str
+    interval: str
+    as_of_index: int
+    as_of_time: int | None
+    last_price: float
+    alpha_value: float | None
+    regime: RegimeSnapshotDTO
+    structure: StructureSnapshotDTO
+    levels: list[KeyLevelDTO]
+    patterns: list[PatternFactDTO]
+    quality: DataQualityDTO
+
+
+class GuidanceReasonDTO(BaseModel):
+    """一条可展示的否决理由。"""
+
+    code: GuidanceReasonCode
+    message: str
+
+
+class ScenarioDTO(BaseModel):
+    """描述性情景。"""
+
+    direction: ScenarioDirection
+    trigger_price: float
+    invalidation_price: float | None
+    label: str
+
+
+class GuidanceDTO(BaseModel):
+    """P1 指导输出。"""
+
+    action: GuidanceAction
+    reasons: list[GuidanceReasonDTO]
+    scenarios: list[ScenarioDTO]
+    watch_levels: list[float]
+    snapshot_hash: str
+    snapshot_version: str
+    disclaimer: str
+
+
+class AnalysisResponse(BaseModel):
+    """`/api/analysis` 的完整载荷。"""
+
+    symbol: str
+    interval: str
+    market: Market
+    snapshot: MarketSnapshotDTO
+    guidance: GuidanceDTO
+
+
+def snapshot_dto(snapshot: MarketSnapshot) -> MarketSnapshotDTO:
+    """Domain MarketSnapshot → API DTO。"""
+    return MarketSnapshotDTO(
+        version=snapshot.version,
+        symbol=snapshot.symbol,
+        interval=snapshot.interval,
+        as_of_index=snapshot.as_of_index,
+        as_of_time=snapshot.as_of_time,
+        last_price=snapshot.last_price,
+        alpha_value=snapshot.alpha_value,
+        regime=_regime_dto(snapshot.regime),
+        structure=StructureSnapshotDTO(
+            state=snapshot.structure.state,
+            pivots=[_pivot_dto(pivot) for pivot in snapshot.structure.pivots],
+            last_confirmed=(
+                None
+                if snapshot.structure.last_confirmed is None
+                else _pivot_dto(snapshot.structure.last_confirmed)
+            ),
+            forming=(
+                None
+                if snapshot.structure.forming is None
+                else _pivot_dto(snapshot.structure.forming)
+            ),
+            last_high_label=snapshot.structure.last_high_label,
+            last_low_label=snapshot.structure.last_low_label,
+        ),
+        levels=[_level_dto(level) for level in snapshot.levels],
+        patterns=[_pattern_fact_dto(pattern) for pattern in snapshot.patterns],
+        quality=_quality_dto(snapshot.quality),
+    )
+
+
+def guidance_dto(guidance: Guidance) -> GuidanceDTO:
+    """Domain Guidance → API DTO。"""
+    return GuidanceDTO(
+        action=guidance.action,
+        reasons=[
+            GuidanceReasonDTO(code=reason.code, message=reason.message)
+            for reason in guidance.reasons
+        ],
+        scenarios=[
+            ScenarioDTO(
+                direction=scenario.direction,
+                trigger_price=scenario.trigger_price,
+                invalidation_price=scenario.invalidation_price,
+                label=scenario.label,
+            )
+            for scenario in guidance.scenarios
+        ],
+        watch_levels=list(guidance.watch_levels),
+        snapshot_hash=guidance.snapshot_hash,
+        snapshot_version=guidance.snapshot_version,
+        disclaimer=guidance.disclaimer,
+    )
+
+
+def _regime_dto(regime: RegimeSnapshot) -> RegimeSnapshotDTO:
+    return RegimeSnapshotDTO(
+        vol=regime.vol,
+        trend=regime.trend,
+        atr_pct=regime.atr_pct,
+        ema_distance_atr=regime.ema_distance_atr,
+    )
+
+
+def _pivot_dto(pivot: PivotFact) -> PivotFactDTO:
+    return PivotFactDTO(
+        index=pivot.index,
+        time=pivot.time,
+        price=pivot.price,
+        kind="high" if pivot.kind is PivotKind.HIGH else "low",
+        confirmed=pivot.confirmed,
+        confirm_index=pivot.confirm_index,
+        label=pivot.label,
+        amplitude_atr=pivot.amplitude_atr,
+    )
+
+
+def _level_dto(level: KeyLevel) -> KeyLevelDTO:
+    return KeyLevelDTO(
+        price=level.price,
+        kind=level.kind,
+        source=level.source,
+        index=level.index,
+        time=level.time,
+        distance_atr=level.distance_atr,
+    )
+
+
+def _pattern_fact_dto(pattern: PatternFact) -> PatternFactDTO:
+    return PatternFactDTO(
+        id=pattern.id,
+        kind=pattern.kind,
+        direction=pattern.direction,
+        status=pattern.status,
+        forming_reason=pattern.forming_reason,
+        score=pattern.score,
+        start_index=pattern.start_index,
+        end_index=pattern.end_index,
+        confirmed_at_index=pattern.confirmed_at_index,
+    )
+
+
+def _quality_dto(quality: DataQuality) -> DataQualityDTO:
+    return DataQualityDTO(
+        bars=quality.bars,
+        first_time=quality.first_time,
+        last_time=quality.last_time,
+        warmup_ok=quality.warmup_ok,
+        atr_ready=quality.atr_ready,
+        ema_ready=quality.ema_ready,
+    )

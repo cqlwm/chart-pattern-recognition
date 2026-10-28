@@ -91,3 +91,129 @@ export interface ChartResponse {
   pivots: Pivot[];
   patterns: Pattern[];
 }
+
+export type StructureState = "uptrend" | "downtrend" | "range" | "unknown";
+
+export type VolBand = "low" | "mid" | "high" | "na";
+
+export type TrendSide = "above" | "below" | "na";
+
+export type PivotLabel = "HH" | "HL" | "LH" | "LL" | "EQH" | "EQL" | "NA";
+
+export type LevelKind = "support" | "resistance";
+
+export type LevelSource = "pivot" | "alpha";
+
+export interface AnalysisPivot {
+  index: number;
+  time: number | null;
+  price: number;
+  kind: PivotKind;
+  confirmed: boolean;
+  confirm_index: number | null;
+  label: PivotLabel;
+  amplitude_atr: number | null;
+}
+
+export interface AnalysisStructure {
+  state: StructureState;
+  pivots: AnalysisPivot[];
+  last_confirmed: AnalysisPivot | null;
+  forming: AnalysisPivot | null;
+  last_high_label: PivotLabel | null;
+  last_low_label: PivotLabel | null;
+}
+
+export interface AnalysisLevel {
+  price: number;
+  kind: LevelKind;
+  source: LevelSource;
+  index: number;
+  time: number | null;
+  distance_atr: number | null;
+}
+
+export interface AnalysisPattern {
+  id: string;
+  kind: PatternKind;
+  direction: PatternDirection;
+  status: PatternStatus;
+  forming_reason: FormingReason | null;
+  score: number;
+  start_index: number;
+  end_index: number;
+  confirmed_at_index: number | null;
+}
+
+export interface AnalysisRegime {
+  vol: VolBand;
+  trend: TrendSide;
+  atr_pct: number | null;
+  ema_distance_atr: number | null;
+}
+
+export interface AnalysisQuality {
+  bars: number;
+  first_time: number | null;
+  last_time: number | null;
+  warmup_ok: boolean;
+  atr_ready: boolean;
+  ema_ready: boolean;
+}
+
+export interface AnalysisSnapshot {
+  version: string;
+  symbol: string;
+  interval: string;
+  as_of_index: number;
+  as_of_time: number | null;
+  last_price: number;
+  alpha_value: number | null;
+  regime: AnalysisRegime;
+  structure: AnalysisStructure;
+  levels: AnalysisLevel[];
+  patterns: AnalysisPattern[];
+  quality: AnalysisQuality;
+}
+
+export type GuidanceAction = "no_trade" | "watch" | "trade";
+
+export type GuidanceReasonCode =
+  | "no_validated_setup"
+  | "warmup_incomplete"
+  | "atr_not_ready"
+  | "ema_not_ready"
+  | "structure_unknown"
+  | "no_key_levels";
+
+export type ScenarioDirection = "up" | "down";
+
+export interface GuidanceReason {
+  code: GuidanceReasonCode;
+  message: string;
+}
+
+export interface Scenario {
+  direction: ScenarioDirection;
+  trigger_price: number;
+  invalidation_price: number | null;
+  label: string;
+}
+
+export interface Guidance {
+  action: GuidanceAction;
+  reasons: GuidanceReason[];
+  scenarios: Scenario[];
+  watch_levels: number[];
+  snapshot_hash: string;
+  snapshot_version: string;
+  disclaimer: string;
+}
+
+export interface AnalysisResponse {
+  symbol: string;
+  interval: string;
+  market: Market;
+  snapshot: AnalysisSnapshot;
+  guidance: Guidance;
+}

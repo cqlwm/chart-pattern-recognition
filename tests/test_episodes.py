@@ -18,6 +18,7 @@ from chart_pattern_recognition.evaluation.episodes import (
     DEFAULT_EPISODE_CONFIG,
     EpisodeConfig,
     Outcome,
+    build_episode,
     build_episodes,
 )
 from chart_pattern_recognition.zigzag import PivotKind, ZigzagPivot
@@ -191,6 +192,55 @@ def test_short_direction_mirrors_long() -> None:
     assert episode.sl_price == pytest.approx(14.0), "做空止损在上方"
     assert episode.outcome is Outcome.TARGET
     assert episode.r_gross == pytest.approx(2.0)
+
+
+def test_build_episode_accepts_explicit_direction() -> None:
+    frame = _frame(_CLOSE)
+    pivot = _pivots()[0]
+
+    long_episode = build_episode(
+        frame,
+        pivot=pivot,
+        confirm_index=3,
+        boundary=7,
+        direction=1,
+        atr=_ATR,
+        symbol="BTCUSDT",
+        interval="1h",
+    )
+    short_episode = build_episode(
+        frame,
+        pivot=pivot,
+        confirm_index=3,
+        boundary=7,
+        direction=-1,
+        atr=_ATR,
+        symbol="BTCUSDT",
+        interval="1h",
+    )
+
+    assert long_episode.direction == 1
+    assert long_episode.tp_price == pytest.approx(14.0)
+    assert long_episode.sl_price == pytest.approx(11.0)
+    assert short_episode.direction == -1
+    assert short_episode.tp_price == pytest.approx(10.0)
+    assert short_episode.sl_price == pytest.approx(13.0)
+    assert short_episode.outcome is Outcome.STOP
+    assert short_episode.r_gross == pytest.approx(-1.0)
+
+
+def test_build_episode_rejects_invalid_direction() -> None:
+    with pytest.raises(ValueError, match="direction"):
+        build_episode(
+            _frame(_CLOSE),
+            pivot=_pivots()[0],
+            confirm_index=3,
+            boundary=7,
+            direction=0,
+            atr=_ATR,
+            symbol="BTCUSDT",
+            interval="1h",
+        )
 
 
 def test_custom_barrier_widths_are_applied() -> None:

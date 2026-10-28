@@ -131,20 +131,7 @@ def build_episodes(
     ValueError
         `atr` / `ema` 长度不一致、`confirm_index` 越界、或 ATR 非正。
     """
-    close = df[_close].to_numpy(dtype=np.float64)
-    high = df[_high].to_numpy(dtype=np.float64)
-    low = df[_low].to_numpy(dtype=np.float64)
-
-    atr_arr = np.asarray(atr, dtype=np.float64)
-    n = close.shape[0]
-    if atr_arr.shape[0] != n:
-        raise ValueError(f"atr 长度 {atr_arr.shape[0]} 与行情长度 {n} 不一致")
-
-    ema_arr: NDArray[np.float64] | None = None
-    if ema is not None:
-        ema_arr = np.asarray(ema, dtype=np.float64)
-        if ema_arr.shape[0] != n:
-            raise ValueError(f"ema 长度 {ema_arr.shape[0]} 与行情长度 {n} 不一致")
+    close, high, low, atr_arr, ema_arr = _series(df, atr, ema)
 
     episodes: list[Episode] = []
     for k in range(len(pivots) - 1):
@@ -152,14 +139,17 @@ def build_episodes(
         confirm_index = pivot.confirm_index
         if confirm_index is None:
             raise ValueError(f"第 {k} 个折点未确认，不能作为 episode 起点")
-        if not 0 <= confirm_index < n:
-            raise ValueError(f"confirm_index={confirm_index} 越界（行情长度 {n}）")
+        if not 0 <= confirm_index < len(close):
+            raise ValueError(
+                f"confirm_index={confirm_index} 越界（行情长度 {len(close)}）"
+            )
 
         episodes.append(
             _build_one(
                 pivot=pivot,
                 confirm_index=confirm_index,
                 boundary=pivots[k + 1].confirm_index,
+                direction=-int(pivot.kind),
                 close=close,
                 high=high,
                 low=low,
@@ -174,11 +164,96 @@ def build_episodes(
     return episodes
 
 
+def build_episode(
+    df: DataFrame,
+    *,
+    pivot: ZigzagPivot,
+    confirm_index: int,
+    boundary: int | None,
+    direction: int,
+    atr: ArrayLike,
+    symbol: str,
+    interval: str,
+    config: EpisodeConfig = DEFAULT_EPISODE_CONFIG,
+    ema: ArrayLike | None = None,
+) -> Episode:
+    """按显式方向构造一个 episode。
+
+    与 `build_episodes` 共用同一套屏障与成本口径；区别只在方向由调用方给出。
+    `build_episodes` 用 ``-pivot.kind``（折点反转），setup 评估可传突破方向。
+
+    Raises
+    ------
+    ValueError
+        `direction` 不是 +1/-1、下标越界、`boundary` 不合法或 ATR 非正。
+    """
+    if direction not in (-1, 1):
+        raise ValueError(f"direction 必须是 +1 或 -1，实际 {direction}")
+
+    close, high, low, atr_arr, ema_arr = _series(df, atr, ema)
+    n = len(close)
+    if not 0 <= confirm_index < n:
+        raise ValueError(f"confirm_index={confirm_index} 越界（行情长度 {n}）")
+    if not 0 <= pivot.index < confirm_index:
+        raise ValueError(
+            f"pivot.index={pivot.index} 必须落在 [0, confirm_index={confirm_index})"
+        )
+    if boundary is not None and not confirm_index < boundary < n:
+        raise ValueError(
+            f"boundary={boundary} 必须落在 (confirm_index={confirm_index}, {n})"
+        )
+
+    return _build_one(
+        pivot=pivot,
+        confirm_index=confirm_index,
+        boundary=boundary,
+        direction=direction,
+        close=close,
+        high=high,
+        low=low,
+        atr=atr_arr,
+        ema=ema_arr,
+        symbol=symbol,
+        interval=interval,
+        config=config,
+    )
+
+
+def _series(
+    df: DataFrame,
+    atr: ArrayLike,
+    ema: ArrayLike | None,
+) -> tuple[
+    NDArray[np.float64],
+    NDArray[np.float64],
+    NDArray[np.float64],
+    NDArray[np.float64],
+    NDArray[np.float64] | None,
+]:
+    close = df[_close].to_numpy(dtype=np.float64)
+    high = df[_high].to_numpy(dtype=np.float64)
+    low = df[_low].to_numpy(dtype=np.float64)
+    n = close.shape[0]
+
+    atr_arr = np.asarray(atr, dtype=np.float64)
+    if atr_arr.shape[0] != n:
+        raise ValueError(f"atr 长度 {atr_arr.shape[0]} 与行情长度 {n} 不一致")
+
+    ema_arr: NDArray[np.float64] | None = None
+    if ema is not None:
+        ema_arr = np.asarray(ema, dtype=np.float64)
+        if ema_arr.shape[0] != n:
+            raise ValueError(f"ema 长度 {ema_arr.shape[0]} 与行情长度 {n} 不一致")
+
+    return close, high, low, atr_arr, ema_arr
+
+
 def _build_one(
     *,
     pivot: ZigzagPivot,
     confirm_index: int,
     boundary: int | None,
+    direction: int,
     close: NDArray[np.float64],
     high: NDArray[np.float64],
     low: NDArray[np.float64],
@@ -189,7 +264,6 @@ def _build_one(
     config: EpisodeConfig,
 ) -> Episode:
     c = confirm_index
-    direction = -int(pivot.kind)
     entry_price = float(close[c])
 
     atr_c = float(atr[c])

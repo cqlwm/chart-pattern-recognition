@@ -1,13 +1,24 @@
 import "./style.css";
 
-import { fetchChart } from "./api";
+import { fetchAnalysis, fetchChart } from "./api";
 import { ChartView } from "./chart";
 import {
   createChartViewStateStore,
   loadPrefs,
   savePrefs,
 } from "./prefs";
-import type { ChartResponse, Market, Pattern } from "./types";
+import type {
+  AnalysisResponse,
+  ChartResponse,
+  GuidanceAction,
+  LevelKind,
+  LevelSource,
+  Market,
+  Pattern,
+  StructureState,
+  TrendSide,
+  VolBand,
+} from "./types";
 
 const LIMIT = 1000;
 
@@ -35,6 +46,46 @@ const FORMING_TITLES: Record<
   no_breakout: "结构已完成，等待突破确认",
 };
 
+const ACTION_LABELS: Record<GuidanceAction, string> = {
+  no_trade: "不交易",
+  watch: "观察",
+  trade: "交易",
+};
+
+const STATE_LABELS: Record<StructureState, string> = {
+  uptrend: "上升结构",
+  downtrend: "下降结构",
+  range: "区间",
+  unknown: "结构不足",
+};
+
+const VOL_LABELS: Record<VolBand, string> = {
+  low: "低波动",
+  mid: "中波动",
+  high: "高波动",
+  na: "波动未知",
+};
+
+const TREND_LABELS: Record<TrendSide, string> = {
+  above: "EMA200 上方",
+  below: "EMA200 下方",
+  na: "EMA 未就绪",
+};
+
+const LEVEL_LABELS: Record<LevelKind, string> = {
+  support: "支撑",
+  resistance: "阻力",
+};
+
+const SOURCE_LABELS: Record<LevelSource, string> = {
+  pivot: "折点",
+  alpha: "AlphaTrend",
+};
+
+const PRICE_FORMAT = new Intl.NumberFormat("en-US", {
+  maximumFractionDigits: 2,
+});
+
 function requireElement<T extends Element>(selector: string): T {
   const element = document.querySelector<T>(selector);
   if (element === null) {
@@ -56,6 +107,26 @@ const patternSearch = requireElement<HTMLInputElement>("#pattern-search");
 const patternList = requireElement<HTMLUListElement>("#pattern-list");
 const patternCount = requireElement<HTMLSpanElement>("#pattern-count");
 const patternEmpty = requireElement<HTMLParagraphElement>("#pattern-empty");
+const tabAnalysis = requireElement<HTMLButtonElement>("#tab-analysis");
+const tabPatterns = requireElement<HTMLButtonElement>("#tab-patterns");
+const panelAnalysis = requireElement<HTMLElement>("#panel-analysis");
+const panelPatterns = requireElement<HTMLElement>("#panel-patterns");
+const analysisAction = requireElement<HTMLDivElement>("#analysis-action");
+const analysisAsOf = requireElement<HTMLDivElement>("#analysis-asof");
+const analysisSummary = requireElement<HTMLDListElement>("#analysis-summary");
+const analysisQuality = requireElement<HTMLDivElement>("#analysis-quality");
+const analysisLevels = requireElement<HTMLUListElement>("#analysis-levels");
+const analysisLevelsEmpty = requireElement<HTMLParagraphElement>(
+  "#analysis-levels-empty",
+);
+const analysisReasons = requireElement<HTMLUListElement>("#analysis-reasons");
+const analysisScenarios = requireElement<HTMLUListElement>("#analysis-scenarios");
+const analysisScenariosEmpty = requireElement<HTMLParagraphElement>(
+  "#analysis-scenarios-empty",
+);
+const analysisDisclaimer = requireElement<HTMLParagraphElement>(
+  "#analysis-disclaimer",
+);
 
 const view = new ChartView({
   container: chartContainer,
@@ -189,6 +260,151 @@ function renderPatterns(next: Pattern[]): void {
   applyFilter();
 }
 
+function formatPrice(value: number): string {
+  return PRICE_FORMAT.format(value);
+}
+
+function formatAtr(value: number | null): string {
+  if (value === null) {
+    return "ATR —";
+  }
+  const sign = value >= 0 ? "+" : "";
+  return `${sign}${value.toFixed(2)} ATR`;
+}
+
+function formatAsOf(seconds: number | null): string {
+  return seconds === null ? "as_of —" : `as_of ${formatRange(seconds)} UTC`;
+}
+
+function appendSummaryRow(label: string, value: string): void {
+  const term = document.createElement("dt");
+  term.textContent = label;
+  const detail = document.createElement("dd");
+  detail.textContent = value;
+  analysisSummary.append(term, detail);
+}
+
+function renderQuality(snapshot: AnalysisResponse["snapshot"]): void {
+  const quality = snapshot.quality;
+  const missing: string[] = [];
+  if (!quality.warmup_ok) {
+    missing.push("历史不足");
+  }
+  if (!quality.atr_ready) {
+    missing.push("ATR 未就绪");
+  }
+  if (!quality.ema_ready) {
+    missing.push("EMA200 未就绪");
+  }
+  analysisQuality.classList.toggle("warn", missing.length > 0);
+  analysisQuality.textContent =
+    missing.length === 0
+      ? `数据就绪：${quality.bars} 根 K 线`
+      : `数据警告：${missing.join(" · ")}`;
+}
+
+function renderLevels(snapshot: AnalysisResponse["snapshot"]): void {
+  analysisLevels.replaceChildren();
+  analysisLevelsEmpty.hidden = snapshot.levels.length > 0;
+  for (const level of snapshot.levels) {
+    const item = document.createElement("li");
+    const title = document.createElement("span");
+    title.className = "level-title";
+    title.textContent = `${LEVEL_LABELS[level.kind]} ${formatPrice(level.price)}`;
+    const meta = document.createElement("span");
+    meta.className = "level-meta";
+    meta.textContent =
+      `${SOURCE_LABELS[level.source]} · ${formatAtr(level.distance_atr)}`;
+    item.append(title, meta);
+    analysisLevels.append(item);
+  }
+}
+
+function renderReasons(
+  reasons: AnalysisResponse["guidance"]["reasons"],
+): void {
+  analysisReasons.replaceChildren();
+  for (const reason of reasons) {
+    const item = document.createElement("li");
+    item.textContent = reason.message;
+    item.title = reason.code;
+    analysisReasons.append(item);
+  }
+}
+
+function renderScenarios(
+  scenarios: AnalysisResponse["guidance"]["scenarios"],
+): void {
+  analysisScenarios.replaceChildren();
+  analysisScenariosEmpty.hidden = scenarios.length > 0;
+  for (const scenario of scenarios) {
+    const item = document.createElement("li");
+    const title = document.createElement("span");
+    title.textContent = scenario.label;
+    const meta = document.createElement("span");
+    meta.className = "level-meta";
+    meta.textContent =
+      scenario.invalidation_price === null
+        ? "无明确失效位"
+        : `失效 ${formatPrice(scenario.invalidation_price)}`;
+    item.append(title, meta);
+    analysisScenarios.append(item);
+  }
+}
+
+function renderAnalysis(data: AnalysisResponse): void {
+  const snapshot = data.snapshot;
+  const guidance = data.guidance;
+  analysisAction.textContent = ACTION_LABELS[guidance.action];
+  analysisAction.className = `decision-action ${guidance.action}`;
+  analysisAsOf.textContent = formatAsOf(snapshot.as_of_time);
+
+  analysisSummary.replaceChildren();
+  appendSummaryRow("结构", STATE_LABELS[snapshot.structure.state]);
+  appendSummaryRow("波动", VOL_LABELS[snapshot.regime.vol]);
+  appendSummaryRow("趋势位置", TREND_LABELS[snapshot.regime.trend]);
+  appendSummaryRow("现价", formatPrice(snapshot.last_price));
+  appendSummaryRow("已确认形态", `${snapshot.patterns.length} 个`);
+
+  renderQuality(snapshot);
+  renderLevels(snapshot);
+  renderReasons(guidance.reasons);
+  renderScenarios(guidance.scenarios);
+  analysisDisclaimer.textContent = guidance.disclaimer;
+}
+
+function renderAnalysisError(message: string): void {
+  analysisAction.textContent = "分析不可用";
+  analysisAction.className = "decision-action";
+  analysisAsOf.textContent = "";
+  analysisSummary.replaceChildren();
+  analysisQuality.textContent = message;
+  analysisQuality.classList.add("warn");
+  analysisLevels.replaceChildren();
+  analysisLevelsEmpty.hidden = false;
+  analysisReasons.replaceChildren();
+  const item = document.createElement("li");
+  item.textContent = message;
+  analysisReasons.append(item);
+  analysisScenarios.replaceChildren();
+  analysisScenariosEmpty.hidden = false;
+  analysisDisclaimer.textContent = "";
+}
+
+function setSideTab(tab: "analysis" | "patterns"): void {
+  const isAnalysis = tab === "analysis";
+  tabAnalysis.classList.toggle("active", isAnalysis);
+  tabPatterns.classList.toggle("active", !isAnalysis);
+  tabAnalysis.setAttribute("aria-selected", String(isAnalysis));
+  tabPatterns.setAttribute("aria-selected", String(!isAnalysis));
+  panelAnalysis.hidden = !isAnalysis;
+  panelPatterns.hidden = isAnalysis;
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 async function load(): Promise<void> {
   const symbol = symbolInput.value.trim().toUpperCase();
   symbolInput.value = symbol;
@@ -200,21 +416,38 @@ async function load(): Promise<void> {
   savePrefs({ symbol, interval: intervalSelect.value });
   setLoading(true);
   errorBox.hidden = true;
+  const query = {
+    symbol,
+    interval: intervalSelect.value,
+    limit: LIMIT,
+  };
   try {
-    const data: ChartResponse = await fetchChart({
-      symbol,
-      interval: intervalSelect.value,
-      limit: LIMIT,
-    });
+    const [chartResult, analysisResult] = await Promise.allSettled([
+      fetchChart(query),
+      fetchAnalysis(query),
+    ]);
+
+    if (analysisResult.status === "fulfilled") {
+      renderAnalysis(analysisResult.value);
+    } else {
+      renderAnalysisError(errorMessage(analysisResult.reason));
+    }
+
+    if (chartResult.status === "rejected") {
+      throw chartResult.reason;
+    }
+
+    const data: ChartResponse = chartResult.value;
     view.render(data);
     renderPatterns(data.patterns);
     status.textContent =
       `${data.symbol} · ${data.interval} · ${MARKET_LABELS[data.market]} · ` +
       `${data.bars.length} 根 K 线 · ${data.pivots.length} 个折点 · ` +
       `${data.patterns.length} 个形态`;
+
   } catch (error) {
     status.textContent = "";
-    showError(error instanceof Error ? error.message : String(error));
+    showError(errorMessage(error));
   } finally {
     setLoading(false);
   }
@@ -229,6 +462,12 @@ intervalSelect.addEventListener("change", () => {
 });
 patternSearch.addEventListener("input", () => {
   applyFilter();
+});
+tabAnalysis.addEventListener("click", () => {
+  setSideTab("analysis");
+});
+tabPatterns.addEventListener("click", () => {
+  setSideTab("patterns");
 });
 
 restorePrefs();

@@ -10,18 +10,23 @@ from fastapi import FastAPI, HTTPException, Query
 from numpy.typing import NDArray
 from pandas import DataFrame
 
+from ..analysis.guidance import build_guidance
+from ..analysis.snapshot import snapshot_from_frame
 from ..atr import atr_series
 from ..patterns import PATTERN_NAMES, PatternMatch, detect_patterns
 from ..zigzag import PivotKind, zigzag_indicator
 from .binance import SUPPORTED_INTERVALS, BinanceError, Market, fetch_ohlcv
 from .schemas import (
     AlphaPoint,
+    AnalysisResponse,
     Bar,
     ChartResponse,
     Pattern,
     PatternLine,
     PatternPoint,
     Pivot,
+    guidance_dto,
+    snapshot_dto,
 )
 
 _SYMBOL_PATTERN = re.compile(r"[A-Z0-9]{5,20}")
@@ -41,6 +46,43 @@ def get_chart(
 
     `market` 缺省时先取现货，交易对只在合约市场存在时自动回退到合约。
     """
+    normalized = _normalize_request(symbol, interval)
+
+    try:
+        result = fetch_ohlcv(normalized, interval, limit, market=market)
+    except BinanceError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    return build_chart_response(
+        result.frame, normalized, interval, market=result.market
+    )
+
+
+@app.get("/api/analysis", response_model=AnalysisResponse)
+def get_analysis(
+    symbol: str = Query(default="BTCUSDT", min_length=5, max_length=20),
+    interval: str = Query(default="1h"),
+    limit: int = Query(default=500, ge=50, le=1000),
+    market: Annotated[Market | None, Query()] = None,
+) -> AnalysisResponse:
+    """返回 as-of 快照与 P1 指导；指导恒为 no_trade。"""
+    normalized = _normalize_request(symbol, interval)
+
+    try:
+        result = fetch_ohlcv(normalized, interval, limit, market=market)
+    except BinanceError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    return build_analysis_response(
+        result.frame,
+        normalized,
+        interval,
+        market=result.market,
+    )
+
+
+def _normalize_request(symbol: str, interval: str) -> str:
+    """校验并规范化 symbol；interval 不在白名单时抛 422。"""
     normalized = symbol.strip().upper()
     if _SYMBOL_PATTERN.fullmatch(normalized) is None:
         raise HTTPException(
@@ -52,15 +94,7 @@ def get_chart(
             status_code=422,
             detail=f"interval 必须是 {', '.join(SUPPORTED_INTERVALS)} 之一",
         )
-
-    try:
-        result = fetch_ohlcv(normalized, interval, limit, market=market)
-    except BinanceError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-
-    return build_chart_response(
-        result.frame, normalized, interval, market=result.market
-    )
+    return normalized
 
 
 def build_chart_response(
@@ -136,6 +170,35 @@ def build_chart_response(
         alpha_trend=alpha_trend,
         pivots=pivots,
         patterns=patterns,
+    )
+
+
+def build_analysis_response(
+    df: DataFrame,
+    symbol: str,
+    interval: str,
+    *,
+    market: Market = Market.SPOT,
+) -> AnalysisResponse:
+    """把 OHLCV 转换为 as-of 快照 + P1 指导。
+
+    `as_of_index` 取倒数第二根（最后一根通常未收盘），与 `/api/chart` 的
+    `settled_index` 口径一致。
+    """
+    as_of_index = max(len(df) - 2, 0)
+    snapshot = snapshot_from_frame(
+        df,
+        symbol,
+        interval,
+        as_of_index=as_of_index,
+        period=_ATR_PERIOD,
+    )
+    return AnalysisResponse(
+        symbol=symbol,
+        interval=interval,
+        market=market,
+        snapshot=snapshot_dto(snapshot),
+        guidance=guidance_dto(build_guidance(snapshot)),
     )
 
 

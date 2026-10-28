@@ -63,23 +63,97 @@
           <div id="error" class="error" hidden></div>
         </div>
 
-        <aside class="patterns" aria-label="形态匹配">
-          <header class="patterns-head">
-            <div class="patterns-title">
-              <h2>形态匹配</h2>
-              <span id="pattern-count" class="pattern-count"></span>
-            </div>
-            <input
-              id="pattern-search"
-              class="pattern-search"
-              type="search"
-              placeholder="搜索形态，如 头肩 / 三角"
-              autocomplete="off"
-              spellcheck="false"
-            />
-          </header>
-          <ul id="pattern-list" class="pattern-list"></ul>
-          <p id="pattern-empty" class="pattern-empty">加载后显示当前行情的形态</p>
+        <aside class="side" aria-label="分析与形态">
+          <div class="side-tabs" role="tablist" aria-label="侧栏">
+            <button
+              id="tab-analysis"
+              class="side-tab active"
+              type="button"
+              role="tab"
+              aria-selected="true"
+              aria-controls="panel-analysis"
+            >
+              决策
+            </button>
+            <button
+              id="tab-patterns"
+              class="side-tab"
+              type="button"
+              role="tab"
+              aria-selected="false"
+              aria-controls="panel-patterns"
+            >
+              形态
+            </button>
+          </div>
+
+          <section
+            id="panel-analysis"
+            class="panel-analysis"
+            role="tabpanel"
+            aria-labelledby="tab-analysis"
+          >
+            <header class="decision-head">
+              <div>
+                <div class="decision-label">当前指导</div>
+                <div id="analysis-action" class="decision-action">加载中…</div>
+              </div>
+              <div id="analysis-asof" class="decision-asof"></div>
+            </header>
+
+            <dl id="analysis-summary" class="analysis-summary"></dl>
+            <div id="analysis-quality" class="analysis-quality">等待分析…</div>
+
+            <section class="analysis-section">
+              <h3>关键位</h3>
+              <ul id="analysis-levels" class="analysis-list"></ul>
+              <p id="analysis-levels-empty" class="analysis-empty" hidden>
+                无可用关键位
+              </p>
+            </section>
+
+            <section class="analysis-section">
+              <h3>不交易理由</h3>
+              <ul id="analysis-reasons" class="analysis-list"></ul>
+            </section>
+
+            <section class="analysis-section">
+              <h3>情景（描述，不是建议）</h3>
+              <ul id="analysis-scenarios" class="analysis-list"></ul>
+              <p id="analysis-scenarios-empty" class="analysis-empty" hidden>
+                无可用情景
+              </p>
+            </section>
+
+            <p id="analysis-disclaimer" class="analysis-disclaimer"></p>
+          </section>
+
+          <section
+            id="panel-patterns"
+            class="patterns"
+            role="tabpanel"
+            aria-labelledby="tab-patterns"
+            hidden
+          >
+            <header class="patterns-head">
+              <div class="patterns-title">
+                <h2>形态匹配</h2>
+                <span id="pattern-count" class="pattern-count"></span>
+              </div>
+              <input
+                id="pattern-search"
+                class="pattern-search"
+                type="search"
+                placeholder="搜索形态，如 头肩 / 三角"
+                autocomplete="off"
+                spellcheck="false"
+              />
+            </header>
+            <ul id="pattern-list" class="pattern-list"></ul>
+            <p id="pattern-empty" class="pattern-empty">
+              加载后显示当前行情的形态
+            </p>
+          </section>
         </aside>
       </main>
     </div>

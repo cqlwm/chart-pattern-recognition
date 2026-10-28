@@ -19,6 +19,15 @@
 | L4a 规则形态 | 基于折点 + ATR + 收盘价的确定性几何谓词（头肩/双顶/三角/楔形） | `patterns.py` |
 | L4b 相似性 | 结构窗口 → kNN 历史类比与概率输出，需要语料库 | —（规划中） |
 | L4c 交易计划 | 形态 + 入场决策 → 结构止损、分层止盈、跟踪退出与成交模拟 | `entries.py`、`exits.py` |
+| L4.5a 快照 | 把折点/指标/形态折叠成 **as-of 市场状态快照** | `analysis/snapshot.py` |
+| L4.5b Setup | 在 as-of 折点上判定可证伪的交易假设（趋势回撤/区间反转/区间突破） | `analysis/setups.py` |
+| L4.5c Setup 证据 | setup 样本、方向匹配基线、CI/置换检验/FDR/holdout 与 kill list | `evaluation/setup_*.py` |
+| L4.5d 最小指导 | 快照 → `NO_TRADE` + 理由 + 情景树；P1 不产生交易卡 | `analysis/guidance.py` |
+| L4.5d 假设注册 | 注册多周期反转假设（H1），记录状态与证据引用 | `analysis/hypotheses.py` |
+| L4.5d P3-paper | 把假设意图翻译成纸面交易卡；live 只允许 Tier A/B | `analysis/trade_card.py` |
+| L4.6 P4 监控 | 对纸面交易逐根计算 target/stop/timeout 与 MFE/MAE | `analysis/paper_monitor.py` |
+| L4.5e 决策日志 | 记录 no-trade/watch/trade 决策、理由与快照哈希 | `analysis/decision_log.py` |
+| L4.6 回放审计 | 用未来污染验证快照的 as-of 不变性 | `analysis/replay.py` |
 | L5 展示 | 行情获取、HTTP API、图表页面 | `server/`、`web/` |
 
 ## 模块职责
@@ -48,6 +57,61 @@
 - 噪声用**谓词**过滤：窗口内每条腿必须满足 `min_leg_bars` 与 `min_leg_atr`，
   否则整窗丢弃。这与 `legs.py` 的合并算法是两种语义，不得复用。
 - 只负责标注，不产出交易信号；所有时点判断使用 `confirm_index` 与 `settled_index`。
+
+### analysis/（L4.5a / L4.5e / L4.6）
+
+P0 只做**事实层**与**审计层**，不产生交易信号、不计算收益、不接前端。
+
+| 模块 | 职责 |
+| --- | --- |
+| `analysis/snapshot.py` | `prepare_inputs` 组装指标/折点/形态；`build_snapshot` 纯函数，只读 `<= as_of_index`；`snapshot_from_frame` 为线上/回放包装器；`snapshot_to_dict` / `snapshot_hash` 为稳定序列化 |
+| `analysis/setups.py` | `detect_setups`：在单个 as-of 折点上判定 S1/S2/S3，只返回触发；不计算收益 |
+| `analysis/guidance.py` | `build_guidance`：P1 固定 `no_trade`，输出失败门槛、观察位与上下行情景；不产出交易卡 |
+| `analysis/hypotheses.py` | H1_MTF_REVERSAL 注册表：假设、版本、状态、证据引用；不做触发 |
+| `analysis/trade_card.py` | `build_trade_card`：TradeIntent → paper/live 交易卡；live 需要 Tier A/B |
+| `analysis/paper_monitor.py` | 逐根模拟纸面交易，输出 outcome / R / MFE / MAE |
+| `analysis/cases.py` | ETH 2026-10-27 case_study fixture；只生成 paper 卡 |
+| `analysis/replay.py` | `poison_future` 污染未来 K 线；`assert_asof_invariance` 对全历史输入做逐点审计 |
+| `analysis/decision_log.py` | `DecisionRecord` 与 append-only JSONL 日志；记录 `action / reason / snapshot_hash / evidence_refs` |
+
+- `build_snapshot` 不 import `evaluation/` 或 `server/`；`analysis` 可依赖 L1/L3/L4a，但不得反向被 L1~L4a 依赖。
+- `as_of_index` 是**最后一根已收盘 K 线**的下标。线上取 `len(df) - 2`；回放取任意历史下标。
+- P0 只收 confirmed 折点，且必须 `confirm_index <= as_of_index`；未确认折点的价格可能被
+  未来 K 线改写，不作为快照事实。
+- 形态只保留 confirmed 且 `confirmed_at_index <= as_of_index`，并受 `pattern_max_age_bars`
+  限制；forming 不进入 P0。
+- P1 的 `Guidance.action` 恒为 `no_trade`：没有通过证据闸门的 setup，任何“买入/卖出”
+  都是叙事而不是证据。`watch` / `trade` 只为后续阶段保留。
+- `NO_TRADE` 必须给出理由：`no_validated_setup` 始终存在，其余按数据质量、结构是否
+  可判、关键位是否可得追加。
+- 情景树只描述“若价格触及某关键位，结构判断如何变化”，不写“建议在 X 买入”。
+- `snapshot_to_dict` 是稳定契约，字段增删必须提升 `SnapshotSpec.version`；`snapshot_hash` 只对规范化 JSON 取 SHA-256。
+- P2 的 setup 只做**离线证据**：`detect_setups` 只给触发，`evaluation/setup_samples.py` 才给收益；
+  两者不得互相 import 反向逻辑。
+- Setup 的基线必须是**同方向、同折点类型**的全部已判定 episode；没有方向匹配基线的 lift 不算证据。
+- `evidence/setup_evidence.json` 是 P2 的唯一结论文件；没有 Tier A/B setup 时，
+  P3-live 不得开始；P3-paper 只用于流程验证与 case fixture。
+
+### evaluation/setup_*（L4.5c）
+
+| 模块 | 职责 |
+| --- | --- |
+| `setup_samples.py` | 遍历已确认折点，调用 `detect_setups`，生成 `SetupSample` 与方向匹配基线 |
+| `setup_report.py` | 读取 `.data/*.parquet`，计算分布/CI/lift/p/FDR/train-holdout/符号一致性，写 `evidence/setup_evidence.json` |
+| `setup_registry.py` | 读取证据 JSON，输出 `SetupTier` 与 kill list；纯数据对象，无 IO 逻辑泄漏到指导层 |
+
+P2 不接 `/api/analysis`、不改前端；它只回答“哪些 setup 有资格进入 P3”。
+
+### P3-paper / P4
+
+- ETH 2026-10-27 的案例是 **case_study fixture**，不是 P2 证据；它的 `evidence_tier` 为
+  `INSUFFICIENT`，只能生成 `mode=paper` 的交易卡。
+- `TradeCard` 的 live 分支由 `evidence_tier ∈ {A, B}` 硬门禁；P2 当前无 A/B，因此
+  `/api/analysis` 仍只输出 `no_trade`。
+- P4 的 `paper_monitor` 只消费交易卡与后续 K 线，不依赖证据层；它的输出用于观察
+  fill/MFE/MAE/漂移，不构成 live 授权。
+- 案例 fixture 放在 `analysis/cases.py`，不写进 `evaluation/` 的统计样本；否则会把
+  “已经走出来的样本”混进证据。
 
 ### entries.py（L4c 入场）
 
@@ -124,8 +188,8 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | 模块 | 职责 |
 | --- | --- |
 | `binance.py` | Binance 公共 REST 行情拉取与解析：显式指定 `Market`（现货 / U 本位合约），`fetch_ohlcv` 缺省自动先现货后合约，统一抛 `BinanceError` |
-| `schemas.py` | API 层 Pydantic DTO（Bar / AlphaPoint / Pivot / Pattern / ChartResponse） |
-| `app.py` | FastAPI 应用，`GET /api/chart`，参数校验 + 上游异常转 502 |
+| `schemas.py` | API 层 Pydantic DTO（Bar / AlphaPoint / Pivot / Pattern / ChartResponse / AnalysisResponse） |
+| `app.py` | FastAPI 应用，`GET /api/chart` 与 `GET /api/analysis`，参数校验 + 上游异常转 502 |
 
 只读公开行情接口，不需要 API Key。行情源可替换：`app` 通过模块级 `fetch_ohlcv`
 调用，测试用 monkeypatch 注入假数据，不触网。
@@ -137,8 +201,11 @@ Vite + TypeScript 单页应用，`lightweight-charts` v5 渲染：
 - 主图：K 线
 - 叠加：AlphaTrend 棘轮线（`alpha_value`）、zigzag 折线（折点连线）
 - 折点：series markers，已确认/未确认用不同颜色
-- 形态：右侧列表（名称搜索）+ 点击跳转；叠加区间高亮（series primitive）、
+- 侧栏：「决策 / 形态」两个标签。决策面展示 `no_trade`、结构/regime、关键位、理由与
+  情景；形态列表支持名称搜索与点击跳转，叠加区间高亮（series primitive）、
   颈线/上下轨（LineSeries）、关键点 marker
+- 数据：`/api/chart` 与 `/api/analysis` 并行请求；图表失败才整体报错，分析失败只把
+  决策面置为错误态，不影响图表与形态列表
 - 控件：symbol、interval、加载按钮
 - 图表右下角「回到最新」按钮：横向跳回最新 K 线（不改缩放），最新 K 线已在视口内时隐藏
 - 本地缓存（localStorage，`web/src/prefs.ts`）：上次的 symbol/interval；按
@@ -156,10 +223,26 @@ web (TypeScript) ──HTTP──→ server/app.py ──→ patterns.py ──�
 patterns.py ──→ entries.py ──→ exits.py ──→ evaluation/entry_exit_matrix.py
                               └──→ evaluation/pattern_exits.py（单入场 × 多出场）
 pipeline.py ──→ zigzag.py + atr.py + evaluation/episodes.py
+analysis/snapshot.py ──→ zigzag.py + atr.py + patterns.py
+analysis/setups.py ──→ analysis/snapshot.py
+analysis/guidance.py ──→ analysis/snapshot.py
+analysis/hypotheses.py ──→ 无（纯注册表）
+analysis/trade_card.py ──→ analysis/hypotheses.py
+analysis/paper_monitor.py ──→ analysis/trade_card.py
+analysis/cases.py ──→ analysis/hypotheses.py + analysis/trade_card.py
+analysis/replay.py ──→ analysis/snapshot.py
+analysis/decision_log.py ──→ analysis/snapshot.py
+evaluation/setup_samples.py ──→ analysis/setups.py + evaluation/episodes.py
+evaluation/setup_report.py ──→ evaluation/setup_samples.py + evaluation/setup_registry.py + evaluation/stats.py
+server/app.py ──→ analysis/snapshot.py + analysis/guidance.py
 legs.py ──→ structure.py ──→ L4b
 ```
 
 反向依赖被禁止：L1/L2 不得 import zigzag，L1~L3.6 不得 import L4 与 server；
+`analysis/` 不得被 L1~L4c 依赖，也不得 import `server/`；P0 的 `analysis/` 不 import
+`evaluation/`，证据闸门接入是后续阶段的事。唯一例外：L4.5c setup 证据
+（`evaluation/setup_*.py`）可消费 `analysis/setups.py`，因为证据层的职责就是验证 setup；
+`analysis/setups.py` 不得反向 import `evaluation/`。
 `legs.py` / `structure.py` 不得 import 指标层（ATR 由调用方传入）。
 `patterns.py` 只依赖 `zigzag` 的值对象、numpy 与标准库，不得 import `legs.py` /
 `structure.py` / `evaluation/` / `server/`。
@@ -198,7 +281,24 @@ OHLCV df
 
 Binance REST ──→ fetch_ohlcv ──→ zigzag_indicator + atr_series
                                  └─→ /api/chart（bars / pivots / patterns）──→ web 图表 + 形态列表
+
+OHLCV + pivots + atr + ema + alpha + patterns
+  └─ build_snapshot(as_of_index) ──→ MarketSnapshot
+        ├─ build_guidance ──→ Guidance（P1 恒 no_trade）
+        ├─ snapshot_to_dict / snapshot_hash ──→ DecisionRecord ──→ JSONL 日志
+        └─ replay.assert_asof_invariance（全历史输入 + 未来污染）
+
+server/app.py ──→ fetch_ohlcv ──→ snapshot_from_frame ──→ build_guidance
+                                   └─→ GET /api/analysis（snapshot + guidance）
+
+offline P2：
+OHLCV + pivots + atr + ema
+  └─ for each confirmed pivot: detect_setups(as_of=confirm_index)
+        └─ SetupTrigger ──→ build_episode(direction) ──→ SetupSample
+              └─ setup_r vs 同方向/同 pivot_kind 基线 → stats → setup_evidence.json
 ```
+
+P0 只有事实快照与日志；`MarketSnapshot` 不计算 R、不产出 setup、不做入场判断。
 
 `atr` 是独立数组（`atr_series` 计算），与行情等长、同下标对齐；ATR 内部虽由 AlphaTrend
 计算，但不作为列输出。L4a 与 L3.5 都只依赖传入的 ATR 数组，不依赖该实现细节。
@@ -223,3 +323,6 @@ cd web && npm run dev                                                 # 前端 5
   `max(突破根, 窗口内最大 confirm_index)`，且不晚于 `settled_index`。
 - `settled_index = len(bars) - 2`：最后一根 K 线通常未收盘，指标、形态与突破判定
   一律只用到 `settled_index`。
+- `MarketSnapshot` 的 as-of 边界是 `as_of_index`（最后一根已收盘 K 线）。任何字段
+  在 `as_of_index` 处都必须与“把未来 K 线替换成极端值”后的结果完全一致；这条由
+  `analysis/replay.py` 的逐点审计强制。
