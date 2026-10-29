@@ -489,6 +489,27 @@ def test_analysis_endpoint_returns_snapshot_and_no_trade(
     assert isinstance(snapshot["structure"]["state"], str)
     assert isinstance(snapshot["levels"], list)
 
+    range_ctx = snapshot["structure"]["range"]
+    assert range_ctx is not None, "三角波应落在 range 并返回区间上下文"
+    assert set(range_ctx) == {
+        "shape",
+        "location",
+        "high",
+        "low",
+        "width_atr",
+        "upper_touches",
+        "lower_touches",
+        "label_sequence",
+    }
+    assert range_ctx["shape"] in {
+        "expanding",
+        "contracting",
+        "box",
+        "mixed",
+        "none",
+    }
+    assert range_ctx["label_sequence"], "标签序列不得为空"
+
     guidance = payload["guidance"]
     assert guidance["action"] == "no_trade"
     codes = [reason["code"] for reason in guidance["reasons"]]

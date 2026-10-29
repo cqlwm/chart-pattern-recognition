@@ -119,8 +119,9 @@ def test_range_reversal_long_at_support() -> None:
     trigger = triggers[0]
     assert trigger.direction == 1
     assert trigger.state is StructureState.RANGE
-    assert trigger.range_low == 90.0
-    assert trigger.range_high == 110.0
+    assert trigger.range is not None
+    assert trigger.range.low == 90.0
+    assert trigger.range.high == 110.0
 
 
 def test_range_breakout_long_above_resistance() -> None:
@@ -139,7 +140,8 @@ def test_range_breakout_long_above_resistance() -> None:
         SetupId.RANGE_BREAKOUT
     ]
     assert triggers[0].direction == 1
-    assert triggers[0].range_high == 110.0
+    assert triggers[0].range is not None
+    assert triggers[0].range.high == 110.0
 
 
 def test_s2_and_s3_are_mutually_exclusive() -> None:

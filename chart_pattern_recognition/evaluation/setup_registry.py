@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Hashable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -128,13 +128,15 @@ def classify_tier(
     return SetupTier.B, "显著但广度/周期一致性不足"
 
 
-def bh_adjust(pvalues: Mapping[SetupId, float]) -> dict[SetupId, float]:
+def bh_adjust[K: Hashable](
+    pvalues: Mapping[K, float],
+) -> dict[K, float]:
     """Benjamini-Hochberg FDR 校正；空输入返回空字典。"""
     ordered = sorted(pvalues.items(), key=lambda item: item[1])
     m = len(ordered)
     if m == 0:
         return {}
-    adjusted: list[tuple[SetupId, float]] = []
+    adjusted: list[tuple[K, float]] = []
     for rank, (setup_id, p_value) in enumerate(ordered, start=1):
         adjusted.append((setup_id, min(1.0, p_value * m / rank)))
     for index in range(m - 2, -1, -1):

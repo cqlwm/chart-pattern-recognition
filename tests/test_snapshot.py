@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
+from typing import cast
 
 import numpy as np
 import pandas as pd
@@ -447,6 +448,56 @@ def test_pivot_index_out_of_range_raises() -> None:
     )
     with pytest.raises(ValueError, match="pivot.index"):
         _snapshot(inputs)
+
+
+def test_range_context_only_exists_for_range_state() -> None:
+    expanding = (
+        ZigzagPivot(1, None, 90.0, PivotKind.LOW, True, 2),
+        ZigzagPivot(3, None, 100.0, PivotKind.HIGH, True, 4),
+        ZigzagPivot(5, None, 95.0, PivotKind.LOW, True, 6),
+        ZigzagPivot(7, None, 110.0, PivotKind.HIGH, True, 8),
+        ZigzagPivot(8, None, 85.0, PivotKind.LOW, True, 9),
+        ZigzagPivot(9, None, 115.0, PivotKind.HIGH, True, 10),
+        ZigzagPivot(10, None, 80.0, PivotKind.LOW, True, 11),
+    )
+    snapshot = _snapshot(_inputs(pivots=expanding), as_of_index=11)
+
+    assert snapshot.structure.state is StructureState.RANGE
+    assert snapshot.structure.range is not None
+    assert snapshot.structure.range.shape.value == "expanding"
+    assert snapshot.structure.range.high == 115.0
+    assert snapshot.structure.range.low == 80.0
+    assert snapshot.structure.range.width_atr == pytest.approx(17.5)
+    assert snapshot.structure.range.location.value == "inside"
+
+    trend = _snapshot()
+    assert trend.structure.state is StructureState.UPTREND
+    assert trend.structure.range is None
+
+
+def test_range_context_is_serialized() -> None:
+    pivots = (
+        ZigzagPivot(1, None, 90.0, PivotKind.LOW, True, 2),
+        ZigzagPivot(3, None, 100.0, PivotKind.HIGH, True, 4),
+        ZigzagPivot(5, None, 95.0, PivotKind.LOW, True, 6),
+        ZigzagPivot(7, None, 110.0, PivotKind.HIGH, True, 8),
+        ZigzagPivot(8, None, 85.0, PivotKind.LOW, True, 9),
+        ZigzagPivot(9, None, 115.0, PivotKind.HIGH, True, 10),
+        ZigzagPivot(10, None, 80.0, PivotKind.LOW, True, 11),
+    )
+    payload = snapshot_to_dict(_snapshot(_inputs(pivots=pivots), as_of_index=11))
+
+    structure_raw = payload["structure"]
+    assert isinstance(structure_raw, dict)
+    structure = cast(dict[str, object], structure_raw)
+    range_raw = structure["range"]
+    assert isinstance(range_raw, dict)
+    range_payload = cast(dict[str, object], range_raw)
+    assert range_payload["shape"] == "expanding"
+
+
+def test_default_snapshot_version_is_v2() -> None:
+    assert DEFAULT_SNAPSHOT_SPEC.version == "snapshot-v2"
 
 
 def test_default_spec_is_usable() -> None:

@@ -189,11 +189,13 @@ def build_registry(
     )
 
 
-def main() -> None:
-    files = sorted(_DATA_DIR.glob("*.parquet"))
+def load_setup_datasets(
+    data_dir: Path = _DATA_DIR,
+) -> tuple[list[SetupDataset], int, int]:
+    """读取缓存行情并生成 setup 数据集；返回 (datasets, start, end)。"""
+    files = sorted(data_dir.glob("*.parquet"))
     if not files:
-        print(f"没有找到缓存行情：{_DATA_DIR}/*.parquet")
-        return
+        return [], 0, 0
 
     datasets: list[SetupDataset] = []
     starts: list[int] = []
@@ -222,15 +224,23 @@ def main() -> None:
         )
         starts.append(int(enriched["time"].min()))
         ends.append(int(enriched["time"].max()))
+    return datasets, min(starts), max(ends)
+
+
+def main() -> None:
+    datasets, start, end = load_setup_datasets()
+    if not datasets:
+        print(f"没有找到缓存行情：{_DATA_DIR}/*.parquet")
+        return
 
     registry = build_registry(
         datasets,
         generated_at=datetime.now(UTC).isoformat(),
-        data_start=_iso(min(starts)),
-        data_end=_iso(max(ends)),
+        data_start=_iso(start),
+        data_end=_iso(end),
     )
     save_registry(_EVIDENCE_PATH, registry)
-    _print_registry(registry, len(files))
+    _print_registry(registry, len(datasets))
 
 
 def _baseline_values(
@@ -250,9 +260,9 @@ def _baseline_values(
         keys = {(sample.pivot_kind, sample.direction) for sample in relevant}
         for key in keys:
             values.extend(
-                float(episode.r_net)
-                for episode in dataset.baselines.get(key, ())
-                if episode.r_net is not None
+                float(baseline.episode.r_net)
+                for baseline in dataset.baselines.get(key, ())
+                if baseline.episode.r_net is not None
             )
     return values
 

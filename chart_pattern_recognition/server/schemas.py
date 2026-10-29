@@ -12,6 +12,7 @@ from ..analysis.guidance import (
     GuidanceReasonCode,
     ScenarioDirection,
 )
+from ..analysis.range import RangeContext, RangeLocation, RangeShape
 from ..analysis.snapshot import (
     DataQuality,
     KeyLevel,
@@ -135,6 +136,19 @@ class PivotFactDTO(BaseModel):
     amplitude_atr: float | None
 
 
+class RangeContextDTO(BaseModel):
+    """区间形状/位置/边界触碰。"""
+
+    shape: RangeShape
+    location: RangeLocation
+    high: float | None
+    low: float | None
+    width_atr: float | None
+    upper_touches: int
+    lower_touches: int
+    label_sequence: list[PivotLabel]
+
+
 class StructureSnapshotDTO(BaseModel):
     """快照中的结构与折点序列。"""
 
@@ -144,6 +158,7 @@ class StructureSnapshotDTO(BaseModel):
     forming: PivotFactDTO | None
     last_high_label: PivotLabel | None
     last_low_label: PivotLabel | None
+    range: RangeContextDTO | None
 
 
 class KeyLevelDTO(BaseModel):
@@ -263,6 +278,11 @@ def snapshot_dto(snapshot: MarketSnapshot) -> MarketSnapshotDTO:
             ),
             last_high_label=snapshot.structure.last_high_label,
             last_low_label=snapshot.structure.last_low_label,
+            range=(
+                None
+                if snapshot.structure.range is None
+                else _range_context_dto(snapshot.structure.range)
+            ),
         ),
         levels=[_level_dto(level) for level in snapshot.levels],
         patterns=[_pattern_fact_dto(pattern) for pattern in snapshot.patterns],
@@ -313,6 +333,19 @@ def _pivot_dto(pivot: PivotFact) -> PivotFactDTO:
         confirm_index=pivot.confirm_index,
         label=pivot.label,
         amplitude_atr=pivot.amplitude_atr,
+    )
+
+
+def _range_context_dto(context: RangeContext) -> RangeContextDTO:
+    return RangeContextDTO(
+        shape=context.shape,
+        location=context.location,
+        high=context.high,
+        low=context.low,
+        width_atr=context.width_atr,
+        upper_touches=context.upper_touches,
+        lower_touches=context.lower_touches,
+        label_sequence=list(context.label_sequence),
     )
 
 

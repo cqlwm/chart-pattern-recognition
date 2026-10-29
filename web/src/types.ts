@@ -100,6 +100,21 @@ export type TrendSide = "above" | "below" | "na";
 
 export type PivotLabel = "HH" | "HL" | "LH" | "LL" | "EQH" | "EQL" | "NA";
 
+export type RangeShape =
+  | "expanding"
+  | "contracting"
+  | "box"
+  | "mixed"
+  | "none";
+
+export type RangeLocation =
+  | "na"
+  | "inside"
+  | "upper_edge"
+  | "lower_edge"
+  | "breakout_up"
+  | "breakout_down";
+
 export type LevelKind = "support" | "resistance";
 
 export type LevelSource = "pivot" | "alpha";
@@ -115,6 +130,17 @@ export interface AnalysisPivot {
   amplitude_atr: number | null;
 }
 
+export interface AnalysisRangeContext {
+  shape: RangeShape;
+  location: RangeLocation;
+  high: number | null;
+  low: number | null;
+  width_atr: number | null;
+  upper_touches: number;
+  lower_touches: number;
+  label_sequence: PivotLabel[];
+}
+
 export interface AnalysisStructure {
   state: StructureState;
   pivots: AnalysisPivot[];
@@ -122,6 +148,7 @@ export interface AnalysisStructure {
   forming: AnalysisPivot | null;
   last_high_label: PivotLabel | null;
   last_low_label: PivotLabel | null;
+  range: AnalysisRangeContext | null;
 }
 
 export interface AnalysisLevel {

@@ -38,6 +38,13 @@ from ..patterns import (
     detect_patterns,
 )
 from ..zigzag import PivotKind, ZigzagPivot, zigzag_indicator
+from .labels import PivotLabel
+from .range import (
+    DEFAULT_RANGE_SPEC,
+    RangeContext,
+    RangeSpec,
+    range_context,
+)
 
 _high = "high"
 _low = "low"
@@ -72,18 +79,6 @@ class StructureState(StrEnum):
     DOWNTREND = "downtrend"
     RANGE = "range"
     UNKNOWN = "unknown"
-
-
-class PivotLabel(StrEnum):
-    """折点相对前一个同类折点的位置。"""
-
-    HH = "HH"
-    HL = "HL"
-    LH = "LH"
-    LL = "LL"
-    EQH = "EQH"
-    EQL = "EQL"
-    NA = "NA"
 
 
 class LevelKind(StrEnum):
@@ -126,7 +121,7 @@ class SnapshotSpec:
         vol 分位两档切分点。
     """
 
-    version: str = "snapshot-v1"
+    version: str = "snapshot-v2"
     pivot_lookback: int = 6
     level_lookback: int = 4
     pattern_lookback: int = 4
@@ -135,6 +130,7 @@ class SnapshotSpec:
     min_history_bars: int = 20
     vol_window: int = 500
     vol_bands: tuple[float, float] = (1.0 / 3.0, 2.0 / 3.0)
+    range_spec: RangeSpec = DEFAULT_RANGE_SPEC
 
     def __post_init__(self) -> None:
         if not self.version:
@@ -195,6 +191,7 @@ class StructureSnapshot:
     forming: PivotFact | None
     last_high_label: PivotLabel | None
     last_low_label: PivotLabel | None
+    range: RangeContext | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -396,7 +393,12 @@ def build_snapshot(
         as_of_index=as_of_index,
         epsilon_atr=spec.epsilon_atr,
     )
-    structure = _structure_snapshot(facts, spec)
+    structure = _structure_snapshot(
+        facts,
+        spec,
+        atr_at=atr_at,
+        close=last_price,
+    )
     levels = _levels(
         facts,
         last_price,
@@ -514,6 +516,11 @@ def snapshot_to_dict(snapshot: MarketSnapshot) -> dict[str, object]:
                 if snapshot.structure.last_low_label is None
                 else snapshot.structure.last_low_label.value
             ),
+            "range": (
+                None
+                if snapshot.structure.range is None
+                else _range_context_dict(snapshot.structure.range)
+            ),
         },
         "levels": [_level_dict(level) for level in snapshot.levels],
         "patterns": [_pattern_fact_dict(pattern) for pattern in snapshot.patterns],
@@ -610,6 +617,9 @@ def pivot_facts_at(
 def _structure_snapshot(
     facts: tuple[PivotFact, ...],
     spec: SnapshotSpec,
+    *,
+    atr_at: float,
+    close: float,
 ) -> StructureSnapshot:
     if not facts:
         return StructureSnapshot(
@@ -619,6 +629,7 @@ def _structure_snapshot(
             forming=None,
             last_high_label=None,
             last_low_label=None,
+            range=None,
         )
 
     last_confirmed = facts[-1]
@@ -641,6 +652,9 @@ def _structure_snapshot(
     last_high_label = None if last_high is None else last_high.label
     last_low_label = None if last_low is None else last_low.label
     state = structure_state_from_facts(facts)
+    range_ctx = None
+    if state is StructureState.RANGE:
+        range_ctx = range_context(facts, atr_at, close, spec.range_spec)
 
     return StructureSnapshot(
         state=state,
@@ -649,6 +663,7 @@ def _structure_snapshot(
         forming=None,
         last_high_label=last_high_label,
         last_low_label=last_low_label,
+        range=range_ctx,
     )
 
 
@@ -918,6 +933,19 @@ def _pivot_fact_dict(fact: PivotFact) -> dict[str, object]:
         "confirm_index": fact.confirm_index,
         "label": fact.label.value,
         "amplitude_atr": fact.amplitude_atr,
+    }
+
+
+def _range_context_dict(context: RangeContext) -> dict[str, object]:
+    return {
+        "shape": context.shape.value,
+        "location": context.location.value,
+        "high": context.high,
+        "low": context.low,
+        "width_atr": context.width_atr,
+        "upper_touches": context.upper_touches,
+        "lower_touches": context.lower_touches,
+        "label_sequence": [label.value for label in context.label_sequence],
     }
 
 

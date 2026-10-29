@@ -622,3 +622,64 @@ P3 的交易卡必须分 paper / live 两条路径：
 | 日志 | paper 卡 JSONL 往返、坏行报错 |
 | 边界 | P4 不修改证据、不产生 live 授权 |
 | 结论 | 监控用于观察偏差与漂移，不用于宣称 edge |
+
+## 十九、Range 分层探索
+
+### 目的
+
+`range` 从兜底状态升级为 `RangeContext`（shape/location/width/touches）后，先回答一个
+描述性问题：**在不同区间形状/位置下，S2/S3 的表现是否有差异？** 这不是新的 Tier，
+也不改变 live gate。
+
+### 预注册 cells
+
+- setup：`S2_RANGE_REVERSAL`、`S3_RANGE_BREAKOUT`
+- shape：`expanding / contracting / box / mixed`
+- location：`inside / upper_edge / lower_edge / breakout_up / breakout_down`
+- 只报告 `n >= 1` 的 cell；主检验只包含 `n >= 30 且 baseline_n >= 30` 的 cell；
+- baseline：同 `symbol × interval × pivot_kind × direction` 且**同 shape/location** 的
+  已判定 `BaselineSample`，并**排除 setup 自身的 episode**；没有独立基线时
+  `baseline_n=0`、`lift=null`，不得写成 0。
+
+### 状态
+
+| 状态 | 条件 |
+| --- | --- |
+| `INSUFFICIENT` | `n < 30` 或 `baseline_n < 30` |
+| `NO_EVIDENCE` | CI 跨 0，或 `p_adj >= 0.10` |
+| `DESCRIPTIVE_DIFFERENCE` | CI 不跨 0 且 `p_adj < 0.10`，仍不是 Tier |
+
+- BH-FDR 只对 `n/baseline_n >= 30` 的 cells 做校正；
+- 必须报告所有 cells，包括空/null 结果；
+- 输出 `evidence/range_ablation.json`，含 `exploratory=true`、`tier_gate=false`；
+- 不以结果修改 `setup_evidence.json`、P2 Tier 或 live gate。
+
+### 验收
+
+| 条件 | 要求 |
+| --- | --- |
+| 可复现 | 同一输入重复运行，cells 数值一致（`generated_at` 除外） |
+| 因果 | 所有 range 字段来自 `<= trigger_index` 的 confirmed 折点 |
+| 不漂移 | S2/S3 触发行数与 `setup_evidence.json` 不变 |
+| 结论 | 即使全部 `INSUFFICIENT`/`NO_EVIDENCE`，也算完成；不得调参救结果 |
+
+### 首轮结果（2026-10-28，8 品种 1h + BTC 4h）
+
+| setup | shape | location | n | base | mean R | lift | status |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| S2 | mixed | inside | 413 | 1368 | -0.064 | +0.118 | `NO_EVIDENCE` |
+| S2 | expanding | inside | 26 | 6 | -0.091 | +0.042 | `INSUFFICIENT` |
+| S3 | contracting | breakout_up | 1 | 0 | +1.893 | null | `INSUFFICIENT` |
+| S3 | mixed | breakout_down | 4 | 0 | +0.414 | null | `INSUFFICIENT` |
+| S3 | mixed | breakout_up | 6 | 0 | +0.368 | null | `INSUFFICIENT` |
+
+结论：
+
+1. `S2` 的分层没有给出正向差异；大 cell 的 lift 为正但绝对值仍为负，且 CI 跨 0。
+2. `S3` 的 `baseline_n` 恒为 0：`breakout` 位置就是触发条件，同 cell 的基线必然
+   也是 S3 样本。cell-matched baseline 对 S3 **结构性不可识别**，只能用
+   between-cell 比较（不同 shape/location 的 S3 之间）或扩大样本后再看。
+   报告用 `lift=null` 表达这一点，禁止写成 `0.000`。
+3. `expanding / inside` 只有 26 条，`contracting` 在 S2 上为 0 条：
+   收敛区间的末端折点天然远离上沿，S2 的边界条件与 `contracting` 在结构上互斥。
+   这不是 bug，是“形态与触发条件耦合”的证据，需在扩大样本后再判断。

@@ -14,13 +14,19 @@ import numpy as np
 from numpy.typing import ArrayLike
 from pandas import DataFrame
 
+from ..analysis.range import RangeContext, range_context
 from ..analysis.setups import (
     DEFAULT_SETUP_SPEC,
     SetupId,
     SetupSpec,
     detect_setups,
 )
-from ..analysis.snapshot import StructureState, TrendSide
+from ..analysis.snapshot import (
+    StructureState,
+    TrendSide,
+    pivot_facts_at,
+    structure_state_from_facts,
+)
 from ..zigzag import PivotKind, ZigzagPivot
 from .episodes import (
     DEFAULT_EPISODE_CONFIG,
@@ -46,8 +52,17 @@ class SetupSample:
     trigger_price: float
     state: StructureState
     ema_side: TrendSide
+    range: RangeContext | None
     regime: str
     episode: Episode
+
+
+@dataclass(frozen=True, slots=True)
+class BaselineSample:
+    """方向匹配基线中的一行；带 as-of range context。"""
+
+    episode: Episode
+    range: RangeContext | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,7 +72,7 @@ class SetupDataset:
     symbol: str
     interval: str
     samples: tuple[SetupSample, ...]
-    baselines: dict[tuple[PivotKind, int], tuple[Episode, ...]]
+    baselines: dict[tuple[PivotKind, int], tuple[BaselineSample, ...]]
 
 
 def build_setup_dataset(
@@ -145,6 +160,7 @@ def build_setup_dataset(
                     trigger_price=trigger.trigger_price,
                     state=trigger.state,
                     ema_side=trigger.ema_side,
+                    range=trigger.range,
                     regime=episode.regime,
                     episode=episode,
                 )
@@ -158,6 +174,7 @@ def build_setup_dataset(
         symbol=symbol,
         interval=interval,
         config=config,
+        setup_spec=setup_spec,
         base_by_pivot=base_by_pivot,
     )
     return SetupDataset(
@@ -213,10 +230,13 @@ def _baselines(
     symbol: str,
     interval: str,
     config: EpisodeConfig,
+    setup_spec: SetupSpec,
     base_by_pivot: dict[int, Episode],
-) -> dict[tuple[PivotKind, int], tuple[Episode, ...]]:
-    grouped: dict[tuple[PivotKind, int], list[Episode]] = {}
+) -> dict[tuple[PivotKind, int], tuple[BaselineSample, ...]]:
+    grouped: dict[tuple[PivotKind, int], list[BaselineSample]] = {}
     cache: dict[tuple[int, int], Episode] = {}
+    atr_arr = np.asarray(atr, dtype=np.float64)
+    close = df["close"].to_numpy(dtype=np.float64)
     for k, pivot in enumerate(pivots):
         confirm_index = pivot.confirm_index
         if confirm_index is None:
@@ -226,6 +246,22 @@ def _baselines(
         )
         if boundary is None:
             continue
+        facts = pivot_facts_at(
+            pivots,
+            df,
+            atr_arr,
+            as_of_index=confirm_index,
+            epsilon_atr=setup_spec.epsilon_atr,
+        )
+        state = structure_state_from_facts(facts)
+        range_ctx = None
+        if state is StructureState.RANGE:
+            range_ctx = range_context(
+                facts,
+                float(atr_arr[confirm_index]),
+                float(close[confirm_index]),
+                setup_spec.range_spec,
+            )
         for direction in (-1, 1):
             key = (pivot.index, direction)
             episode = cache.get(key)
@@ -247,6 +283,8 @@ def _baselines(
                 cache[key] = episode
             if episode.r_net is None:
                 continue
-            grouped.setdefault((pivot.kind, direction), []).append(episode)
+            grouped.setdefault((pivot.kind, direction), []).append(
+                BaselineSample(episode=episode, range=range_ctx)
+            )
 
     return {key: tuple(values) for key, values in grouped.items()}

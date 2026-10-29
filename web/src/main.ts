@@ -15,6 +15,8 @@ import type {
   LevelSource,
   Market,
   Pattern,
+  RangeLocation,
+  RangeShape,
   StructureState,
   TrendSide,
   VolBand,
@@ -70,6 +72,23 @@ const TREND_LABELS: Record<TrendSide, string> = {
   above: "EMA200 上方",
   below: "EMA200 下方",
   na: "EMA 未就绪",
+};
+
+const SHAPE_LABELS: Record<RangeShape, string> = {
+  expanding: "扩散",
+  contracting: "收敛",
+  box: "箱体",
+  mixed: "混合",
+  none: "—",
+};
+
+const LOCATION_LABELS: Record<RangeLocation, string> = {
+  na: "—",
+  inside: "区间内",
+  upper_edge: "上沿",
+  lower_edge: "下沿",
+  breakout_up: "上破",
+  breakout_down: "下破",
 };
 
 const LEVEL_LABELS: Record<LevelKind, string> = {
@@ -361,6 +380,15 @@ function renderAnalysis(data: AnalysisResponse): void {
 
   analysisSummary.replaceChildren();
   appendSummaryRow("结构", STATE_LABELS[snapshot.structure.state]);
+  const range = snapshot.structure.range;
+  appendSummaryRow("区间形态", range ? SHAPE_LABELS[range.shape] : "—");
+  appendSummaryRow("区间位置", range ? LOCATION_LABELS[range.location] : "—");
+  if (range !== null && range.width_atr !== null) {
+    appendSummaryRow(
+      "区间宽度",
+      `${range.width_atr.toFixed(2)} ATR · 上${range.upper_touches}/下${range.lower_touches}`,
+    );
+  }
   appendSummaryRow("波动", VOL_LABELS[snapshot.regime.vol]);
   appendSummaryRow("趋势位置", TREND_LABELS[snapshot.regime.trend]);
   appendSummaryRow("现价", formatPrice(snapshot.last_price));

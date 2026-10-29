@@ -65,7 +65,8 @@ P0 只做**事实层**与**审计层**，不产生交易信号、不计算收益
 | 模块 | 职责 |
 | --- | --- |
 | `analysis/snapshot.py` | `prepare_inputs` 组装指标/折点/形态；`build_snapshot` 纯函数，只读 `<= as_of_index`；`snapshot_from_frame` 为线上/回放包装器；`snapshot_to_dict` / `snapshot_hash` 为稳定序列化 |
-| `analysis/setups.py` | `detect_setups`：在单个 as-of 折点上判定 S1/S2/S3，只返回触发；不计算收益 |
+| `analysis/range.py` | `RangeSpec` / `RangeContext` / `range_context`：区间形状、位置、宽度、边界触碰；snapshot 与 setups 共用 |
+| `analysis/setups.py` | `detect_setups`：在单个 as-of 折点上判定 S1/S2/S3，只返回触发；复用 `range_context` |
 | `analysis/guidance.py` | `build_guidance`：P1 固定 `no_trade`，输出失败门槛、观察位与上下行情景；不产出交易卡 |
 | `analysis/hypotheses.py` | H1_MTF_REVERSAL 注册表：假设、版本、状态、证据引用；不做触发 |
 | `analysis/trade_card.py` | `build_trade_card`：TradeIntent → paper/live 交易卡；live 需要 Tier A/B |
@@ -99,6 +100,7 @@ P0 只做**事实层**与**审计层**，不产生交易信号、不计算收益
 | `setup_samples.py` | 遍历已确认折点，调用 `detect_setups`，生成 `SetupSample` 与方向匹配基线 |
 | `setup_report.py` | 读取 `.data/*.parquet`，计算分布/CI/lift/p/FDR/train-holdout/符号一致性，写 `evidence/setup_evidence.json` |
 | `setup_registry.py` | 读取证据 JSON，输出 `SetupTier` 与 kill list；纯数据对象，无 IO 逻辑泄漏到指导层 |
+| `range_ablation.py` | S2/S3 × range shape × location 的探索性分层报告；不改变 Tier/live |
 
 P2 不接 `/api/analysis`、不改前端；它只回答“哪些 setup 有资格进入 P3”。
 
@@ -223,8 +225,9 @@ web (TypeScript) ──HTTP──→ server/app.py ──→ patterns.py ──�
 patterns.py ──→ entries.py ──→ exits.py ──→ evaluation/entry_exit_matrix.py
                               └──→ evaluation/pattern_exits.py（单入场 × 多出场）
 pipeline.py ──→ zigzag.py + atr.py + evaluation/episodes.py
-analysis/snapshot.py ──→ zigzag.py + atr.py + patterns.py
-analysis/setups.py ──→ analysis/snapshot.py
+analysis/range.py ──→ 无（纯 range 分类）
+analysis/snapshot.py ──→ zigzag.py + atr.py + patterns.py + analysis/range.py
+analysis/setups.py ──→ analysis/snapshot.py + analysis/range.py
 analysis/guidance.py ──→ analysis/snapshot.py
 analysis/hypotheses.py ──→ 无（纯注册表）
 analysis/trade_card.py ──→ analysis/hypotheses.py
@@ -234,6 +237,7 @@ analysis/replay.py ──→ analysis/snapshot.py
 analysis/decision_log.py ──→ analysis/snapshot.py
 evaluation/setup_samples.py ──→ analysis/setups.py + evaluation/episodes.py
 evaluation/setup_report.py ──→ evaluation/setup_samples.py + evaluation/setup_registry.py + evaluation/stats.py
+evaluation/range_ablation.py ──→ evaluation/setup_samples.py + evaluation/stats.py
 server/app.py ──→ analysis/snapshot.py + analysis/guidance.py
 legs.py ──→ structure.py ──→ L4b
 ```

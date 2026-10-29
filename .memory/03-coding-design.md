@@ -24,6 +24,7 @@ chart_pattern_recognition/
   entries.py                    # L4c 入场变体：突破/回抽/延续/AlphaTrend
   exits.py                      # L4c 交易计划：结构止损 + 分层止盈 + 跟踪退出
   analysis/
+    range.py                    # L4.5a RangeContext：形状/位置/宽度/边界触碰
     snapshot.py                 # L4.5a as-of 市场状态快照（纯核心 + 包装器）
     setups.py                   # L4.5b setup 触发规则（纯函数）
     hypotheses.py               # L4.5b 多周期假设注册表（H1）
@@ -43,6 +44,7 @@ chart_pattern_recognition/
     setup_samples.py            # L4.5c setup → 样本 + 方向匹配基线
     setup_registry.py           # L4.5c Tier / 证据 JSON 读写
     setup_report.py             # L4.5c 读取缓存并生成 setup 证据
+    range_ablation.py           # L4.5c range shape/location 探索性分层报告
     pattern_exits.py            # L4c 形态 × 出场模式聚合与报告
     entry_exit_matrix.py        # L4c 入场 × 出场矩阵聚合
     entry_exit_report.py        # L4c 读取缓存并打印矩阵报告
@@ -75,6 +77,8 @@ tests/
   test_pipeline.py              # 胶水层
   test_history.py               # 分页、缓存、增量
   test_snapshot.py              # L4.5a 快照：结构、regime、关键位、as-of
+  test_range.py                 # RangeContext：形状/位置/触碰/宽度
+  test_range_ablation.py        # range 分层证据：状态、BH、JSON
   test_guidance.py              # L4.5d 最小指导：NO_TRADE、理由、情景
   test_snapshot_replay.py       # L4.6 未来污染审计
   test_decision_log.py          # L4.5e 决策记录与 JSONL
@@ -336,6 +340,64 @@ P1 的指导层只有一个职责：**把事实快照翻译成“不交易 + 为
 | 镜像 | 只有阻力或只有支撑时，只生成对应方向情景，invalidation 为 None |
 | 幂等 | 同一快照重复调用结果完全一致，snapshot_hash 一致 |
 | 边界 | 不出现 trade/watch，不出现 entry/stop/target 字段 |
+
+## L4.5a RangeContext 设计
+
+```python
+class RangeShape(StrEnum): EXPANDING, CONTRACTING, BOX, MIXED, NONE
+class RangeLocation(StrEnum): NA, INSIDE, UPPER_EDGE, LOWER_EDGE, BREAKOUT_UP, BREAKOUT_DOWN
+
+@dataclass(frozen=True, slots=True)
+class RangeSpec:
+    version: str = "range-v1"
+    lookback: int = 8
+    boundary_tolerance_atr: float = 0.5
+    breakout_buffer_atr: float = 0.25
+    min_width_atr: float = 1.0
+    shape_min_labels: int = 2
+
+@dataclass(frozen=True, slots=True)
+class RangeContext:
+    shape: RangeShape
+    location: RangeLocation
+    high: float | None
+    low: float | None
+    width_atr: float | None
+    upper_touches: int
+    lower_touches: int
+    label_sequence: tuple[PivotLabel, ...]
+
+def range_context(facts, atr_at, close, spec) -> RangeContext: ...
+```
+
+1. **单一来源**：`SnapshotSpec.range_spec` 与 `SetupSpec.range_spec` 指向同一个
+   `RangeSpec`；setups 不再维护第二套 range 参数。
+2. **只描述不筛选**：snapshot 的 `width_atr` 对窄区间照样输出；S2/S3 才应用
+   `min_width_atr`。
+3. **趋势不算 range**：`state != range` 时 `StructureSnapshot.range = None`，
+   避免把 `HH+HL` 的上升楔形硬说成 range。
+4. **标签序列**：保留最近 `lookback` 个折点的标签（旧→新、含 NA、不补空），
+   shape 只看最近 2 个同类标签。
+5. **位置优先级**：breakout > upper/lower edge > inside；缺边界/ATR → `na`。
+6. **触碰**：窗口内 high 折点距 `high <= tol` 计上沿触碰，low 折点距 `low <= tol`
+   计下沿触碰；极值本身算一次。
+7. **版本**：新增 range 字段使 snapshot hash 改变，`SnapshotSpec.version` 升为
+   `snapshot-v2`；旧日志保留旧 hash，不做迁移。
+
+### Range 测试清单
+
+| 场景 | 用例 |
+| --- | --- |
+| expanding | HH + LL → expanding；HH + EQL / EQH + LL 边界 |
+| contracting | LH + HL → contracting；LH + EQL / EQH + HL 边界 |
+| box | EQH×2 + EQL×2 → box；只有 1 个 EQH → mixed |
+| mixed | 一侧不足 2 个标签、单侧等值、其他组合 → mixed |
+| location | inside / upper_edge / lower_edge / breakout_up / breakout_down 优先级 |
+| touches | 极值计数、容差边界、上下沿独立计数 |
+| width | `(high-low)/atr[as_of]`；ATR NaN/0 → None |
+| sequence | 最近 N 个标签、顺序、不补空、未来折点不进入 |
+| 趋势 | `state=uptrend/downtrend` → `range=None` |
+| 空值 | 缺一侧、无折点、ATR 不可用 → `shape=none`/`location=na` |
 
 ## L4.5b / L4.5c Setup 与证据设计
 

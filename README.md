@@ -237,6 +237,31 @@ uv run python -m chart_pattern_recognition.evaluation.setup_report
 Tier=REJECTED；`S3` 仅 11 条样本，Tier=INSUFFICIENT。**没有 Tier A/B，P3-live 不启动；
 P3-paper 仍可用于验证流程。**
 
+`analysis/range.py` 把 `state=range` 细化为 `RangeContext`（shape / location /
+width / touches），snapshot 与 setups 共用同一 `RangeSpec`。在此之上做描述性分层：
+
+```bash
+uv run python -m chart_pattern_recognition.evaluation.range_ablation
+```
+
+按 `setup × shape × location` 输出 cell，写 `evidence/range_ablation.json`
+（`exploratory=true`、`tier_gate=false`），不改 Tier、kill list 或 live gate。
+cell 基线只取**同 cell 的独立 episode**，排除 setup 自身，否则 `lift` 会被构造成 0。
+
+首轮结果（2026-10-28）：
+
+| setup | shape | location | n | base | mean R | lift | 结论 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| S2 | mixed | inside | 413 | 1368 | -0.064 | +0.118 | `NO_EVIDENCE`（CI 跨 0） |
+| S2 | expanding | inside | 26 | 6 | -0.091 | +0.042 | `INSUFFICIENT` |
+| S3 | contracting | breakout_up | 1 | 0 | +1.893 | — | `INSUFFICIENT` |
+| S3 | mixed | breakout_down | 4 | 0 | +0.414 | — | `INSUFFICIENT` |
+| S3 | mixed | breakout_up | 6 | 0 | +0.368 | — | `INSUFFICIENT` |
+
+S3 的 `breakout` 位置就是触发条件本身，任何同 cell 的基线都必然也是 S3 样本，
+因此 `baseline_n=0`、`lift` 记为 `null`（不可识别），不能读成“无差异”。
+S2 的分层没有显示正向差异；即使全部无证据也算完成，不得调参救结果。
+
 ## P3-paper / P4：案例与监控
 
 ETH 2026-10-27 的样本注册为 `H1_MTF_REVERSAL`，状态 `INSUFFICIENT`，只作为

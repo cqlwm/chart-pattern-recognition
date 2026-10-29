@@ -18,8 +18,14 @@ from numpy.typing import ArrayLike
 from pandas import DataFrame
 
 from ..zigzag import PivotKind, ZigzagPivot
+from .range import (
+    DEFAULT_RANGE_SPEC,
+    RangeContext,
+    RangeLocation,
+    RangeSpec,
+    range_context,
+)
 from .snapshot import (
-    PivotFact,
     StructureState,
     TrendSide,
     pivot_facts_at,
@@ -40,23 +46,12 @@ class SetupSpec:
     """setup 规则参数；预注册后不得原地调参。"""
 
     version: str = "setup-v1"
-    range_lookback: int = 8
-    boundary_tolerance_atr: float = 0.5
-    breakout_buffer_atr: float = 0.25
-    min_range_width_atr: float = 1.0
     epsilon_atr: float = 0.1
+    range_spec: RangeSpec = DEFAULT_RANGE_SPEC
 
     def __post_init__(self) -> None:
         if not self.version:
             raise ValueError("version 不能为空")
-        if self.range_lookback < 2:
-            raise ValueError("range_lookback 必须至少为 2")
-        if self.boundary_tolerance_atr < 0.0:
-            raise ValueError("boundary_tolerance_atr 不能为负")
-        if self.breakout_buffer_atr < 0.0:
-            raise ValueError("breakout_buffer_atr 不能为负")
-        if self.min_range_width_atr < 0.0:
-            raise ValueError("min_range_width_atr 不能为负")
         if self.epsilon_atr < 0.0:
             raise ValueError("epsilon_atr 不能为负")
 
@@ -74,8 +69,7 @@ class SetupTrigger:
     trigger_price: float
     state: StructureState
     ema_side: TrendSide
-    range_high: float | None
-    range_low: float | None
+    range: RangeContext | None
     atr: float
     distance_to_boundary_atr: float | None
 
@@ -126,7 +120,14 @@ def detect_setups(
     current = facts[-1]
     state = structure_state_from_facts(facts)
     ema_side = _ema_side(price, float(ema_arr[as_of_index]))
-    range_values = _range(facts, atr_at, spec)
+    range_ctx = None
+    if state is StructureState.RANGE:
+        context = range_context(facts, atr_at, price, spec.range_spec)
+        if (
+            context.width_atr is not None
+            and context.width_atr >= spec.range_spec.min_width_atr
+        ):
+            range_ctx = context
 
     triggers: list[SetupTrigger] = []
     if (
@@ -143,7 +144,7 @@ def detect_setups(
                 state=state,
                 ema_side=ema_side,
                 atr=atr_at,
-                range_values=range_values,
+                range=range_ctx,
                 distance=None,
             )
         )
@@ -161,14 +162,17 @@ def detect_setups(
                 state=state,
                 ema_side=ema_side,
                 atr=atr_at,
-                range_values=range_values,
+                range=range_ctx,
                 distance=None,
             )
         )
 
-    if state is StructureState.RANGE and range_values is not None:
-        high, low = range_values
-        if price > high + spec.breakout_buffer_atr * atr_at:
+    if range_ctx is not None:
+        high = range_ctx.high
+        low = range_ctx.low
+        if high is None or low is None:
+            return triggers
+        if range_ctx.location is RangeLocation.BREAKOUT_UP:
             triggers.append(
                 _trigger(
                     SetupId.RANGE_BREAKOUT,
@@ -178,11 +182,11 @@ def detect_setups(
                     state=state,
                     ema_side=ema_side,
                     atr=atr_at,
-                    range_values=range_values,
+                    range=range_ctx,
                     distance=(price - high) / atr_at,
                 )
             )
-        elif price < low - spec.breakout_buffer_atr * atr_at:
+        elif range_ctx.location is RangeLocation.BREAKOUT_DOWN:
             triggers.append(
                 _trigger(
                     SetupId.RANGE_BREAKOUT,
@@ -192,13 +196,13 @@ def detect_setups(
                     state=state,
                     ema_side=ema_side,
                     atr=atr_at,
-                    range_values=range_values,
+                    range=range_ctx,
                     distance=(low - price) / atr_at,
                 )
             )
-        elif current.kind is PivotKind.LOW and low <= price <= high:
+        elif current.kind is PivotKind.LOW:
             distance = (current.price - low) / atr_at
-            if distance <= spec.boundary_tolerance_atr:
+            if distance <= spec.range_spec.boundary_tolerance_atr:
                 triggers.append(
                     _trigger(
                         SetupId.RANGE_REVERSAL,
@@ -208,13 +212,13 @@ def detect_setups(
                         state=state,
                         ema_side=ema_side,
                         atr=atr_at,
-                        range_values=range_values,
+                        range=range_ctx,
                         distance=abs(distance),
                     )
                 )
-        elif current.kind is PivotKind.HIGH and low <= price <= high:
+        elif current.kind is PivotKind.HIGH:
             distance = (high - current.price) / atr_at
-            if distance <= spec.boundary_tolerance_atr:
+            if distance <= spec.range_spec.boundary_tolerance_atr:
                 triggers.append(
                     _trigger(
                         SetupId.RANGE_REVERSAL,
@@ -224,7 +228,7 @@ def detect_setups(
                         state=state,
                         ema_side=ema_side,
                         atr=atr_at,
-                        range_values=range_values,
+                        range=range_ctx,
                         distance=abs(distance),
                     )
                 )
@@ -241,7 +245,7 @@ def _trigger(
     state: StructureState,
     ema_side: TrendSide,
     atr: float,
-    range_values: tuple[float, float] | None,
+    range: RangeContext | None,
     distance: float | None,
 ) -> SetupTrigger:
     return SetupTrigger(
@@ -251,28 +255,10 @@ def _trigger(
         trigger_price=price,
         state=state,
         ema_side=ema_side,
-        range_high=None if range_values is None else range_values[0],
-        range_low=None if range_values is None else range_values[1],
+        range=range,
         atr=atr,
         distance_to_boundary_atr=distance,
     )
-
-
-def _range(
-    facts: Sequence[PivotFact],
-    atr: float,
-    spec: SetupSpec,
-) -> tuple[float, float] | None:
-    recent = facts[-spec.range_lookback :]
-    highs = [fact.price for fact in recent if fact.kind is PivotKind.HIGH]
-    lows = [fact.price for fact in recent if fact.kind is PivotKind.LOW]
-    if not highs or not lows:
-        return None
-    high = max(highs)
-    low = min(lows)
-    if high - low < spec.min_range_width_atr * atr:
-        return None
-    return high, low
 
 
 def _ema_side(price: float, ema: float) -> TrendSide:

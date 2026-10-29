@@ -74,10 +74,11 @@ def test_trend_pullback_sample_and_baseline() -> None:
     assert sample.episode.confirm_index == 9
     assert sample.episode.direction == 1
     assert sample.episode.r_net is not None
+    assert sample.range is None
 
     baseline = dataset.baselines[(PivotKind.LOW, 1)]
     assert baseline
-    assert all(episode.direction == 1 for episode in baseline)
+    assert all(item.episode.direction == 1 for item in baseline)
 
 
 def test_breakout_short_can_reverse_pivot_direction() -> None:
@@ -102,6 +103,7 @@ def test_breakout_short_can_reverse_pivot_direction() -> None:
     assert sample.pivot_kind is PivotKind.LOW
     assert sample.direction == -1
     assert sample.episode.direction == -1
+    assert sample.range is not None
     assert (PivotKind.LOW, -1) in dataset.baselines
 
 

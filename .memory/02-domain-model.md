@@ -417,6 +417,8 @@ Binance `GET /api/v3/klines` 每行字段映射（只取前 6 个）：
 | `VolBand` | `low / mid / high / na` |
 | `TrendSide` | `above / below / na` |
 | `PivotLabel` | `HH / HL / LH / LL / EQH / EQL / NA` |
+| `RangeShape` | `expanding / contracting / box / mixed / none` |
+| `RangeLocation` | `na / inside / upper_edge / lower_edge / breakout_up / breakout_down` |
 | `LevelKind` | `support / resistance` |
 | `LevelSource` | `pivot / alpha` |
 
@@ -430,7 +432,8 @@ P0 只收 **confirmed** 折点与 **confirmed** 形态：未确认折点的价�
 | --- | --- | --- |
 | `RegimeSnapshot` | `vol, trend, atr_pct, ema_distance_atr` | `atr_pct = atr/close`；`ema_distance_atr = (close-ema)/atr`；不可算时为 None |
 | `PivotFact` | `index, time, price, kind, confirmed, confirm_index, label, amplitude_atr` | P0 全部 `confirmed=True`；`label` 只在有同类前值时计算 |
-| `StructureSnapshot` | `state, pivots, last_confirmed, forming, last_high_label, last_low_label` | `pivots` 为最近 N 个 confirmed 折点；`forming` 在 P0 恒为 None |
+| `StructureSnapshot` | `state, pivots, last_confirmed, forming, last_high_label, last_low_label, range` | `pivots` 为最近 N 个 confirmed 折点；`forming` 在 P0 恒为 None；`range` 只在 `state=range` 时非空 |
+| `RangeContext` | `shape, location, high, low, width_atr, upper_touches, lower_touches, label_sequence` | 区间形状/位置/宽度/边界触碰；只读 as-of confirmed 折点 |
 | `KeyLevel` | `price, kind, source, index, time, distance_atr` | `distance_atr` 有符号：`(price - last_price)/atr` |
 | `PatternFact` | `id, kind, direction, status, forming_reason, score, start_index, end_index, confirmed_at_index` | P0 只保留 confirmed 且 `confirmed_at_index <= as_of_index` |
 | `DataQuality` | `bars, first_time, last_time, warmup_ok, atr_ready, ema_ready` | 缺失数据显式暴露，不用默认值伪装 |
@@ -447,13 +450,22 @@ P0 只收 **confirmed** 折点与 **confirmed** 形态：未确认折点的价�
    第一个同类折点或 ATR 不可算时为 `NA`。
 5. `structure.state`：最近同类标签为 `HH + HL` → `uptrend`；`LH + LL` → `downtrend`；
    两者都不可得 → `unknown`；其余 → `range`。`EQ*` 不构成趋势。
-6. `levels` 只来自 `confirm_index <= as_of_index` 的折点与 `as_of_index` 的 AlphaTrend
+6. `structure.range` 只在 `state=range` 时存在；`shape` 由最近 2 个同类标签判定：
+   `EQH×2 + EQL×2` → `box`；`HH/EQH + LL/EQL` → `expanding`；
+   `LH/EQH + HL/EQL` → `contracting`；其余 → `mixed`。`range=None` 于
+   `uptrend/downtrend/unknown`。
+7. `RangeContext.high/low` 取最近 `range.lookback`（默认 8）个 confirmed 折点的
+   最高 high / 最低 low；`width_atr = (high-low)/atr[as_of]`；`location` 用
+   `close[as_of]` 与 `boundary_tolerance_atr` / `breakout_buffer_atr` 判定；
+   `upper_touches/lower_touches` 用同一容差统计边界触碰。
+8. `levels` 只来自 `confirm_index <= as_of_index` 的折点与 `as_of_index` 的 AlphaTrend
    值；支撑价 `<= last_price`，阻力价 `>= last_price`；`distance_atr` 不可算时为 None。
-7. `patterns` 只含 `status == confirmed` 且 `confirmed_at_index <= as_of_index` 的形态；
+9. `patterns` 只含 `status == confirmed` 且 `confirmed_at_index <= as_of_index` 的形态；
    且 `end_index >= as_of_index - pattern_max_age_bars`。过老或 forming 形态不进入 P0
    快照；按 `end_index` 升序、`id` 次序稳定。
-8. `version` 是快照契约版本；字段增删必须提升版本，禁止同版本改变语义。
-9. `snapshot_to_dict` 是稳定序列化，不得含 NaN；`snapshot_hash` 是对规范化 JSON
+10. `version` 是快照契约版本；`range` 字段加入后升为 `snapshot-v2`，旧 hash 不再复用；
+   字段增删必须提升版本，禁止同版本改变语义。
+11. `snapshot_to_dict` 是稳定序列化，不得含 NaN；`snapshot_hash` 是对规范化 JSON
    （`sort_keys=True`、紧凑分隔符）取 SHA-256。
 
 ## SetupTrigger / SetupSample（L4.5b / L4.5c，派生对象，不落库）
@@ -480,16 +492,16 @@ Setup 层只回答“是否触发、方向是什么”，收益由 `Episode` 的
 | S3 区间突破 | `state=range`；`close > range_high + buffer*a` 或 `close < range_low - buffer*a` | 同上 | 上破 +1 / 下破 -1 |
 
 - S2 与 S3 由“收盘在区间内 / 外”互斥；S1 与 S2/S3 由 `state` 互斥。
-- `range_high - range_low >= min_range_width_atr * a`，否则区间不成立。
+- S2/S3 只在 `range.width_atr >= range_spec.min_width_atr` 时成立。
 - 不满足 ATR 有限、EMA 有限（S1）、区间宽度或折点不足时，不触发。
 
 ### 字段
 
 | 对象 | 字段 | 说明 |
 | --- | --- | --- |
-| `SetupSpec` | `version, range_lookback, boundary_tolerance_atr, breakout_buffer_atr, min_range_width_atr, epsilon_atr` | 规则参数，预注册后不得原地调参 |
-| `SetupTrigger` | `setup_id, direction, trigger_index, trigger_price, state, ema_side, range_high, range_low, atr, distance_to_boundary_atr` | 单次触发；`trigger_index = confirm_index` |
-| `SetupSample` | `setup_id, setup_version, symbol, interval, pivot_kind, direction, trigger_index, trigger_time, trigger_price, state, ema_side, regime, episode` | 一行样本；`episode.r_net` 为收益 |
+| `SetupSpec` | `version, range_spec, epsilon_atr` | 规则参数；range 几何统一由 `RangeSpec` 提供 |
+| `SetupTrigger` | `setup_id, direction, trigger_index, trigger_price, state, ema_side, range, atr, distance_to_boundary_atr` | `range` 为 `RangeContext | None`；S1 为 None |
+| `SetupSample` | `setup_id, setup_version, symbol, interval, pivot_kind, direction, trigger_index, trigger_time, trigger_price, state, ema_side, range, regime, episode` | 一行样本；`range` 用于分层证据 |
 | `SetupEvidence` | `setup_id, version, n, baseline_n, mean, median, win_rate, direction_hit, ci_low, ci_high, baseline_mean, lift, p_value, p_adjusted, train_mean, holdout_mean, positive_symbols, total_symbols, timeframe_consistent, tier, reason` | 一个 setup 的证据行 |
 
 ### 不变式
@@ -499,7 +511,8 @@ Setup 层只回答“是否触发、方向是什么”，收益由 `Episode` 的
 2. 一个 `(setup_id, symbol, interval, trigger_index)` 只产一行；`episode.r_net` 为
    None 的未判定样本不进入统计。
 3. 基线 = 同 `symbol × interval × pivot_kind × direction` 的**全部已判定 episode**，
-   不加 setup 过滤；setup 与基线使用同一屏障、同一成本。
+   不加 setup 过滤；`BaselineSample` 同时携带该折点 as-of 的 `RangeContext`（若 state=range），
+   供分层 ablation 使用。setup 与基线使用同一屏障、同一成本。
 4. S1/S2 的 `direction = -pivot.kind`；S3 的 `direction` 由收盘突破方向决定
    （上破 +1 / 下破 -1）；方向不得由未来收益决定。
 5. `direction_hit = mean(episode.label_sign == 1)`；`win_rate = mean(r_net > 0)`，
