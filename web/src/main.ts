@@ -284,6 +284,33 @@ function renderPatterns(next: Pattern[]): void {
 
 let activeSignalTime: number | null = null;
 
+function createLevel(
+  tone: "entry" | "risk" | "reward",
+  label: string,
+  value: number,
+  percent: number | null,
+): HTMLSpanElement {
+  const cell = document.createElement("span");
+  cell.className = `signal-level ${tone}`;
+
+  const name = document.createElement("span");
+  name.className = "signal-level-label";
+  name.textContent = label;
+
+  const price = document.createElement("span");
+  price.className = "signal-level-value";
+  price.textContent = formatPrice(value);
+
+  cell.append(name, price);
+  if (percent !== null) {
+    const pct = document.createElement("span");
+    pct.className = "signal-level-pct";
+    pct.textContent = `${percent >= 0 ? "+" : ""}${percent.toFixed(2)}%`;
+    cell.append(pct);
+  }
+  return cell;
+}
+
 function renderSignals(next: ChartSignal[]): void {
   signalList.replaceChildren();
   activeSignalTime = null;
@@ -316,18 +343,43 @@ function renderSignals(next: ChartSignal[]): void {
     direction.className = `badge ${signal.direction >= 0 ? "bullish" : "bearish"}`;
     direction.textContent = signal.direction >= 0 ? "看涨" : "看跌";
 
-    head.append(name, direction);
+    const basis = document.createElement("span");
+    basis.className = "badge neutral";
+    basis.textContent = signal.basis === "barrier" ? "评估屏障" : "规则价位";
+    if (signal.basis === "barrier") {
+      basis.title =
+        "setup 本身不定义价位，这里展示的是 P2 证据用的 1 ATR 止损 / 2 ATR 止盈";
+    }
+
+    head.append(name, direction, basis);
+
+    const { entry, stop, target } = signal;
+    const levels = document.createElement("span");
+    levels.className = "signal-levels";
+    let ratio: number | null = null;
+    if (entry !== null && stop !== null && target !== null) {
+      const stopPct = ((stop - entry) / entry) * 100;
+      const targetPct = ((target - entry) / entry) * 100;
+      ratio = Math.abs(target - entry) / Math.abs(entry - stop);
+      levels.append(
+        createLevel("entry", "开仓", entry, null),
+        createLevel("risk", "止损", stop, stopPct),
+        createLevel("reward", "目标", target, targetPct),
+      );
+    } else {
+      const empty = document.createElement("span");
+      empty.className = "signal-levels-empty";
+      empty.textContent = "该信号没有价位";
+      levels.append(empty);
+    }
 
     const meta = document.createElement("span");
     meta.className = "pattern-meta";
-    const levels =
-      signal.entry === null || signal.stop === null || signal.target === null
-        ? "无价位"
-        : `入场 ${formatPrice(signal.entry)} · 止损 ${formatPrice(signal.stop)}` +
-          ` · 止盈 ${formatPrice(signal.target)}`;
-    meta.textContent = `${formatRange(signal.time)} · ${levels}`;
+    meta.textContent =
+      formatRange(signal.time) +
+      (ratio === null ? "" : ` · 盈亏比 1:${ratio.toFixed(2)}`);
+    button.append(head, levels, meta);
 
-    button.append(head, meta);
     button.addEventListener("click", () => {
       activeSignalTime = signal.time;
       for (const element of signalList.querySelectorAll<HTMLButtonElement>(

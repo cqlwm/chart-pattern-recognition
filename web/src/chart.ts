@@ -8,7 +8,6 @@ import {
   createSeriesMarkers,
   type CandlestickData,
   type IChartApi,
-  type IPriceLine,
   type ISeriesApi,
   type ISeriesMarkersPluginApi,
   type LineData,
@@ -28,6 +27,7 @@ import type {
   VertexRole,
 } from "./types";
 import { PatternLayer } from "./patternLayer";
+import { SignalBoxLayer } from "./signalBoxLayer";
 import {
   chartViewKey,
   type ChartViewStateStore,
@@ -126,12 +126,6 @@ function toSignalMarker(signal: ChartSignal): SeriesMarker<Time> {
   };
 }
 
-const SIGNAL_LINE_COLORS = {
-  entry: "#58a6ff",
-  stop: "#f85149",
-  target: "#3fb950",
-} as const;
-
 export interface ChartViewOptions {
   container: HTMLElement;
   legend: HTMLElement;
@@ -155,7 +149,7 @@ export class ChartView {
   private pivotMarkers: SeriesMarker<Time>[] = [];
   private patternMarkers: SeriesMarker<Time>[] = [];
   private signalMarkers: SeriesMarker<Time>[] = [];
-  private signalLines: IPriceLine[] = [];
+  private readonly signalBox: SignalBoxLayer;
   private viewKey: string | null = null;
   private persistTimer: number | null = null;
 
@@ -210,6 +204,7 @@ export class ChartView {
     });
     this.markers = createSeriesMarkers(this.candles, []);
     this.patternLayer = new PatternLayer(this.chart, this.candles);
+    this.signalBox = new SignalBoxLayer(this.candles);
 
     // 只跟随用户手势记录视图：setData / fitContent 是程序行为，不能覆盖用户的选择。
     const onGesture = (): void => {
@@ -304,6 +299,7 @@ export class ChartView {
     if (this.data === null) {
       return;
     }
+    this.clearSignal();
     this.patternLayer.focus(pattern, this.data.bars.length);
     this.patternMarkers = pattern.points.map((point) =>
       toPatternMarker(point, pattern.status),
@@ -322,26 +318,58 @@ export class ChartView {
   focusSignal(signal: ChartSignal): void {
     this.clearSignal();
     this.scrollToTime(signal.time);
-    const levels: Array<[keyof typeof SIGNAL_LINE_COLORS, number | null]> = [
-      ["entry", signal.entry],
-      ["stop", signal.stop],
-      ["target", signal.target],
-    ];
-    for (const [name, price] of levels) {
-      if (price === null) {
-        continue;
-      }
-      this.signalLines.push(
-        this.candles.createPriceLine({
-          price,
-          color: SIGNAL_LINE_COLORS[name],
-          lineWidth: 1,
-          lineStyle: LineStyle.Dashed,
-          axisLabelVisible: true,
-          title: `${signal.id.split("_")[0]} ${name}`,
-        }),
-      );
+    if (
+      this.data === null ||
+      signal.entry === null ||
+      signal.stop === null ||
+      signal.target === null
+    ) {
+      return;
     }
+    const start = this.data.bars.findIndex((bar) => bar.time === signal.time);
+    if (start < 0) {
+      return;
+    }
+    this.signalBox.show({
+      startIndex: start,
+      endIndex: this.findExitIndex(start, signal),
+      entry: signal.entry,
+      stop: signal.stop,
+      target: signal.target,
+    });
+  }
+
+  /** 从信号下一根开始找先到的一侧；同根双触发按止损，与后端口径一致。 */
+  private findExitIndex(start: number, signal: ChartSignal): number {
+    if (this.data === null || signal.stop === null || signal.target === null) {
+      return start;
+    }
+    const { bars } = this.data;
+    const stop = signal.stop;
+    const target = signal.target;
+    const bullish = signal.direction >= 0;
+    for (let index = start + 1; index < bars.length; index += 1) {
+      const bar = bars[index];
+      if (bar === undefined) {
+        break;
+      }
+      if (bullish) {
+        if (bar.low <= stop) {
+          return index;
+        }
+        if (bar.high >= target) {
+          return index;
+        }
+      } else {
+        if (bar.high >= stop) {
+          return index;
+        }
+        if (bar.low <= target) {
+          return index;
+        }
+      }
+    }
+    return bars.length - 1;
   }
 
   private scrollToTime(time: number): void {
@@ -358,10 +386,7 @@ export class ChartView {
   }
 
   clearSignal(): void {
-    for (const line of this.signalLines) {
-      this.candles.removePriceLine(line);
-    }
-    this.signalLines = [];
+    this.signalBox.clear();
   }
 
   private refreshMarkers(): void {

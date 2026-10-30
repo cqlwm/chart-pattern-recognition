@@ -30,6 +30,13 @@ class SignalSource(StrEnum):
     HYPOTHESIS = "hypothesis"
 
 
+class SignalLevelBasis(StrEnum):
+    """价位的来源；决定 UI 怎么措辞，避免把评估屏障读成交易计划。"""
+
+    RULE = "rule"
+    BARRIER = "barrier"
+
+
 @dataclass(frozen=True, slots=True)
 class ChartSignal:
     """一个可在图上标注的触发点。"""
@@ -41,6 +48,7 @@ class ChartSignal:
     time: int
     price: float
     label: str
+    basis: SignalLevelBasis = SignalLevelBasis.RULE
     entry: float | None = None
     stop: float | None = None
     target: float | None = None
@@ -61,9 +69,16 @@ def scan_setup_signals(
     ema: ArrayLike,
     *,
     spec: SetupSpec = DEFAULT_SETUP_SPEC,
+    stop_atr: float = 1.0,
+    target_atr: float = 2.0,
 ) -> tuple[ChartSignal, ...]:
-    """在每个已确认折点上跑 S1/S2/S3，返回触发点。"""
+    """在每个已确认折点上跑 S1/S2/S3，返回触发点。
+
+    setup 本身不定义价位，这里用的是 P2 证据的同一套屏障（`EpisodeConfig`
+    默认 1 ATR 止损 / 2 ATR 止盈），只用于在图上展示评估口径，不是交易计划。
+    """
     close = df["close"].to_numpy(dtype=np.float64)
+    atr_arr = np.asarray(atr, dtype=np.float64)
     time = df["time"].to_numpy(dtype=np.int64)
     signals: list[ChartSignal] = []
     seen: set[tuple[str, int]] = set()
@@ -80,6 +95,16 @@ def scan_setup_signals(
             if key in seen:
                 continue
             seen.add(key)
+            entry = float(close[confirm_index])
+            atr_i = float(atr_arr[confirm_index])
+            levels: dict[str, float | None] = {
+                "entry": entry,
+                "stop": None,
+                "target": None,
+            }
+            if np.isfinite(atr_i) and atr_i > 0.0:
+                levels["stop"] = entry - trigger.direction * stop_atr * atr_i
+                levels["target"] = entry + trigger.direction * target_atr * atr_i
             signals.append(
                 ChartSignal(
                     signal_id=trigger.setup_id.value,
@@ -87,10 +112,14 @@ def scan_setup_signals(
                     direction=trigger.direction,
                     index=confirm_index,
                     time=int(time[confirm_index]),
-                    price=float(close[confirm_index]),
+                    price=entry,
                     label=_DEFAULT_LABELS.get(
                         trigger.setup_id.value, trigger.setup_id.value
                     ),
+                    basis=SignalLevelBasis.BARRIER,
+                    entry=levels["entry"],
+                    stop=levels["stop"],
+                    target=levels["target"],
                 )
             )
     return tuple(signals)
@@ -123,6 +152,7 @@ def scan_zone_signals(
             time=setup.trigger_time,
             price=setup.entry_price,
             label=_DEFAULT_LABELS["H3_ZONE_ENTRY"],
+            basis=SignalLevelBasis.RULE,
             entry=setup.entry_price,
             stop=setup.stop_price,
             target=setup.target_price,

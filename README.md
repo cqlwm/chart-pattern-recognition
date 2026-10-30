@@ -107,9 +107,10 @@ GET /api/chart?symbol=BTCUSDT&interval=1h&limit=500
       "time": 1792173600,
       "price": 2406.58,
       "label": "趋势回撤",
-      "entry": null,
-      "stop": null,
-      "target": null
+      "basis": "barrier",
+      "entry": 2406.58,
+      "stop": 2362.42,
+      "target": 2494.9
     },
     {
       "id": "H3_ZONE_ENTRY",
@@ -118,6 +119,7 @@ GET /api/chart?symbol=BTCUSDT&interval=1h&limit=500
       "time": 1791902400,
       "price": 2323.4,
       "label": "区间入场",
+      "basis": "rule",
       "entry": 2323.4,
       "stop": 2296.1,
       "target": 2441.7
@@ -132,11 +134,15 @@ GET /api/chart?symbol=BTCUSDT&interval=1h&limit=500
 - `patterns` 为空数组表示当前区间未识别到形态；`status` 为 `forming` 时
   `forming_reason` 说明是末折点未确认还是等待突破。
 - 服务端以倒数第二根 K 线作为已收盘边界，突破只认收盘价。
-- `signals` 是图上标注用的触发点：`setup` 来自 S1/S2/S3（无 entry/stop/target），
-  `hypothesis` 目前只有 H3（带三档价位）。它们**不是交易建议**，H3 仍是 `paper_only`。
+- `signals` 是图上标注用的触发点：`setup` 来自 S1/S2/S3，`hypothesis` 目前只有 H3。
+  两者都带 `entry/stop/target`，但来源不同：`basis="rule"` 是预注册规则自带的价位，
+  `basis="barrier"` 是 setup 没有价位时套用的 P2 评估屏障（1 ATR 止损 / 2 ATR 止盈）。
+  它们**不是交易建议**，H3 仍是 `paper_only`。
 - 1h 图会额外拉一次 4h 计算 H3 所需的 EMA200 上下文；其他周期只有 setup 信号。
-- 决策面「信号」按时间倒序；点选后图表定位到该根 K 线，并画出 H3 的
-  entry/stop/target（列表同一行也给出止损与止盈价位）。
+- 决策面「信号」按时间倒序，每张卡片给出开仓/止损/目标三档价位与百分比、盈亏比；
+  点选后图表定位到该根 K 线，并从该根向右画出仓位区间（红=风险、绿=收益、
+  蓝虚线=开仓），区间右边界是止损与目标先到的那根 K 线。图上不写文字，
+  文字全部在卡片里。
 
 上游失败返回 502，参数非法返回 422。
 

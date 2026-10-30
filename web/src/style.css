@@ -459,6 +459,55 @@ body {
   border-color: var(--accent);
 }
 
+.signal-levels {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.signal-level {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 4px 6px;
+  background: rgba(255, 255, 255, 0.02);
+  border-left: 2px solid var(--border);
+  border-radius: 4px;
+}
+
+.signal-level.entry {
+  border-left-color: #58a6ff;
+}
+
+.signal-level.risk {
+  border-left-color: #f85149;
+}
+
+.signal-level.reward {
+  border-left-color: #3fb950;
+}
+
+.signal-level-label {
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.signal-level-value {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.signal-level-pct {
+  font-size: 10px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.signal-levels-empty {
+  font-size: 11px;
+  color: var(--muted);
+}
+
 .pattern-row {
   display: flex;
   flex-wrap: wrap;

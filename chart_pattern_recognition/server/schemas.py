@@ -111,6 +111,7 @@ class ChartSignal(BaseModel):
     time: int
     price: float
     label: str
+    basis: Literal["rule", "barrier"]
     entry: float | None
     stop: float | None
     target: float | None

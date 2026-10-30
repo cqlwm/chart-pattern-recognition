@@ -92,6 +92,7 @@ export interface ChartSignal {
   time: number;
   price: number;
   label: string;
+  basis: "rule" | "barrier";
   entry: number | null;
   stop: number | null;
   target: number | null;

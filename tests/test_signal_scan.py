@@ -7,6 +7,7 @@ import pandas as pd
 import pytest
 
 from chart_pattern_recognition.analysis.signal_scan import (
+    SignalLevelBasis,
     SignalSource,
     scan_setup_signals,
     scan_signals,
@@ -85,7 +86,10 @@ def test_scan_setup_signals_emits_trend_pullback() -> None:
     assert signal.index == 9
     assert signal.time == 9 * 3600
     assert signal.price == pytest.approx(108.0)
-    assert signal.entry is None and signal.stop is None and signal.target is None
+    assert signal.basis is SignalLevelBasis.BARRIER
+    assert signal.entry == pytest.approx(108.0)
+    assert signal.stop == pytest.approx(108.0 - 1.0 * 2.0)
+    assert signal.target == pytest.approx(108.0 + 2.0 * 2.0)
 
 
 def test_scan_zone_signals_carries_entry_stop_target() -> None:
@@ -106,6 +110,7 @@ def test_scan_zone_signals_carries_entry_stop_target() -> None:
     assert signal.entry is not None
     assert signal.stop is not None and signal.target is not None
     assert signal.stop < signal.entry < signal.target
+    assert signal.basis is SignalLevelBasis.RULE
 
 
 def test_scan_signals_skips_h3_without_htf() -> None:

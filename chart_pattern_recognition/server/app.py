@@ -216,6 +216,7 @@ def build_chart_response(
                 time=signal.time,
                 price=signal.price,
                 label=signal.label,
+                basis=signal.basis.value,
                 entry=signal.entry,
                 stop=signal.stop,
                 target=signal.target,
