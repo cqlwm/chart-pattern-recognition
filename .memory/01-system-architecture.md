@@ -101,10 +101,40 @@ P0 只做**事实层**与**审计层**，不产生交易信号、不计算收益
 | --- | --- |
 | `setup_samples.py` | 遍历已确认折点，调用 `detect_setups`，生成 `SetupSample` 与方向匹配基线 |
 | `setup_report.py` | 读取 `.data/*.parquet`，计算分布/CI/lift/p/FDR/train-holdout/符号一致性，写 `evidence/setup_evidence.json` |
-| `setup_registry.py` | 读取证据 JSON，输出 `SetupTier` 与 kill list；纯数据对象，无 IO 逻辑泄漏到指导层 |
+| `setup_registry.py` | 只做 Tier 判定与 BH-FDR；统计量由 `setup_report.py` 提供 |
 | `range_ablation.py` | S2/S3 × range shape × location 的探索性分层报告；不改变 Tier/live |
+| `playbook.py` | 假设说明书：把注册规则翻译成入场/出场/失效文本；参数读自 `setup-v1` / `zone-entry-v1` 常量或证据 `extras.params` |
+| `samples.py` | 逐笔样本：`SampleRecord` + JSONL 读写 + 诊断视图计数；只描述当时发生了什么 |
 
 P2 不接 `/api/analysis`、不改前端；它只回答“哪些 setup 有资格进入 P3”。
+
+### evaluation/evidence.py（L4.5c 统一证据）
+
+- `EvidenceTier` 是唯一结论词表（`REGISTERED/A/B/C/REJECTED/INSUFFICIENT`），
+  `SetupTier` 与 `HypothesisStatus` 已删除，映射集中在一处。
+- `EvidenceRecord` 是跨家族共用的一行证据；家族差异只能进 `extras`。
+- `save_records` / `load_records` 负责带 `schema_version` 的稳定 JSON；
+  `spec_hash_of` 对规范化 spec 取哈希。
+- 本模块不 import 行情、指标或 server；只做数据契约。
+
+### evaluation/ledger.py（L4.5c 试验台账）
+
+- `TrialRecord` + `TrialLedger`：append-only `evidence/trials.jsonl`。
+- `attempts()` 用 distinct `spec_hash` 计数，作为 FDR 的全局 M；`family_attempts()`
+  供预算闸门使用。
+- `guard_new_attempt()`：超出 family 预算的新 spec 直接抛错，防止自动化把搜索预算
+  无限摊薄。
+- `near_duplicates()`：按数值参数相对距离识别“只改了参数”的变体，只提示，不改 M。
+- 台账只写不读回证据；证据细节仍以 `evidence/*.json` 为准。
+
+### evaluation/spec.py + generator.py（假设生成，L4.5c）
+
+- `HypothesisSpec` 是声明式规则（context / trigger / exit / direction / params），
+  可序列化、可哈希、不含代码分支。
+- `enumerate_specs` 只做笛卡尔积与去重；`apply_priors` 在跑数据前剔除不可能通过的
+  组合（样本可达、成本可达、结构互斥）；`plan_batch` 与台账对齐，产出本批要跑的 spec。
+- 生成器不计算收益、不写证据；它只把候选交给 `generic_runner`，由后者复用 Episode
+  与 stats。
 
 ### P3-paper / P4
 
@@ -192,15 +222,17 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | 模块 | 职责 |
 | --- | --- |
 | `binance.py` | Binance 公共 REST 行情拉取与解析：显式指定 `Market`（现货 / U 本位合约），`fetch_ohlcv` 缺省自动先现货后合约，统一抛 `BinanceError` |
-| `schemas.py` | API 层 Pydantic DTO（Bar / AlphaPoint / Pivot / Pattern / ChartResponse / AnalysisResponse） |
-| `app.py` | FastAPI 应用，`GET /api/chart` 与 `GET /api/analysis`，参数校验 + 上游异常转 502 |
+| `schemas.py` | API 层 Pydantic DTO（Bar / AlphaPoint / Pivot / Pattern / ChartResponse / AnalysisResponse / 研究面 DTO） |
+| `app.py` | FastAPI 应用，`GET /api/chart`、`GET /api/analysis` 与研究面三个只读端点，参数校验 + 上游异常转 502 |
+| `research.py` | 只读 `evidence/*.json`、`trials.jsonl` 与 `evidence/samples/*.jsonl`；整理看板/台账/样本，并按样本切行情窗口；不做统计 |
 
 只读公开行情接口，不需要 API Key。行情源可替换：`app` 通过模块级 `fetch_ohlcv`
 调用，测试用 monkeypatch 注入假数据，不触网。
 
 ### web/
 
-Vite + TypeScript 单页应用，`lightweight-charts` v5 渲染：
+Vite + TypeScript 多页应用（`index.html` 图表页 + `research.html` 研究页），
+`lightweight-charts` v5 渲染图表页：
 
 - 主图：K 线
 - 叠加：AlphaTrend 棘轮线（`alpha_value`）、zigzag 折线（折点连线）
@@ -212,6 +244,10 @@ Vite + TypeScript 单页应用，`lightweight-charts` v5 渲染：
   决策面置为错误态，不影响图表与形态列表
 - 控件：symbol、interval、加载按钮
 - 图表右下角「回到最新」按钮：横向跳回最新 K 线（不改缩放），最新 K 线已在视口内时隐藏
+- 研究页：只读假设看板、CI、train/holdout、分品种与台账流；按状态排序，不按均值；
+  空态给出生成命令；不参与任何交易决策
+- 样本视图：诊断筛选 → 样本列表 → 单个样本的 K 线窗口（入场/止损/目标、持仓区间、
+  出场后遮罩、只看入场前）；键盘 ↑/↓ 切换样本
 - 本地缓存（localStorage，`web/src/prefs.ts`）：上次的 symbol/interval；按
   `symbol:interval` 分别保存时间轴视图（barSpacing + rightOffset），刷新、点加载、
   切换周期后都回到各自的缩放与横向位置。缓存不可用时静默降级

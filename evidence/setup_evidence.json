@@ -1,76 +1,108 @@
 {
+  "config": {
+    "episode": {
+      "fee": 0.0005,
+      "sl_atr": 1.0,
+      "slippage": 0.0002,
+      "tp_atr": 2.0,
+      "vol_window": 500
+    },
+    "setup_version": "setup-v1",
+    "stats": {
+      "block_size": 1,
+      "min_samples": 30,
+      "n_boot": 2000,
+      "n_perm": 2000,
+      "seed": 0
+    }
+  },
   "data_end": "2026-10-24T00:00:00+00:00",
   "data_start": "2023-10-01T00:00:00+00:00",
-  "episode_config": {
-    "fee": 0.0005,
-    "sl_atr": 1.0,
-    "slippage": 0.0002,
-    "tp_atr": 2.0,
-    "vol_window": 500
-  },
-  "evidence": [
+  "generated_at": "2026-10-30T07:26:55.924235+00:00",
+  "records": [
     {
-      "baseline_mean": -0.13366441993430114,
-      "baseline_n": 5032,
-      "ci_high": -0.048200832720518144,
-      "ci_low": -0.20379898362256885,
-      "direction_hit": 0.35813274981765136,
-      "holdout_mean": -0.1599730386599943,
-      "lift": 0.006745400724644718,
-      "mean": -0.12691901920965643,
-      "median": -1.0985481653167986,
-      "n": 1372,
-      "p_adjusted": 0.8600699650174912,
-      "p_value": 0.8600699650174912,
-      "positive_symbols": 0,
-      "reason": "mean=-0.127 <= 0",
-      "setup_id": "S1_TREND_PULLBACK",
+      "baseline_mean": -0.125638019216927,
+      "baseline_n": 6149,
+      "ci_high": -0.0542875729416339,
+      "ci_low": -0.18930163648688786,
+      "data_end": "2026-10-24T00:00:00+00:00",
+      "data_start": "2023-10-01T00:00:00+00:00",
+      "direction_hit": 0.35556879094699223,
+      "extras": {
+        "setup_id": "S1_TREND_PULLBACK"
+      },
+      "family": "setup-v1",
+      "holdout_mean": -0.1868788417559217,
+      "hypothesis_id": "S1_TREND_PULLBACK",
+      "lift": 0.003757495936447003,
+      "mean": -0.12188052328047999,
+      "median": -1.0805505521935805,
+      "n": 1680,
+      "p_adjusted": 0.9220389805097451,
+      "p_value": 0.9220389805097451,
+      "positive_symbols": 2,
+      "reason": "mean=-0.122 <= 0",
+      "spec_hash": "7be3def2af70ad8c",
       "tier": "REJECTED",
-      "timeframe_consistent": false,
+      "timeframe_consistent": true,
       "total_symbols": 8,
-      "train_mean": -0.11273333586221979,
+      "train_mean": -0.09402410107671928,
       "version": "setup-v1",
-      "win_rate": 0.3454810495626822
+      "win_rate": 0.3416666666666667
     },
     {
-      "baseline_mean": -0.13366441993430114,
-      "baseline_n": 5032,
-      "ci_high": 0.07136240365576924,
-      "ci_low": -0.21059893122413972,
-      "direction_hit": 0.38496583143507973,
-      "holdout_mean": -0.05750998064613834,
-      "lift": 0.06791326583866589,
-      "mean": -0.06575115409563526,
-      "median": -1.0865288081973734,
-      "n": 439,
-      "p_adjusted": 0.6836581709145427,
-      "p_value": 0.34182908545727136,
+      "baseline_mean": -0.125638019216927,
+      "baseline_n": 6149,
+      "ci_high": 0.034137744836907465,
+      "ci_low": -0.217761279829229,
+      "data_end": "2026-10-24T00:00:00+00:00",
+      "data_start": "2023-10-01T00:00:00+00:00",
+      "direction_hit": 0.38132295719844356,
+      "extras": {
+        "setup_id": "S2_RANGE_REVERSAL"
+      },
+      "family": "setup-v1",
+      "holdout_mean": -0.052906328218846936,
+      "hypothesis_id": "S2_RANGE_REVERSAL",
+      "lift": 0.03240863100535331,
+      "mean": -0.09322938821157369,
+      "median": -1.07096860212499,
+      "n": 514,
+      "p_adjusted": 0.9220389805097451,
+      "p_value": 0.6071964017991005,
       "positive_symbols": 3,
-      "reason": "mean=-0.066 <= 0",
-      "setup_id": "S2_RANGE_REVERSAL",
+      "reason": "mean=-0.093 <= 0",
+      "spec_hash": "32a7404768515495",
       "tier": "REJECTED",
-      "timeframe_consistent": false,
+      "timeframe_consistent": true,
       "total_symbols": 8,
-      "train_mean": -0.069294590236787,
+      "train_mean": -0.11063906592431084,
       "version": "setup-v1",
-      "win_rate": 0.357630979498861
+      "win_rate": 0.3443579766536965
     },
     {
       "baseline_mean": -0.125500153819784,
       "baseline_n": 3053,
       "ci_high": 1.3408032041404405,
       "ci_low": -0.29885530797929166,
+      "data_end": "2026-10-24T00:00:00+00:00",
+      "data_start": "2023-10-01T00:00:00+00:00",
       "direction_hit": 0.5454545454545454,
+      "extras": {
+        "setup_id": "S3_RANGE_BREAKOUT"
+      },
+      "family": "setup-v1",
       "holdout_mean": -0.36443334310234693,
+      "hypothesis_id": "S3_RANGE_BREAKOUT",
       "lift": 0.6488489101558585,
       "mean": 0.5233487563360746,
       "median": 1.8292200362030526,
       "n": 11,
-      "p_adjusted": 1.0,
+      "p_adjusted": null,
       "p_value": 0.09995002498750624,
       "positive_symbols": 6,
       "reason": "setup n=11 < 30",
-      "setup_id": "S3_RANGE_BREAKOUT",
+      "spec_hash": "0e200a5e6007fe16",
       "tier": "INSUFFICIENT",
       "timeframe_consistent": true,
       "total_symbols": 8,
@@ -79,12 +111,5 @@
       "win_rate": 0.5454545454545454
     }
   ],
-  "generated_at": "2026-10-28T11:04:55.464674+00:00",
-  "stats_config": {
-    "block_size": 1,
-    "min_samples": 30,
-    "n_boot": 2000,
-    "n_perm": 2000,
-    "seed": 0
-  }
+  "schema_version": 2
 }

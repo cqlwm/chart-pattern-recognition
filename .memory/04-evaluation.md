@@ -593,7 +593,7 @@ P3 的交易卡必须分 paper / live 两条路径：
 | 路径 | 条件 | 输出 |
 | --- | --- | --- |
 | paper | 任意注册假设；`evidence_tier` 可为 C/INSUFFICIENT | 交易卡带 `mode=paper` 与 warning |
-| live | 仅 `SetupTier.A/B` | 交易卡可进入执行；P2 当前没有 A/B，live 关闭 |
+| live | 仅 `EvidenceTier.A/B` | 交易卡可进入执行；P2 当前没有 A/B，live 关闭 |
 
 ### ETH 案例的定位
 
@@ -710,7 +710,7 @@ H2 的探索（`/tmp` 脚本，未入库）显示：同一批 4h 多头 + 1h 回
 
 | 状态 | 条件 |
 | --- | --- |
-| `VALIDATED` | `n >= 100`、均值净 R > 0、95% CI 下界 > 0、≥60% 品种为正、train/holdout 同为正 |
+| `A`（旧称 VALIDATED） | `n >= 100`、均值净 R > 0、95% CI 下界 > 0、≥60% 品种为正、train/holdout 同为正 |
 | `REJECTED` | 均值净 R ≤ 0，或 95% CI 上界 < 0 |
 | `INSUFFICIENT` | 其余情况（含 CI 跨 0、样本不足、品种广度不足） |
 
@@ -719,7 +719,7 @@ H2 的探索（`/tmp` 脚本，未入库）显示：同一批 4h 多头 + 1h 回
 ### 约束
 
 - 状态由 `evidence/zone_entry.json` 决定，不允许人工改；
-- `VALIDATED` 之前 `paper_only=true`，不得生成 live 卡；
+- `A` 之前 `paper_only=true`，不得生成 live 卡；
 - 任何参数改动都必须是新版本（`zone-entry-v2`），旧证据不得复用；
 - 同一条规则不得在 1h 之外的数据上反复调参后再回来宣称通过。
 
@@ -743,3 +743,75 @@ LINK -1.05（n=1）。
    **这两处都是在看到结果前写进文档的，因此保留，不回改。**
 4. 下一步不是调 `depth/bin`、`stop_atr` 或 `leg_max_atr`；要做的是扩大语料
    （更多品种、1d）或换成不同的假设 ID。H3 保持 `paper_only`，不进 P3 live。
+
+## 二十一、统一证据与试验台账
+
+### 动机
+
+P2 之前每个假设长出一套自己的证据结构与状态词表（`SetupTier` vs `HypothesisStatus`），
+每加一个想法还要新增一个 report 模块。自动化生成假设之前，必须先让证据只有一种形状、
+并且知道"一共试了多少次"——否则 FDR 的 M 只统计单次报告，跨假设的尝试次数无人记账。
+
+### 统一证据行
+
+- 一行 `EvidenceRecord` 覆盖所有家族，字段见 `02-domain-model.md`。
+- 家族差异只能进 `extras`，不得新增判定字段；`tier` 是唯一结论词表。
+- 无基线时 `baseline_n / baseline_mean / lift` 为 None，禁止写 0。
+- 文件带 `schema_version`；字段增删必须升版本并重跑，不保留旧格式兼容。
+
+### 台账规则（强制）
+
+| 规则 | 说明 |
+| --- | --- |
+| append-only | `evidence/trials.jsonl`，不删改；重复 `trial_id` 幂等跳过 |
+| M 的算法 | distinct `spec_hash` 计数，全局与 family 两级 |
+| 重跑 | 同一 spec 同一数据窗口重跑不增加 M，只更新时间 |
+| 预算 | family 新 spec 超过预算即拒绝运行，必须换 family 或扩大语料 |
+| 近邻 | 数值参数相对距离 < 5% 视为同一尝试的近邻，只提示 |
+| holdout | 台账记录每个 spec 是否已消费 holdout，界面必须可见 |
+
+预算默认值 `50`（每个 family），是可配置常量，不是调参对象。
+
+### 生成器规则
+
+- spec 必须是可序列化的声明式规则，不接受代码分支或闭包。
+- 生成阶段就跑三道先验闸门：样本可达性（估 n ≥ 30）、成本可达性（gross R 需覆盖
+  1h 的 0.21R 成本）、结构互斥（如 S2 × contracting）。
+- 生成批次固定大小（默认 20），每批跑完先看台账再决定下一批；不允许一次跑完全部组合。
+- 生成的 spec 与手写假设走同一个证据函数、同一个 Tier 判定、同一本台账。
+- **生成器不参与判定**：它只产出 spec，Tier 只能由证据计算得出。
+
+### 判定标准不变
+
+`A/B/C/REJECTED/INSUFFICIENT` 的阈值沿用第十七节。生成器与台账只改变"试了多少次"和
+"结论记在哪"，不改变通过门槛；任何为了让生成结果通过而放宽阈值的行为都视为作弊。
+
+## 二十二、2026-10-30 复跑：统一 schema 与语料口径
+
+- 根因：`setup_report` 原先 glob 全部 `*.parquet`，`.data` 多了 15m 缓存后会静默把 15m
+  纳入 P2 语料（1R 约 0.16%，往返成本超过 1R，结构上不可能为正）。
+- 修正：`load_setup_datasets` 只收 `1h / 4h`；语料从 9 个文件（8×1h + BTC 4h）变为
+  16 个文件（8×1h + 8×4h）。这是**输入变化**，不是调参。
+- 复跑结果（屏障 2:1，成本同前）：
+
+| setup | n | baseline | mean R | lift | p_adj | train / holdout | Tier |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| S1_TREND_PULLBACK | 1680 | 6149 | -0.122 | +0.004 | 0.922 | -0.094 / -0.187 | REJECTED |
+| S2_RANGE_REVERSAL | 514 | 6149 | -0.093 | +0.032 | 0.922 | -0.111 / -0.053 | REJECTED |
+| S3_RANGE_BREAKOUT | 11 | 3053 | +0.523 | +0.649 | null | +1.031 / -0.364 | INSUFFICIENT |
+
+- H3 不受影响（只读 1h + 4h）：n=105、+0.141R、CI [-0.223,+0.528]、3/8，仍 INSUFFICIENT。
+- 结论方向不变：S1/S2 无绝对优势，S3 样本不足；没有 Tier A/B。
+- 台账：`evidence/trials.jsonl` 共 4 行，M=4（S1/S2/S3 + H3）。
+
+
+## 二十三、逐笔样本导出（2026-10-30）
+
+- 动机：只看聚合数字无法判断“结构当时长什么样”；样本必须可回溯到具体 K 线。
+- 落盘：`evidence/samples/{hypothesis}.jsonl`，由三个报告在写证据时同步生成。
+  它不是证据，不参与 Tier、FDR 或预算；删除它不影响任何结论。
+- 诊断视图口径（服务端计算）：`direction_right_loss`（`label_sign == direction` 且
+  `r_net <= 0`）、`near_target`（`mfe_atr >= 1.8` 且 `timeout`）、`lucky`
+  （`label_sign == -direction` 且 `r_net > 0`）、`adjacent`（同品种触发间隔 < 20 根）。
+- 这些视图是**选择性视角**：计数只用于找问题，不能反向当作胜率或 lift。
+- 当前样本量：S1 1680、S2 514、S3 11、H3 105、生成候选 12 个 spec。台账 M=16。

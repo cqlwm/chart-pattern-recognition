@@ -7,9 +7,9 @@ from chart_pattern_recognition.analysis.hypotheses import (
     H3_ZONE_ENTRY,
     HYPOTHESES,
     HypothesisId,
-    HypothesisStatus,
     get_hypothesis,
 )
+from chart_pattern_recognition.evidence_tier import EvidenceTier
 
 
 def test_h1_is_registered_as_insufficient_case_study() -> None:
@@ -17,7 +17,7 @@ def test_h1_is_registered_as_insufficient_case_study() -> None:
 
     assert hypothesis.id is HypothesisId.H1_MTF_REVERSAL
     assert hypothesis.version == "mtf-reversal-v1"
-    assert hypothesis.status is HypothesisStatus.INSUFFICIENT
+    assert hypothesis.status is EvidenceTier.INSUFFICIENT
     assert hypothesis.paper_only is True
     assert hypothesis.evidence_ref == "case:eth-2026-10-27"
     assert HYPOTHESES[HypothesisId.H1_MTF_REVERSAL] is hypothesis
@@ -28,7 +28,7 @@ def test_h3_is_registered_with_evidence_file() -> None:
 
     assert hypothesis.id is HypothesisId.H3_ZONE_ENTRY
     assert hypothesis.version == "zone-entry-v1"
-    assert hypothesis.status is HypothesisStatus.INSUFFICIENT
+    assert hypothesis.status is EvidenceTier.INSUFFICIENT
     assert hypothesis.paper_only is True
     assert hypothesis.evidence_ref == "evidence/zone_entry.json"
     assert HYPOTHESES[HypothesisId.H3_ZONE_ENTRY] is hypothesis

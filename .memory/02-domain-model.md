@@ -478,7 +478,7 @@ Setup 层只回答“是否触发、方向是什么”，收益由 `Episode` 的
 | 枚举 | 取值 |
 | --- | --- |
 | `SetupId` | `S1_TREND_PULLBACK / S2_RANGE_REVERSAL / S3_RANGE_BREAKOUT` |
-| `SetupTier` | `A / B / C / REJECTED / INSUFFICIENT` |
+| `EvidenceTier` | `REGISTERED / A / B / C / REJECTED / INSUFFICIENT` |
 
 ### 规则
 
@@ -528,7 +528,7 @@ Setup 层只回答“是否触发、方向是什么”，收益由 `Episode` 的
 | --- | --- |
 | `id` | `H1_MTF_REVERSAL` / `H3_ZONE_ENTRY` |
 | `version` | `mtf-reversal-v1` |
-| `status` | `REGISTERED / INSUFFICIENT / REJECTED / VALIDATED` |
+| `status` | `EvidenceTier`；与证据行同一词表，不再单独定义 |
 | `precondition / trigger / invalidation / target` | 文本规则，必须可复现 |
 | `evidence_ref` | 证据行或 case study 引用；没有证据时为 case id |
 
@@ -651,6 +651,114 @@ P1 的最小指导对象。它不是交易卡：没有入场、止损、目标�
 2. 日志只追加，不修改历史行；重复写入同一记录是允许的（幂等 ID，不做去重）。
 3. `evidence_refs` 非空时，每个引用必须能在证据库中找到；P0 不校验，P2 接入。
 4. 读取时字段缺失或枚举非法直接报错，不允许静默跳过坏行。
+
+## EvidenceRecord（L4.5c，落盘证据）
+
+所有假设（setup、zone entry、生成器枚举出的 spec）共用**同一条证据行**。不同家族只在
+`family` 与 `extras` 上不同，不允许再长出第二套字段。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `hypothesis_id` | str | `S1_TREND_PULLBACK` / `H3_ZONE_ENTRY` / 生成的 spec id |
+| `version` | str | 规则版本；参数变了就是新版本 |
+| `family` | str | 统计族，`setup-v1` / `zone-entry-v1` / `generated-*`；M 与预算按族统计 |
+| `tier` | `EvidenceTier` | 唯一结论词表，见下 |
+| `reason` | str | 判定理由，必须能直接展示 |
+| `spec_hash` | str | 规范 JSON 的 SHA-256 前 16 位；台账主键 |
+| `data_start / data_end` | str | 数据窗口，ISO 8601 UTC |
+| `n` | int | 有效样本数 |
+| `mean / median / win_rate` | float | 净 R 口径；`win_rate = r_net > 0` 的比例 |
+| `ci_low / ci_high` | float | bootstrap 95% CI |
+| `baseline_n / baseline_mean` | int \| None / float \| None | 无匹配基线时为 None，**不得写 0** |
+| `lift / p_value / p_adjusted` | float \| None | 无基线或未做检验时为 None |
+| `direction_hit` | float \| None | 方向命中率，与 win_rate 分开 |
+| `train_mean / holdout_mean` | float \| None | 70/30 |
+| `positive_symbols / total_symbols` | int \| None | 品种广度 |
+| `timeframe_consistent` | bool \| None | 跨周期符号一致性；单周期时 None |
+| `extras` | dict | 家族特有指标（如 `by_symbol`、`mean_risk_pct`），不得承载判定逻辑 |
+
+枚举 `EvidenceTier`：
+
+| 取值 | 含义 | live |
+| --- | --- | --- |
+| `REGISTERED` | 已注册、未评估 | 否 |
+| `A` | 全部门槛通过 | 是 |
+| `B` | 显著但广度/周期一致性不足 | 是（小仓） |
+| `C` | 样本够但未达 B | 否 |
+| `REJECTED` | 均值或 lift ≤ 0 | 否，进 kill list |
+| `INSUFFICIENT` | 样本不足，不下结论 | 否 |
+
+不变式：
+
+1. `tier` 是唯一结论词表，不再有 `SetupTier` 与 `HypothesisStatus` 两套。
+2. 无基线时 `lift` / `baseline_mean` / `baseline_n` 全为 None；把“不可识别”写成 0 是错误。
+3. `n < 30` 只能是 `INSUFFICIENT`。
+4. `spec_hash` 由规则与参数规范化后取哈希；同输入必须同哈希。
+
+## HypothesisDoc（L4.5c，派生对象，不落库）
+
+点击一个假设时展示的说明书。它不参与判定，只是把已注册规则翻译成人话。
+
+| 字段 | 说明 |
+| --- | --- |
+| `title / summary` | 一句话名称与定位 |
+| `entry` | 有序的入场条件；最后一条必须是“哪一根收盘入场” |
+| `exit` | 止损、目标、时间出场、同根双触发规则 |
+| `invalidation` | 什么情况下这个场景作废 |
+| `params` | 实际生效的数值参数 |
+| `source` | 规则所在文件与版本 |
+
+不变式：
+
+1. 说明书只能来自注册常量或证据 `extras.params`，不得在接口层临时拼数字。
+2. 未注册的假设必须有显式回退（标题 = ID，`source = 未注册`），不能静默展示空文本。
+3. `entry` 的最后一条必须说明入场时点（收盘价 / 哪一根），不能只写条件。
+
+## Trial（L4.5c，append-only 台账）
+
+一行 = 一次尝试，事实来源是 `evidence/trials.jsonl`。
+
+| 字段 | 说明 |
+| --- | --- |
+| `trial_id` | `sha256(spec_hash:data_end)` 前 16 位；同一规格同一窗口重复写入是幂等的 |
+| `spec_hash` | 关联证据行 |
+| `hypothesis_id / family / version` | 归属 |
+| `tier` | 本次尝试的结论 |
+| `n / mean / ci_low / ci_high / p_adjusted` | 摘要，便于列表页不读大文件 |
+| `params` | 数值参数，用于近邻判定 |
+| `data_start / data_end / recorded_at` | 时间 |
+| `note` | 备注（如 `rerun`、`baseline`） |
+
+不变式：
+
+1. 台账只追加，不删改；重复 `trial_id` 写入直接跳过（幂等）。
+2. **M 用 distinct `spec_hash` 计数**，不是行数：同一 spec 重跑不增加 M。
+3. 同一 `family` 的尝试次数受预算约束；超过预算的新 spec 必须被拒绝，而不是继续跑。
+4. 参数距离在容差内视为同一尝试的近邻，只做提示，不改变 M。
+
+## SampleRecord（L4.5c，落库）
+
+一行 = 一次已判定触发，写 `evidence/samples/{hypothesis}.jsonl`。它描述“当时发生了什么”，
+不参与 Tier 判定，也不能当作独立证据。
+
+| 字段 | 说明 |
+| --- | --- |
+| `sample_id` | `{hypothesis}:{symbol}:{interval}:{trigger_time}`，稳定主键 |
+| `direction / trigger_time` | 方向与触发根时间 |
+| `entry / stop / target` | 三个价位；setup 用屏障价，H3/生成 spec 用腿低止损与腿高目标 |
+| `outcome` | `target / stop / timeout / open / unresolved` |
+| `exit_time / exit_price` | 出场位置；未平仓时仍有数据末端，界面标 `open` |
+| `r_net / r_gross / mfe_atr / mae_atr` | 与证据同口径 |
+| `label_atr / label_sign` | 结构本身走多远，和出场规则无关 |
+| `bars_held` | 出场根 − 入场根；没有出场时退回段长 |
+| `regime / state / range_*` | 触发时的 as-of 结构 |
+| `extras` | `range_high/range_low`、`leg_high/leg_low`、`atr_at_entry` 等 |
+
+不变式：
+
+1. `sample_id` 在同一假设内唯一；重跑整体覆写该文件，不追加。
+2. `label_sign` 与 `direction` 分开：方向对但亏钱是独立诊断视图，不得混为一谈。
+3. 样本文件只是展示与离线分析入口；任何 Tier 结论仍只看 `evidence/*.json`。
 
 ## 下游消费约定
 

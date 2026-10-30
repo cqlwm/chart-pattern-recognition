@@ -1,4 +1,4 @@
-"""L4.5c 证据登记测试：Tier、BH-FDR、JSON 往返与聚合。"""
+"""L4.5c 证据测试：Tier 边界、BH-FDR、统一 schema 往返与无基线语义。"""
 
 from __future__ import annotations
 
@@ -6,17 +6,18 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-import pytest
 
 from chart_pattern_recognition.analysis.setups import SetupId
+from chart_pattern_recognition.evaluation.evidence import (
+    EvidenceFile,
+    EvidenceRecord,
+    EvidenceTier,
+    load_evidence,
+    save_evidence,
+)
 from chart_pattern_recognition.evaluation.setup_registry import (
-    SetupEvidence,
-    SetupRegistry,
-    SetupTier,
     bh_adjust,
     classify_tier,
-    load_registry,
-    save_registry,
 )
 from chart_pattern_recognition.evaluation.setup_report import (
     build_setup_evidence,
@@ -31,16 +32,16 @@ from chart_pattern_recognition.zigzag import PivotKind, ZigzagPivot
 def _tier(
     *,
     n: int = 40,
-    baseline_n: int = 40,
+    baseline_n: int | None = 40,
     mean: float = 0.1,
-    lift: float = 0.02,
-    p_adjusted: float = 0.04,
+    lift: float | None = 0.02,
+    p_adjusted: float | None = 0.04,
     train_mean: float | None = 0.1,
     holdout_mean: float | None = 0.1,
-    positive_symbols: int = 6,
-    total_symbols: int = 8,
-    timeframe_consistent: bool = True,
-) -> tuple[SetupTier, str]:
+    positive_symbols: int | None = 6,
+    total_symbols: int | None = 8,
+    timeframe_consistent: bool | None = True,
+) -> tuple[EvidenceTier, str]:
     return classify_tier(
         n=n,
         baseline_n=baseline_n,
@@ -56,50 +57,58 @@ def _tier(
 
 
 def test_tier_insufficient_and_rejected() -> None:
-    assert _tier(n=29)[0] is SetupTier.INSUFFICIENT
-    assert _tier(baseline_n=29)[0] is SetupTier.INSUFFICIENT
-    assert _tier(mean=-0.01)[0] is SetupTier.REJECTED
-    assert _tier(lift=-0.01)[0] is SetupTier.REJECTED
+    assert _tier(n=29)[0] is EvidenceTier.INSUFFICIENT
+    assert _tier(baseline_n=29)[0] is EvidenceTier.INSUFFICIENT
+    assert _tier(mean=-0.01)[0] is EvidenceTier.REJECTED
+    assert _tier(lift=-0.01)[0] is EvidenceTier.REJECTED
+
+
+def test_missing_baseline_is_insufficient_not_rejected() -> None:
+    """不可识别的基线不能伪装成 lift=0 的拒绝。"""
+    tier, reason = _tier(baseline_n=None, lift=None, p_adjusted=None)
+    assert tier is EvidenceTier.INSUFFICIENT
+    assert "baseline" in reason
 
 
 def test_tier_c_when_holdout_or_pvalue_fails() -> None:
-    assert _tier(holdout_mean=-0.1)[0] is SetupTier.C
-    assert _tier(p_adjusted=0.2)[0] is SetupTier.C
+    assert _tier(holdout_mean=-0.1)[0] is EvidenceTier.C
+    assert _tier(p_adjusted=0.2)[0] is EvidenceTier.C
 
 
 def test_tier_a_and_b_boundaries() -> None:
-    assert _tier()[0] is SetupTier.A
-    assert _tier(p_adjusted=0.08)[0] is SetupTier.B
-    assert (
-        _tier(positive_symbols=3, total_symbols=8)[0] is SetupTier.B
-    )
-    assert _tier(timeframe_consistent=False)[0] is SetupTier.B
+    assert _tier()[0] is EvidenceTier.A
+    assert _tier(p_adjusted=0.08)[0] is EvidenceTier.B
+    assert _tier(positive_symbols=3, total_symbols=8)[0] is EvidenceTier.B
+    assert _tier(timeframe_consistent=False)[0] is EvidenceTier.B
 
 
 def test_bh_adjust_is_monotonic() -> None:
     ids = list(SetupId)
-    adjusted = bh_adjust(
-        {ids[0]: 0.01, ids[1]: 0.04, ids[2]: 0.03}
-    )
+    adjusted = bh_adjust({ids[0]: 0.01, ids[1]: 0.04, ids[2]: 0.03})
 
-    assert adjusted[ids[0]] == pytest.approx(0.03)
-    assert adjusted[ids[1]] == pytest.approx(0.04)
-    assert adjusted[ids[2]] == pytest.approx(0.04)
+    assert adjusted[ids[0]] == 0.03
+    assert adjusted[ids[1]] == 0.04
+    assert adjusted[ids[2]] == 0.04
     assert adjusted[ids[0]] <= adjusted[ids[2]] <= adjusted[ids[1]]
 
 
-def _evidence(tier: SetupTier = SetupTier.A) -> SetupEvidence:
-    return SetupEvidence(
-        setup_id=SetupId.TREND_PULLBACK,
+def _record() -> EvidenceRecord:
+    return EvidenceRecord(
+        hypothesis_id=SetupId.TREND_PULLBACK.value,
         version="setup-v1",
+        family="setup-v1",
+        tier=EvidenceTier.A,
+        reason="test",
+        spec_hash="0123456789abcdef",
+        data_start="2023-10-01T00:00:00+00:00",
+        data_end="2026-10-24T00:00:00+00:00",
         n=40,
-        baseline_n=50,
         mean=0.1,
         median=0.05,
         win_rate=0.55,
-        direction_hit=0.52,
         ci_low=0.01,
         ci_high=0.19,
+        baseline_n=50,
         baseline_mean=0.08,
         lift=0.02,
         p_value=0.01,
@@ -109,28 +118,24 @@ def _evidence(tier: SetupTier = SetupTier.A) -> SetupEvidence:
         positive_symbols=6,
         total_symbols=8,
         timeframe_consistent=True,
-        tier=tier,
-        reason="test",
     )
 
 
-def test_registry_json_round_trip(tmp_path: Path) -> None:
-    registry = SetupRegistry(
+def test_evidence_file_round_trip(tmp_path: Path) -> None:
+    evidence = EvidenceFile(
         generated_at="2026-10-28T00:00:00+00:00",
         data_start="2023-10-01T00:00:00+00:00",
         data_end="2026-10-24T00:00:00+00:00",
-        stats_config={"seed": 0, "n_boot": 2000},
-        episode_config={"tp_atr": 2.0, "sl_atr": 1.0},
-        evidence=(_evidence(),),
+        config={"setup_version": "setup-v1"},
+        records=(_record(),),
     )
     path = tmp_path / "evidence" / "setup_evidence.json"
 
-    save_registry(path, registry)
-    loaded = load_registry(path)
+    save_evidence(path, evidence)
+    loaded = load_evidence(path)
 
-    assert loaded == registry
-    assert loaded.tier_for(SetupId.TREND_PULLBACK) is SetupTier.A
-    assert loaded.kill_list == ()
+    assert loaded == evidence
+    assert loaded.records[0].tier is EvidenceTier.A
 
 
 def _dataset() -> SetupDataset:
@@ -165,11 +170,61 @@ def _dataset() -> SetupDataset:
 
 
 def test_build_evidence_marks_small_sample_insufficient() -> None:
-    dataset = _dataset()
-    evidence = build_setup_evidence([dataset], setup_version="setup-v1")
-    rows = {item.setup_id: item for item in evidence}
+    evidence = build_setup_evidence(
+        [_dataset()],
+        data_start="1970-01-01T00:00:00+00:00",
+        data_end="1970-01-01T11:00:00+00:00",
+        setup_version="setup-v1",
+    )
+    rows = {item.hypothesis_id: item for item in evidence}
 
-    assert rows[SetupId.TREND_PULLBACK].n == 1
-    assert rows[SetupId.TREND_PULLBACK].baseline_n > 0
-    assert rows[SetupId.TREND_PULLBACK].tier is SetupTier.INSUFFICIENT
-    assert rows[SetupId.TREND_PULLBACK].reason.startswith("setup n=")
+    row = rows[SetupId.TREND_PULLBACK.value]
+    assert row.n == 1
+    assert row.baseline_n is not None and row.baseline_n > 0
+    assert row.tier is EvidenceTier.INSUFFICIENT
+    assert row.reason.startswith("setup n=")
+
+
+def test_build_evidence_never_fabricates_zero_lift() -> None:
+    """没有基线样本时，lift / baseline_mean / p 必须是 None。"""
+    evidence = build_setup_evidence(
+        [_dataset()],
+        data_start="1970-01-01T00:00:00+00:00",
+        data_end="1970-01-01T11:00:00+00:00",
+        setup_version="setup-v1",
+    )
+    rows = {item.hypothesis_id: item for item in evidence}
+
+    empty = rows[SetupId.RANGE_BREAKOUT.value]
+    assert empty.baseline_n is None
+    assert empty.baseline_mean is None
+    assert empty.lift is None
+    assert empty.p_value is None
+    assert empty.p_adjusted is None
+
+
+def test_load_setup_datasets_skips_intraday_files(tmp_path: Path) -> None:
+    """往 .data 里多放 15m 不能静默改写 P2 语料。"""
+    from chart_pattern_recognition.evaluation.setup_report import (
+        load_setup_datasets,
+    )
+
+    close = np.linspace(100.0, 110.0, 200)
+    frame = pd.DataFrame(
+        {
+            "time": np.arange(close.size, dtype=np.int64) * 3600,
+            "open": close,
+            "high": close + 0.5,
+            "low": close - 0.5,
+            "close": close,
+            "volume": np.full(close.size, 1.0),
+        }
+    )
+    frame.to_parquet(tmp_path / "BTCUSDT_1h.parquet")
+    frame.to_parquet(tmp_path / "BTCUSDT_15m.parquet")
+
+    datasets, start, end = load_setup_datasets(tmp_path)
+
+    assert len(datasets) == 1
+    assert datasets[0].interval == "1h"
+    assert start < end

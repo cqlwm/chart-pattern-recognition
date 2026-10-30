@@ -11,7 +11,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
-from numpy.typing import ArrayLike
+from numpy.typing import ArrayLike, NDArray
 from pandas import DataFrame
 
 from ..analysis.range import RangeContext, range_context
@@ -73,6 +73,7 @@ class SetupDataset:
     interval: str
     samples: tuple[SetupSample, ...]
     baselines: dict[tuple[PivotKind, int], tuple[BaselineSample, ...]]
+    times: NDArray[np.int64]
 
 
 def build_setup_dataset(
@@ -182,6 +183,7 @@ def build_setup_dataset(
         interval=interval,
         samples=tuple(samples),
         baselines=baselines,
+        times=times,
     )
 
 

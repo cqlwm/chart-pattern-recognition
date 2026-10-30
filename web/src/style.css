@@ -673,3 +673,27 @@ body {
     gap: 10px;
   }
 }
+
+.nav {
+  display: flex;
+  gap: 4px;
+}
+
+.nav a {
+  padding: 4px 10px;
+  border-radius: 6px;
+  color: var(--muted);
+  text-decoration: none;
+  border: 1px solid transparent;
+}
+
+.nav a:hover {
+  color: var(--text);
+  border-color: var(--border);
+}
+
+.nav a.active {
+  color: var(--text);
+  background: #1a2334;
+  border-color: var(--border);
+}

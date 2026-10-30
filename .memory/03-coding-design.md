@@ -576,6 +576,65 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
 - 形态列表仍展示 `/api/chart` 的 confirmed + forming；它是“结构图”，不是交易建议。
   决策面只引用快照中的 confirmed 形态数量，不把 `score` 当胜率。
 
+## 研究台账与研究页设计
+
+### 证据层
+
+- `evidence_tier.py` 是叶子模块，只放 `EvidenceTier`；`analysis/` 与 `evaluation/`
+  都 import 它，避免把枚举绑在某一层造成循环依赖。
+- `evaluation/evidence.py` 只做数据契约与稳定序列化，不 import 行情/指标/server。
+- 无基线时 `baseline_n / baseline_mean / lift / p_value / p_adjusted` 一律 None；
+  `classify_tier` 遇到 `baseline_n is None` 直接 `INSUFFICIENT`，不得把“不可识别”
+  降级成 `REJECTED`，也不得写 0。
+- 报告只用 `save_evidence` / `load_evidence`；旧 schema 不兼容，版本不符直接报错。
+- 证据文件集合是输入的一部分：`load_setup_datasets` 固定只收 1h/4h，
+  防止往 `.data` 里多放一个 15m 文件就静默改写历史证据。
+
+### 台账层
+
+- `TrialLedger` 的 `append` 以 `trial_id = sha256(spec_hash:data_end)[:16]` 去重；
+  重复写入返回 0，不抛错。
+- `attempts(family)` 统计 distinct `spec_hash`，这是 FDR 的 M；重跑不增加 M。
+- `guard_new_attempt` 在预算用尽时抛 `LedgerBudgetExceeded`；报告在写文件**之前**调用，
+  避免产出“有证据但没记账”的状态。
+- 台账只追加；读取坏行直接抛错，不跳过。
+
+### 生成器
+
+- `HypothesisSpec` 只允许声明式参数：`SPEC_PARAMS` 固定键集合，多一个少一个都抛错；
+  `spec_hash` 由 `to_dict()` 的规范 JSON 决定。
+- `enumerate_specs` 只做笛卡尔积与结构自洽过滤；`apply_priors` 只看成本与参数，
+  不看收益；`plan_batch` 只做台账去重、近邻、批次上限。
+- `generated_report` 只在 discovery 窗口（前 70%）跑，Tier 上限是 `C`，理由必须写明
+  “未进入 holdout”；这些记录只用于排序，不能生成 live 卡。
+
+### 逐笔样本
+
+- 报告在写证据的同一次运行里写样本，避免“证据有、样本无”的漂移；文件整体覆写，
+  不做追加。
+- setup 的 `bars_held` 是 `exit_index - confirm_index`，不是 `segment_bars`：
+  后者是到下一个折点的距离，会让界面显示“持有 114 根、6 小时”。
+- 窗口必须从 `.data` parquet 取，并且在全历史上算指标后再截窗；不能用实时接口，
+  否则折点与证据不一致。按 `(symbol, interval, mtime)` 做进程内缓存。
+- 样本图的默认窗口右边界要覆盖出场：`max(60, bars_held + 10)`，否则多数样本看不到出场。
+- 样本图必须画 Zigzag（黄色折线 + 折点圆点），否则无法判断触发点落在哪条腿的什么位置；
+  折点窗口与主图一致：高点红、低点绿、未确认灰。
+- 入场之后默认加暗色遮罩（顶层 primitive），并且提供“只看入场前”开关；
+  事后视角必须显式，不能让人误以为当时知道。
+- 列表默认按时间倒序、按诊断视图筛选；诊断口径（方向对但亏、运气盈利）在 Python 里算，
+  前端只展示计数。
+
+### 研究页
+
+- 后端 `server/research.py` 只读，不计算统计；三个端点分别是 overview / hypotheses / trials。
+- 证据目录里除 `range_ablation.json` 之外的 JSON 必须是统一 schema，否则报错，
+  不静默跳过（防止旧文件伪装成新证据）。
+- 前端 `research.html` + `src/research.ts` 与图表页共用 Vite 应用，不共享 DOM 代码；
+  类型定义在 `src/researchApi.ts`。
+- 列表默认按状态排序，不按均值；`n` 缺失/为 0 的行不参与“最好看”的排序。
+- CI 条用 SVG 直接画，不引图表库；坐标域由当前筛选结果统一计算，避免每行单独缩放。
+- 空目录显示生成命令，不显示“暂无数据”这种无法行动的空态。
+
 ## 测试策略
 
 纯函数核心的测试全部手工构造 `trend / is_breakout / high / low`，覆盖：

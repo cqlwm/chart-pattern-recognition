@@ -13,6 +13,7 @@
   `/api/analysis` 额外返回 as-of 快照与 P1 最小指导。
 - **页面**：Vite + TypeScript + lightweight-charts v5，展示 K 线、AlphaTrend、zigzag 与折点标记；
   右侧「决策 / 形态」两个标签：决策面展示 `NO_TRADE` 理由、关键位与情景，形态列表支持搜索与跳转。
+- **研究页**：`/research.html` 只读展示假设看板、证据详情、试验台账与 FDR 预算，不参与交易决策。
 
 ## 环境
 
@@ -248,6 +249,49 @@ assert_asof_invariance(df, "BTCUSDT", "1h", indices=[100, 200, 300])
 `as_of_index` 是最后一根已收盘 K 线；回放时传历史下标。审计会用全历史输入计算指标，
 再把 `as_of_index` 之后的 K 线替换成极端值，要求快照逐字段不变。
 
+## 研究台账与生成器
+
+所有假设（setup、H3、生成的 spec）共用同一条证据行 `EvidenceRecord` 与同一套 Tier
+（`A / B / C / REJECTED / INSUFFICIENT / REGISTERED`）。证据写 `evidence/*.json`，
+每次尝试同时写 `evidence/trials.jsonl`：
+
+| 事实 | 口径 |
+| --- | --- |
+| M（多重检验次数） | distinct `spec_hash`，不是台账行数；同一 spec 重跑不增加 |
+| 每族预算 | 默认 50；用尽后拒绝新的 spec，必须换族或扩大语料 |
+| 近邻 | 数值参数相对距离 < 5% 视为同一尝试的变体，只提示，不改 M |
+| 无基线 | `baseline_n / lift / p_adj` 为 `null`，不写 0 |
+
+```bash
+uv run python -m chart_pattern_recognition.evaluation.setup_report        # 证据 + 样本
+uv run python -m chart_pattern_recognition.evaluation.zone_entry_report   # 证据 + 样本
+uv run python -m chart_pattern_recognition.evaluation.generated_report --batch 6
+# 重建样本等产物：允许重跑台账里已记录的 spec（幂等，不增加 M）
+uv run python -m chart_pattern_recognition.evaluation.generated_report --batch 12 --include-tried
+```
+
+生成器只做**参数级枚举**：从 `zone-entry` 的参数网格生成 spec，先过三道先验闸门
+（参数自洽、成本可达 ≤ 0.35R、台账去重/近邻/预算），再只在前 70% discovery 窗口跑。
+生成批次的 Tier 上限是 `C`，理由固定写“未进入 holdout”，因此永远不会产生 live 卡；
+要成为证据，必须作为新 spec 走一次完整流程（含 holdout）。
+
+研究页 `http://127.0.0.1:5173/research.html` 读取上述文件，展示假设看板（按状态排序）、
+CI 与 train/holdout、分品种表现，以及台账流与 `p<0.05` 所需的 |z| 门槛。
+点击任意假设，右侧展开它的**说明书**：入场条件、出场规则（止损/目标/时间）、失效条件、
+生效参数与规则来源；生成候选显示同一套模板，并标注参数与 discovery 身份。
+
+说明书底部「查看逐笔样本」进入样本视图：
+
+- 左侧按诊断视图筛选（全部 / 亏损 / 方向对但亏 / 差一点止盈 / 运气盈利），默认时间倒序；
+- 右侧画该样本前后 150 / 60 根 K 线（窗口自动延长到覆盖出场），叠加 AlphaTrend、
+  Zigzag 折线（黄色）与已确认/未确认折点、入场/止损/目标虚线、持仓区间底色，
+  出场之后加暗罩；
+- 「只看入场前」截断入场后的 K 线，↑/↓（或 J/K）切换相邻样本。
+
+样本写 `evidence/samples/{hypothesis}.jsonl`，一行一笔；它只用于观察结构，
+不参与 Tier 判定，也不影响 M。当前规模：S1 1680、S2 514、S3 11、H3 105，
+生成候选 12 个 spec；台账 M=16。
+
 ## P2：Setup 证据（离线）
 
 `analysis/setups.py` 注册三个 pivot-anchored 假设：
@@ -258,19 +302,26 @@ assert_asof_invariance(df, "BTCUSDT", "1h", indices=[100, 200, 300])
 | `S2_RANGE_REVERSAL` | 区间边界附近的已确认折点，向区间内入场 | `-pivot.kind` |
 | `S3_RANGE_BREAKOUT` | 区间边界被收盘突破，顺突破入场 | 突破方向 |
 
-样本与证据报告只读 `.data/*.parquet`，不触网：
+样本与证据报告只读 `.data/*.parquet`（只收 1h / 4h，15m 不计入），不触网：
 
 ```bash
 uv run python -m chart_pattern_recognition.evaluation.setup_report
 ```
 
 报告按 setup 输出 `n / baseline n / mean R / lift / p_adj / train / holdout / Tier`，
-并写 `evidence/setup_evidence.json`；`REJECTED` 进入 kill list。基线是
+并写 `evidence/setup_evidence.json`、追加台账；`REJECTED` 进入 kill list。基线是
 **同方向、同折点类型**的全部已判定 episode，不含 setup 过滤。
 
-首轮结果（2026-10-28，8 品种 1h + BTC 4h）：`S1` / `S2` 均值为负、`p_adj` 不显著，
-Tier=REJECTED；`S3` 仅 11 条样本，Tier=INSUFFICIENT。**没有 Tier A/B，P3-live 不启动；
-P3-paper 仍可用于验证流程。**
+最新结果（2026-10-30，8 品种 1h + 8 品种 4h，16 个缓存文件）：
+
+| setup | n | baseline | mean R | lift | p_adj | train / holdout | Tier |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| S1_TREND_PULLBACK | 1680 | 6149 | -0.122 | +0.004 | 0.922 | -0.094 / -0.187 | `REJECTED` |
+| S2_RANGE_REVERSAL | 514 | 6149 | -0.093 | +0.032 | 0.922 | -0.111 / -0.053 | `REJECTED` |
+| S3_RANGE_BREAKOUT | 11 | 3053 | +0.523 | +0.649 | — | +1.031 / -0.364 | `INSUFFICIENT` |
+
+`S1` / `S2` 均值为负、`p_adj` 不显著；`S3` 仅 11 条样本，`baseline` 不可识别，
+不参与 FDR。**没有 Tier A/B，P3-live 不启动；P3-paper 仍可用于验证流程。**
 
 `analysis/range.py` 把 `state=range` 细化为 `RangeContext`（shape / location /
 width / touches），snapshot 与 setups 共用同一 `RangeSpec`。在此之上做描述性分层：
@@ -358,10 +409,11 @@ chart_pattern_recognition/
   entries.py                 # 突破/回抽/延续/AlphaTrend 入场变体
   exits.py                   # 结构止损 / 分层止盈 / 跟踪退出
   analysis/                  # 快照 / setup / 假设 / paper 卡 / 监控 / 回放 / 日志
+  evaluation/                # Episode / 证据行 / 台账 / 生成器 / 各报告 CLI
   paper_demo.py              # H1 ETH case: P3-paper + P4 monitor CLI
-  server/                    # FastAPI + Binance 客户端
+  server/                    # FastAPI + Binance 客户端 + 研究面只读 API
 tests/                       # zigzag、形态、入场、出场、setup 与 API 测试（不触网）
-web/                         # Vite + TypeScript 图表页面
-evidence/                    # P2 setup 证据 JSON（离线报告生成）
+web/                         # Vite + TypeScript：图表页与 research.html
+evidence/                    # 统一证据 JSON + trials.jsonl 台账
 .memory/                     # 架构、领域模型、编码设计
 ```
