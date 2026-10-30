@@ -526,7 +526,7 @@ Setup 层只回答“是否触发、方向是什么”，收益由 `Episode` 的
 
 | 字段 | 说明 |
 | --- | --- |
-| `id` | `H1_MTF_REVERSAL` |
+| `id` | `H1_MTF_REVERSAL` / `H3_ZONE_ENTRY` |
 | `version` | `mtf-reversal-v1` |
 | `status` | `REGISTERED / INSUFFICIENT / REJECTED / VALIDATED` |
 | `precondition / trigger / invalidation / target` | 文本规则，必须可复现 |
@@ -534,6 +534,34 @@ Setup 层只回答“是否触发、方向是什么”，收益由 `Episode` 的
 
 `H1_MTF_REVERSAL` 的 ETH 2026-10-27 案例是 **case_study**，不是 P2 统计样本；
 status 固定为 `INSUFFICIENT`，只能走 paper。
+
+`H3_ZONE_ENTRY` 有独立的统计管线（`evidence/zone_entry.json`），状态由该文件决定，
+不由人工填。它的 ETH/趋势案例只在文档里作为动机，不进入样本。
+
+### ZoneEntry（H3 的触发对象）
+
+| 对象 | 字段 | 说明 |
+| --- | --- | --- |
+| `ZoneEntrySpec` | `version, depth_min, depth_max, leg_min_atr, leg_max_atr, swing_min_atr, stop_atr, target_leg_mult` | 预注册参数；`zone-entry-v1` 后不得原地调参 |
+| `ZoneSetup` | `symbol, interval, trigger_index, trigger_time, leg_high, leg_low, pullback_low, atr, depth, leg_atr, entry_price, stop_price, target_price, risk, r_multiple` | 一次触发；`entry_price = close[trigger_index]` |
+| `ZoneOutcome` | `outcome, exit_index, exit_price, r_gross, r_net, bars_held` | 屏障结果；`outcome ∈ target/stop/open` |
+
+`HtfTrendMask` 是 4h 的因果布尔序列：`close > EMA200` 且 `EMA200` 相对
+`slope_lookback` 根前上行；对齐到低周期时只使用**已收盘**的高周期 bar。
+
+不变式：
+
+1. `leg_high` 是滚动最高价；`leg_low` 只在新高出现、且上一段回调 ≥
+   `swing_min_atr` 时更新为那个回调低点。两者都只依赖 `<= trigger_index`。
+2. `depth = (leg_high - pullback_low) / (leg_high - leg_low)`，命中
+   `[depth_min, depth_max]` 才触发；`leg_atr = (leg_high - leg_low) / atr` 必须在
+   `[leg_min_atr, leg_max_atr]`。
+3. `stop_price = entry_price - stop_atr * atr`，`target_price = leg_high +
+   target_leg_mult * (leg_high - leg_low)`；必须满足 `stop < entry < target`。
+4. 同一根 bar 同时触及止损与目标时按**止损**处理；`r_gross` 用风险距离归一，
+   `r_net = r_gross - entry * 2 * (fee + slippage) / risk`。
+5. 触发不看未来：`htf` 掩码取上一根已收盘的 4h，`leg_high/leg_low/pullback_low`
+   只累计到当前 bar。
 
 ### TradeIntent / TradeCard
 

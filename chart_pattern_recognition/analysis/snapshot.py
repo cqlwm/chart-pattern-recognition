@@ -25,7 +25,7 @@ from typing import Any, cast
 
 import numpy as np
 import pandas as pd
-from numpy.typing import NDArray
+from numpy.typing import ArrayLike, NDArray
 from pandas import DataFrame
 
 from ..atr import atr_series, ema_series
@@ -691,6 +691,62 @@ def structure_state_from_facts(
         None if last_high is None else last_high.label,
         None if last_low is None else last_low.label,
     )
+
+
+def structure_state_series(
+    df: DataFrame,
+    pivots: Sequence[ZigzagPivot],
+    atr: ArrayLike,
+    *,
+    epsilon_atr: float = 0.1,
+) -> tuple[StructureState, ...]:
+    """逐 bar 的结构状态；只使用 `confirm_index <= i` 的已确认折点。
+
+    与 `build_snapshot` 的标签口径一致，供评估层在长序列上做因果上下文，
+    不参与快照序列化，也不改变 `snapshot-v2` 契约。
+    """
+    atr_arr = np.asarray(atr, dtype=np.float64)
+    n = len(df)
+    if atr_arr.shape[0] != n:
+        raise ValueError("atr 长度与行情不一致")
+
+    labels: list[tuple[int, PivotLabel, PivotKind]] = []
+    last_high: float | None = None
+    last_low: float | None = None
+    for pivot in pivots:
+        confirm_index = pivot.confirm_index
+        if confirm_index is None:
+            continue
+        if not 0 <= confirm_index < n:
+            raise ValueError(f"confirm_index={confirm_index} 越界")
+        atr_value = float(atr_arr[confirm_index])
+        if pivot.kind is PivotKind.HIGH:
+            previous = last_high
+            last_high = pivot.price
+        else:
+            previous = last_low
+            last_low = pivot.price
+        label = (
+            PivotLabel.NA
+            if previous is None
+            else _pivot_label(pivot.price, previous, atr_value, pivot.kind, epsilon_atr)
+        )
+        labels.append((confirm_index, label, pivot.kind))
+
+    states: list[StructureState] = []
+    high_label: PivotLabel | None = None
+    low_label: PivotLabel | None = None
+    cursor = 0
+    for i in range(n):
+        while cursor < len(labels) and labels[cursor][0] == i:
+            _, label, kind = labels[cursor]
+            cursor += 1
+            if kind is PivotKind.HIGH:
+                high_label = label
+            else:
+                low_label = label
+        states.append(_structure_state(high_label, low_label))
+    return tuple(states)
 
 
 def _structure_state(

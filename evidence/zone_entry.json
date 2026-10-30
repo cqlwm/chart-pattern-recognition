@@ -1,0 +1,92 @@
+{
+  "by_symbol": [
+    {
+      "mean": 1.830766260880225,
+      "n": 10,
+      "symbol": "ADAUSDT",
+      "win_rate": 0.7
+    },
+    {
+      "mean": 1.3177578899167612,
+      "n": 12,
+      "symbol": "BNBUSDT",
+      "win_rate": 0.5
+    },
+    {
+      "mean": -0.20076146980162352,
+      "n": 21,
+      "symbol": "BTCUSDT",
+      "win_rate": 0.19047619047619047
+    },
+    {
+      "mean": -1.0427151750814159,
+      "n": 9,
+      "symbol": "DOGEUSDT",
+      "win_rate": 0.0
+    },
+    {
+      "mean": -0.03405921638530929,
+      "n": 32,
+      "symbol": "ETHUSDT",
+      "win_rate": 0.3125
+    },
+    {
+      "mean": -1.0533636187837758,
+      "n": 1,
+      "symbol": "LINKUSDT",
+      "win_rate": 0.0
+    },
+    {
+      "mean": -1.0433106238728806,
+      "n": 12,
+      "symbol": "SOLUSDT",
+      "win_rate": 0.0
+    },
+    {
+      "mean": 1.1241717711174544,
+      "n": 8,
+      "symbol": "XRPUSDT",
+      "win_rate": 0.625
+    }
+  ],
+  "data_end": "2026-10-24T00:00:00+00:00",
+  "data_start": "2023-10-01T00:00:00+00:00",
+  "evidence": {
+    "ci_high": 0.5279931314346078,
+    "ci_low": -0.22268775603514818,
+    "holdout_mean": 0.4710441312426557,
+    "hypothesis_id": "H3_ZONE_ENTRY",
+    "mean": 0.14143540938655175,
+    "mean_r_multiple": 3.184664402519866,
+    "mean_risk_pct": 0.022985821512143956,
+    "median": -1.0506000628345002,
+    "n": 105,
+    "positive_symbols": 3,
+    "reason": "CI [-0.223, +0.528] 跨 0",
+    "status": "INSUFFICIENT",
+    "total_symbols": 8,
+    "train_mean": -0.003050605673658183,
+    "version": "zone-entry-v1",
+    "win_rate": 0.3047619047619048
+  },
+  "exploratory": false,
+  "generated_at": "2026-10-29T10:52:17.326342+00:00",
+  "hypothesis_id": "H3_ZONE_ENTRY",
+  "spec": {
+    "depth_max": 0.618,
+    "depth_min": 0.382,
+    "leg_max_atr": 12.0,
+    "leg_min_atr": 2.0,
+    "stop_atr": 1.5,
+    "swing_min_atr": 1.0,
+    "target_leg_mult": 1.0,
+    "version": "zone-entry-v1"
+  },
+  "stats_config": {
+    "block_size": 1,
+    "min_samples": 30,
+    "n_boot": 2000,
+    "n_perm": 2000,
+    "seed": 0
+  }
+}

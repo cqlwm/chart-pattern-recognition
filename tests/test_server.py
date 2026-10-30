@@ -345,6 +345,7 @@ def test_chart_endpoint_returns_payload(monkeypatch: pytest.MonkeyPatch) -> None
     assert payload["alpha_trend"]
     assert len(payload["pivots"]) >= 2
     assert isinstance(payload["patterns"], list)
+    assert isinstance(payload["signals"], list)
 
 
 def test_chart_endpoint_uppercases_symbol(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -366,7 +367,7 @@ def test_chart_endpoint_uppercases_symbol(monkeypatch: pytest.MonkeyPatch) -> No
         params={"symbol": "btcusdt", "interval": "1h", "limit": 500},
     )
 
-    assert seen == ["BTCUSDT"]
+    assert set(seen) == {"BTCUSDT"}, "1h 图会额外拉 4h 计算 H3，标的必须同名"
 
 
 def test_chart_endpoint_requests_explicit_market(
@@ -392,7 +393,7 @@ def test_chart_endpoint_requests_explicit_market(
     )
 
     assert response.status_code == 200
-    assert seen == [Market.FUTURES]
+    assert set(seen) == {Market.FUTURES}, "4h 预热请求必须沿用同一个 market"
     assert response.json()["market"] == "futures"
 
 

@@ -102,6 +102,20 @@ class Pattern(BaseModel):
     lines: list[PatternLine]
 
 
+class ChartSignal(BaseModel):
+    """图上可标注的一次触发。"""
+
+    id: str
+    source: Literal["setup", "hypothesis"]
+    direction: int
+    time: int
+    price: float
+    label: str
+    entry: float | None
+    stop: float | None
+    target: float | None
+
+
 class ChartResponse(BaseModel):
     """一次请求返回绘图所需的全部数据。"""
 
@@ -112,6 +126,7 @@ class ChartResponse(BaseModel):
     alpha_trend: list[AlphaPoint]
     pivots: list[Pivot]
     patterns: list[Pattern]
+    signals: list[ChartSignal]
 
 
 class RegimeSnapshotDTO(BaseModel):

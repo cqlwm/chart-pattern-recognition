@@ -435,6 +435,30 @@ body {
   border-color: var(--accent);
 }
 
+.signal-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  padding: 6px 8px;
+  color: var(--text);
+  text-align: left;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.signal-item:hover {
+  border-color: var(--accent);
+}
+
+.signal-item.active {
+  background: rgba(88, 166, 255, 0.1);
+  border-color: var(--accent);
+}
+
 .pattern-row {
   display: flex;
   flex-wrap: wrap;

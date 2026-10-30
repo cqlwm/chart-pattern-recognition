@@ -27,6 +27,8 @@ chart_pattern_recognition/
     range.py                    # L4.5a RangeContext：形状/位置/宽度/边界触碰
     snapshot.py                 # L4.5a as-of 市场状态快照（纯核心 + 包装器）
     setups.py                   # L4.5b setup 触发规则（纯函数）
+    zone_entry.py                # H3 区间入场：HTF 掩码对齐 + 触发 + 屏障
+    signal_scan.py               # setup/假设 → 图表信号
     hypotheses.py               # L4.5b 多周期假设注册表（H1）
     trade_card.py               # L4.5d P3-paper/live 交易卡
     paper_monitor.py            # L4.6 P4 纸面交易监控
@@ -44,6 +46,7 @@ chart_pattern_recognition/
     setup_samples.py            # L4.5c setup → 样本 + 方向匹配基线
     setup_registry.py           # L4.5c Tier / 证据 JSON 读写
     setup_report.py             # L4.5c 读取缓存并生成 setup 证据
+    zone_entry_report.py        # H3 证据：70/30 切分 + 状态判定 + JSON
     range_ablation.py           # L4.5c range shape/location 探索性分层报告
     pattern_exits.py            # L4c 形态 × 出场模式聚合与报告
     entry_exit_matrix.py        # L4c 入场 × 出场矩阵聚合
@@ -68,6 +71,8 @@ tests/
   test_structure.py             # 编码、符号、特征布局
   test_episodes.py              # Episode 生成、出场分支、成本口径
   test_setups.py                # L4.5b setup 触发规则
+  test_zone_entry.py            # H3 区间入场：因果、几何、屏障
+  test_signal_scan.py           # 图表信号翻译：方向、价位、排序
   test_hypotheses.py            # L4.5b H1 注册与 ETH case fixture
   test_trade_card.py            # L4.5d paper/live 卡与 JSONL
   test_paper_monitor.py         # L4.6 target/stop/timeout/MFE/MAE

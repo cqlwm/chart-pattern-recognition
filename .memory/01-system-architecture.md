@@ -68,7 +68,9 @@ P0 只做**事实层**与**审计层**，不产生交易信号、不计算收益
 | `analysis/range.py` | `RangeSpec` / `RangeContext` / `range_context`：区间形状、位置、宽度、边界触碰；snapshot 与 setups 共用 |
 | `analysis/setups.py` | `detect_setups`：在单个 as-of 折点上判定 S1/S2/S3，只返回触发；复用 `range_context` |
 | `analysis/guidance.py` | `build_guidance`：P1 固定 `no_trade`，输出失败门槛、观察位与上下行情景；不产出交易卡 |
-| `analysis/hypotheses.py` | H1_MTF_REVERSAL 注册表：假设、版本、状态、证据引用；不做触发 |
+| `analysis/hypotheses.py` | H1/H3 注册表：假设、版本、状态、证据引用；不做触发 |
+| `analysis/signal_scan.py` | `scan_signals`：把 S1/S2/S3 与 H3 翻译成统一的 `ChartSignal`，仅供图表标注，不判断好坏 |
+| `analysis/zone_entry.py` | `ZoneEntrySpec` / `detect_zone_setups` / `simulate_zone_trade`：4h 多头下的 1h 回调区间入场，纯函数、只看已收盘 |
 | `analysis/trade_card.py` | `build_trade_card`：TradeIntent → paper/live 交易卡；live 需要 Tier A/B |
 | `analysis/paper_monitor.py` | 逐根模拟纸面交易，输出 outcome / R / MFE / MAE |
 | `analysis/cases.py` | ETH 2026-10-27 case_study fixture；只生成 paper 卡 |
@@ -230,11 +232,13 @@ analysis/snapshot.py ──→ zigzag.py + atr.py + patterns.py + analysis/range
 analysis/setups.py ──→ analysis/snapshot.py + analysis/range.py
 analysis/guidance.py ──→ analysis/snapshot.py
 analysis/hypotheses.py ──→ 无（纯注册表）
+analysis/zone_entry.py ──→ atr.py（纯核心；HTF 掩码由调用方传入）
 analysis/trade_card.py ──→ analysis/hypotheses.py
 analysis/paper_monitor.py ──→ analysis/trade_card.py
 analysis/cases.py ──→ analysis/hypotheses.py + analysis/trade_card.py
 analysis/replay.py ──→ analysis/snapshot.py
 analysis/decision_log.py ──→ analysis/snapshot.py
+evaluation/zone_entry_report.py ──→ analysis/zone_entry.py + evaluation/stats.py
 evaluation/setup_samples.py ──→ analysis/setups.py + evaluation/episodes.py
 evaluation/setup_report.py ──→ evaluation/setup_samples.py + evaluation/setup_registry.py + evaluation/stats.py
 evaluation/range_ablation.py ──→ evaluation/setup_samples.py + evaluation/stats.py

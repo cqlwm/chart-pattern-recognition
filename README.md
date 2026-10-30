@@ -98,6 +98,30 @@ GET /api/chart?symbol=BTCUSDT&interval=1h&limit=500
         { "role": "neckline", "start_time": 1791792000, "start_value": 83120.0, "end_time": 1791828000, "end_value": 83120.0 }
       ]
     }
+  ],
+  "signals": [
+    {
+      "id": "S1_TREND_PULLBACK",
+      "source": "setup",
+      "direction": 1,
+      "time": 1792173600,
+      "price": 2406.58,
+      "label": "趋势回撤",
+      "entry": null,
+      "stop": null,
+      "target": null
+    },
+    {
+      "id": "H3_ZONE_ENTRY",
+      "source": "hypothesis",
+      "direction": 1,
+      "time": 1791902400,
+      "price": 2323.4,
+      "label": "区间入场",
+      "entry": 2323.4,
+      "stop": 2296.1,
+      "target": 2441.7
+    }
   ]
 }
 ```
@@ -108,6 +132,11 @@ GET /api/chart?symbol=BTCUSDT&interval=1h&limit=500
 - `patterns` 为空数组表示当前区间未识别到形态；`status` 为 `forming` 时
   `forming_reason` 说明是末折点未确认还是等待突破。
 - 服务端以倒数第二根 K 线作为已收盘边界，突破只认收盘价。
+- `signals` 是图上标注用的触发点：`setup` 来自 S1/S2/S3（无 entry/stop/target），
+  `hypothesis` 目前只有 H3（带三档价位）。它们**不是交易建议**，H3 仍是 `paper_only`。
+- 1h 图会额外拉一次 4h 计算 H3 所需的 EMA200 上下文；其他周期只有 setup 信号。
+- 决策面「信号」按时间倒序；点选后图表定位到该根 K 线，并画出 H3 的
+  entry/stop/target（列表同一行也给出止损与止盈价位）。
 
 上游失败返回 502，参数非法返回 422。
 
@@ -276,6 +305,29 @@ MFE/MAE 与浮盈 R。P4 只读 `entry_time` 之后的 K 线；同一根双触�
 
 live 路径由 `evidence_tier ∈ {A, B}` 硬门禁；P2 当前没有 A/B，因此 `/api/analysis`
 仍只输出 `no_trade`。
+
+## H3_ZONE_ENTRY：趋势回调的区间入场（预注册）
+
+`zone-entry-v1` 在 `analysis/zone_entry.py` 里写死，规则与状态判定见
+`.memory/04-evaluation.md` 第二十节：
+
+- 4h `close > EMA200` 且 EMA200 上行（只用已收盘 4h）；
+- 1h 结构 `HH+HL`，腿长 2–12 ATR，回撤深度 38.2%–61.8%，未跌破腿低；
+- 命中的第一根 1h 收盘入场，止损 `entry - 1.5 ATR`，目标 `leg_high + 1×腿长`。
+
+```bash
+uv run python -m chart_pattern_recognition.evaluation.zone_entry_report
+```
+
+写 `evidence/zone_entry.json`。首轮（8 品种 1h+4h，2023-10 ~ 2026-10）：
+
+| n | 胜率 | 均值净 R | 95% CI | train / holdout | 品种为正 | 状态 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 105 | 30.5% | +0.141 | [-0.223, +0.528] | -0.003 / +0.471 | 3/8 | `INSUFFICIENT` |
+
+均值被 ADA / BNB / XRP 三个品种拉起，SOL、DOGE 为 0 胜率；CI 跨 0、广度不足，
+因此**不通过**，H3 仍是 `paper_only`。这比探测阶段的 +0.18R 更差——预注册把
+“看起来能赚”的版本拉回了它应有的样子。
 
 ## 验证
 

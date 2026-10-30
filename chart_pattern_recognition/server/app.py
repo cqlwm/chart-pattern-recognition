@@ -11,8 +11,14 @@ from numpy.typing import NDArray
 from pandas import DataFrame
 
 from ..analysis.guidance import build_guidance
-from ..analysis.snapshot import snapshot_from_frame
-from ..atr import atr_series
+from ..analysis.signal_scan import scan_signals
+from ..analysis.snapshot import (
+    StructureState,
+    snapshot_from_frame,
+    structure_state_series,
+)
+from ..analysis.zone_entry import align_htf, htf_trend_mask
+from ..atr import atr_series, ema_series
 from ..patterns import PATTERN_NAMES, PatternMatch, detect_patterns
 from ..zigzag import PivotKind, zigzag_indicator
 from .binance import SUPPORTED_INTERVALS, BinanceError, Market, fetch_ohlcv
@@ -21,6 +27,7 @@ from .schemas import (
     AnalysisResponse,
     Bar,
     ChartResponse,
+    ChartSignal,
     Pattern,
     PatternLine,
     PatternPoint,
@@ -31,6 +38,7 @@ from .schemas import (
 
 _SYMBOL_PATTERN = re.compile(r"[A-Z0-9]{5,20}")
 _ATR_PERIOD = 8
+_EMA_PERIOD = 200
 
 app = FastAPI(title="Chart Pattern Recognition API", version="0.1.0")
 
@@ -53,8 +61,19 @@ def get_chart(
     except BinanceError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
+    htf_frame = None
+    if interval == "1h":
+        try:
+            htf_frame = fetch_ohlcv(normalized, "4h", 1000, market=result.market).frame
+        except BinanceError:
+            htf_frame = None
+
     return build_chart_response(
-        result.frame, normalized, interval, market=result.market
+        result.frame,
+        normalized,
+        interval,
+        market=result.market,
+        htf_frame=htf_frame,
     )
 
 
@@ -103,6 +122,7 @@ def build_chart_response(
     interval: str,
     *,
     market: Market = Market.SPOT,
+    htf_frame: DataFrame | None = None,
 ) -> ChartResponse:
     """把 OHLCV DataFrame（含 time 列）转换为 API 载荷。
 
@@ -162,6 +182,24 @@ def build_chart_response(
     )
     patterns = [_pattern_payload(match, times) for match in matches]
 
+    htf_mask: NDArray[np.bool_] | None = None
+    trend_mask: NDArray[np.bool_] | None = None
+    if htf_frame is not None:
+        htf_mask = align_htf(df, htf_frame, htf_trend_mask(htf_frame))
+        states = structure_state_series(df, result.pivots, atr)
+        trend_mask = np.array(
+            [state is StructureState.UPTREND for state in states],
+            dtype=np.bool_,
+        )
+    signals = scan_signals(
+        df,
+        result.pivots,
+        atr,
+        ema_series(enriched["close"], period=_EMA_PERIOD),
+        htf_uptrend=htf_mask,
+        trend_uptrend=trend_mask,
+    )
+
     return ChartResponse(
         symbol=symbol,
         interval=interval,
@@ -170,6 +208,20 @@ def build_chart_response(
         alpha_trend=alpha_trend,
         pivots=pivots,
         patterns=patterns,
+        signals=[
+            ChartSignal(
+                id=signal.signal_id,
+                source=signal.source.value,
+                direction=signal.direction,
+                time=signal.time,
+                price=signal.price,
+                label=signal.label,
+                entry=signal.entry,
+                stop=signal.stop,
+                target=signal.target,
+            )
+            for signal in signals
+        ],
     )
 
 

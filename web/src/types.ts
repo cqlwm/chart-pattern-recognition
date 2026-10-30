@@ -82,6 +82,21 @@ export interface Pattern {
 
 export type Market = "spot" | "futures";
 
+export type SignalSource = "setup" | "hypothesis";
+
+/** 图上可标注的一次触发；setup 没有 entry/stop/target。 */
+export interface ChartSignal {
+  id: string;
+  source: SignalSource;
+  direction: number;
+  time: number;
+  price: number;
+  label: string;
+  entry: number | null;
+  stop: number | null;
+  target: number | null;
+}
+
 export interface ChartResponse {
   symbol: string;
   interval: string;
@@ -90,6 +105,7 @@ export interface ChartResponse {
   alpha_trend: AlphaPoint[];
   pivots: Pivot[];
   patterns: Pattern[];
+  signals: ChartSignal[];
 }
 
 export type StructureState = "uptrend" | "downtrend" | "range" | "unknown";

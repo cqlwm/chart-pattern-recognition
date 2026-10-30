@@ -8,6 +8,7 @@ import {
   createSeriesMarkers,
   type CandlestickData,
   type IChartApi,
+  type IPriceLine,
   type ISeriesApi,
   type ISeriesMarkersPluginApi,
   type LineData,
@@ -19,6 +20,7 @@ import {
 import type {
   Bar,
   ChartResponse,
+  ChartSignal,
   Pattern,
   PatternPoint,
   PatternStatus,
@@ -113,6 +115,23 @@ function toPatternMarker(
   return marker;
 }
 
+function toSignalMarker(signal: ChartSignal): SeriesMarker<Time> {
+  const bullish = signal.direction >= 0;
+  return {
+    time: signal.time as UTCTimestamp,
+    position: bullish ? "belowBar" : "aboveBar",
+    shape: bullish ? "arrowUp" : "arrowDown",
+    color: signal.source === "hypothesis" ? "#ffa657" : "#a371f7",
+    text: signal.id.split("_")[0],
+  };
+}
+
+const SIGNAL_LINE_COLORS = {
+  entry: "#58a6ff",
+  stop: "#f85149",
+  target: "#3fb950",
+} as const;
+
 export interface ChartViewOptions {
   container: HTMLElement;
   legend: HTMLElement;
@@ -135,6 +154,8 @@ export class ChartView {
   private pivotByTime = new Map<number, Pivot>();
   private pivotMarkers: SeriesMarker<Time>[] = [];
   private patternMarkers: SeriesMarker<Time>[] = [];
+  private signalMarkers: SeriesMarker<Time>[] = [];
+  private signalLines: IPriceLine[] = [];
   private viewKey: string | null = null;
   private persistTimer: number | null = null;
 
@@ -258,8 +279,10 @@ export class ChartView {
     this.alpha.setData(data.alpha_trend.map(toLine));
     this.zigzag.setData(data.pivots.map(toLine));
     this.pivotMarkers = data.pivots.map(toMarker);
+    this.signalMarkers = data.signals.map(toSignalMarker);
     this.patternMarkers = [];
     this.patternLayer.clear();
+    this.clearSignal();
     this.refreshMarkers();
 
     const saved = this.viewStore.load(this.viewKey);
@@ -295,6 +318,52 @@ export class ChartView {
     this.refreshMarkers();
   }
 
+  /** 选中信号后定位到该根 K 线，并画出 entry/stop/target；setup 没有价位时不画线。 */
+  focusSignal(signal: ChartSignal): void {
+    this.clearSignal();
+    this.scrollToTime(signal.time);
+    const levels: Array<[keyof typeof SIGNAL_LINE_COLORS, number | null]> = [
+      ["entry", signal.entry],
+      ["stop", signal.stop],
+      ["target", signal.target],
+    ];
+    for (const [name, price] of levels) {
+      if (price === null) {
+        continue;
+      }
+      this.signalLines.push(
+        this.candles.createPriceLine({
+          price,
+          color: SIGNAL_LINE_COLORS[name],
+          lineWidth: 1,
+          lineStyle: LineStyle.Dashed,
+          axisLabelVisible: true,
+          title: `${signal.id.split("_")[0]} ${name}`,
+        }),
+      );
+    }
+  }
+
+  private scrollToTime(time: number): void {
+    if (this.data === null) {
+      return;
+    }
+    const index = this.data.bars.findIndex((bar) => bar.time === time);
+    if (index < 0) {
+      return;
+    }
+    // 与形态一致：只横向滚动，不重算 barSpacing，保持用户当前的时间/价格轴精度。
+    this.patternLayer.scrollToIndex(index, this.data.bars.length);
+    this.schedulePersist();
+  }
+
+  clearSignal(): void {
+    for (const line of this.signalLines) {
+      this.candles.removePriceLine(line);
+    }
+    this.signalLines = [];
+  }
+
   private refreshMarkers(): void {
     const patternTimes = new Set(
       this.patternMarkers.map((marker) => Number(marker.time)),
@@ -304,6 +373,7 @@ export class ChartView {
         (marker) => !patternTimes.has(Number(marker.time)),
       ),
       ...this.patternMarkers,
+      ...this.signalMarkers,
     ];
     merged.sort((left, right) => Number(left.time) - Number(right.time));
     this.markers.setMarkers(merged);

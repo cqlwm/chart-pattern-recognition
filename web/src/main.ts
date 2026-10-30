@@ -9,6 +9,7 @@ import {
 } from "./prefs";
 import type {
   AnalysisResponse,
+  ChartSignal,
   ChartResponse,
   GuidanceAction,
   LevelKind,
@@ -124,6 +125,8 @@ const status = requireElement<HTMLDivElement>("#status");
 const errorBox = requireElement<HTMLDivElement>("#error");
 const patternSearch = requireElement<HTMLInputElement>("#pattern-search");
 const patternList = requireElement<HTMLUListElement>("#pattern-list");
+const signalList = requireElement<HTMLUListElement>("#signal-list");
+const signalEmpty = requireElement<HTMLParagraphElement>("#signal-empty");
 const patternCount = requireElement<HTMLSpanElement>("#pattern-count");
 const patternEmpty = requireElement<HTMLParagraphElement>("#pattern-empty");
 const tabAnalysis = requireElement<HTMLButtonElement>("#tab-analysis");
@@ -277,6 +280,71 @@ function renderPatterns(next: Pattern[]): void {
   patterns = next;
   activeId = null;
   applyFilter();
+}
+
+let activeSignalTime: number | null = null;
+
+function renderSignals(next: ChartSignal[]): void {
+  signalList.replaceChildren();
+  activeSignalTime = null;
+  view.clearSignal();
+
+  if (next.length === 0) {
+    signalEmpty.hidden = false;
+    return;
+  }
+  signalEmpty.hidden = true;
+
+  const ordered = [...next].sort((left, right) => right.time - left.time);
+  for (const signal of ordered) {
+    const item = document.createElement("li");
+    item.className = "analysis-item";
+
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "signal-item";
+    button.dataset.time = String(signal.time);
+
+    const head = document.createElement("span");
+    head.className = "pattern-row";
+
+    const name = document.createElement("span");
+    name.className = "pattern-name";
+    name.textContent = `${signal.id.split("_")[0]} ${signal.label}`;
+
+    const direction = document.createElement("span");
+    direction.className = `badge ${signal.direction >= 0 ? "bullish" : "bearish"}`;
+    direction.textContent = signal.direction >= 0 ? "看涨" : "看跌";
+
+    head.append(name, direction);
+
+    const meta = document.createElement("span");
+    meta.className = "pattern-meta";
+    const levels =
+      signal.entry === null || signal.stop === null || signal.target === null
+        ? "无价位"
+        : `入场 ${formatPrice(signal.entry)} · 止损 ${formatPrice(signal.stop)}` +
+          ` · 止盈 ${formatPrice(signal.target)}`;
+    meta.textContent = `${formatRange(signal.time)} · ${levels}`;
+
+    button.append(head, meta);
+    button.addEventListener("click", () => {
+      activeSignalTime = signal.time;
+      for (const element of signalList.querySelectorAll<HTMLButtonElement>(
+        ".signal-item",
+      )) {
+        element.classList.toggle(
+          "active",
+          Number(element.dataset.time) === activeSignalTime,
+        );
+      }
+      view.focusSignal(signal);
+      view.clearPattern();
+    });
+
+    item.append(button);
+    signalList.append(item);
+  }
 }
 
 function formatPrice(value: number): string {
@@ -468,6 +536,7 @@ async function load(): Promise<void> {
     const data: ChartResponse = chartResult.value;
     view.render(data);
     renderPatterns(data.patterns);
+    renderSignals(data.signals);
     status.textContent =
       `${data.symbol} · ${data.interval} · ${MARKET_LABELS[data.market]} · ` +
       `${data.bars.length} 根 K 线 · ${data.pivots.length} 个折点 · ` +

@@ -138,8 +138,13 @@ export class PatternLayer {
     this.setGuides(pattern.lines);
   }
 
+  /** 把某根 K 线滚到视口中央，不改变缩放；信号与形态共用。 */
+  scrollToIndex(index: number, barCount: number): void {
+    this.scrollIntoView(index, barCount);
+  }
+
   /**
-   * 只横向滚动、不改变缩放：把形态中心移到视口中央，barSpacing 保持用户当前的选择。
+   * 只横向滚动、不改变缩放：把指定位置移到视口中央，barSpacing 保持用户当前的选择。
    * `setVisibleLogicalRange` 会按区间重算 barSpacing（见 lightweight-charts 的
    * `_internal_setVisibleRange`），所以这里改为换算成 rightOffset 再滚。
    */

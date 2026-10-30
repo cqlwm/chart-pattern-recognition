@@ -14,6 +14,7 @@ class HypothesisId(StrEnum):
     """已注册假设。"""
 
     H1_MTF_REVERSAL = "H1_MTF_REVERSAL"
+    H3_ZONE_ENTRY = "H3_ZONE_ENTRY"
 
 
 class HypothesisStatus(StrEnum):
@@ -60,8 +61,25 @@ H1_MTF_REVERSAL = Hypothesis(
     paper_only=True,
 )
 
+H3_ZONE_ENTRY = Hypothesis(
+    id=HypothesisId.H3_ZONE_ENTRY,
+    version="zone-entry-v1",
+    name="趋势回调：4h 多头 + 1h 回撤到 38.2-61.8% 区间买入",
+    status=HypothesisStatus.INSUFFICIENT,
+    precondition=(
+        "4h 收盘在 EMA200 上方且 EMA200 上行；1h 结构为 uptrend；"
+        "1h 腿长 2-12 ATR，回撤深度落在 38.2%-61.8%，且未跌破腿低。"
+    ),
+    trigger="命中回撤区间的第一根 1h 收盘价入场（不做形态确认）。",
+    invalidation="收盘跌破腿低，或触及 entry - 1.5 ATR。",
+    target="leg_high + 1.0 x (leg_high - leg_low)，与止损同时在场，先到者为准。",
+    evidence_ref="evidence/zone_entry.json",
+    paper_only=True,
+)
+
 HYPOTHESES: dict[HypothesisId, Hypothesis] = {
     H1_MTF_REVERSAL.id: H1_MTF_REVERSAL,
+    H3_ZONE_ENTRY.id: H3_ZONE_ENTRY,
 }
 
 
