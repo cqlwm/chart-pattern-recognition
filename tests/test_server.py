@@ -27,7 +27,7 @@ from chart_pattern_recognition.patterns import (
     PatternVertex,
     VertexRole,
 )
-from chart_pattern_recognition.server import quotes
+from chart_pattern_recognition.server import binance, quotes
 from chart_pattern_recognition.server.binance import (
     BinanceError,
     KlineRow,
@@ -238,6 +238,86 @@ def test_fetch_klines_range_rejects_invalid_page_limit() -> None:
 def test_fetch_klines_range_rejects_inverted_window() -> None:
     with pytest.raises(ValueError, match="start"):
         fetch_klines_range("BTCUSDT", "1h", 7200, 0)
+
+
+def test_fetch_klines_uses_shared_client(monkeypatch: pytest.MonkeyPatch) -> None:
+    with _mock_client(lambda _: Response(200, json=_RAW_KLINES)) as mock:
+        monkeypatch.setattr(binance, "shared_client", lambda: mock)
+        rows = fetch_klines("BTCUSDT", "1h", 500)
+
+    assert len(rows) == 2, "未注入 client 时必须复用进程级连接，而不是每次新建"
+
+
+def test_fetch_klines_range_uses_shared_client(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with _mock_client(lambda _: Response(200, json=_RAW_KLINES)) as mock:
+        monkeypatch.setattr(binance, "shared_client", lambda: mock)
+        rows = fetch_klines_range("BTCUSDT", "1h", 0, 3600)
+
+    assert len(rows) == 2
+
+
+def test_fetch_ohlcv_uses_shared_client(monkeypatch: pytest.MonkeyPatch) -> None:
+    with _mock_client(lambda _: Response(200, json=_RAW_KLINES)) as mock:
+        monkeypatch.setattr(binance, "shared_client", lambda: mock)
+        result = fetch_ohlcv("BTCUSDT", "1h", 500)
+
+    assert len(result.frame) == 2
+
+
+def test_shared_client_is_reused_until_closed() -> None:
+    binance.close_shared_client()
+    try:
+        first = binance.shared_client()
+        assert binance.shared_client() is first, "同一进程内必须复用同一个连接池"
+
+        binance.close_shared_client()
+        assert first.is_closed
+        second = binance.shared_client()
+        assert second is not first and not second.is_closed
+    finally:
+        binance.close_shared_client()
+
+
+class _KeepaliveRecorder:
+    def __init__(self) -> None:
+        self.keys: list[object] = []
+
+    def touch(self, key: object) -> None:
+        self.keys.append(key)
+
+
+def test_fetch_ohlcv_records_resolved_market_for_keepalive(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    recorder = _KeepaliveRecorder()
+    monkeypatch.setattr(binance, "_keepalive", recorder)
+
+    with _mock_client(lambda _: Response(200, json=_RAW_KLINES)) as mock:
+        monkeypatch.setattr(binance, "shared_client", lambda: mock)
+        fetch_ohlcv("BTCUSDT", "1h", 500)
+
+    assert recorder.keys == [Market.SPOT], "必须按实际命中的市场保活"
+
+
+def test_fetch_ohlcv_records_futures_when_falling_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    recorder = _KeepaliveRecorder()
+    monkeypatch.setattr(binance, "_keepalive", recorder)
+    hosts: list[str] = []
+
+    with _mock_client(
+        _dual_market_handler(
+            _invalid_symbol, lambda: Response(200, json=_RAW_KLINES), hosts
+        )
+    ) as mock:
+        monkeypatch.setattr(binance, "shared_client", lambda: mock)
+        result = fetch_ohlcv("ZHIPUUSDT", "1h", 500)
+
+    assert result.market is Market.FUTURES
+    assert recorder.keys == [Market.FUTURES]
 
 
 def _dual_market_handler(

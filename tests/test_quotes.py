@@ -18,10 +18,19 @@ from chart_pattern_recognition.server.binance import (
     Market,
     OhlcvResult,
 )
+from chart_pattern_recognition.server.cache import TtlCache
 from chart_pattern_recognition.server.klines_store import KlineKey, KlineStore
 
 _NOW = 10_800
 _STEP = 3600
+
+
+class _Clock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
 
 
 def _frame(times: list[int]) -> pd.DataFrame:
@@ -303,6 +312,29 @@ def test_memory_cache_reuses_result(monkeypatch: pytest.MonkeyPatch) -> None:
 
     assert first is second
     assert tail_calls == [2]
+
+
+def test_memory_cache_lasts_ten_seconds(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = _Clock()
+    monkeypatch.setattr(
+        quotes,
+        "_cache",
+        TtlCache[quotes.OhlcvKey, OhlcvResult](
+            ttl=quotes.OHLCV_CACHE_TTL_SECONDS, clock=clock
+        ),
+    )
+    tail_calls: list[int] = []
+    _patch_tail(monkeypatch, tail_calls)
+    _patch_ranges(monkeypatch, [], _rows([]))
+
+    quotes.load_ohlcv("BTCUSDT", "1h", 3)
+    clock.now = 9.9
+    quotes.load_ohlcv("BTCUSDT", "1h", 3)
+    assert tail_calls == [2], "10 秒内必须命中内存缓存"
+
+    clock.now = 10.0
+    quotes.load_ohlcv("BTCUSDT", "1h", 3)
+    assert tail_calls == [2, 2], "超过 10 秒后必须重新刷新尾部"
 
 
 def test_futures_market_writes_its_own_cache_file(

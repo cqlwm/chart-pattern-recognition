@@ -223,6 +223,7 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | --- | --- |
 | `binance.py` | Binance 公共 REST 行情拉取与解析：显式指定 `Market`（现货 / U 本位合约），`fetch_ohlcv` 缺省自动先现货后合约，`fetch_klines_range` 按闭区间分页（单页 ≤1000），统一抛 `BinanceError` |
 | `cache.py` | 进程内 TTL 缓存 `TtlCache`：过期判断、容量上限、同 key 单飞（并发只允许一个调用者执行工厂），时钟可注入 |
+| `keepalive.py` | 连接保活 `ConnectionKeepalive`：活跃期内每 4 秒 ping，`idle_timeout` 后自动停；时钟与 ping 可注入 |
 | `klines_store.py` | 磁盘缓存 `KlineStore`：`.data/klines/{market}/{symbol}_{interval}.parquet`，只存已收盘 K 线，按相邻间距判定缺口，记录头部核实下界 |
 | `quotes.py` | 行情读取编排 `load_ohlcv`：内存 → 磁盘 → 缺口补拉，缓存键为 `(symbol, interval, limit, market)` |
 | `schemas.py` | API 层 Pydantic DTO（Bar / AlphaPoint / Pivot / Pattern / ChartResponse / AnalysisResponse / 研究面 DTO） |
@@ -234,7 +235,7 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 
 **行情读取三层**（`quotes.load_ohlcv`）：
 
-1. 内存 `TtlCache`：键 `(symbol, interval, limit, market)`，5 秒；吸收突发与并行请求。
+1. 内存 `TtlCache`：键 `(symbol, interval, limit, market)`，10 秒；吸收突发与并行请求。
 2. 磁盘 `KlineStore`：只存已收盘 K 线（`open_time + step <= now`），未收盘的当前 bar
    只存在于内存与响应中，绝不落盘。
 3. Binance：只补缺口。覆盖不用 `min/max`，而是扫描相邻 `time` 的间距——`diff > step`
@@ -245,6 +246,11 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 而不是每次 500/1000 根。补拉后二次校验仍缺 → 502，不返回带洞数据；显式 `market`
 时尾部请求失败且磁盘完整，降级为纯缓存响应。并发补拉按 `(market, symbol, interval)`
 用 `KlineStore.session()` 串行化（单进程假设，多 worker 可能重复拉取但不会写坏文件）。
+
+连接保活：Binance 前置 nginx 空闲约 5 秒即断开 keep-alive，而内存 TTL 是 10 秒，
+不做保活时几乎每次缓存过期都要重做 DNS+TCP+TLS（实测 700–1400ms）。应用 lifespan 启动
+`ConnectionKeepalive`，每 4 秒 ping 一次最近使用的市场；5 分钟无请求后停止 ping，
+连接自然回收，下一次请求重新登记。请求路径仍复用进程级 `shared_client()` 连接池。
 
 ### web/
 

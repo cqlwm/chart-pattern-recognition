@@ -31,7 +31,7 @@ from .klines_store import (
     missing_ranges,
 )
 
-OHLCV_CACHE_TTL_SECONDS = 5.0
+OHLCV_CACHE_TTL_SECONDS = 10.0
 _OHLCV_CACHE_MAX_ENTRIES = 256
 # 最后一根已收盘 + 当前未收盘；足够刷新尾部，又不重复拉整窗历史。
 _TAIL_BARS = 2

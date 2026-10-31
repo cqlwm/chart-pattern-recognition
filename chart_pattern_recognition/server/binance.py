@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -14,6 +15,8 @@ from typing import cast
 
 import httpx
 import pandas as pd
+
+from .keepalive import ConnectionKeepalive
 
 SUPPORTED_INTERVALS = (
     "1m",
@@ -50,6 +53,10 @@ _INTERVAL_SECONDS: dict[str, int] = {
 _TIMEOUT_SECONDS = 10.0
 _MAX_PAGE_LIMIT = 1000
 _INVALID_SYMBOL_CODE = -1121
+_CLIENT_LIMITS = httpx.Limits(max_connections=32, max_keepalive_connections=16)
+
+_client_lock = threading.Lock()
+_client: httpx.Client | None = None
 
 # Binance K 线行的前 6 个字段：open_time, open, high, low, close, volume
 KlineRow = Sequence[str | int | float]
@@ -66,6 +73,10 @@ _KLINES_URLS: dict[Market, str] = {
     Market.SPOT: "https://api.binance.com/api/v3/klines",
     Market.FUTURES: "https://fapi.binance.com/fapi/v1/klines",
 }
+_PING_URLS: dict[Market, str] = {
+    Market.SPOT: "https://api.binance.com/api/v3/ping",
+    Market.FUTURES: "https://fapi.binance.com/fapi/v1/ping",
+}
 _MARKET_LABELS: dict[Market, str] = {
     Market.SPOT: "现货",
     Market.FUTURES: "合约",
@@ -78,6 +89,46 @@ class BinanceError(RuntimeError):
 
 class UnknownSymbolError(BinanceError):
     """交易对在指定市场不存在（Binance code -1121）。"""
+
+
+def shared_client() -> httpx.Client:
+    """返回进程级复用的 HTTP 客户端（keep-alive）。
+
+    每次请求新建 client 会重做 DNS + TCP + TLS，一次内存未命中就要多付数百毫秒
+    甚至数秒；连接池让后续请求只付一次网络往返。`httpx.Client` 线程安全。
+    """
+    global _client
+    with _client_lock:
+        if _client is None or _client.is_closed:
+            _client = httpx.Client(timeout=_TIMEOUT_SECONDS, limits=_CLIENT_LIMITS)
+        return _client
+
+
+def close_shared_client() -> None:
+    """关闭进程级客户端（应用关停与测试用）。"""
+    global _client
+    with _client_lock:
+        client, _client = _client, None
+    if client is not None:
+        client.close()
+
+
+def _ping_market(market: Market) -> None:
+    """走连接池 ping 对应市场，保持 TCP/TLS 连接存活。"""
+    shared_client().get(_PING_URLS[market])
+
+
+_keepalive: ConnectionKeepalive[Market] = ConnectionKeepalive(_ping_market)
+
+
+def start_keepalive() -> None:
+    """启动连接保活线程（应用启动时调用）。"""
+    _keepalive.start()
+
+
+def stop_keepalive() -> None:
+    """停止连接保活线程（应用关停时调用）。"""
+    _keepalive.stop()
 
 
 def interval_seconds(interval: str) -> int:
@@ -117,8 +168,12 @@ def fetch_ohlcv(
     """
     if client is not None:
         return _fetch_ohlcv(symbol, interval, limit, market, client)
-    with httpx.Client(timeout=_TIMEOUT_SECONDS) as owned:
-        return _fetch_ohlcv(symbol, interval, limit, market, owned)
+
+    result = _fetch_ohlcv(
+        symbol, interval, limit, market, shared_client()
+    )
+    _keepalive.touch(result.market)
+    return result
 
 
 def fetch_klines(
@@ -143,8 +198,8 @@ def fetch_klines(
         params["endTime"] = str(end_time)
     if client is not None:
         return _request_klines(client, params, market)
-    with httpx.Client(timeout=_TIMEOUT_SECONDS) as owned:
-        return _request_klines(owned, params, market)
+    _keepalive.touch(market)
+    return _request_klines(shared_client(), params, market)
 
 
 def fetch_klines_range(
@@ -170,10 +225,10 @@ def fetch_klines_range(
         return _fetch_range_pages(
             client, symbol, interval, start_sec, end_sec, market, page_limit
         )
-    with httpx.Client(timeout=_TIMEOUT_SECONDS) as owned:
-        return _fetch_range_pages(
-            owned, symbol, interval, start_sec, end_sec, market, page_limit
-        )
+    _keepalive.touch(market)
+    return _fetch_range_pages(
+        shared_client(), symbol, interval, start_sec, end_sec, market, page_limit
+    )
 
 
 def klines_to_frame(klines: Sequence[KlineRow]) -> pd.DataFrame:

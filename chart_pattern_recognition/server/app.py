@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from typing import Annotated
 
 import numpy as np
@@ -23,7 +25,14 @@ from ..evaluation.ledger import DEFAULT_FAMILY_BUDGET
 from ..evaluation.samples import view_counts
 from ..patterns import PATTERN_NAMES, PatternMatch, detect_patterns
 from ..zigzag import PivotKind, zigzag_indicator
-from .binance import SUPPORTED_INTERVALS, BinanceError, Market
+from .binance import (
+    SUPPORTED_INTERVALS,
+    BinanceError,
+    Market,
+    close_shared_client,
+    start_keepalive,
+    stop_keepalive,
+)
 from .quotes import load_ohlcv
 from .research import (
     find_sample,
@@ -61,7 +70,20 @@ _SYMBOL_PATTERN = re.compile(r"[A-Z0-9]{5,20}")
 _ATR_PERIOD = 8
 _EMA_PERIOD = 200
 
-app = FastAPI(title="Chart Pattern Recognition API", version="0.1.0")
+
+@asynccontextmanager
+async def _lifespan(_: FastAPI) -> AsyncGenerator[None]:
+    start_keepalive()
+    yield
+    stop_keepalive()
+    close_shared_client()
+
+
+app = FastAPI(
+    title="Chart Pattern Recognition API",
+    version="0.1.0",
+    lifespan=_lifespan,
+)
 
 
 @app.get("/api/chart", response_model=ChartResponse)
