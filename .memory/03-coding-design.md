@@ -56,7 +56,10 @@ chart_pattern_recognition/
     pattern_report.py           # L4c 读取缓存行情并打印报告
     history.py                  # L4.0 分页拉取 + parquet 缓存（唯一 IO 模块）
   server/
-    binance.py                  # 行情客户端 + 纯解析函数
+    binance.py                  # 行情客户端 + 纯解析函数 + 区间分页
+    cache.py                    # 进程内 TTL 缓存 + 同 key 单飞
+    klines_store.py             # 磁盘缓存：只存已收盘、按间距判缺口、头部核实下界
+    quotes.py                   # 行情读取编排：内存 → 磁盘 → 缺口补拉
     schemas.py                  # API DTO
     app.py                      # FastAPI 应用
 tests/
@@ -87,7 +90,10 @@ tests/
   test_guidance.py              # L4.5d 最小指导：NO_TRADE、理由、情景
   test_snapshot_replay.py       # L4.6 未来污染审计
   test_decision_log.py          # L4.5e 决策记录与 JSONL
-  test_server.py                # 行情解析 + API
+  test_server.py                # 行情解析、区间分页 + API（含行情缓存复用）
+  test_cache.py                 # TTL 缓存：过期、容量、单飞
+  test_klines_store.py          # 磁盘缓存：间距缺口、已收盘过滤、原子写、元数据
+  test_quotes.py                # 分层读取：稳态尾部刷新、中间缺口、头部核实、降级
 web/
   src/                          # Vite + TS 前端
 ```

@@ -17,45 +17,14 @@ from pathlib import Path
 import pandas as pd
 from pandas import DataFrame
 
-from ..server.binance import KlineRow, fetch_klines
+from ..server.binance import KlineRow, fetch_klines, interval_seconds
 
 DEFAULT_CACHE_DIR = Path(".data")
 _MAX_PAGE_LIMIT = 1000
 
 PageFetcher = Callable[[str, str, int, int, int], list[KlineRow]]
 
-_INTERVAL_SECONDS: dict[str, int] = {
-    "1m": 60,
-    "3m": 180,
-    "5m": 300,
-    "15m": 900,
-    "30m": 1800,
-    "1h": 3600,
-    "2h": 7200,
-    "4h": 14400,
-    "6h": 21600,
-    "8h": 28800,
-    "12h": 43200,
-    "1d": 86400,
-    "3d": 259200,
-    "1w": 604800,
-}
-
 _COLUMNS = ("time", "open", "high", "low", "close", "volume")
-
-
-def interval_seconds(interval: str) -> int:
-    """周期对应的秒数。
-
-    Raises
-    ------
-    ValueError
-        未知周期。
-    """
-    try:
-        return _INTERVAL_SECONDS[interval]
-    except KeyError:
-        raise ValueError(f"未知 interval: {interval}") from None
 
 
 def load_history(

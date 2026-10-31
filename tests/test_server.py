@@ -6,7 +6,8 @@
 from __future__ import annotations
 
 import itertools
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -26,15 +27,19 @@ from chart_pattern_recognition.patterns import (
     PatternVertex,
     VertexRole,
 )
+from chart_pattern_recognition.server import quotes
 from chart_pattern_recognition.server.binance import (
     BinanceError,
+    KlineRow,
     Market,
     OhlcvResult,
     UnknownSymbolError,
     fetch_klines,
+    fetch_klines_range,
     fetch_ohlcv,
     klines_to_frame,
 )
+from chart_pattern_recognition.server.klines_store import KlineKey, KlineStore
 from chart_pattern_recognition.server.schemas import ChartResponse
 from chart_pattern_recognition.zigzag import PivotKind, zigzag_indicator
 
@@ -73,6 +78,14 @@ def _stub_fetch(
     market: Market | None = None,
 ) -> OhlcvResult:
     return OhlcvResult(market or Market.SPOT, _triangle_frame())
+
+
+@pytest.fixture(autouse=True)
+def _clear_ohlcv_cache() -> Iterator[None]:
+    """行情缓存是进程级状态，用例之间必须隔离。"""
+    quotes.clear_cache()
+    yield
+    quotes.clear_cache()
 
 
 # ---------------------------------------------------------------------------
@@ -157,6 +170,74 @@ def test_fetch_klines_raises_unknown_symbol_on_code_1121() -> None:
         pytest.raises(UnknownSymbolError, match="ZHIPUUSDT"),
     ):
         fetch_klines("ZHIPUUSDT", "1h", 500, client=client)
+
+
+def _kline_rows(start_ms: int, count: int, step_ms: int = 3_600_000) -> list[list[str | int | float]]:
+    return [
+        [start_ms + index * step_ms, "1.0", "1.0", "1.0", "1.0", "1.0"]
+        for index in range(count)
+    ]
+
+
+def test_fetch_klines_range_sends_time_bounds() -> None:
+    seen: dict[str, str] = {}
+
+    def handler(request: Request) -> Response:
+        seen.update(request.url.params)
+        return Response(200, json=_kline_rows(0, 2))
+
+    with _mock_client(handler) as client:
+        rows = fetch_klines_range("BTCUSDT", "1h", 0, 7200, client=client)
+
+    assert seen["startTime"] == "0"
+    assert seen["endTime"] == "7200000"
+    assert len(rows) == 2
+
+
+def test_fetch_klines_range_paginates_with_step_cursor() -> None:
+    starts: list[int] = []
+
+    def handler(request: Request) -> Response:
+        start = int(request.url.params["startTime"])
+        starts.append(start)
+        if start == 0:
+            return Response(200, json=_kline_rows(0, 2))
+        return Response(200, json=_kline_rows(start, 1))
+
+    with _mock_client(handler) as client:
+        rows = fetch_klines_range(
+            "BTCUSDT", "1h", 0, 10_800, page_limit=2, client=client
+        )
+
+    assert starts == [0, 7_200_000], "游标必须前进到上一页最后一根之后"
+    assert [int(row[0]) for row in rows] == [0, 3_600_000, 7_200_000]
+
+
+def test_fetch_klines_range_stops_on_empty_page() -> None:
+    starts: list[int] = []
+
+    def handler(request: Request) -> Response:
+        start = int(request.url.params["startTime"])
+        starts.append(start)
+        return Response(200, json=_kline_rows(0, 2) if start == 0 else [])
+
+    with _mock_client(handler) as client:
+        rows = fetch_klines_range(
+            "BTCUSDT", "1h", 0, 10_800, page_limit=2, client=client
+        )
+
+    assert starts == [0, 7_200_000]
+    assert len(rows) == 2, "空页必须终止翻页"
+
+
+def test_fetch_klines_range_rejects_invalid_page_limit() -> None:
+    with pytest.raises(ValueError, match="page_limit"):
+        fetch_klines_range("BTCUSDT", "1h", 0, 7200, page_limit=0)
+
+
+def test_fetch_klines_range_rejects_inverted_window() -> None:
+    with pytest.raises(ValueError, match="start"):
+        fetch_klines_range("BTCUSDT", "1h", 7200, 0)
 
 
 def _dual_market_handler(
@@ -330,7 +411,7 @@ def test_pattern_payload_maps_indices_to_bar_times(
 
 
 def test_chart_endpoint_returns_payload(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(api_module, "fetch_ohlcv", _stub_fetch)
+    monkeypatch.setattr(api_module, "load_ohlcv", _stub_fetch)
 
     response = TestClient(api_module.app).get(
         "/api/chart",
@@ -348,6 +429,60 @@ def test_chart_endpoint_returns_payload(monkeypatch: pytest.MonkeyPatch) -> None
     assert isinstance(payload["signals"], list)
 
 
+def test_chart_and_analysis_reuse_cached_ohlcv(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    frame = _triangle_frame()
+    last_time = int(frame["time"].iloc[-1])
+    store = KlineStore(cache_dir=tmp_path, clock=lambda: float(last_time + 3600))
+    store.write(
+        KlineKey(Market.SPOT, "BTCUSDT", "1h"),
+        frame,
+        earliest_verified=None,
+    )
+    monkeypatch.setattr(quotes, "_store", store)
+
+    calls: list[tuple[str, int]] = []
+
+    def fake_fetch(
+        symbol: str,
+        interval: str,
+        limit: int,
+        *,
+        market: Market | None = None,
+    ) -> OhlcvResult:
+        calls.append((interval, limit))
+        if interval != "1h":
+            raise BinanceError("4h 不可用")
+        return OhlcvResult(Market.SPOT, frame.tail(2).reset_index(drop=True))
+
+    def fake_range(
+        symbol: str,
+        interval: str,
+        start_sec: int,
+        end_sec: int,
+        *,
+        market: Market = Market.SPOT,
+    ) -> list[KlineRow]:
+        return []
+
+    monkeypatch.setattr(quotes, "fetch_ohlcv", fake_fetch)
+    monkeypatch.setattr(quotes, "fetch_klines_range", fake_range)
+
+    client = TestClient(api_module.app)
+    params = {"symbol": "BTCUSDT", "interval": "1h", "limit": 50}
+
+    assert client.get("/api/chart", params=params).status_code == 200
+    assert client.get("/api/analysis", params=params).status_code == 200
+    assert client.get("/api/chart", params=params).status_code == 200
+
+    assert calls == [("1h", 2), ("4h", 2), ("4h", 2)], (
+        "磁盘已覆盖窗口时只拉 2 根尾部；1h 请求命中内存缓存，"
+        "4h 失败不写缓存所以第三次图请求会再试一次"
+    )
+
+
 def test_chart_endpoint_uppercases_symbol(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[str] = []
 
@@ -361,7 +496,7 @@ def test_chart_endpoint_uppercases_symbol(monkeypatch: pytest.MonkeyPatch) -> No
         seen.append(symbol)
         return OhlcvResult(Market.SPOT, _triangle_frame())
 
-    monkeypatch.setattr(api_module, "fetch_ohlcv", fake_fetch)
+    monkeypatch.setattr(api_module, "load_ohlcv", fake_fetch)
     TestClient(api_module.app).get(
         "/api/chart",
         params={"symbol": "btcusdt", "interval": "1h", "limit": 500},
@@ -385,7 +520,7 @@ def test_chart_endpoint_requests_explicit_market(
         seen.append(market)
         return OhlcvResult(Market.FUTURES, _triangle_frame())
 
-    monkeypatch.setattr(api_module, "fetch_ohlcv", fake_fetch)
+    monkeypatch.setattr(api_module, "load_ohlcv", fake_fetch)
 
     response = TestClient(api_module.app).get(
         "/api/chart",
@@ -398,7 +533,7 @@ def test_chart_endpoint_requests_explicit_market(
 
 
 def test_chart_endpoint_rejects_unknown_market(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(api_module, "fetch_ohlcv", _stub_fetch)
+    monkeypatch.setattr(api_module, "load_ohlcv", _stub_fetch)
 
     response = TestClient(api_module.app).get(
         "/api/chart",
@@ -420,7 +555,7 @@ def test_chart_endpoint_returns_502_on_upstream_error(
     ) -> OhlcvResult:
         raise BinanceError("行情源不可用")
 
-    monkeypatch.setattr(api_module, "fetch_ohlcv", boom)
+    monkeypatch.setattr(api_module, "load_ohlcv", boom)
 
     response = TestClient(api_module.app).get(
         "/api/chart",
@@ -432,7 +567,7 @@ def test_chart_endpoint_returns_502_on_upstream_error(
 
 
 def test_chart_endpoint_rejects_invalid_symbol(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(api_module, "fetch_ohlcv", _stub_fetch)
+    monkeypatch.setattr(api_module, "load_ohlcv", _stub_fetch)
 
     response = TestClient(api_module.app).get(
         "/api/chart",
@@ -443,7 +578,7 @@ def test_chart_endpoint_rejects_invalid_symbol(monkeypatch: pytest.MonkeyPatch) 
 
 
 def test_chart_endpoint_rejects_invalid_interval(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(api_module, "fetch_ohlcv", _stub_fetch)
+    monkeypatch.setattr(api_module, "load_ohlcv", _stub_fetch)
 
     response = TestClient(api_module.app).get(
         "/api/chart",
@@ -454,7 +589,7 @@ def test_chart_endpoint_rejects_invalid_interval(monkeypatch: pytest.MonkeyPatch
 
 
 def test_chart_endpoint_rejects_limit_out_of_range(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(api_module, "fetch_ohlcv", _stub_fetch)
+    monkeypatch.setattr(api_module, "load_ohlcv", _stub_fetch)
 
     response = TestClient(api_module.app).get(
         "/api/chart",
@@ -472,7 +607,7 @@ def test_chart_endpoint_rejects_limit_out_of_range(monkeypatch: pytest.MonkeyPat
 def test_analysis_endpoint_returns_snapshot_and_no_trade(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(api_module, "fetch_ohlcv", _stub_fetch)
+    monkeypatch.setattr(api_module, "load_ohlcv", _stub_fetch)
 
     response = TestClient(api_module.app).get(
         "/api/analysis",
@@ -534,7 +669,7 @@ def test_analysis_endpoint_uppercases_symbol(
         seen.append(symbol)
         return OhlcvResult(Market.SPOT, _triangle_frame())
 
-    monkeypatch.setattr(api_module, "fetch_ohlcv", fake_fetch)
+    monkeypatch.setattr(api_module, "load_ohlcv", fake_fetch)
     response = TestClient(api_module.app).get(
         "/api/analysis",
         params={"symbol": "btcusdt", "interval": "1h", "limit": 500},
@@ -547,7 +682,7 @@ def test_analysis_endpoint_uppercases_symbol(
 def test_analysis_endpoint_rejects_invalid_interval(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(api_module, "fetch_ohlcv", _stub_fetch)
+    monkeypatch.setattr(api_module, "load_ohlcv", _stub_fetch)
 
     response = TestClient(api_module.app).get(
         "/api/analysis",
@@ -569,7 +704,7 @@ def test_analysis_endpoint_returns_502_on_upstream_error(
     ) -> OhlcvResult:
         raise BinanceError("行情源不可用")
 
-    monkeypatch.setattr(api_module, "fetch_ohlcv", boom)
+    monkeypatch.setattr(api_module, "load_ohlcv", boom)
 
     response = TestClient(api_module.app).get(
         "/api/analysis",

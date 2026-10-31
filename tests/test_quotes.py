@@ -1,0 +1,321 @@
+"""行情读取编排测试：内存缓存 → 磁盘缓存 → 缺口补拉。
+
+网络层用假函数替代，磁盘落在 `tmp_path`，时钟固定为 3 根 1h K 线的收盘时刻。
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+from chart_pattern_recognition.server import quotes
+from chart_pattern_recognition.server.binance import (
+    BinanceError,
+    KlineRow,
+    Market,
+    OhlcvResult,
+)
+from chart_pattern_recognition.server.klines_store import KlineKey, KlineStore
+
+_NOW = 10_800
+_STEP = 3600
+
+
+def _frame(times: list[int]) -> pd.DataFrame:
+    return pd.DataFrame.from_records(
+        [
+            {
+                "time": time,
+                "open": 1.0,
+                "high": 1.0,
+                "low": 1.0,
+                "close": 1.0,
+                "volume": 1.0,
+            }
+            for time in times
+        ]
+    )
+
+
+def _rows(times: list[int]) -> list[KlineRow]:
+    return [[time * 1000, "1.0", "1.0", "1.0", "1.0", "1.0"] for time in times]
+
+
+def _tail(*, market: Market = Market.SPOT, times: list[int] | None = None) -> OhlcvResult:
+    return OhlcvResult(market, _frame(times or [7200, 10_800]))
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> KlineStore:
+    return KlineStore(cache_dir=tmp_path, clock=lambda: float(_NOW))
+
+
+@pytest.fixture(autouse=True)
+def _isolate(monkeypatch: pytest.MonkeyPatch, store: KlineStore) -> Iterator[None]:
+    monkeypatch.setattr(quotes, "_store", store)
+    quotes.clear_cache()
+    yield
+    quotes.clear_cache()
+
+
+def _patch_tail(
+    monkeypatch: pytest.MonkeyPatch,
+    calls: list[int],
+    *,
+    result: OhlcvResult | None = None,
+    error: Exception | None = None,
+) -> None:
+    def fake_fetch(
+        symbol: str,
+        interval: str,
+        limit: int,
+        *,
+        market: Market | None = None,
+    ) -> OhlcvResult:
+        calls.append(limit)
+        if error is not None:
+            raise error
+        return result or _tail()
+
+    monkeypatch.setattr(quotes, "fetch_ohlcv", fake_fetch)
+
+
+def _patch_ranges(
+    monkeypatch: pytest.MonkeyPatch,
+    calls: list[tuple[int, int]],
+    rows: list[KlineRow],
+) -> None:
+    def fake_range(
+        symbol: str,
+        interval: str,
+        start_sec: int,
+        end_sec: int,
+        *,
+        market: Market = Market.SPOT,
+    ) -> list[KlineRow]:
+        calls.append((start_sec, end_sec))
+        return rows
+
+    monkeypatch.setattr(quotes, "fetch_klines_range", fake_range)
+
+
+# ---------------------------------------------------------------------------
+# 首次请求与稳态
+# ---------------------------------------------------------------------------
+
+
+def test_first_request_backfills_window_and_never_persists_forming_bar(
+    monkeypatch: pytest.MonkeyPatch,
+    store: KlineStore,
+) -> None:
+    tail_calls: list[int] = []
+    ranges: list[tuple[int, int]] = []
+    _patch_tail(monkeypatch, tail_calls)
+    _patch_ranges(monkeypatch, ranges, _rows([0, 3600]))
+
+    result = quotes.load_ohlcv("BTCUSDT", "1h", 3)
+
+    assert result.market is Market.SPOT
+    assert result.frame["time"].tolist() == [3600, 7200, 10_800], (
+        "响应包含当前未收盘 bar，且只返回最近 limit 根"
+    )
+    assert ranges == [(0, 3600)], "磁盘为空时应一次补齐整个已收盘窗口"
+    assert tail_calls == [2], "尾部只需最后一根已收盘 + 当前未收盘"
+
+    stored = store.read(KlineKey(Market.SPOT, "BTCUSDT", "1h"))
+    assert stored.frame["time"].tolist() == [0, 3600, 7200], (
+        "未收盘的 10800 不得落盘"
+    )
+
+
+def test_steady_state_only_refreshes_tail(
+    monkeypatch: pytest.MonkeyPatch,
+    store: KlineStore,
+) -> None:
+    store.write(KlineKey(Market.SPOT, "BTCUSDT", "1h"), _frame([0, 3600, 7200]), earliest_verified=None)
+    ranges: list[tuple[int, int]] = []
+    _patch_ranges(monkeypatch, ranges, [])
+    tail_calls: list[int] = []
+    _patch_tail(monkeypatch, tail_calls)
+
+    result = quotes.load_ohlcv("BTCUSDT", "1h", 3)
+
+    assert result.frame["time"].tolist() == [3600, 7200, 10_800]
+    assert ranges == [], "磁盘已覆盖窗口时不得补拉历史"
+    assert tail_calls == [2]
+
+
+def test_larger_limit_after_warm_cache_does_not_refetch_covered_bars(
+    monkeypatch: pytest.MonkeyPatch,
+    store: KlineStore,
+) -> None:
+    store.write(KlineKey(Market.SPOT, "BTCUSDT", "1h"), _frame([0, 3600, 7200]), earliest_verified=None)
+    ranges: list[tuple[int, int]] = []
+    _patch_ranges(monkeypatch, ranges, [])
+    tail_calls: list[int] = []
+    _patch_tail(monkeypatch, tail_calls)
+
+    quotes.load_ohlcv("BTCUSDT", "1h", 2)
+    quotes.clear_cache()
+    quotes.load_ohlcv("BTCUSDT", "1h", 3)
+
+    assert ranges == []
+    assert tail_calls == [2, 2]
+
+
+# ---------------------------------------------------------------------------
+# 缺口
+# ---------------------------------------------------------------------------
+
+
+def test_interior_gap_is_filled(
+    monkeypatch: pytest.MonkeyPatch,
+    store: KlineStore,
+) -> None:
+    store.write(KlineKey(Market.SPOT, "BTCUSDT", "1h"), _frame([0, 7200]), earliest_verified=None)
+    ranges: list[tuple[int, int]] = []
+    _patch_ranges(monkeypatch, ranges, _rows([3600]))
+    _patch_tail(monkeypatch, [])
+
+    result = quotes.load_ohlcv("BTCUSDT", "1h", 3)
+
+    assert ranges == [(3600, 3600)], "中间缺失必须按相邻间距定位到具体区间"
+    assert result.frame["time"].tolist() == [3600, 7200, 10_800]
+
+
+def test_verified_head_gap_is_skipped(
+    monkeypatch: pytest.MonkeyPatch,
+    store: KlineStore,
+) -> None:
+    store.write(
+        KlineKey(Market.SPOT, "BTCUSDT", "1h"),
+        _frame([3600, 7200]),
+        earliest_verified=0,
+    )
+    ranges: list[tuple[int, int]] = []
+    _patch_ranges(monkeypatch, ranges, [])
+    _patch_tail(monkeypatch, [])
+
+    result = quotes.load_ohlcv("BTCUSDT", "1h", 3)
+
+    assert ranges == [], "已核实为无数据的头部缺口不得重复请求"
+    assert result.frame["time"].tolist() == [3600, 7200, 10_800]
+
+
+def test_head_gap_below_verified_floor_is_retried(
+    monkeypatch: pytest.MonkeyPatch,
+    store: KlineStore,
+) -> None:
+    store.write(
+        KlineKey(Market.SPOT, "BTCUSDT", "1h"),
+        _frame([3600, 7200]),
+        earliest_verified=3600,
+    )
+    ranges: list[tuple[int, int]] = []
+    _patch_ranges(monkeypatch, ranges, _rows([0]))
+    _patch_tail(monkeypatch, [])
+
+    quotes.load_ohlcv("BTCUSDT", "1h", 3)
+
+    assert ranges == [(0, 0)], "请求窗口早于已核实下界时必须重新尝试"
+
+
+def test_unfillable_head_is_marked_and_not_retried(
+    monkeypatch: pytest.MonkeyPatch,
+    store: KlineStore,
+) -> None:
+    ranges: list[tuple[int, int]] = []
+    _patch_ranges(monkeypatch, ranges, [])
+    _patch_tail(monkeypatch, [])
+
+    first = quotes.load_ohlcv("BTCUSDT", "1h", 3)
+    quotes.clear_cache()
+    second = quotes.load_ohlcv("BTCUSDT", "1h", 3)
+
+    assert first.frame["time"].tolist() == [7200, 10_800], "上市前没有数据时返回可用部分"
+    assert len(ranges) == 1, "首次请求核实头部后，第二次不得再发头部请求"
+    assert second.frame["time"].tolist() == first.frame["time"].tolist()
+    stored = store.read(KlineKey(Market.SPOT, "BTCUSDT", "1h"))
+    assert stored.earliest_verified == 0
+
+
+def test_remaining_gap_raises_instead_of_returning_holes(
+    monkeypatch: pytest.MonkeyPatch,
+    store: KlineStore,
+) -> None:
+    store.write(KlineKey(Market.SPOT, "BTCUSDT", "1h"), _frame([0, 7200]), earliest_verified=None)
+    _patch_ranges(monkeypatch, [], _rows([]))
+    _patch_tail(monkeypatch, [])
+
+    with pytest.raises(BinanceError, match="缺口"):
+        quotes.load_ohlcv("BTCUSDT", "1h", 3)
+
+
+# ---------------------------------------------------------------------------
+# 降级与内存缓存
+# ---------------------------------------------------------------------------
+
+
+def test_tail_failure_degrades_to_disk_for_explicit_market(
+    monkeypatch: pytest.MonkeyPatch,
+    store: KlineStore,
+) -> None:
+    store.write(KlineKey(Market.SPOT, "BTCUSDT", "1h"), _frame([0, 3600, 7200]), earliest_verified=None)
+    _patch_ranges(monkeypatch, [], [])
+    _patch_tail(monkeypatch, [], error=BinanceError("尾部不可用"))
+
+    result = quotes.load_ohlcv("BTCUSDT", "1h", 3, market=Market.SPOT)
+
+    assert result.frame["time"].tolist() == [0, 3600, 7200], (
+        "已收盘区间完整时应降级返回缓存，不因尾部震荡报错"
+    )
+
+
+def test_tail_failure_without_market_cannot_resolve_and_raises(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_tail(monkeypatch, [], error=BinanceError("上游不可用"))
+
+    with pytest.raises(BinanceError, match="上游不可用"):
+        quotes.load_ohlcv("BTCUSDT", "1h", 3)
+
+
+def test_tail_failure_with_empty_disk_raises(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_ranges(monkeypatch, [], [])
+    _patch_tail(monkeypatch, [], error=BinanceError("尾部不可用"))
+
+    with pytest.raises(BinanceError, match="已收盘"):
+        quotes.load_ohlcv("BTCUSDT", "1h", 3, market=Market.SPOT)
+
+
+def test_memory_cache_reuses_result(monkeypatch: pytest.MonkeyPatch) -> None:
+    tail_calls: list[int] = []
+    _patch_tail(monkeypatch, tail_calls)
+    _patch_ranges(monkeypatch, [], _rows([]))
+
+    first = quotes.load_ohlcv("BTCUSDT", "1h", 3)
+    second = quotes.load_ohlcv("BTCUSDT", "1h", 3)
+
+    assert first is second
+    assert tail_calls == [2]
+
+
+def test_futures_market_writes_its_own_cache_file(
+    monkeypatch: pytest.MonkeyPatch,
+    store: KlineStore,
+) -> None:
+    _patch_tail(monkeypatch, [], result=_tail(market=Market.FUTURES))
+    _patch_ranges(monkeypatch, [], [])
+
+    result = quotes.load_ohlcv("ZHIPUUSDT", "1h", 3, market=Market.FUTURES)
+
+    assert result.market is Market.FUTURES
+    assert store.read(KlineKey(Market.FUTURES, "ZHIPUUSDT", "1h")).frame["time"].tolist() == [
+        7200
+    ]
+    assert store.read(KlineKey(Market.SPOT, "ZHIPUUSDT", "1h")).frame.empty

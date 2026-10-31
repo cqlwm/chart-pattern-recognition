@@ -221,13 +221,30 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 
 | 模块 | 职责 |
 | --- | --- |
-| `binance.py` | Binance 公共 REST 行情拉取与解析：显式指定 `Market`（现货 / U 本位合约），`fetch_ohlcv` 缺省自动先现货后合约，统一抛 `BinanceError` |
+| `binance.py` | Binance 公共 REST 行情拉取与解析：显式指定 `Market`（现货 / U 本位合约），`fetch_ohlcv` 缺省自动先现货后合约，`fetch_klines_range` 按闭区间分页（单页 ≤1000），统一抛 `BinanceError` |
+| `cache.py` | 进程内 TTL 缓存 `TtlCache`：过期判断、容量上限、同 key 单飞（并发只允许一个调用者执行工厂），时钟可注入 |
+| `klines_store.py` | 磁盘缓存 `KlineStore`：`.data/klines/{market}/{symbol}_{interval}.parquet`，只存已收盘 K 线，按相邻间距判定缺口，记录头部核实下界 |
+| `quotes.py` | 行情读取编排 `load_ohlcv`：内存 → 磁盘 → 缺口补拉，缓存键为 `(symbol, interval, limit, market)` |
 | `schemas.py` | API 层 Pydantic DTO（Bar / AlphaPoint / Pivot / Pattern / ChartResponse / AnalysisResponse / 研究面 DTO） |
 | `app.py` | FastAPI 应用，`GET /api/chart`、`GET /api/analysis` 与研究面三个只读端点，参数校验 + 上游异常转 502 |
 | `research.py` | 只读 `evidence/*.json`、`trials.jsonl` 与 `evidence/samples/*.jsonl`；整理看板/台账/样本，并按样本切行情窗口；不做统计 |
 
-只读公开行情接口，不需要 API Key。行情源可替换：`app` 通过模块级 `fetch_ohlcv`
-调用，测试用 monkeypatch 注入假数据，不触网。
+只读公开行情接口，不需要 API Key。行情源可替换：`app` 通过模块级 `load_ohlcv`
+取行情，测试用 monkeypatch 注入假数据，不触网。
+
+**行情读取三层**（`quotes.load_ohlcv`）：
+
+1. 内存 `TtlCache`：键 `(symbol, interval, limit, market)`，5 秒；吸收突发与并行请求。
+2. 磁盘 `KlineStore`：只存已收盘 K 线（`open_time + step <= now`），未收盘的当前 bar
+   只存在于内存与响应中，绝不落盘。
+3. Binance：只补缺口。覆盖不用 `min/max`，而是扫描相邻 `time` 的间距——`diff > step`
+   即中间缺 `[prev+step, next-step]`。头部缺口可能是交易对上市前本无数据，故记录
+   `earliest_verified`，核实一次后不再重复请求。
+
+稳态成本：磁盘已覆盖窗口时，每次请求只拉 2 根（最后一根已收盘 + 当前未收盘），
+而不是每次 500/1000 根。补拉后二次校验仍缺 → 502，不返回带洞数据；显式 `market`
+时尾部请求失败且磁盘完整，降级为纯缓存响应。并发补拉按 `(market, symbol, interval)`
+用 `KlineStore.session()` 串行化（单进程假设，多 worker 可能重复拉取但不会写坏文件）。
 
 ### web/
 

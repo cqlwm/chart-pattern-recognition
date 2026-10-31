@@ -23,7 +23,8 @@ from ..evaluation.ledger import DEFAULT_FAMILY_BUDGET
 from ..evaluation.samples import view_counts
 from ..patterns import PATTERN_NAMES, PatternMatch, detect_patterns
 from ..zigzag import PivotKind, zigzag_indicator
-from .binance import SUPPORTED_INTERVALS, BinanceError, Market, fetch_ohlcv
+from .binance import SUPPORTED_INTERVALS, BinanceError, Market
+from .quotes import load_ohlcv
 from .research import (
     find_sample,
     load_hypothesis_samples,
@@ -73,18 +74,19 @@ def get_chart(
     """返回指定交易对的 K 线、AlphaTrend 曲线与 zigzag 折点。
 
     `market` 缺省时先取现货，交易对只在合约市场存在时自动回退到合约。
+    行情走 `load_ohlcv`，TTL 内重复请求不触网。
     """
     normalized = _normalize_request(symbol, interval)
 
     try:
-        result = fetch_ohlcv(normalized, interval, limit, market=market)
+        result = load_ohlcv(normalized, interval, limit, market=market)
     except BinanceError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     htf_frame = None
     if interval == "1h":
         try:
-            htf_frame = fetch_ohlcv(normalized, "4h", 1000, market=result.market).frame
+            htf_frame = load_ohlcv(normalized, "4h", 1000, market=result.market).frame
         except BinanceError:
             htf_frame = None
 
@@ -108,7 +110,7 @@ def get_analysis(
     normalized = _normalize_request(symbol, interval)
 
     try:
-        result = fetch_ohlcv(normalized, interval, limit, market=market)
+        result = load_ohlcv(normalized, interval, limit, market=market)
     except BinanceError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 

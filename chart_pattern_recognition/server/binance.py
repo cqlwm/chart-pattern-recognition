@@ -31,7 +31,24 @@ SUPPORTED_INTERVALS = (
     "3d",
     "1w",
 )
+_INTERVAL_SECONDS: dict[str, int] = {
+    "1m": 60,
+    "3m": 180,
+    "5m": 300,
+    "15m": 900,
+    "30m": 1800,
+    "1h": 3600,
+    "2h": 7200,
+    "4h": 14_400,
+    "6h": 21_600,
+    "8h": 28_800,
+    "12h": 43_200,
+    "1d": 86_400,
+    "3d": 259_200,
+    "1w": 604_800,
+}
 _TIMEOUT_SECONDS = 10.0
+_MAX_PAGE_LIMIT = 1000
 _INVALID_SYMBOL_CODE = -1121
 
 # Binance K 线行的前 6 个字段：open_time, open, high, low, close, volume
@@ -61,6 +78,20 @@ class BinanceError(RuntimeError):
 
 class UnknownSymbolError(BinanceError):
     """交易对在指定市场不存在（Binance code -1121）。"""
+
+
+def interval_seconds(interval: str) -> int:
+    """周期对应的秒数。
+
+    Raises
+    ------
+    ValueError
+        未知周期。
+    """
+    try:
+        return _INTERVAL_SECONDS[interval]
+    except KeyError:
+        raise ValueError(f"未知 interval: {interval}") from None
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,6 +147,35 @@ def fetch_klines(
         return _request_klines(owned, params, market)
 
 
+def fetch_klines_range(
+    symbol: str,
+    interval: str,
+    start_sec: int,
+    end_sec: int,
+    *,
+    market: Market = Market.SPOT,
+    page_limit: int = _MAX_PAGE_LIMIT,
+    client: httpx.Client | None = None,
+) -> list[KlineRow]:
+    """按闭区间 `[start_sec, end_sec]`（UTC 秒）分页拉取 K 线。
+
+    游标推进到上一页最后一根的下一根；空页或不足一页即停止。`client` 仅用于测试注入。
+    """
+    if page_limit < 1 or page_limit > _MAX_PAGE_LIMIT:
+        raise ValueError(f"page_limit 必须在 1~{_MAX_PAGE_LIMIT}，实际 {page_limit}")
+    if start_sec > end_sec:
+        raise ValueError(f"start 不能晚于 end：{start_sec} > {end_sec}")
+
+    if client is not None:
+        return _fetch_range_pages(
+            client, symbol, interval, start_sec, end_sec, market, page_limit
+        )
+    with httpx.Client(timeout=_TIMEOUT_SECONDS) as owned:
+        return _fetch_range_pages(
+            owned, symbol, interval, start_sec, end_sec, market, page_limit
+        )
+
+
 def klines_to_frame(klines: Sequence[KlineRow]) -> pd.DataFrame:
     """把 Binance K 线行转换为 `time/open/high/low/close/volume` DataFrame。"""
     if not klines:
@@ -133,6 +193,44 @@ def klines_to_frame(klines: Sequence[KlineRow]) -> pd.DataFrame:
         for row in klines
     ]
     return pd.DataFrame.from_records(records)
+
+
+def _fetch_range_pages(
+    client: httpx.Client,
+    symbol: str,
+    interval: str,
+    start_sec: int,
+    end_sec: int,
+    market: Market,
+    page_limit: int,
+) -> list[KlineRow]:
+    step_ms = interval_seconds(interval) * 1000
+    end_ms = end_sec * 1000
+    cursor_ms = start_sec * 1000
+    rows: list[KlineRow] = []
+
+    while cursor_ms <= end_ms:
+        page = fetch_klines(
+            symbol,
+            interval,
+            page_limit,
+            market=market,
+            client=client,
+            start_time=cursor_ms,
+            end_time=end_ms,
+        )
+        if not page:
+            break
+        rows.extend(page)
+
+        last_ms = int(page[-1][0])
+        if last_ms < cursor_ms:
+            break
+        if len(page) < page_limit:
+            break
+        cursor_ms = last_ms + step_ms
+
+    return rows
 
 
 def _fetch_ohlcv(
