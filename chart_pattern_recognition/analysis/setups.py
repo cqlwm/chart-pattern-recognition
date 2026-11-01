@@ -26,6 +26,7 @@ from .range import (
     range_context,
 )
 from .snapshot import (
+    PivotFact,
     StructureState,
     TrendSide,
     pivot_facts_at,
@@ -82,8 +83,12 @@ def detect_setups(
     *,
     as_of_index: int,
     spec: SetupSpec = DEFAULT_SETUP_SPEC,
+    facts: Sequence[PivotFact] | None = None,
 ) -> list[SetupTrigger]:
     """在 ``as_of_index`` 判定 setup；返回 0~1 个触发。
+
+    ``facts`` 可由调用方传入 ``<= as_of_index`` 的可见折点事实，供批量扫描复用，
+    避免每个折点重复扫描全部折点；语义必须与 ``pivot_facts_at`` 完全一致。
 
     Raises
     ------
@@ -107,22 +112,26 @@ def detect_setups(
     if not isfinite(price) or not isfinite(atr_at) or atr_at <= 0.0:
         return []
 
-    facts = pivot_facts_at(
-        pivots,
-        bars,
-        atr_arr,
-        as_of_index=as_of_index,
-        epsilon_atr=spec.epsilon_atr,
+    facts_at = (
+        pivot_facts_at(
+            pivots,
+            bars,
+            atr_arr,
+            as_of_index=as_of_index,
+            epsilon_atr=spec.epsilon_atr,
+        )
+        if facts is None
+        else tuple(facts)
     )
-    if not facts:
+    if not facts_at:
         return []
 
-    current = facts[-1]
-    state = structure_state_from_facts(facts)
+    current = facts_at[-1]
+    state = structure_state_from_facts(facts_at)
     ema_side = _ema_side(price, float(ema_arr[as_of_index]))
     range_ctx = None
     if state is StructureState.RANGE:
-        context = range_context(facts, atr_at, price, spec.range_spec)
+        context = range_context(facts_at, atr_at, price, spec.range_spec)
         if (
             context.width_atr is not None
             and context.width_atr >= spec.range_spec.min_width_atr

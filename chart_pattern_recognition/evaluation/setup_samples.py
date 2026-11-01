@@ -7,6 +7,7 @@ setup 规则只回答“是否触发、方向是什么”；本模块才调用 `
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -22,6 +23,7 @@ from ..analysis.setups import (
     detect_setups,
 )
 from ..analysis.snapshot import (
+    PivotFact,
     StructureState,
     TrendSide,
     pivot_facts_at,
@@ -100,10 +102,17 @@ def build_setup_dataset(
     if times.shape[0] != len(df):
         raise ValueError("time 列长度与行情不一致")
 
+    atr_arr = np.asarray(atr, dtype=np.float64)
+    facts_all, facts_confirm = precompute_facts(
+        pivots,
+        df,
+        atr_arr,
+        setup_spec,
+    )
     episodes = build_episodes(
         df=df,
         pivots=pivots,
-        atr=atr,
+        atr=atr_arr,
         symbol=symbol,
         interval=interval,
         config=config,
@@ -119,10 +128,11 @@ def build_setup_dataset(
         triggers = detect_setups(
             df,
             pivots,
-            atr,
+            atr_arr,
             ema,
             as_of_index=confirm_index,
             spec=setup_spec,
+            facts=facts_until(facts_all, facts_confirm, confirm_index),
         )
         if not triggers:
             continue
@@ -170,13 +180,15 @@ def build_setup_dataset(
     baselines = _baselines(
         df,
         pivots,
-        atr,
+        atr_arr,
         ema,
         symbol=symbol,
         interval=interval,
         config=config,
         setup_spec=setup_spec,
         base_by_pivot=base_by_pivot,
+        facts_all=facts_all,
+        facts_confirm=facts_confirm,
     )
     return SetupDataset(
         symbol=symbol,
@@ -223,6 +235,51 @@ def _episode_for(
     )
 
 
+def precompute_facts(
+    pivots: Sequence[ZigzagPivot],
+    df: DataFrame,
+    atr: NDArray[np.float64],
+    spec: SetupSpec,
+) -> tuple[tuple[PivotFact, ...], tuple[int, ...]]:
+    """一次性构造全历史 facts，并用 confirm_index 前缀回答每个 as-of。
+
+    zigzag 折点的 `index` 与 `confirm_index` 都严格递增，因此“可见折点”是 facts 的
+    前缀；前缀内每个折点的标签只依赖更早的同类折点，和逐点调用 `pivot_facts_at`
+    完全一致。这样把 O(P²) 扫描降为 O(P log P)。
+    """
+    if len(df) == 0:
+        return (), ()
+    facts = pivot_facts_at(
+        pivots,
+        df,
+        atr,
+        as_of_index=len(df) - 1,
+        epsilon_atr=spec.epsilon_atr,
+    )
+    confirm: list[int] = []
+    for fact in facts:
+        if fact.confirm_index is None:
+            raise ValueError("已确认折点缺少 confirm_index")
+        confirm.append(fact.confirm_index)
+    if any(
+        confirm[index] > confirm[index + 1]
+        for index in range(len(confirm) - 1)
+    ):
+        raise ValueError("confirm_index 必须随折点递增，否则前缀缓存不成立")
+    return facts, tuple(confirm)
+
+
+def facts_until(
+    facts: Sequence[PivotFact],
+    confirm: Sequence[int],
+    as_of_index: int,
+) -> tuple[PivotFact, ...]:
+    """取 `confirm_index <= as_of_index` 的 facts 前缀；O(log P)。"""
+    if not facts:
+        return ()
+    return tuple(facts[: bisect_right(confirm, as_of_index)])
+
+
 def _baselines(
     df: DataFrame,
     pivots: Sequence[ZigzagPivot],
@@ -234,6 +291,8 @@ def _baselines(
     config: EpisodeConfig,
     setup_spec: SetupSpec,
     base_by_pivot: dict[int, Episode],
+    facts_all: Sequence[PivotFact],
+    facts_confirm: Sequence[int],
 ) -> dict[tuple[PivotKind, int], tuple[BaselineSample, ...]]:
     grouped: dict[tuple[PivotKind, int], list[BaselineSample]] = {}
     cache: dict[tuple[int, int], Episode] = {}
@@ -248,13 +307,7 @@ def _baselines(
         )
         if boundary is None:
             continue
-        facts = pivot_facts_at(
-            pivots,
-            df,
-            atr_arr,
-            as_of_index=confirm_index,
-            epsilon_atr=setup_spec.epsilon_atr,
-        )
+        facts = facts_until(facts_all, facts_confirm, confirm_index)
         state = structure_state_from_facts(facts)
         range_ctx = None
         if state is StructureState.RANGE:

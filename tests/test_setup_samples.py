@@ -7,9 +7,15 @@ from collections.abc import Sequence
 import numpy as np
 import pandas as pd
 
-from chart_pattern_recognition.analysis.setups import SetupId
+from chart_pattern_recognition.analysis.setups import (
+    DEFAULT_SETUP_SPEC,
+    SetupId,
+)
+from chart_pattern_recognition.analysis.snapshot import pivot_facts_at
 from chart_pattern_recognition.evaluation.setup_samples import (
     build_setup_dataset,
+    facts_until,
+    precompute_facts,
 )
 from chart_pattern_recognition.zigzag import PivotKind, ZigzagPivot
 
@@ -141,3 +147,32 @@ def test_unresolved_last_pivot_is_not_a_sample() -> None:
     dataset = _dataset(close, pivots)
 
     assert all(sample.trigger_index < 9 for sample in dataset.samples)
+
+
+def test_facts_prefix_matches_pointwise_recompute() -> None:
+    close = [100, 90, 100, 100, 95, 100, 100, 110, 100, 108, 109, 111]
+    pivots = [
+        _pivot(1, 90.0, PivotKind.LOW, 2),
+        _pivot(3, 100.0, PivotKind.HIGH, 4),
+        _pivot(5, 95.0, PivotKind.LOW, 6),
+        _pivot(7, 110.0, PivotKind.HIGH, 8),
+        _pivot(8, 100.0, PivotKind.LOW, 9),
+        _pivot(10, 112.0, PivotKind.HIGH, 11),
+    ]
+    frame = _frame(close)
+    atr = np.full(len(close), 2.0, dtype=np.float64)
+    facts, confirm = precompute_facts(
+        pivots, frame, atr, DEFAULT_SETUP_SPEC
+    )
+
+    for pivot in pivots:
+        assert pivot.confirm_index is not None
+        expected = pivot_facts_at(
+            pivots,
+            frame,
+            atr,
+            as_of_index=pivot.confirm_index,
+            epsilon_atr=DEFAULT_SETUP_SPEC.epsilon_atr,
+        )
+        assert facts_until(facts, confirm, pivot.confirm_index) == expected
+

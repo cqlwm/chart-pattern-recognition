@@ -11,7 +11,10 @@ from chart_pattern_recognition.analysis.setups import (
     SetupId,
     detect_setups,
 )
-from chart_pattern_recognition.analysis.snapshot import StructureState
+from chart_pattern_recognition.analysis.snapshot import (
+    StructureState,
+    pivot_facts_at,
+)
 from chart_pattern_recognition.zigzag import PivotKind, ZigzagPivot
 
 
@@ -188,3 +191,34 @@ def test_future_pivots_are_not_visible() -> None:
     ]
 
     assert _detect(close, pivots, as_of=8) == []
+
+
+def test_supplied_facts_match_recomputed_facts() -> None:
+    close = [100, 90, 100, 100, 95, 100, 100, 110, 100, 108, 111, 112]
+    pivots = [
+        _pivot(1, 90.0, PivotKind.LOW, 2),
+        _pivot(3, 100.0, PivotKind.HIGH, 4),
+        _pivot(5, 95.0, PivotKind.LOW, 6),
+        _pivot(7, 110.0, PivotKind.HIGH, 8),
+        _pivot(9, 100.0, PivotKind.LOW, 10),
+    ]
+    frame = _frame(close)
+    atr = np.full(len(close), 2.0, dtype=np.float64)
+    ema = np.full(len(close), 100.0, dtype=np.float64)
+    facts = pivot_facts_at(
+        pivots,
+        frame,
+        atr,
+        as_of_index=10,
+        epsilon_atr=0.1,
+    )
+
+    default = detect_setups(
+        frame, pivots, atr, ema, as_of_index=10
+    )
+    supplied = detect_setups(
+        frame, pivots, atr, ema, as_of_index=10, facts=facts
+    )
+
+    assert supplied == default
+
