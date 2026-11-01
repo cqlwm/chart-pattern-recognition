@@ -20,89 +20,89 @@
     }
   },
   "data_end": "2026-10-24T00:00:00+00:00",
-  "data_start": "2023-10-01T00:00:00+00:00",
-  "generated_at": "2026-10-30T07:16:53.300551+00:00",
+  "data_start": "2018-01-01T00:00:00+00:00",
+  "generated_at": "2026-10-31T07:32:56.206452+00:00",
   "records": [
     {
       "baseline_mean": null,
       "baseline_n": null,
-      "ci_high": 0.5279931314346078,
-      "ci_low": -0.22268775603514818,
+      "ci_high": 0.2563356758544259,
+      "ci_low": -0.34653955661274477,
       "data_end": "2026-10-24T00:00:00+00:00",
-      "data_start": "2023-10-01T00:00:00+00:00",
+      "data_start": "2018-01-01T00:00:00+00:00",
       "direction_hit": null,
       "extras": {
         "by_symbol": [
           {
-            "mean": 1.830766260880225,
-            "n": 10,
+            "mean": -1.042087948050813,
+            "n": 5,
             "symbol": "ADAUSDT",
-            "win_rate": 0.7
+            "win_rate": 0.0
           },
           {
-            "mean": 1.3177578899167612,
-            "n": 12,
+            "mean": 0.625102649280437,
+            "n": 19,
             "symbol": "BNBUSDT",
-            "win_rate": 0.5
+            "win_rate": 0.42105263157894735
           },
           {
-            "mean": -0.20076146980162352,
-            "n": 21,
+            "mean": -0.48821695616331706,
+            "n": 27,
             "symbol": "BTCUSDT",
-            "win_rate": 0.19047619047619047
+            "win_rate": 0.14814814814814814
           },
           {
-            "mean": -1.0427151750814159,
-            "n": 9,
+            "mean": -1.0170410317280685,
+            "n": 2,
             "symbol": "DOGEUSDT",
             "win_rate": 0.0
           },
           {
-            "mean": -0.03405921638530929,
-            "n": 32,
+            "mean": 0.013139597180922594,
+            "n": 17,
             "symbol": "ETHUSDT",
+            "win_rate": 0.29411764705882354
+          },
+          {
+            "mean": 0.21943827669663263,
+            "n": 32,
+            "symbol": "LINKUSDT",
             "win_rate": 0.3125
           },
           {
-            "mean": -1.0533636187837758,
-            "n": 1,
-            "symbol": "LINKUSDT",
-            "win_rate": 0.0
-          },
-          {
-            "mean": -1.0433106238728806,
-            "n": 12,
+            "mean": -0.1029409341193381,
+            "n": 17,
             "symbol": "SOLUSDT",
-            "win_rate": 0.0
+            "win_rate": 0.29411764705882354
           },
           {
-            "mean": 1.1241717711174544,
-            "n": 8,
+            "mean": -1.0339802349210498,
+            "n": 2,
             "symbol": "XRPUSDT",
-            "win_rate": 0.625
+            "win_rate": 0.0
           }
         ],
-        "mean_r_multiple": 3.184664402519866,
-        "mean_risk_pct": 0.022985821512143956
+        "mean_r_multiple": 3.0635174370009977,
+        "mean_risk_pct": 0.035333068221215
       },
       "family": "zone-entry-v1",
-      "holdout_mean": 0.4710441312426557,
+      "holdout_mean": -0.23130602772240577,
       "hypothesis_id": "H3_ZONE_ENTRY",
       "lift": null,
-      "mean": 0.14143540938655175,
-      "median": -1.0506000628345002,
-      "n": 105,
+      "mean": -0.04233047625863119,
+      "median": -1.0356725849072037,
+      "n": 121,
       "p_adjusted": null,
       "p_value": null,
       "positive_symbols": 3,
-      "reason": "CI [-0.223, +0.528] 跨 0",
+      "reason": "均值 -0.042R <= 0",
       "spec_hash": "10fdb4b3a3f48093",
-      "tier": "INSUFFICIENT",
+      "tier": "REJECTED",
       "timeframe_consistent": null,
       "total_symbols": 8,
-      "train_mean": -0.003050605673658183,
+      "train_mean": 0.04090875474326952,
       "version": "zone-entry-v1",
-      "win_rate": 0.3047619047619048
+      "win_rate": 0.2644628099173554
     }
   ],
   "schema_version": 2

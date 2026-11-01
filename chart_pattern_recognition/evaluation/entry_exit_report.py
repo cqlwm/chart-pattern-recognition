@@ -28,10 +28,21 @@ from .entry_exit_matrix import (
 from .pattern_exits import ExitVariant
 
 _DATA_DIR = Path(".data")
+_EVIDENCE_INTERVALS = frozenset({"1h", "4h"})
+
+
+def evidence_files(directory: Path) -> list[Path]:
+    """只取 1h / 4h 缓存；15m 的 1R 太小，往返成本会扭曲矩阵。"""
+    files: list[Path] = []
+    for path in sorted(directory.glob("*.parquet")):
+        interval = path.stem.rsplit("_", 1)[-1]
+        if interval in _EVIDENCE_INTERVALS:
+            files.append(path)
+    return files
 
 
 def main() -> None:
-    files = sorted(_DATA_DIR.glob("*.parquet"))
+    files = evidence_files(_DATA_DIR)
     if not files:
         print(f"没有找到缓存行情：{_DATA_DIR}/*.parquet")
         return
