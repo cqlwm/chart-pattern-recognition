@@ -754,11 +754,57 @@ P1 的最小指导对象。它不是交易卡：没有入场、止损、目标�
 | `regime / state / range_*` | 触发时的 as-of 结构 |
 | `extras` | `range_high/range_low`、`leg_high/leg_low`、`atr_at_entry` 等 |
 
+> `distance_to_boundary_atr` 的口径是**入场到区间另一侧**的距离（≈ 区间宽度 + 突破幅度），
+> 不是到突破边界的距离。突破边界外的距离由复盘层按 `entry - range_high`（多头）或
+> `range_low - entry`（空头）重算，见 `TradeReview.breakout.extension_atr`。
+
 不变式：
 
 1. `sample_id` 在同一假设内唯一；重跑整体覆写该文件，不追加。
 2. `label_sign` 与 `direction` 分开：方向对但亏钱是独立诊断视图，不得混为一谈。
 3. 样本文件只是展示与离线分析入口；任何 Tier 结论仍只看 `evidence/*.json`。
+
+## TradeReview（L4.5c，复盘产物）
+
+复盘不是证据，也不落 `evidence/`：它读 `SampleRecord` + 行情，写
+`.data/trade-review/{hypothesis}.md` 与 `.json`。一个 `SampleReview` 对应一笔样本，
+字段分为四组：
+
+| 组 | 字段 | 口径 |
+| --- | --- | --- |
+| 锚点 | `entry_index / trigger_time / direction / entry / stop / target / outcome / r_net` | 来自样本；入场根由 `trigger_time` 在行情中定位 |
+| 入场结构 | `state / ema_side / range(shape/location/high/low/width/touches) / pivots` | 只用 `<= trigger_index` 的 confirmed 折点重算 |
+| 突破几何 | `extension_atr / stop_vs_boundary_atr / target_vs_boundary_atr / target_vs_measured / bars_since_breakout / range_age_bars` | 边界 = 区间上/下轨；正数表示在边界外侧 |
+| 跟随与归因 | `follow(bars_to_stop_wick/close/reentry/target) / checks / reasons` | 逐根扫描；原因码是固定词表，带数值证据 |
+
+不变式：
+
+1. `stop_vs_boundary_atr < 0` 表示 1 ATR 止损整体落在区间内部；不得改写成“止损正确”。
+2. `bars_to_stop_wick` 与 `bars_to_stop_close` 分开：影线止损不等于收盘确认失效。
+3. 低周期 `follow` 的 `range_high/low` 必须用**入场周期**的区间边界，不能用低周期自己的区间。
+4. 复盘阈值（1 ATR 追突破、100 根旧区间、测量幅度 50%）只用于描述；修改它们不需要
+   升 spec 版本，但也不得据此修改 `setup-v1` 参数或 Tier。
+
+## ExitVariant（L4.5c，诊断产物）
+
+出场对照不进入证据，只写 `.data/trade-review/{hypothesis}_exit_variants.md/.json`。
+一个 `VariantTrade` = 一个样本 × 一个 `ExitVariant`：
+
+| 字段 | 说明 |
+| --- | --- |
+| `stop_mode / stop_atr` | `fixed` = 入场价 ∓ N ATR；`struct` = 区间边界 ∓ 0.25 ATR |
+| `target_atr / partial / trail_atr` | 目标距离；目标位平仓比例；目标后跟踪距离 |
+| `close_invalidation` | 收盘回到区间内是否立即退出 |
+| `max_risk_atr` | 结构止损风险上限；超过则 `traded=false` |
+| `r_net` | 以入场 ATR 为 R 单位，扣除一次往返成本；部分止盈仍按一次往返近似 |
+| `bars_held / exit_reason` | 相对根数与 `stop / target / timeout / trail / reentry` |
+
+不变式：
+
+1. 所有变体共用同一 `entry / atr / range_high / range_low`，不得为变体重新选入场。
+2. 同一根同时触及止损与目标时按止损；跟踪价只用当前根收盘前的高/低，下一根生效。
+3. `max_bars` 是固定 horizon，超过原 episode 段末仍继续计算；因此结果不是 P2 证据。
+4. 结构止损跳过的样本不计 0R，聚合必须同时报告 `traded / skipped`。
 
 ## 下游消费约定
 

@@ -48,6 +48,16 @@ chart_pattern_recognition/
     setup_report.py             # L4.5c 读取缓存并生成 setup 证据
     zone_entry_report.py        # H3 证据：70/30 切分 + 状态判定 + JSON
     range_ablation.py           # L4.5c range shape/location 探索性分层报告
+    trade_review.py             # L4.5c 逐笔复盘：结构重算 + 规则核对 + 盈亏归因
+    exit_variants.py            # L4.5c 出场对照：同一入场 × 多套 SL/TP（仅诊断）
+    pattern_confluence.py       # L4.5c 形态共振：S3 × 同向确认形态（仅诊断）
+    mtf_pullback.py             # L4.5c MTF 回抽：1h 机会 × 15m 入场/出场（仅诊断）
+    structure_scan.py           # L4.5c 结构基率：统一 1 ATR / 2R·3R 比较
+    trend_breakout_retest.py    # L4.5c 趋势突破回抽：4h 趋势 + 1h 突破回抽
+    breakout_filters.py         # L4.5c 突破回抽过滤器：预声明维度分箱
+    structural_exits.py         # L4.5c 结构出场对照：前高前低/测量/Alpha/4h 跟踪
+    fvg_entry.py                # L4.5c FVG 限价入场：maker/taker 双成本
+    fvg_hold.py                 # L4.5c FVG 触及概率：对称竞速 + 同深度对照
     pattern_exits.py            # L4c 形态 × 出场模式聚合与报告
     entry_exit_matrix.py        # L4c 入场 × 出场矩阵聚合
     entry_exit_report.py        # L4c 读取缓存并打印矩阵报告
@@ -88,6 +98,16 @@ tests/
   test_snapshot.py              # L4.5a 快照：结构、regime、关键位、as-of
   test_range.py                 # RangeContext：形状/位置/触碰/宽度
   test_range_ablation.py        # range 分层证据：状态、BH、JSON
+  test_trade_review.py          # 逐笔复盘：结构、规则、归因、稳定输出
+  test_exit_variants.py         # 出场对照：同根先止损、成本、结构上限、部分跟踪
+  test_pattern_confluence.py    # 形态共振：方向/年龄/分数过滤、汇总、输出
+  test_mtf_pullback.py          # MTF 回抽：CHoCH/HL 入场、固定目标、结构退出
+  test_structure_scan.py        # 结构基率：统一括号、同根先止损、聚合
+  test_trend_breakout_retest.py # 突破回抽：回抽确认、固定/结构止损、聚合
+  test_breakout_filters.py      # 过滤器：分箱、PASS 门槛、输出
+  test_structural_exits.py      # 结构出场：同事件换出场、目标位、非法止损
+  test_fvg_entry.py             # FVG：缺口识别、限价成交、成交根不止盈、双成本
+  test_fvg_hold.py              # FVG 触及：缺口识别、触及、竞速、守住、lift
   test_guidance.py              # L4.5d 最小指导：NO_TRADE、理由、情景
   test_snapshot_replay.py       # L4.6 未来污染审计
   test_decision_log.py          # L4.5e 决策记录与 JSONL
@@ -470,6 +490,182 @@ def build_setup_dataset(
 | Tier | A/B/C/REJECTED/INSUFFICIENT 边界；REJECTED 进 kill list |
 | 报告 | 同一输入重复生成 JSON 完全一致；空数据不崩溃 |
 | 因果 | setup 触发在 `confirm_index` 处与未来污染无关 |
+
+## 逐笔复盘设计（L4.5c）
+
+```python
+# evaluation/trade_review.py
+@dataclass(frozen=True, slots=True)
+class ReviewFrame:            # 已算好指标的行情，数组与 bars 等长
+    interval: str
+    bars: DataFrame
+    pivots: tuple[ZigzagPivot, ...]
+    atr: NDArray[np.float64]
+    ema: NDArray[np.float64]
+
+def prepare_frame(bars, interval) -> ReviewFrame: ...
+def review_sample(record, entry, *, lower=None, higher=None, spec=...) -> SampleReview: ...
+def follow_through(frame, *, start_index, end_index, ...) -> FollowThrough: ...
+def render_markdown(reviews, *, hypothesis_id, generated_at, source) -> str: ...
+def payload_to_dict(reviews, ...) -> dict[str, object]: ...
+def write_reports(directory, hypothesis_id, markdown, payload) -> tuple[Path, Path]: ...
+```
+
+1. **样本只做锚点**：`trigger_time` 定位入场根，`direction / entry / stop / target` 只用于
+   核对；结构、区间、折点、ATR、EMA 全部由行情重算。禁止把 `SampleRecord` 的
+   `range_high / width_atr / state` 当作事实直接渲染。
+2. **纯函数核心**：`follow_through`、规则核对与原因归类只吃值对象，测试用合成 80 根
+   K 线与手写折点即可覆盖，不读盘、不跑 TA-Lib。
+3. **时点统一**：入场视图用 `trigger_index`；低周期 as-of = 入场根收盘前最后一根；
+   高周期 as-of = 入场前最后一根已收盘高周期 K 线。未来折点只进入“前后折点”表，
+   并标 `known_at_entry`。
+4. **归因可复核**：每条 `Reason` 必须带可打印的数值证据；原因码固定，阈值集中在模块
+   顶部。复盘只描述，不写证据、不改 Tier、不增加 M。
+5. **稳定输出**：`render_markdown` / `payload_to_dict` 不含运行时长与随机量；`write_reports`
+   整体覆写 `{hypothesis}.md/.json`，重跑幂等。
+6. **失败显式**：`trigger_time` 不在行情中抛 `LookupError`，ATR 非正抛 `ValueError`；
+   低/高周期缓存缺失时降级为 `None`，不静默跳过整个样本。
+
+### 复盘测试清单
+
+| 场景 | 用例 |
+| --- | --- |
+| 结构重算 | `prepare_frame` 输出等长 ATR/EMA、不修改入参；缺列报错 |
+| 时点 | `index_at_time` 精确命中；不存在抛 `LookupError` |
+| 触及顺序 | 同一根双触发按止损；收回区间/目标/止损的相对根数正确 |
+| 规则 | 盈利样本九项全过；入场价漂移只让 `entry_is_close` 失败 |
+| 亏损归因 | 影线止损、先收回区间、无跟随、段末有利但被止损、低周期同样被影线触发 |
+| 盈利归因 | 快速目标、低周期同向、未收回区间；追突破与高周期逆向进入结构观察 |
+| 汇总 | 盈亏计数、均值 R、影线止损 / 收回区间 / 段末不利计数 |
+| 输出 | Markdown 逐字节稳定；JSON 可回读；重跑覆写幂等 |
+
+### 出场对照设计
+
+```python
+# evaluation/exit_variants.py
+@dataclass(frozen=True, slots=True)
+class ExitVariant:
+    code: str
+    stop_mode: StopMode = StopMode.FIXED
+    stop_atr: float = 1.0
+    target_atr: float = 2.0
+    partial: float = 0.0
+    trail_atr: float | None = None
+    close_invalidation: bool = False
+    max_risk_atr: float | None = None
+
+def simulate(sample, variant, *, max_bars=72, config=...) -> VariantTrade: ...
+def run_study(samples, variants=..., *, max_bars=72) -> ExitStudy: ...
+```
+
+1. **同一入场**：`entry / atr / range_high / range_low` 在变体之间共用，只替换止损价、
+   目标价与退出逻辑；禁止每个变体重新选入场。
+2. **扫描顺序固定**：先判止损，再判目标，再判收盘收回，最后更新跟踪止损；
+   同根同时触及止损与目标按止损。
+3. **跟踪无未来**：跟踪价只用当前根收盘前的高/低更新，下一根才生效；
+   跟踪价不得超过当前收盘（多头）或低于当前收盘（空头）。
+4. **风险上限**：结构止损风险超过 `max_risk_atr` 时返回 `traded=False`，
+   报告同时显示交易数与跳过数；不能把跳过样本当 0R 混入均值。
+5. **成本一致**：`r_net = r_gross - entry*(2*fee+2*slippage)/atr`，与 Episode 同口径；
+   部分止盈仍按一次完整往返近似。
+6. **不是证据**：不写 `evidence/`、不追加台账、不改 Tier；如需验证必须注册新 spec。
+
+### 出场对照测试清单
+
+| 场景 | 用例 |
+| --- | --- |
+| 基线 | 固定 1/2 在合成行情上得到 +2R 减成本 |
+| 宽止损 | 1 ATR 被扫、1.5 ATR 存活的同一根行情 |
+| 同根冲突 | 同一根既到目标又到止损 → 按止损 |
+| 收回退出 | 收回退出在止损前发生，且 R 优于基线 |
+| 结构上限 | 追突破风险 2.75 ATR 被 1.5 上限跳过 |
+| 部分跟踪 | 2 ATR 平一半、余仓跟踪，R > 2 |
+| 汇总/输出 | 均值、胜率、交易/跳过计数；Markdown 稳定 |
+
+### 形态共振设计
+
+```python
+# evaluation/pattern_confluence.py
+@dataclass(frozen=True, slots=True)
+class ConfluenceSpec:
+    version: str = "s3-confluence-v1"
+    max_age_bars: int = 0
+    min_score: float = 0.5
+    kinds: frozenset[PatternKind] | None = None
+
+def find_confluence(record, patterns, *, trigger_index, spec=...) -> tuple[PatternMatch, ...]: ...
+def build_samples(records, frames, *, spec=...) -> tuple[ConfluenceSample, ...]: ...
+```
+
+1. **同向**：多头 S3 只接受 `PatternDirection.BULLISH`，空头只接受 `BEARISH`；
+   `NEUTRAL` 形态不算共振。
+2. **时点**：形态必须 `confirmed`，`confirmed_at_index <= trigger_index`，
+   年龄 `<= max_age_bars`，且 `end_index <= trigger_index`；未来确认的形态不可见。
+3. **样本单位**：一个 S3 样本最多一行；多个形态同时命中时保留全部用于归因，
+   但计数只算一次，`kind_counts` 取分数最高的形态。
+4. **不与证据混用**：共振子集与全部 S3 是嵌套关系，`lift` 不能当独立样本显著性；
+   n < 30 固定 `INSUFFICIENT`，不写 `evidence/`、不追加台账。
+5. **缓存**：形态检测按 `symbol × interval` 一次，`settled_index = len(bars) - 2`。
+
+### 形态共振测试清单
+
+| 场景 | 用例 |
+| --- | --- |
+| 方向 | 多头只收 bullish，空头只收 bearish；neutral/反向排除 |
+| 时点 | 未来确认、未来 end_index 排除；`max_age_bars` 边界 |
+| 分数/种类 | 低于 min_score 排除；kinds 白名单生效 |
+| 汇总 | matched/opportunities、均值、lift、形态分布、n<30 标 INSUFFICIENT |
+| 输出 | Markdown 稳定；JSON 可回读；重跑覆写幂等 |
+
+### MTF 回抽设计
+
+- 入场 A/B：15m CHoCH（HL 后收盘突破前一个 LH）；B 额外要求风险 ≥0.75×1h ATR。
+- 入场 D/E：15m HL 回抽（低点触及 HL，收盘站回 HL）；E 同样加风险下限。
+- 出场：固定 2R/3R，或 15m 结构退出（先出 LH，再收盘跌破最后一个 HL）。
+- 所有 R 以入场风险距离归一，成本按往返费率/风险距离换算；必须同时报告 `risk_atr`。
+- 诊断只比较同一批 H3 机会下的入场/出场，不写证据、不追加台账。
+
+### 结构基率设计
+
+- 所有结构统一：止损 1 ATR、目标 2R/3R、horizon 72 根、同根先止损。
+- 样本来自 `evidence/samples`；ATR 优先取 `extras.atr_at_entry`，H3 由 `entry-stop` / 1.5 还原。
+- 聚合必须给 `n`（去重样本数）、2R/3R 命中率、超额、train/holdout；不能把 2R 与 3R 行
+  重复计数成 n。
+- 超额 = 命中率 − `(1 + 平均成本/R) / (1 + RR)`；≤0 直接淘汰。
+- 只诊断，不写证据、不追加台账。
+
+### 趋势突破回抽设计
+
+- 4h 趋势掩码（EMA200 方向）对齐到 1h；只做已收盘 HTF。
+- 1h 整理 = 前 20 根 high/low 宽度 1.5–6 ATR；突破 = 收盘越界 0.25 ATR 且上一根未越界。
+- 回抽 = 20 根内触及突破位 0.5 ATR 且收盘守住；止损 = 回抽极值/突破位外侧 0.25 ATR。
+- 一个突破只取一次回抽；未回抽跳到窗口末尾，避免同一水平重复计数。
+- 同时评估固定 1 ATR 与结构止损 × 2R/3R；必须报告毛均值、净均值、cost/R、fill rate。
+
+### 突破过滤器设计
+
+- 只读 `trend_breakout_retest.scan_symbol` 的事件；每个事件模拟一次结构止损 3R。
+- 维度与分箱预声明，禁止根据结果追加切点；二维只跑三组。
+- PASS 条件固定：n≥100、train/hold 各≥30、两边均值>0、超额>0。
+- 报告必须标注选择偏差；PASS 只是下一轮验证的候选，不是证据。
+
+### 结构出场对照设计
+
+- 只读 `trend_breakout_retest.scan_timeframes` 的事件；入场固定为回抽收盘，另有突破收盘对照。
+- 目标必须满足 `pivot.confirm_index <= entry_index`，不得引用入场后才发现的结构。
+- 突破入场的止损只用突破根已知信息（突破根 low / 区间边界 ± 0.25 ATR），
+  不能借用后续回抽低点。
+- MFE 捕获 = `max(r_gross, 0) / mfe_r`；亏损单记 0，避免负捕获率污染均值。
+
+### FVG 限价入场设计
+
+- 缺口识别：`low[i] > high[i-2]`（空头镜像）；上沿/50%/远边对应三种限价。
+- 成交判定：`max_wait` 根内触及即按限价成交；触及后不再关心是否继续下探。
+- **成交根只判止损、不判目标**：OHLC 没有子根顺序，若允许同根止盈，
+  会系统性高估“买在最低点、卖在最高点”，实测可凭空造出 +0.3R。
+- 成本按 `CostModel` 折算：taker 双边 = 2×(0.05%+0.02%)；maker = 0.02% 入场
+  + taker 出场。同一模式两档毛值必须相同，净差必须等于成本差（可用作自检）。
+- 必须给“同事件基准”：在 FVG 成交的样本上重跑市价突破，避免用全样本均值冒充对照。
 
 ## P3-paper / P4 设计
 

@@ -22,6 +22,16 @@
 | L4.5a 快照 | 把折点/指标/形态折叠成 **as-of 市场状态快照** | `analysis/snapshot.py` |
 | L4.5b Setup | 在 as-of 折点上判定可证伪的交易假设（趋势回撤/区间反转/区间突破） | `analysis/setups.py` |
 | L4.5c Setup 证据 | setup 样本、方向匹配基线、CI/置换检验/FDR/holdout 与 kill list | `evaluation/setup_*.py` |
+| L4.5c 逐笔复盘 | 读样本与行情，重算入场前后结构、核对规则、归因盈亏，写 `.data/trade-review/` | `evaluation/trade_review.py` |
+| L4.5c 出场对照 | 同一入场 × 多套止盈止损的诊断对照；不写证据、不改 Tier | `evaluation/exit_variants.py` |
+| L4.5c 形态共振 | S3 样本 × 触发根同向已确认形态；诊断 n/均值/train-holdout，n<30 标 INSUFFICIENT | `evaluation/pattern_confluence.py` |
+| L4.5c MTF 回抽 | 1h H3 回调机会 × 15m CHoCH/HL 回抽入场与结构退出；诊断 | `evaluation/mtf_pullback.py` |
+| L4.5c 结构基率 | 同一 1 ATR 止损 / 2R·3R 目标下比较 S1/S2/S3/H3 的命中率与超额 | `evaluation/structure_scan.py` |
+| L4.5c 趋势突破回抽 | 4h 趋势 + 1h 整理突破 + 回抽确认；固定/结构止损 × 2R/3R 基率扫描 | `evaluation/trend_breakout_retest.py` |
+| L4.5c 突破过滤器 | 突破回抽的预声明维度分箱扫描；只标 PASS，不做全组合 | `evaluation/breakout_filters.py` |
+| L4.5c 结构出场对照 | 同事件 × 前高前低/测量幅度/AlphaValue/4h 结构跟踪；诊断 | `evaluation/structural_exits.py` |
+| L4.5c FVG 限价入场 | 突破根 FVG 上沿/50%/远边限价 vs 市价；maker/taker 双成本口径 | `evaluation/fvg_entry.py` |
+| L4.5c FVG 触及概率 | 趋势向 FVG 首次触及后 ±1 ATR 对称竞速；同深度非 FVG 回抽作对照 | `evaluation/fvg_hold.py` |
 | L4.5d 最小指导 | 快照 → `NO_TRADE` + 理由 + 情景树；P1 不产生交易卡 | `analysis/guidance.py` |
 | L4.5d 假设注册 | 注册多周期反转假设（H1），记录状态与证据引用 | `analysis/hypotheses.py` |
 | L4.5d P3-paper | 把假设意图翻译成纸面交易卡；live 只允许 Tier A/B | `analysis/trade_card.py` |
@@ -66,7 +76,7 @@ P0 只做**事实层**与**审计层**，不产生交易信号、不计算收益
 | --- | --- |
 | `analysis/snapshot.py` | `prepare_inputs` 组装指标/折点/形态；`build_snapshot` 纯函数，只读 `<= as_of_index`；`snapshot_from_frame` 为线上/回放包装器；`snapshot_to_dict` / `snapshot_hash` 为稳定序列化 |
 | `analysis/range.py` | `RangeSpec` / `RangeContext` / `range_context`：区间形状、位置、宽度、边界触碰；snapshot 与 setups 共用 |
-| `analysis/setups.py` | `detect_setups`：在单个 as-of 折点上判定 S1/S2/S3，只返回触发；复用 `range_context` |
+| `analysis/setups.py` | `detect_setups`：在单个 as-of 折点上判定 S1/S2/S3，只返回触发；复用 `range_context`；可选传入可见 facts 供批量扫描避免 O(P²) |
 | `analysis/guidance.py` | `build_guidance`：P1 固定 `no_trade`，输出失败门槛、观察位与上下行情景；不产出交易卡 |
 | `analysis/hypotheses.py` | H1/H3 注册表：假设、版本、状态、证据引用；不做触发 |
 | `analysis/signal_scan.py` | `scan_signals`：把 S1/S2/S3 与 H3 翻译成统一的 `ChartSignal`，仅供图表标注，不判断好坏 |
@@ -99,14 +109,115 @@ P0 只做**事实层**与**审计层**，不产生交易信号、不计算收益
 
 | 模块 | 职责 |
 | --- | --- |
-| `setup_samples.py` | 遍历已确认折点，调用 `detect_setups`，生成 `SetupSample` 与方向匹配基线 |
+| `setup_samples.py` | 遍历已确认折点，调用 `detect_setups`，生成 `SetupSample` 与方向匹配基线；全历史 facts 只算一次，按 `confirm_index` 前缀复用 |
 | `setup_report.py` | 读取 `.data/*.parquet`，计算分布/CI/lift/p/FDR/train-holdout/符号一致性，写 `evidence/setup_evidence.json` |
 | `setup_registry.py` | 只做 Tier 判定与 BH-FDR；统计量由 `setup_report.py` 提供 |
 | `range_ablation.py` | S2/S3 × range shape × location 的探索性分层报告；不改变 Tier/live |
+| `trade_review.py` | 逐笔复盘：读 `evidence/samples/*.jsonl` 与 `.data/*.parquet`，以触发根为 as-of 重算结构、核对 S3 规则、给出盈亏归因；写 `.data/trade-review/{hypothesis}.md/.json` |
+| `exit_variants.py` | 出场对照：同一入场分别跑固定/结构止损、固定/部分止盈、跟踪与收回退出；写 `.data/trade-review/{hypothesis}_exit_variants.md/.json`，仅诊断 |
+| `pattern_confluence.py` | 形态共振：S3 触发根 + 同向已确认形态，输出 n / 均值 / 中位 / train-holdout / 形态分布；写 `.data/trade-review/{hypothesis}_pattern_confluence.md/.json`，n<30 标 INSUFFICIENT |
+| `mtf_pullback.py` | MTF 回抽：H3 1h 机会 × 15m CHoCH / HL 回抽入场，固定 2R/3R 与 15m 结构退出；写 `.data/trade-review/MTF_PULLBACK.md/.json`，仅诊断 |
+| `structure_scan.py` | 结构基率：同一 1 ATR 止损 + 2R/3R 目标比较 S1/S2/S3/H3 的命中率、超额、train/holdout；写 `.data/trade-review/STRUCTURE_SCAN.md/.json`，仅诊断 |
+| `trend_breakout_retest.py` | 趋势突破回抽：4h 趋势 + 1h 整理突破 + 回抽确认；固定/结构止损 × 2R/3R；写 `.data/trade-review/TREND_BREAKOUT_RETEST.md/.json`，仅诊断 |
+| `breakout_filters.py` | 突破回抽过滤器：宽度/趋势/斜率/回抽深度/根数/波动/方向/品种分箱；PASS 需 n≥100、train/hold 各≥30 且正、超额>0；写 `.data/trade-review/BREAKOUT_FILTERS.md/.json` |
+| `structural_exits.py` | 结构出场对照：同一批事件比较固定 3R / 前高前低 / 测量幅度 / AlphaValue 反向 / 4h 结构跟踪；R 以结构止损归一；写 `.data/trade-review/STRUCTURAL_EXITS.md/.json`，仅诊断 |
+| `fvg_entry.py` | FVG 限价入场：突破根三根 FVG 的上沿/50%/远边限价 vs 市价回抽/突破，maker 与 taker 双成本口径 + 同事件基准；写 `.data/trade-review/FVG_ENTRY.md/.json`，仅诊断 |
+| `fvg_hold.py` | FVG 触及概率：趋势向缺口首次触及后 ±race_atr 对称竞速，同深度非 FVG 回抽作对照，输出反弹率、缺口守住率与 lift；写 `.data/trade-review/FVG_HOLD.md/.json`，仅诊断 |
 | `playbook.py` | 假设说明书：把注册规则翻译成入场/出场/失效文本；参数读自 `setup-v1` / `zone-entry-v1` 常量或证据 `extras.params` |
 | `samples.py` | 逐笔样本：`SampleRecord` + JSONL 读写 + 诊断视图计数；只描述当时发生了什么 |
 
 P2 不接 `/api/analysis`、不改前端；它只回答“哪些 setup 有资格进入 P3”。
+
+### evaluation/trade_review.py（L4.5c 复盘）
+
+- 只读样本与行情，**不写证据、不改 Tier、不增加 M**；输出是 `.data/trade-review/` 下的
+  Markdown 与 JSON，供人工复盘。
+- 样本只提供 `trigger_time / direction / entry / stop / target / outcome`；结构、区间、
+  折点、ATR、EMA 全部由 `.data/*.parquet` 在 `trigger_index` 处重算，防止样本派生字段漂移。
+- 每个样本必须核对九项：S3 复现、state、区间宽度、突破位置、突破缓冲、入场价、
+  1/2 ATR 屏障几何、触发根锚定、样本 extras 与重算区间一致。
+- 低周期 = 下一档周期（1h→15m，4h→1h），高周期 = 上一档（1h→4h）。低周期只用于观察
+  止损是否落在更小级别的噪声内；高周期只用于标注结构/EMA 是否逆向。
+- 归因是**描述性**的：影线止损、先收回区间、无跟随、追突破、止损落在区间内、
+  区间过旧/过宽、目标短于测量幅度。不得据单样本归因修改 `setup-v1` 参数。
+
+### evaluation/exit_variants.py（L4.5c 出场对照）
+
+- 同一入场、同一行情，只替换止盈止损，回答“2 ATR 目标 / 1 ATR 止损是否太早太紧”。
+- 所有变体共用 `max_bars` horizon 与“同根先止损”假设；超过原段末的持仓也继续算，
+  因此**只做机制对照，不是 P2 证据**。
+- 变体包括：固定 1/2、固定 1.5/2、固定 1/3、固定 1/2 + 收回退出、结构止损（边界 ∓0.25 ATR）、
+  结构止损 + 风险上限、固定/结构 + 半仓 2 ATR + 1 ATR 跟踪。
+- 结构止损的 `cap` 会跳过风险超过上限的样本，报告必须同时给出“交易/跳过”数，
+  不能只看均值。
+- 不写 `evidence/`、不追加台账、不增加 M。
+
+### evaluation/pattern_confluence.py（L4.5c 形态共振）
+
+- 定义：S3 触发根同时存在同向、已确认、`confirmed_at_index <= trigger` 且
+  `trigger - confirmed <= max_age_bars`、`score >= min_score` 的形态；
+  形态 `end_index` 不得晚于触发根。
+- 只做**筛选诊断**：比较共振子集与全部 S3 的均值/中位/胜率/train-holdout，
+  不做显著性检验；子集与全量嵌套，`lift` 不能当独立样本证据。
+- n < 30 一律 `INSUFFICIENT`；不写 `evidence/`、不追加台账、不增加 M。
+- 形态检测按 `symbol × interval` 缓存；`settled_index = len(bars) - 2`。
+
+### evaluation/mtf_pullback.py（L4.5c MTF 回抽）
+
+- 样本单位 = 一个 H3 1h 回调机会；15m 只决定是否成交，不重复计数。
+- 入场变体：15m CHoCH 突破、15m HL 回抽；15m 止损，可选 0.75×1h ATR 下限。
+- 出场：固定 2R、固定 3R、15m 结构退出（LH 后跌破最后一个 HL）。
+- R 以入场风险距离归一；必须报告 `risk_atr` 与 `cost/R`，否则“小止损”会掩盖成本。
+- n 是成交数，不是机会数；fill rate 必须同时给出。只做诊断，不写证据、不占 M。
+
+### evaluation/structure_scan.py（L4.5c 结构基率）
+
+- 同一口径：所有结构都用 `entry ∓ 1 ATR` 止损、`entry ± 2/3 ATR` 目标、72 根 horizon，
+  同根先止损；目的是比较**结构本身**的命中率，而不是各结构的原始出场。
+- 输出 `2R/3R 均值、中位、命中率、超额（命中率 − 盈亏平衡胜率）、train/holdout`。
+- 超额 ≤0 的结构直接淘汰；不要先优化入场/出场再去救一个负基率结构。
+- 只读样本与行情，不写 `evidence/`、不追加台账、不改变 Tier。
+
+### evaluation/trend_breakout_retest.py（L4.5c 趋势突破回抽）
+
+- 4h 趋势（EMA200 方向）→ 1h 突破前 20 根整理区间（宽度 1.5–6 ATR）→ 20 根内回抽
+  0.5 ATR 并收盘守住突破位 → 入场。
+- 结构止损 = 回抽低点/突破位外侧 0.25 ATR；对照固定 1 ATR 止损。
+- 目标 2R/3R；R 以入场风险距离归一；必须同时给毛均值、净均值、cost/R、fill rate。
+- 一个突破只取一次回抽；未回抽则跳过该突破窗口，避免同一水平重复计数。
+
+### evaluation/breakout_filters.py（L4.5c 突破过滤器）
+
+- 维度预声明：整理宽度、4h 趋势强度、EMA 斜率、回抽深度、回抽根数、波动比、方向、品种；
+  二维只测 `width×trend`、`depth×vol`、`direction×width`。
+- PASS 门槛：n≥100、train/holdout 各≥30 且均值>0、超额>0；否则只展示。
+- 多 cell 扫描有选择偏差，报告必须明示；PASS 不等于证据，仍需新窗口/新品种验证。
+- 只读 `.data`，不写 evidence、不追加台账。
+
+### evaluation/structural_exits.py（L4.5c 结构出场对照）
+
+- 复用 `trend_breakout_retest.scan_timeframes` 的事件，入场固定为回抽收盘，另有突破收盘对照。
+- 出场：固定 3R、前高/前低（`confirm_index <= entry_index`）、整理宽度测量幅度、
+  AlphaValue 反向穿越、4h 结构跟踪（收盘破最后 HL / 升破最后 LH）。
+- R 以入场到结构止损归一；输出胜率、净均值、中位、train/holdout、MFE 捕获。
+- 同一事件只换出场，差异只能来自目标位与退出规则。
+
+### evaluation/fvg_entry.py（L4.5c FVG 限价入场）
+
+- FVG = 突破根与 index-2 无重叠：多头 `low[i] > high[i-2]`，空头镜像。
+- 限价位置：上沿（首触）、50%（CE）、远边；止损在缺口远边外侧 0.25 ATR。
+- **成交根只判止损、不判目标**：OHLC 无子根路径，允许同根止盈会造出 0.3R 假优势。
+- 成本双档：taker（0.05%+0.02% 双边）与 maker（0.02% 入场 + taker 出场）；
+  同一模式两档毛值相同，净差恒等于成本差。
+- 另给“同事件基准”：只在有 FVG 成交的样本上比较市价突破，避免用全样本冒充。
+
+### evaluation/fvg_hold.py（L4.5c FVG 触及概率）
+
+- 缺口 = 趋势方向上的三根无重叠（多头 `low[i] > high[i-2]`）；60 根内首次进入算触及。
+- 结局一：从触及收盘起 ±race_atr 对称竞速，先到顺势方算反弹，同根先算失败（保守）。
+- 结局二：收盘先回到近边上方算守住、先跌破远边算击穿——**只描述几何，不是胜率**。
+- 对照必须同趋势、同深度、非 FVG 触及；缺少对照时 50% 的对称竞速本身没有意义。
+- 结论看 lift，不看单边百分比；lift 必须在 0 附近才说明“FVG 没有方向信息”。
 
 ### evaluation/evidence.py（L4.5c 统一证据）
 
@@ -301,6 +412,13 @@ evaluation/zone_entry_report.py ──→ analysis/zone_entry.py + evaluation/st
 evaluation/setup_samples.py ──→ analysis/setups.py + evaluation/episodes.py
 evaluation/setup_report.py ──→ evaluation/setup_samples.py + evaluation/setup_registry.py + evaluation/stats.py
 evaluation/range_ablation.py ──→ evaluation/setup_samples.py + evaluation/stats.py
+evaluation/trade_review.py ──→ evaluation/samples.py + analysis/setups.py + analysis/snapshot.py + analysis/range.py
+evaluation/exit_variants.py ──→ evaluation/trade_review.py + evaluation/samples.py + evaluation/episodes.py
+evaluation/pattern_confluence.py ──→ evaluation/trade_review.py + evaluation/samples.py + patterns.py
+evaluation/mtf_pullback.py ──→ evaluation/zone_entry_report.py + evaluation/setup_samples.py + evaluation/trade_review.py
+evaluation/structure_scan.py ──→ evaluation/samples.py + evaluation/trade_review.py + evaluation/episodes.py
+evaluation/trend_breakout_retest.py ──→ analysis/zone_entry.py + atr.py + episodes.py
+evaluation/breakout_filters.py ──→ evaluation/trend_breakout_retest.py
 server/app.py ──→ analysis/snapshot.py + analysis/guidance.py
 legs.py ──→ structure.py ──→ L4b
 ```
@@ -363,6 +481,18 @@ OHLCV + pivots + atr + ema
   └─ for each confirmed pivot: detect_setups(as_of=confirm_index)
         └─ SetupTrigger ──→ build_episode(direction) ──→ SetupSample
               └─ setup_r vs 同方向/同 pivot_kind 基线 → stats → setup_evidence.json
+
+offline 复盘：
+evidence/samples/*.jsonl + .data/{symbol}_{interval}.parquet
+  └─ review_sample(as-of=trigger_index)
+        ├─ 入场结构 / 区间 / 折点 / 突破几何 / 规则核对
+        ├─ 低周期（15m）与高周期（4h）as-of 结构 + 触及顺序
+        └─ 原因（盈利 / 亏损 / 结构观察）→ .data/trade-review/{hypothesis}.md/.json
+
+offline 出场对照：
+同上的样本与入场根
+  └─ 每个样本 × 每个 ExitVariant（固定/结构/部分止盈/跟踪/收回）
+        └─ .data/trade-review/{hypothesis}_exit_variants.md/.json（诊断，不写 evidence）
 ```
 
 P0 只有事实快照与日志；`MarketSnapshot` 不计算 R、不产出 setup、不做入场判断。
@@ -385,6 +515,9 @@ cd web && npm run dev                                                 # 前端 5
 - L4a 对每个折点窗口做常数次比较，单类形态 O(P)，7 个方向变体合计 O(P)，P 为折点数。
 - 任何指标都不读取未来数据。zigzag 的最后一段是**临时**折点，其确认依赖下一段的
   `is_breakout`，见 `02-domain-model.md`。
+- `evaluation/setup_samples.py` 一次性构造全历史 facts，再按 `confirm_index` 前缀切片；
+  批量 setup 扫描由 O(P²) 降到 O(P log P)，2018–2026、16 个数据集的样本生成约 1 分钟。
+  前缀成立的依据：zigzag 的 `index` 与 `confirm_index` 都严格递增，且标签只依赖更早的同类折点。
 - 时点口径统一：折点的 `index` 是价格极值位置，`confirm_index` 是可知位置，两者不等。
   任何"当时能看到什么"的判断一律用 `confirm_index`；形态的 `confirmed_at_index` 取
   `max(突破根, 窗口内最大 confirm_index)`，且不晚于 `settled_index`。
