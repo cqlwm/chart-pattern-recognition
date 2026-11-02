@@ -1393,3 +1393,39 @@ risk_cap=39 / no_target_pool=571 / rr_below_min=37,654 / no_control=10,272`。
 - 若继续，应换问题而不是换构件：例如"同一入场下改变持仓时间/仓位"，或改用完全不同的
   信息源（资金费率、成交量、跨品种）。这需要新的 spec 与新的预注册，不能在本次结果上调参。
 
+
+## 二十七、策略回测口径（L4.7，2026-11-02）
+
+本节把"一次性研究报告"固化成可重复调用的回测口径。策略是代码，**规格**是可哈希的声明式参数集合。
+
+### 成交与仓位
+
+1. 信号在当根收盘可知，成交价 = 信号根收盘价；无滑点以外的成交价假设。
+2. 成本单边 `fee = 0.0005` + `slippage = 0.0002`，往返计两次：
+   `net = direction * (exit/entry - 1) - 2 * (fee + slippage)`。
+3. 仓位固定 **1 单位名义**，收益为小数百分比；统计用**算术加总**，不复利、不折美元。
+   与 `evaluation/` 各诊断报告同口径，面板数字可直接与 CLI 报告对账。
+4. 单仓：任一时刻最多一个方向；反向信号在同根平旧开新；同向重复信号忽略；
+   同根多空同时入场视为策略 bug，抛错。帧末未平仓持仓丢弃。
+
+### 数据与切分
+
+1. 只读本地语料：`.data/{symbol}_{interval}.parquet`；5m 例外读 `.data/klines5m/`。
+   回测路径不触网，保证同一 spec 可复现。
+2. 时间切分沿用 70/30：前 70% 为 train，后 30% 为 holdout，切点随 `data_start/data_end` 固定。
+3. `segment` 三档：`train`（默认推荐）、`holdout`（需显式确认）、`full`（仅用于展示）。
+
+### 台账
+
+1. `family = f"strategy-{strategy_id}"`，预算沿用 `DEFAULT_FAMILY_BUDGET = 50`。
+2. `spec_hash` 载荷：`kind + strategy_id + version + 排序 params + symbol + interval +
+   cost + sizing + data_start + data_end + segment + engine_version`。
+3. **普通回测不写台账**，只回显 `attempts / budget / holdout_consumed`；
+   **holdout 写入一条 `TrialRecord`**，同一 spec 第二次直接拒绝（409）。
+4. Tier：无同几何对照组时最高只能到 `C`；`n < 30` → `INSUFFICIENT`；`mean <= 0` → `REJECTED`。
+
+### 冻结验收数字
+
+策略 #1 `alpha_breakout_flip` 在 5m、2024-11-01 → 2025-11-01（train 段）上的样本量必须与
+`evaluation/alpha_breakout_5m.py` 同一窗口一致；成交列表必须与 `flip_trades` 逐笔相等。
+窗口写死在测试里，不随 `now` 漂移。

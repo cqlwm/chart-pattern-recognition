@@ -17,6 +17,7 @@ import {
 } from "lightweight-charts";
 
 import type {
+  BacktestTrade,
   Bar,
   ChartResponse,
   ChartSignal,
@@ -149,6 +150,7 @@ export class ChartView {
   private pivotMarkers: SeriesMarker<Time>[] = [];
   private patternMarkers: SeriesMarker<Time>[] = [];
   private signalMarkers: SeriesMarker<Time>[] = [];
+  private strategyMarkers: SeriesMarker<Time>[] = [];
   private readonly signalBox: SignalBoxLayer;
   private viewKey: string | null = null;
   private persistTimer: number | null = null;
@@ -276,6 +278,7 @@ export class ChartView {
     this.pivotMarkers = data.pivots.map(toMarker);
     this.signalMarkers = data.signals.map(toSignalMarker);
     this.patternMarkers = [];
+    this.strategyMarkers = [];
     this.patternLayer.clear();
     this.clearSignal();
     this.refreshMarkers();
@@ -389,6 +392,44 @@ export class ChartView {
     this.signalBox.clear();
   }
 
+  /** 回测买卖点：入场箭头 + 出场方块；只画当前 K 线窗口内、时间存在的交易。 */
+  showStrategyTrades(trades: BacktestTrade[]): void {
+    const data = this.data;
+    if (data === null) {
+      return;
+    }
+    const barTimes = new Set(data.bars.map((bar) => bar.time));
+    const markers: SeriesMarker<Time>[] = [];
+    for (const trade of trades) {
+      if (!barTimes.has(trade.entry_time)) {
+        continue;
+      }
+      const long = trade.direction >= 0;
+      markers.push({
+        time: trade.entry_time as UTCTimestamp,
+        position: long ? "belowBar" : "aboveBar",
+        shape: long ? "arrowUp" : "arrowDown",
+        color: long ? "#3fb950" : "#ff7b72",
+        text: long ? "多" : "空",
+      });
+      if (barTimes.has(trade.exit_time)) {
+        markers.push({
+          time: trade.exit_time as UTCTimestamp,
+          position: long ? "aboveBar" : "belowBar",
+          shape: "square",
+          color: trade.net > 0 ? "#26a69a" : "#ef5350",
+        });
+      }
+    }
+    this.strategyMarkers = markers;
+    this.refreshMarkers();
+  }
+
+  clearStrategyTrades(): void {
+    this.strategyMarkers = [];
+    this.refreshMarkers();
+  }
+
   private refreshMarkers(): void {
     const patternTimes = new Set(
       this.patternMarkers.map((marker) => Number(marker.time)),
@@ -399,6 +440,7 @@ export class ChartView {
       ),
       ...this.patternMarkers,
       ...this.signalMarkers,
+      ...this.strategyMarkers,
     ];
     merged.sort((left, right) => Number(left.time) - Number(right.time));
     this.markers.setMarkers(merged);

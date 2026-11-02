@@ -1,0 +1,68 @@
+"""L4.7 策略注册表：id → 策略对象，参数由 `ParamSpec` 声明。
+
+新增策略只需实现 `Strategy` 协议并登记到 `_BUILTINS`，不改引擎、不改 API。
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from math import isfinite
+
+from .builtins.alpha_flip import AlphaBreakoutFlip
+from .contracts import ParamSpec, Strategy
+from .errors import InvalidParamsError, UnknownStrategyError
+
+_BUILTINS: tuple[Strategy, ...] = (AlphaBreakoutFlip(),)
+
+STRATEGIES: dict[str, Strategy] = {item.id: item for item in _BUILTINS}
+
+
+def list_strategies() -> tuple[Strategy, ...]:
+    return _BUILTINS
+
+
+def get_strategy(strategy_id: str) -> Strategy:
+    strategy = STRATEGIES.get(strategy_id)
+    if strategy is None:
+        known = "、".join(sorted(STRATEGIES))
+        raise UnknownStrategyError(f"未知策略 {strategy_id}；可用：{known}")
+    return strategy
+
+
+def resolve_params(strategy: Strategy, raw: Mapping[str, float]) -> dict[str, float]:
+    """补齐默认值、拒绝未知/非有限/越界参数，统一返回 float（bool 为 0/1）。
+
+    Raises
+    ------
+    InvalidParamsError
+        参数未知、非有限、类型不符或越界。
+    """
+    specs = {spec.name: spec for spec in strategy.params}
+    unknown = sorted(set(raw) - set(specs))
+    if unknown:
+        raise InvalidParamsError(f"未知参数：{'、'.join(unknown)}")
+
+    resolved: dict[str, float] = {}
+    for name, spec in specs.items():
+        value = float(raw.get(name, spec.default))
+        if not isfinite(value):
+            raise InvalidParamsError(f"参数 {spec.label} 必须是有限数值")
+        if spec.kind in ("int", "bool"):
+            rounded = round(value)
+            if abs(value - rounded) > 1e-9:
+                raise InvalidParamsError(f"参数 {spec.label} 必须是整数")
+            value = float(rounded)
+        if not (spec.min <= value <= spec.max):
+            raise InvalidParamsError(
+                f"参数 {spec.label} 必须在 [{spec.min:g}, {spec.max:g}] 内，实际 {value:g}"
+            )
+        resolved[name] = value
+    return resolved
+
+
+def param_defaults(strategy: Strategy) -> dict[str, float]:
+    return {spec.name: float(spec.default) for spec in strategy.params}
+
+
+def param_specs(strategy: Strategy) -> tuple[ParamSpec, ...]:
+    return strategy.params

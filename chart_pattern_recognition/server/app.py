@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Annotated
 
 import numpy as np
@@ -21,9 +23,20 @@ from ..analysis.snapshot import (
 )
 from ..analysis.zone_entry import align_htf, htf_trend_mask
 from ..atr import atr_series, ema_series
-from ..evaluation.ledger import DEFAULT_FAMILY_BUDGET
+from ..evaluation.ledger import DEFAULT_FAMILY_BUDGET, LedgerBudgetExceeded
 from ..evaluation.samples import view_counts
 from ..patterns import PATTERN_NAMES, PatternMatch, detect_patterns
+from ..strategy import (
+    BacktestQuery,
+    BacktestRun,
+    CorpusNotFoundError,
+    HoldoutRejectedError,
+    InvalidParamsError,
+    Strategy,
+    UnknownStrategyError,
+    list_strategies,
+    run_query,
+)
 from ..zigzag import PivotKind, zigzag_indicator
 from .binance import (
     SUPPORTED_INTERVALS,
@@ -47,11 +60,18 @@ from .research import (
 from .schemas import (
     AlphaPoint,
     AnalysisResponse,
+    BacktestRequest,
+    BacktestResponse,
+    BacktestStatsDTO,
+    BacktestTradeDTO,
+    BacktestWindowDTO,
     Bar,
     ChartResponse,
     ChartSignal,
+    EquityPointDTO,
     EvidenceRowDTO,
     HypothesisSamplesResponse,
+    LedgerStatusDTO,
     Pattern,
     PatternLine,
     PatternPoint,
@@ -61,12 +81,17 @@ from .schemas import (
     ResearchTrialsResponse,
     SampleDetailResponse,
     SampleRowDTO,
+    StrategyListResponse,
+    StrategyParamDTO,
+    StrategyRowDTO,
     TrialRowDTO,
     guidance_dto,
     snapshot_dto,
 )
 
 _SYMBOL_PATTERN = re.compile(r"[A-Z0-9]{5,20}")
+_DATA_DIR = Path(".data")
+_LEDGER_PATH = Path("evidence/trials.jsonl")
 _ATR_PERIOD = 8
 _EMA_PERIOD = 200
 
@@ -141,6 +166,78 @@ def get_analysis(
         normalized,
         interval,
         market=result.market,
+    )
+
+
+@app.get("/api/strategies", response_model=StrategyListResponse)
+def get_strategies() -> StrategyListResponse:
+    """返回注册表中的全部策略及其参数元数据。"""
+    return StrategyListResponse(
+        strategies=[_strategy_row(strategy) for strategy in list_strategies()]
+    )
+
+
+@app.post("/api/backtest", response_model=BacktestResponse)
+def post_backtest(request: BacktestRequest) -> BacktestResponse:
+    """跑一次回测；只有 holdout 会写台账。"""
+    normalized = _normalize_request(request.symbol, request.interval)
+    query = BacktestQuery(
+        strategy_id=request.strategy_id,
+        symbol=normalized,
+        interval=request.interval,
+        params=dict(request.params),
+        segment=request.segment,
+        start=_parse_day(request.start),
+        end=_parse_day(request.end),
+        marker_start=request.marker_start,
+        marker_end=request.marker_end,
+        acknowledge_holdout=request.acknowledge_holdout,
+    )
+    try:
+        run = run_query(query, data_dir=_DATA_DIR, ledger_path=_LEDGER_PATH)
+    except UnknownStrategyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except CorpusNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except (HoldoutRejectedError, LedgerBudgetExceeded) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except (InvalidParamsError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    return _backtest_response(run)
+
+
+def _parse_day(value: str | None) -> datetime | None:
+    if value is None:
+        return None
+    try:
+        return datetime.fromisoformat(value).replace(tzinfo=UTC)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422, detail=f"日期格式必须是 YYYY-MM-DD，实际 {value!r}"
+        ) from exc
+
+
+def _strategy_row(strategy: Strategy) -> StrategyRowDTO:
+    return StrategyRowDTO(
+        id=strategy.id,
+        name=strategy.name,
+        description=strategy.description,
+        version=strategy.version,
+        family=strategy.family,
+        intervals=list(strategy.intervals),
+        params=[
+            StrategyParamDTO(
+                name=spec.name,
+                label=spec.label,
+                kind=spec.kind,
+                default=spec.default,
+                min=spec.min,
+                max=spec.max,
+                step=spec.step,
+            )
+            for spec in strategy.params
+        ],
     )
 
 
@@ -406,4 +503,67 @@ def _pattern_payload(
             )
             for guide in match.guides
         ],
+    )
+
+
+def _backtest_response(run: BacktestRun) -> BacktestResponse:
+    stats = run.stats
+    return BacktestResponse(
+        strategy_id=run.strategy.id,
+        strategy_name=run.strategy.name,
+        symbol=run.query.symbol,
+        interval=run.query.interval,
+        segment=run.query.segment,
+        params={name: float(value) for name, value in run.params.items()},
+        window=BacktestWindowDTO(
+            stats_start=run.window.stats_start,
+            stats_end=run.window.stats_end,
+            bars=run.window.bars,
+            split=run.window.split,
+            split_time=run.window.split_time,
+            chart_start=run.window.chart_start,
+            chart_end=run.window.chart_end,
+        ),
+        metrics=BacktestStatsDTO(
+            n=stats.n,
+            wins=stats.wins,
+            losses=stats.losses,
+            win_rate=stats.win_rate,
+            total_net=stats.total_net,
+            mean_net=stats.mean_net,
+            median_net=stats.median_net,
+            ci_low=stats.ci_low,
+            ci_high=stats.ci_high,
+            profit_factor=stats.profit_factor,
+            max_drawdown=stats.max_drawdown,
+            avg_bars=stats.avg_bars,
+            n_long=stats.n_long,
+            n_short=stats.n_short,
+        ),
+        equity=[EquityPointDTO(time=point.time, value=point.value) for point in run.equity],
+        trades=[
+            BacktestTradeDTO(
+                entry_time=trade.entry_time,
+                exit_time=trade.exit_time,
+                direction=trade.direction,
+                entry=trade.entry_price,
+                exit=trade.exit_price,
+                bars=trade.bars,
+                net=trade.net,
+            )
+            for trade in run.trades
+        ],
+        trades_truncated=run.trades_truncated,
+        ledger=LedgerStatusDTO(
+            spec_hash=run.ledger.spec_hash,
+            family=run.ledger.family,
+            attempts=run.ledger.attempts,
+            budget=run.ledger.budget,
+            holdout_consumed=run.ledger.holdout_consumed,
+            recorded=run.ledger.recorded,
+            trial_id=run.ledger.trial_id,
+        ),
+        tier=run.tier.value,
+        tier_reason=run.tier_reason,
+        warnings=list(run.warnings),
     )

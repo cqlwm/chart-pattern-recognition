@@ -44,6 +44,7 @@
 | L4.6 P4 监控 | 对纸面交易逐根计算 target/stop/timeout 与 MFE/MAE | `analysis/paper_monitor.py` |
 | L4.5e 决策日志 | 记录 no-trade/watch/trade 决策、理由与快照哈希 | `analysis/decision_log.py` |
 | L4.6 回放审计 | 用未来污染验证快照的 as-of 不变性 | `analysis/replay.py` |
+| L4.7 策略回测 | 策略注册表：信号数组 → 统一撮合 → 统计/权益；holdout 接台账 | `strategy/` |
 | L5 展示 | 行情获取、HTTP API、图表页面 | `server/`、`web/` |
 
 ## 模块职责
@@ -345,6 +346,21 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 - `zigzag_indicator(df, atr_multiple=1.0, period=8) -> ZigzagResult`
   包装器：调用 `alpha_trend_indicator`，在副本上追加 `zigzag` 折线列，并返回折点列表。
 
+### strategy/（L4.7）
+
+| 模块 | 职责 |
+| --- | --- |
+| `contracts.py` | `ParamSpec` / `SignalFrame`（四个布尔数组）/ `CostModel` / `StrategyTrade` / `Strategy` Protocol |
+| `engine.py` | `run_backtest`：先出场后入场、反向信号同根平旧开新、单仓、收盘成交、固定 1 单位名义 |
+| `stats.py` | `BacktestStats`、`summarize_trades`（复用 `evaluation/stats.py`）、`equity_curve` |
+| `registry.py` | `STRATEGIES` 注册表、`resolve_params` 参数校验（中文报错） |
+| `data.py` | `load_corpus`：只读本地 parquet（5m 在 `.data/klines5m/`，其余在 `.data/`），缺语料抛 `CorpusNotFoundError` |
+| `service.py` | 编排：加载 → 70/30 切分 → 跑引擎 → 统计 → 台账；不 import FastAPI |
+| `builtins/alpha_flip.py` | 策略 #1 `alpha_breakout_flip`（`is_breakout` 翻转） |
+
+策略是**向量化布尔信号**而不是 `on_bar` 对象：可纯函数测试、与指标层同构、天然无前视；
+持仓状态机只在 `engine.py` 出现一次。
+
 ### server/
 
 | 模块 | 职责 |
@@ -355,7 +371,7 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | `klines_store.py` | 磁盘缓存 `KlineStore`：`.data/klines/{market}/{symbol}_{interval}.parquet`，只存已收盘 K 线，按相邻间距判定缺口，记录头部核实下界 |
 | `quotes.py` | 行情读取编排 `load_ohlcv`：内存 → 磁盘 → 缺口补拉，缓存键为 `(symbol, interval, limit, market)` |
 | `schemas.py` | API 层 Pydantic DTO（Bar / AlphaPoint / Pivot / Pattern / ChartResponse / AnalysisResponse / 研究面 DTO） |
-| `app.py` | FastAPI 应用，`GET /api/chart`、`GET /api/analysis` 与研究面三个只读端点，参数校验 + 上游异常转 502 |
+| `app.py` | FastAPI 应用，`GET /api/chart`、`GET /api/analysis`、`GET /api/strategies`、`POST /api/backtest` 与研究面只读端点，参数校验 + 上游异常转 502 |
 | `research.py` | 只读 `evidence/*.json`、`trials.jsonl` 与 `evidence/samples/*.jsonl`；整理看板/台账/样本，并按样本切行情窗口；不做统计 |
 
 只读公开行情接口，不需要 API Key。行情源可替换：`app` 通过模块级 `load_ohlcv`
@@ -445,6 +461,13 @@ evaluation/structure_scan.py ──→ evaluation/samples.py + evaluation/trade_
 evaluation/trend_breakout_retest.py ──→ analysis/zone_entry.py + atr.py + episodes.py
 evaluation/breakout_filters.py ──→ evaluation/trend_breakout_retest.py
 server/app.py ──→ analysis/snapshot.py + analysis/guidance.py
+server/app.py ──→ strategy/service.py + strategy/registry.py
+strategy/contracts.py ──→ 无（纯值对象）
+strategy/engine.py ──→ strategy/contracts.py
+strategy/stats.py ──→ strategy/contracts.py + evaluation/stats.py
+strategy/data.py ──→ 无（只读 parquet）
+strategy/service.py ──→ strategy/{engine,registry,data,stats}.py + evaluation/{ledger,evidence}.py
+strategy/builtins/alpha_flip.py ──→ alpha_trend_indicator.py + strategy/contracts.py
 legs.py ──→ structure.py ──→ L4b
 ```
 
@@ -463,6 +486,11 @@ legs.py ──→ structure.py ──→ L4b
 唯一例外：`evaluation/history.py` 可 import `server.binance`（行情客户端），避免 HTTP
 客户端两份实现；但评估层不得 import `server.app`，L4a / L4b 不得 import `evaluation`——
 模式只能给已算好的 Episode 打标签，不能参与收益计算。
+
+L4.7 策略回测：`strategy/` 可 import `evaluation/{stats,ledger,evidence}`、`analysis/barriers.py`
+与 L1 指标；**不得 import `server/`**（行情由 `data.py` 直接读本地 parquet）。
+`server/app.py` 单向依赖 `strategy/`；`analysis/`、`patterns.py`、L1~L3.6 与 `evaluation/`
+均不得 import `strategy/`，避免策略层反向污染研究与指标。
 
 ## 数据流
 

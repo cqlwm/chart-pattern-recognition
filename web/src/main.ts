@@ -1,6 +1,7 @@
 import "./style.css";
 
 import { fetchAnalysis, fetchChart } from "./api";
+import { BacktestPanel } from "./backtestPanel";
 import { ChartView } from "./chart";
 import {
   createChartViewStateStore,
@@ -129,10 +130,13 @@ const signalList = requireElement<HTMLUListElement>("#signal-list");
 const signalEmpty = requireElement<HTMLParagraphElement>("#signal-empty");
 const patternCount = requireElement<HTMLSpanElement>("#pattern-count");
 const patternEmpty = requireElement<HTMLParagraphElement>("#pattern-empty");
-const tabAnalysis = requireElement<HTMLButtonElement>("#tab-analysis");
-const tabPatterns = requireElement<HTMLButtonElement>("#tab-patterns");
+const side = requireElement<HTMLElement>("#side");
 const panelAnalysis = requireElement<HTMLElement>("#panel-analysis");
 const panelPatterns = requireElement<HTMLElement>("#panel-patterns");
+const panelBacktest = requireElement<HTMLElement>("#panel-backtest");
+const railBacktest = requireElement<HTMLButtonElement>("#rail-backtest");
+const railAnalysis = requireElement<HTMLButtonElement>("#rail-analysis");
+const railPatterns = requireElement<HTMLButtonElement>("#rail-patterns");
 const analysisAction = requireElement<HTMLDivElement>("#analysis-action");
 const analysisAsOf = requireElement<HTMLDivElement>("#analysis-asof");
 const analysisSummary = requireElement<HTMLDListElement>("#analysis-summary");
@@ -149,12 +153,54 @@ const analysisScenariosEmpty = requireElement<HTMLParagraphElement>(
 const analysisDisclaimer = requireElement<HTMLParagraphElement>(
   "#analysis-disclaimer",
 );
+const backtestClose = requireElement<HTMLButtonElement>("#backtest-close");
+const strategySelect = requireElement<HTMLSelectElement>("#strategy-select");
+const strategyDesc = requireElement<HTMLParagraphElement>("#strategy-desc");
+const strategyParams = requireElement<HTMLDivElement>("#strategy-params");
+const segmentSelect = requireElement<HTMLSelectElement>("#segment-select");
+const backtestLedger = requireElement<HTMLParagraphElement>("#backtest-ledger");
+const runBacktestButton = requireElement<HTMLButtonElement>("#run-backtest");
+const backtestError = requireElement<HTMLParagraphElement>("#backtest-error");
+const backtestResults = requireElement<HTMLElement>("#backtest-results");
+const resultsTitle = requireElement<HTMLElement>("#results-title");
+const resultsWindow = requireElement<HTMLElement>("#results-window");
+const resultsClose = requireElement<HTMLButtonElement>("#results-close");
+const backtestMetrics = requireElement<HTMLDListElement>("#backtest-metrics");
+const backtestEquity = requireElement<HTMLDivElement>("#backtest-equity");
+const backtestNote = requireElement<HTMLParagraphElement>("#backtest-note");
 
 const view = new ChartView({
   container: chartContainer,
   legend,
   jumpLatest,
   viewStore: createChartViewStateStore(),
+});
+
+const backtestPanel = new BacktestPanel({
+  closeButton: backtestClose,
+  strategySelect,
+  strategyDesc,
+  paramHost: strategyParams,
+  segmentSelect,
+  ledgerLine: backtestLedger,
+  runButton: runBacktestButton,
+  errorBox: backtestError,
+  results: backtestResults,
+  resultsTitle,
+  resultsWindow,
+  resultsClose,
+  metricsHost: backtestMetrics,
+  equityHost: backtestEquity,
+  note: backtestNote,
+  onClose: () => {
+    setSidePanel("none");
+  },
+  onRun: (run) => {
+    view.showStrategyTrades(run.trades);
+  },
+  onClear: () => {
+    view.clearStrategyTrades();
+  },
 });
 
 let patterns: Pattern[] = [];
@@ -539,14 +585,30 @@ function renderAnalysisError(message: string): void {
   analysisDisclaimer.textContent = "";
 }
 
-function setSideTab(tab: "analysis" | "patterns"): void {
-  const isAnalysis = tab === "analysis";
-  tabAnalysis.classList.toggle("active", isAnalysis);
-  tabPatterns.classList.toggle("active", !isAnalysis);
-  tabAnalysis.setAttribute("aria-selected", String(isAnalysis));
-  tabPatterns.setAttribute("aria-selected", String(!isAnalysis));
-  panelAnalysis.hidden = !isAnalysis;
-  panelPatterns.hidden = isAnalysis;
+type SidePanel = "analysis" | "patterns" | "backtest" | "none";
+
+let sidePanel: SidePanel = "analysis";
+
+/** 右侧图标栏：同一时刻只开一个面板，再次点击当前图标即收起。 */
+function setSidePanel(next: SidePanel): void {
+  sidePanel = next;
+  panelAnalysis.hidden = next !== "analysis";
+  panelPatterns.hidden = next !== "patterns";
+  panelBacktest.hidden = next !== "backtest";
+  side.hidden = next === "none";
+  railAnalysis.classList.toggle("active", next === "analysis");
+  railPatterns.classList.toggle("active", next === "patterns");
+  railBacktest.classList.toggle("active", next === "backtest");
+  railAnalysis.setAttribute("aria-expanded", String(next === "analysis"));
+  railPatterns.setAttribute("aria-expanded", String(next === "patterns"));
+  railBacktest.setAttribute("aria-expanded", String(next === "backtest"));
+  if (next === "backtest") {
+    backtestPanel.refresh();
+  }
+}
+
+function toggleSidePanel(target: Exclude<SidePanel, "none">): void {
+  setSidePanel(sidePanel === target ? "none" : target);
 }
 
 function errorMessage(error: unknown): string {
@@ -587,6 +649,11 @@ async function load(): Promise<void> {
 
     const data: ChartResponse = chartResult.value;
     view.render(data);
+    backtestPanel.setContext(
+      data.symbol,
+      data.interval,
+      data.bars.map((bar) => bar.time),
+    );
     renderPatterns(data.patterns);
     renderSignals(data.signals);
     status.textContent =
@@ -612,12 +679,16 @@ intervalSelect.addEventListener("change", () => {
 patternSearch.addEventListener("input", () => {
   applyFilter();
 });
-tabAnalysis.addEventListener("click", () => {
-  setSideTab("analysis");
+railAnalysis.addEventListener("click", () => {
+  toggleSidePanel("analysis");
 });
-tabPatterns.addEventListener("click", () => {
-  setSideTab("patterns");
+railPatterns.addEventListener("click", () => {
+  toggleSidePanel("patterns");
+});
+railBacktest.addEventListener("click", () => {
+  toggleSidePanel("backtest");
 });
 
 restorePrefs();
+void backtestPanel.init();
 void load();

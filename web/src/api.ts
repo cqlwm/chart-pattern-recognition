@@ -34,7 +34,7 @@ function queryString(query: ChartQuery): string {
   }).toString();
 }
 
-async function readError(response: Response): Promise<string> {
+export async function readError(response: Response): Promise<string> {
   try {
     const body: unknown = await response.json();
     if (

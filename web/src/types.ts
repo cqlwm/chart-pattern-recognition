@@ -261,3 +261,114 @@ export interface AnalysisResponse {
   snapshot: AnalysisSnapshot;
   guidance: Guidance;
 }
+
+export type StrategyParamKind = "int" | "float" | "bool";
+
+export interface StrategyParam {
+  name: string;
+  label: string;
+  kind: StrategyParamKind;
+  default: number;
+  min: number;
+  max: number;
+  step: number;
+}
+
+export interface StrategyRow {
+  id: string;
+  name: string;
+  description: string;
+  version: string;
+  family: string;
+  intervals: string[];
+  params: StrategyParam[];
+}
+
+export interface StrategyListResponse {
+  strategies: StrategyRow[];
+}
+
+export type BacktestSegment = "full" | "train" | "holdout";
+
+export interface BacktestRequest {
+  strategy_id: string;
+  symbol: string;
+  interval: string;
+  params?: Record<string, number>;
+  segment?: BacktestSegment;
+  start?: string | null;
+  end?: string | null;
+  marker_start?: number | null;
+  marker_end?: number | null;
+  acknowledge_holdout?: boolean;
+}
+
+export interface BacktestWindow {
+  stats_start: string;
+  stats_end: string;
+  bars: number;
+  split: string;
+  split_time: string;
+  chart_start: number | null;
+  chart_end: number | null;
+}
+
+export interface BacktestMetrics {
+  n: number;
+  wins: number;
+  losses: number;
+  win_rate: number;
+  total_net: number;
+  mean_net: number;
+  median_net: number;
+  ci_low: number;
+  ci_high: number;
+  profit_factor: number | null;
+  max_drawdown: number;
+  avg_bars: number;
+  n_long: number;
+  n_short: number;
+}
+
+export interface BacktestTrade {
+  entry_time: number;
+  exit_time: number;
+  direction: number;
+  entry: number;
+  exit: number;
+  bars: number;
+  net: number;
+}
+
+export interface EquityPoint {
+  time: number;
+  value: number;
+}
+
+export interface BacktestLedger {
+  spec_hash: string;
+  family: string;
+  attempts: number;
+  budget: number;
+  holdout_consumed: boolean;
+  recorded: boolean;
+  trial_id: string | null;
+}
+
+export interface BacktestResponse {
+  strategy_id: string;
+  strategy_name: string;
+  symbol: string;
+  interval: string;
+  segment: BacktestSegment;
+  params: Record<string, number>;
+  window: BacktestWindow;
+  metrics: BacktestMetrics;
+  equity: EquityPoint[];
+  trades: BacktestTrade[];
+  trades_truncated: boolean;
+  ledger: BacktestLedger;
+  tier: string;
+  tier_reason: string;
+  warnings: string[];
+}

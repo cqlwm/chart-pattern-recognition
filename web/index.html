@@ -43,54 +43,73 @@
 
       <main class="stage">
         <div class="chart-wrap">
-          <div id="chart" class="chart"></div>
-          <button
-            id="jump-latest"
-            class="jump-latest"
-            type="button"
-            title="回到最新 K 线"
-            aria-label="回到最新 K 线"
-            hidden
-          >
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M3.5 3.5 8 8l-4.5 4.5" />
-              <path d="M8.5 3.5 13 8l-4.5 4.5" />
-            </svg>
-          </button>
-          <div id="legend" class="legend">加载中…</div>
-          <div class="hints">
-            <span><i class="dot alpha"></i>AlphaTrend</span>
-            <span><i class="dot zigzag"></i>Zigzag</span>
-            <span><i class="dot high"></i>已确认高点</span>
-            <span><i class="dot low"></i>已确认低点</span>
-            <span><i class="dot provisional"></i>未确认折点</span>
+          <div class="chart-canvas">
+            <div id="chart" class="chart"></div>
+            <button
+              id="jump-latest"
+              class="jump-latest"
+              type="button"
+              title="回到最新 K 线"
+              aria-label="回到最新 K 线"
+              hidden
+            >
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M3.5 3.5 8 8l-4.5 4.5" />
+                <path d="M8.5 3.5 13 8l-4.5 4.5" />
+              </svg>
+            </button>
+            <div id="legend" class="legend">加载中…</div>
+            <div class="hints">
+              <span><i class="dot alpha"></i>AlphaTrend</span>
+              <span><i class="dot zigzag"></i>Zigzag</span>
+              <span><i class="dot high"></i>已确认高点</span>
+              <span><i class="dot low"></i>已确认低点</span>
+              <span><i class="dot provisional"></i>未确认折点</span>
+            </div>
+            <div id="error" class="error" hidden></div>
+
           </div>
-          <div id="error" class="error" hidden></div>
+
+          <section id="backtest-results" class="backtest-results" hidden>
+            <header class="results-head">
+              <strong id="results-title">回测结果</strong>
+              <span id="results-window" class="results-window"></span>
+              <button id="results-close" class="ghost-icon" type="button" aria-label="关闭结果">×</button>
+            </header>
+            <div class="results-body">
+              <dl id="backtest-metrics" class="results-metrics"></dl>
+              <div id="backtest-equity" class="results-equity"></div>
+            </div>
+            <p id="backtest-note" class="results-note"></p>
+          </section>
         </div>
 
-        <aside class="side" aria-label="分析与形态">
-          <div class="side-tabs" role="tablist" aria-label="侧栏">
-            <button
-              id="tab-analysis"
-              class="side-tab active"
-              type="button"
-              role="tab"
-              aria-selected="true"
-              aria-controls="panel-analysis"
-            >
-              决策
-            </button>
-            <button
-              id="tab-patterns"
-              class="side-tab"
-              type="button"
-              role="tab"
-              aria-selected="false"
-              aria-controls="panel-patterns"
-            >
-              形态
-            </button>
-          </div>
+        <aside id="side" class="side" aria-label="侧边栏">
+          <section id="panel-backtest" class="panel-backtest" aria-label="策略回测" hidden>
+            <header class="side-panel-head">
+              <h2>策略回测</h2>
+              <button id="backtest-close" class="ghost-icon" type="button" aria-label="收起侧栏">×</button>
+            </header>
+            <div class="side-panel-body">
+              <label class="panel-field">
+                <span>策略</span>
+                <select id="strategy-select"></select>
+              </label>
+              <p id="strategy-desc" class="panel-desc"></p>
+              <div id="strategy-params" class="panel-params"></div>
+              <label class="panel-field">
+                <span>回测区间</span>
+                <select id="segment-select">
+                  <option value="full" selected>全部历史（看图，含 holdout）</option>
+                  <option value="train">训练段 70%（不写台账）</option>
+                  <option value="holdout">Holdout 30%（写台账，仅一次）</option>
+                </select>
+              </label>
+              <p id="backtest-ledger" class="panel-ledger"></p>
+              <button id="run-backtest" class="run-button" type="button">运行回测</button>
+              <p id="backtest-error" class="panel-error" hidden></p>
+            </div>
+          </section>
 
           <section
             id="panel-analysis"
@@ -168,6 +187,51 @@
             </p>
           </section>
         </aside>
+        <nav class="side-rail" aria-label="侧栏开关">
+          <button
+            id="rail-backtest"
+            class="rail-btn"
+            type="button"
+            title="策略回测"
+            aria-label="策略回测"
+            aria-expanded="false"
+            aria-controls="panel-backtest"
+          >
+            <svg viewBox="0 0 18 18" aria-hidden="true">
+              <path d="M3 15V9M6.7 15V5M10.3 15V11M14 15V7" />
+            </svg>
+          </button>
+          <button
+            id="rail-analysis"
+            class="rail-btn active"
+            type="button"
+            title="决策"
+            aria-label="决策"
+            aria-expanded="true"
+            aria-controls="panel-analysis"
+          >
+            <svg viewBox="0 0 18 18" aria-hidden="true">
+              <circle cx="9" cy="9" r="6.2" />
+              <circle cx="9" cy="9" r="2.2" />
+              <path d="M9 2.8v2M9 13.2v2M2.8 9h2M13.2 9h2" />
+            </svg>
+          </button>
+          <button
+            id="rail-patterns"
+            class="rail-btn"
+            type="button"
+            title="形态"
+            aria-label="形态"
+            aria-expanded="false"
+            aria-controls="panel-patterns"
+          >
+            <svg viewBox="0 0 18 18" aria-hidden="true">
+              <path d="M9 2.5 15.2 6.2 9 9.9 2.8 6.2z" />
+              <path d="M2.8 9.4 9 13.1l6.2-3.7" />
+              <path d="M2.8 12.4 9 16.1l6.2-3.7" />
+            </svg>
+          </button>
+        </nav>
       </main>
     </div>
     <noscript>该页面需要启用 JavaScript。</noscript>

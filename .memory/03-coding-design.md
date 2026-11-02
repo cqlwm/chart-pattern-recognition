@@ -840,6 +840,53 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
 | 时点 | 只使用 entry_time 之后的 K 线；无后续数据返回 open |
 | 案例 | ETH entry 2310/stop 2278/target 2775 生成 paper 卡，不生成 live |
 
+## 策略回测层设计（L4.7）
+
+策略 = 注册表里的一个对象，信号向量化，撮合只有一份实现。
+
+1. **信号契约是布尔数组，不是 `on_bar` 回调**。`signals(frame, params) -> SignalFrame`
+   返回四个等长布尔数组（`entry_long/entry_short/exit_long/exit_short`），与指标层同构：
+   纯函数、可用合成 K 线测试、天然无前视。持仓状态机只在 `engine.run_backtest` 出现一次，
+   新增策略不复制撮合逻辑。
+2. **引擎语义**（逐根收盘）：
+   - 有仓且 `exit_*` → 平仓；
+   - 有反向 `entry_*` → 在同一根收盘平旧仓并开新仓（翻转策略靠这条，不需要写 `exit_*`）；
+   - 已持同向仓 → 忽略重复入场；
+   - 同根同时触发多空入场 → `ValueError`（策略 bug，不做二选一）；
+   - 帧末仍持仓 → 丢弃，不按最后收盘强平。
+3. **成本口径统一**：`net = direction * (exit/entry - 1) - 2*(fee + slippage)`，
+   `fee=0.0005`、`slippage=0.0002`；与 `evaluation/` 各报告一致，禁止策略自定义成本。
+4. **仓位口径固定 1 单位名义**，统计用算术加总，不复利、不折算美元；面板与 CLI 报告可直接对账。
+5. **数据只读本地语料**：`strategy/data.py` 读 `.data/{symbol}_{interval}.parquet`
+   （5m 例外，读 `.data/klines5m/`）。缺语料抛 `CorpusNotFoundError`，API 转 404；
+   不在回测路径上触网，保证同一 spec 结果可复现。
+6. **统计复用 `evaluation/stats.py`**：均值/中位数/胜率/自助 CI 直接调用 `summarize`；
+   只有回撤与权益曲线是新增（现有 `trend_baseline._streaks` 是私有 R 口径，不复用）。
+7. **台账隔离**：
+   - 普通回测（train / full）**不写台账**，只读 `attempts / budget / holdout_consumed` 回显；
+   - holdout 必须 `acknowledge_holdout=true`，且 `holdout_consumed(spec_hash)` 为真时直接 409；
+   - 写入前 `guard_new_attempt`，写入一条 `TrialRecord`，`params` 只放数值。
+   - `spec_hash` 载荷：`kind + strategy_id + version + 排序后的 params + symbol + interval
+     + cost + sizing + data_start + data_end + segment + engine_version`。改参数即新 spec。
+8. **统计窗口与图表窗口分离**：`stats_*` 是全历史，`chart_*` 是图表已加载的 1000 根；
+   只对落在图表窗口内的交易画 marker，并在面板注明「统计区间」与「图表仅显示 N 根」。
+9. **DTO 显式转换**：`strategy/` 只产出 dataclass，`server/schemas.py` 定义
+   `BacktestResponse` 等 DTO，`app.py` 负责组装；`strategy/` 不 import FastAPI。
+
+### 策略层测试清单
+
+1. 多/空各一次往返，入场价=信号根收盘、收益按成本扣减。
+2. 反向信号同根平旧开新，成交时间与方向正确。
+3. 已持多仓再出多头信号 → 忽略；无仓收到 `exit_*` → 忽略。
+4. 同根多空入场同时为真 → 抛 `ValueError`。
+5. 帧末持仓被丢弃，不产生交易。
+6. 与 `flip_trades` 逐笔一致（翻转策略的硬门槛）。
+7. 冻结窗口（2024-11-01 → 2025-11-01）的样本量与总收益与离线报告同口径。
+8. 参数解析：默认值、未知参数、NaN、越界、bool 0/1。
+9. 语料：5m/15m 路径、裁剪、去重、缺语料中文报错。
+10. API：train 不写台账；holdout 未确认 422、确认后恰好一条、二次 409、预算 409；
+    未知策略 404；缺语料 404；marker 窗口过滤。
+
 ## 后端设计
 
 1. **网络与解析分离**：`parse_klines` / `klines_to_frame` 是纯函数，可直接构造数据测试；
@@ -863,6 +910,9 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
    DTO 在 `schemas.py` 显式转换，不把 domain dataclass 直接暴露为 API 契约。
 10. **图表与分析解耦**：`/api/chart` 继续只负责绘图数据；前端并行请求两个端点，
     分析失败不能阻断图表渲染。
+11. **策略端点**：`GET /api/strategies` 只读注册表；`POST /api/backtest` 是**唯一会写盘**
+    的端点（仅 holdout 写台账），请求体走 Pydantic 校验，业务错误在 `app.py` 显式映射：
+    缺语料 404、holdout 已消费/预算耗尽 409、参数非法 422。
 
 ## 前端设计
 

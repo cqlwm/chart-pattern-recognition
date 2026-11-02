@@ -467,6 +467,50 @@ Binance `GET /api/v3/klines` 每行字段映射（只取前 6 个）：
 - 最后一根通常是尚未收盘的 K 线，接口原样返回，不做剔除。
 - 时间戳全程 UTC+0；前端只做展示，不做时区换算。
 
+## StrategySpec / SignalFrame / StrategyTrade / BacktestRun（L4.7，派生对象，不落库）
+
+一份策略 = 一个稳定的 `id + version + 参数集合`。策略本身是代码，**规格**必须可序列化、可哈希。
+
+### StrategySpec
+
+| 字段 | 说明 |
+| --- | --- |
+| `strategy_id` | 注册表键，如 `alpha_breakout_flip` |
+| `version` | 语义版本；参数含义变化必须升版本 |
+| `params` | 数值参数（bool 用 0/1）；用于 `spec_hash` 与台账 `params` |
+| `family` | `strategy-{strategy_id}`，台账预算按 family 计 |
+| `hypothesis_id` | `{family}:{strategy_id}:{spec_hash[:8]}` |
+
+### SignalFrame
+
+四个等长布尔数组：`entry_long / entry_short / exit_long / exit_short`。
+信号在**当根收盘**可知，不含未来信息；空信号的策略输出全 False。
+
+### StrategyTrade
+
+| 字段 | 说明 |
+| --- | --- |
+| `symbol / direction` | direction 为 +1 多 / −1 空 |
+| `entry_index / exit_index` | K 线下标 |
+| `entry_time / exit_time` | UTC 秒 |
+| `entry_price / exit_price` | 收盘价成交 |
+| `bars` | `exit_index - entry_index` |
+| `gross / net` | 小数收益；`net = gross - 2*(fee+slippage)` |
+
+### BacktestRun
+
+统计结果与展示窗口分离：`stats_start/stats_end` 是回测区间，`chart_start/chart_end`
+是图表已加载的 K 线范围，只用于筛选要画的买卖点。
+
+不变式：
+
+1. **单仓**：任一时刻最多一个方向；反向信号在同根收盘平旧开新。P0 不支持对冲/加仓。
+2. **末尾未平仓的持仓丢弃**，不计入统计（与 `flip_trades` 一致）。
+3. 收益是**固定 1 单位名义的小数收益**，统计用算术加总，不复利，不做美元换算。
+4. 同根同时触发多空入场属于策略 bug，引擎必须抛错而不是二选一。
+5. `trades` 只返回 marker 窗口内、且上限 2000 条；`truncated=True` 表示被截断，
+   统计仍按全量计算。
+
 ## API 传输对象
 
 | DTO | 字段 | 说明 |
@@ -479,6 +523,12 @@ Binance `GET /api/v3/klines` 每行字段映射（只取前 6 个）：
 | Pattern | id, kind, name, direction, status, forming_reason, score, start_time, end_time, confirmed_at_time, points, lines | 一次形态命中 |
 | AnalysisResponse | symbol, interval, market, snapshot, guidance | `/api/analysis`；snapshot 为快照 DTO，guidance 为 P1 指导 |
 | ChartResponse | symbol, interval, market, bars, alpha_trend, pivots, patterns | 前端一次请求拿全量；market 为实际命中的现货/合约市场 |
+| StrategyParamDTO | name, label, kind, default, min, max, step | 策略参数元数据 |
+| StrategyRowDTO | id, name, description, version, family, intervals, params | `/api/strategies` 的一项 |
+| BacktestRequest | strategy_id, symbol, interval, params, segment, start, end, marker_start, marker_end, acknowledge_holdout | `segment` 为 `full/train/holdout` |
+| BacktestWindowDTO | stats_start, stats_end, bars, split, split_time, chart_start, chart_end | 统计窗口与图表窗口分离 |
+| BacktestTradeDTO | entry_time, exit_time, direction, entry, exit, bars, net | 图上买卖点用 |
+| BacktestResponse | strategy_id, symbol, interval, segment, window, metrics, equity, trades, trades_truncated, ledger | `ledger` 回显 spec_hash/attempts/budget/holdout_consumed |
 
 - `pivots`、`patterns[].points`、`patterns[].lines` 的 `time` 都由 `index` 映射到对应
   K 线的 `time`，不使用 DataFrame 标签，避免索引类型差异。

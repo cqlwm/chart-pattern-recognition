@@ -563,3 +563,118 @@ class SampleDetailResponse(BaseModel):
 
     sample: SampleRowDTO
     chart: SampleChartDTO
+
+
+class StrategyParamDTO(BaseModel):
+    """策略参数的元数据；bool 用 0/1 表示。"""
+
+    name: str
+    label: str
+    kind: Literal["int", "float", "bool"]
+    default: float
+    min: float
+    max: float
+    step: float
+
+
+class StrategyRowDTO(BaseModel):
+    """`/api/strategies` 的一项。"""
+
+    id: str
+    name: str
+    description: str
+    version: str
+    family: str
+    intervals: list[str]
+    params: list[StrategyParamDTO]
+
+
+class StrategyListResponse(BaseModel):
+    strategies: list[StrategyRowDTO]
+
+
+class BacktestRequest(BaseModel):
+    """一次回测请求；`segment` 决定统计区间。"""
+
+    strategy_id: str
+    symbol: str
+    interval: str
+    params: dict[str, float] = {}
+    segment: Literal["full", "train", "holdout"] = "full"
+    start: str | None = None
+    end: str | None = None
+    marker_start: int | None = None
+    marker_end: int | None = None
+    acknowledge_holdout: bool = False
+
+
+class BacktestWindowDTO(BaseModel):
+    """统计窗口与图表窗口分离。"""
+
+    stats_start: str
+    stats_end: str
+    bars: int
+    split: str
+    split_time: str
+    chart_start: int | None
+    chart_end: int | None
+
+
+class BacktestStatsDTO(BaseModel):
+    n: int
+    wins: int
+    losses: int
+    win_rate: float
+    total_net: float
+    mean_net: float
+    median_net: float
+    ci_low: float
+    ci_high: float
+    profit_factor: float | None
+    max_drawdown: float
+    avg_bars: float
+    n_long: int
+    n_short: int
+
+
+class BacktestTradeDTO(BaseModel):
+    entry_time: int
+    exit_time: int
+    direction: int
+    entry: float
+    exit: float
+    bars: int
+    net: float
+
+
+class EquityPointDTO(BaseModel):
+    time: int
+    value: float
+
+
+class LedgerStatusDTO(BaseModel):
+    spec_hash: str
+    family: str
+    attempts: int
+    budget: int
+    holdout_consumed: bool
+    recorded: bool
+    trial_id: str | None
+
+
+class BacktestResponse(BaseModel):
+    strategy_id: str
+    strategy_name: str
+    symbol: str
+    interval: str
+    segment: str
+    params: dict[str, float]
+    window: BacktestWindowDTO
+    metrics: BacktestStatsDTO
+    equity: list[EquityPointDTO]
+    trades: list[BacktestTradeDTO]
+    trades_truncated: bool
+    ledger: LedgerStatusDTO
+    tier: str
+    tier_reason: str
+    warnings: list[str]
