@@ -271,6 +271,10 @@ assert_asof_invariance(df, "BTCUSDT", "1h", indices=[100, 200, 300])
 ```bash
 uv run python -m chart_pattern_recognition.evaluation.setup_report        # 证据 + 样本
 uv run python -m chart_pattern_recognition.evaluation.zone_entry_report   # 证据 + 样本
+uv run python -m chart_pattern_recognition.evaluation.liquidity_sweep_report  # SMC 扫单证据 + 样本
+uv run python -m chart_pattern_recognition.evaluation.order_block_report      # SMC 订单块证据 + 样本
+uv run python -m chart_pattern_recognition.evaluation.pct_brackets            # 诊断：固定百分比括号账本
+uv run python -m chart_pattern_recognition.evaluation.trailing_exits          # 诊断：固定止盈 vs 移动止损
 uv run python -m chart_pattern_recognition.evaluation.generated_report --batch 6
 # 重建样本等产物：允许重跑台账里已记录的 spec（幂等，不增加 M）
 uv run python -m chart_pattern_recognition.evaluation.generated_report --batch 12 --include-tried

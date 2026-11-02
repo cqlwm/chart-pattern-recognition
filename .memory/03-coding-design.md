@@ -28,6 +28,12 @@ chart_pattern_recognition/
     snapshot.py                 # L4.5a as-of 市场状态快照（纯核心 + 包装器）
     setups.py                   # L4.5b setup 触发规则（纯函数）
     zone_entry.py                # H3 区间入场：HTF 掩码对齐 + 触发 + 屏障
+    swings.py                   # L4.5b 分形摆动点：confirm_index 决定可知时刻
+    liquidity_sweep.py          # L4.5b 流动性扫单：首次刺破消费 + 同几何对照
+    order_block.py              # L4.5b 订单块：位移腿反向 K 线 + 回踩入场
+    barriers.py                 # 叶子：目标/止损/超时/未决的逐根屏障模拟
+    event.py                    # 叶子：primary / control 角色
+    pools.py                    # 叶子：对侧摆动点池与目标价规则
     signal_scan.py               # setup/假设 → 图表信号
     hypotheses.py               # L4.5b 多周期假设注册表（H1）
     trade_card.py               # L4.5d P3-paper/live 交易卡
@@ -58,6 +64,11 @@ chart_pattern_recognition/
     structural_exits.py         # L4.5c 结构出场对照：前高前低/测量/Alpha/4h 跟踪
     fvg_entry.py                # L4.5c FVG 限价入场：maker/taker 双成本
     fvg_hold.py                 # L4.5c FVG 触及概率：对称竞速 + 同深度对照
+    liquidity_sweep_report.py   # L4.5c 扫单证据：三档目标 × 对照组 + FDR + Tier
+    order_block_report.py       # L4.5c 订单块证据：pool/2R × 同色对照 + FDR + Tier
+    rule_stats.py               # L4.5c 通用聚合：分布/切分/广度/重叠率 + Tier
+    pct_brackets.py             # 诊断：固定百分比括号的美元账本
+    trailing_exits.py           # 诊断：固定止盈 vs 移动止损的美元账本
     pattern_exits.py            # L4c 形态 × 出场模式聚合与报告
     entry_exit_matrix.py        # L4c 入场 × 出场矩阵聚合
     entry_exit_report.py        # L4c 读取缓存并打印矩阵报告
@@ -108,6 +119,14 @@ tests/
   test_structural_exits.py      # 结构出场：同事件换出场、目标位、非法止损
   test_fvg_entry.py             # FVG：缺口识别、限价成交、成交根不止盈、双成本
   test_fvg_hold.py              # FVG 触及：缺口识别、触及、竞速、守住、lift
+  test_swings.py                # 摆动点：分形判定、并列、幅度、未来污染
+  test_liquidity_sweep.py       # 扫单：首次刺破消费、目标池无前视、对照、排除计数
+  test_liquidity_sweep_report.py # 扫单证据：成本、切分、Tier 降级、台账幂等
+  test_barriers.py              # 屏障：同根先止损、超时、未决、成本
+  test_order_block.py           # 订单块：位移腿、最后反向 K 线、回踩、对照
+  test_order_block_report.py    # 订单块证据：基线、切分、Tier、台账
+  test_pools.py                 # 目标池：最近可用、已破/未确认排除、固定 R
+  test_trailing_exits.py        # 移动止损：只上移、不用当根高点、按追踪价成交、空头镜像
   test_guidance.py              # L4.5d 最小指导：NO_TRADE、理由、情景
   test_snapshot_replay.py       # L4.6 未来污染审计
   test_decision_log.py          # L4.5e 决策记录与 JSONL
@@ -666,6 +685,115 @@ def build_samples(records, frames, *, spec=...) -> tuple[ConfluenceSample, ...]:
 - 成本按 `CostModel` 折算：taker 双边 = 2×(0.05%+0.02%)；maker = 0.02% 入场
   + taker 出场。同一模式两档毛值必须相同，净差必须等于成本差（可用作自检）。
 - 必须给“同事件基准”：在 FVG 成交的样本上重跑市价突破，避免用全样本均值冒充对照。
+
+## 流动性扫单设计（L4.5b）
+
+```python
+# analysis/swings.py
+from ..zigzag import PivotKind  # LOW=-1 / HIGH=1，不新增重复枚举
+
+@dataclass(frozen=True, slots=True)
+class SwingSpec:
+    version: str = "smc-v1"
+    left_bars: int = 2
+    right_bars: int = 2
+    min_amplitude_atr: float = 0.5
+
+def detect_swings(df, atr, *, spec=DEFAULT_SWING_SPEC) -> tuple[Swing, ...]: ...
+def swings_visible_at(swings, as_of_index: int) -> tuple[Swing, ...]: ...
+
+# analysis/liquidity_sweep.py
+class TargetRule(StrEnum): POOL = "pool"; FIXED_2R = "fixed_2r"; FIXED_3R = "fixed_3r"
+
+@dataclass(frozen=True, slots=True)
+class LiquiditySweepSpec: ...   # 见 .memory/04-evaluation.md 第二十五节
+
+def detect_sweep_events(df, atr, *, symbol, interval, spec)
+    -> tuple[tuple[SweepEvent, ...], ExclusionCounts]: ...
+def simulate_sweep_trade(df, setup, *, spec) -> SweepOutcome: ...
+```
+
+1. **分形判定两侧严格**：`high[i] > high[i±j]`（j=1..2）。等高点在 `smc-v1` 不成点，
+   这是已知限制，不在实现里偷偷放宽。
+2. **可知时刻**：`confirm_index = index + right_bars`；`run` 循环里任何"当时可见"的
+   判断都用它，不用 `index`。
+3. **首次刺破预计算**：每个摆动点先算 `first_pierce_index`，扫描时只作 `<= t` 比较；
+   禁止在循环里维护全局"已扫破"标记——那会让靠前的对照看到靠后的扫破。
+4. **一摆动点一事件**：首次刺破即消费，`close > level` 才算扫单，否则计 `close_through`。
+5. **目标池无前视**：目标摆动点必须 `confirm_index < trigger_index`，且
+   `max(high[confirm+1..trigger]) < target`；对照在更早的 `c` 上重新选池，不复用 `t0` 的池。
+6. **对照同几何**：`low[c] >= swing_price` 且 `low[c] <= swing_price + 0.5×ATR[c]`、
+   `close[c] > swing_price`，止损/目标公式与 sweep 完全一致；`pair_id` 关联。
+7. **成交模拟**：`trigger+1` 起逐根；同根双触按止损；按屏障价成交；超时按收盘；
+   数据结束未判定 → `OPEN`，不进统计。R 以 `entry - stop` 的真实距离归一。
+8. **排除计数即分母**：所有被风险/盈亏比/无池/歧义过滤的事件都要计数并进证据 `extras`。
+
+### 扫单测试清单
+
+| 场景 | 用例 |
+| --- | --- |
+| 正常路径 | 多头/空头扫单几何；止损在扫针外；`risk_atr` 与手算一致 |
+| 边界：右侧不足 | 末尾 `right_bars` 根内不产出摆动点 |
+| 边界：首次刺破 | 第二次刺破同一水平的 K 线不再触发 |
+| 边界：同根双向 | 同根首次刺破多空两个池 → 两个都丢弃并计 `ambiguous` |
+| 因果 | 追加未来 K 线后，靠前事件的入场/止损/目标完全不变 |
+| 因果：目标池 | 目标摆动点确认于触发根之后（或已被突破）→ 无池，不产生事件 |
+| 隔离 | 不同 symbol / interval 的事件不混用 `pair_id` |
+| 优先级 | `mean <= 0` 先于 `lift`；`median_risk_atr < 1` 降级 INSUFFICIENT |
+| 幂等 | 同一输入重复检测/重复写证据，事件与台账不重复 |
+| 空值 | 空行情、零 ATR、无摆动点 → 空事件 + 全零计数 |
+| 成交 | 同根双触按止损；TIMEOUT 按收盘；OPEN 不进统计 |
+
+## 订单块回踩设计（L4.5b）
+
+```python
+# analysis/order_block.py
+class OrderBlockSide(StrEnum): BULLISH = "bullish"; BEARISH = "bearish"
+
+@dataclass(frozen=True, slots=True)
+class OrderBlockSpec:
+    version: str = "smc-ob-v1"
+    swing: SwingSpec = DEFAULT_SWING_SPEC
+    min_leg_atr: float = 1.0
+    stop_buffer_atr: float = 0.25
+    max_retest_bars: int = 60
+    min_risk_atr: float = 0.1
+    max_risk_atr: float = 5.0
+    min_rr: float = 1.5
+    max_hold_bars: int = 200
+    target_rule: TargetRule = TargetRule.POOL
+    fee: float = 0.0005
+    slippage: float = 0.0002
+
+def detect_order_block_events(df, atr, *, symbol, interval, spec)
+    -> tuple[tuple[OrderBlockEvent, ...], OrderBlockExclusions]: ...
+```
+
+1. **腿**：已确认摆动低点 `L` → 之前最近一个已确认摆动高点 `P`（`confirm_index(P) <= L.index`）；
+   `(P.price - L.price) / ATR[L.confirm_index] >= min_leg_atr`。
+2. **结构突破**：`t_break` = `L.confirm_index` 之后第一根 `close > P.price` 的 K 线；没有则跳过。
+3. **订单块**：`[L.index, t_break)` 内最后一根阴线（空头镜像为阳线）；取 `[low, high]` 为区间。
+4. **回踩**：`t_break` 之后 `max_retest_bars` 内，第一根 `low <= zone_high` 且 `close >= zone_low`
+   的 K 线为入场；入场前任何一根 `close < zone_low` 即作废（`invalidated`）。
+5. **止损**：`zone_low - 0.25 ATR`（空头镜像）；**目标**：未突破的对侧摆动点或固定 2R。
+6. **一区一事件**：`pair_id = {symbol}:{interval}:{ob_index}:{side}`，重复直接丢弃。
+7. **对照**：同一腿 `[L.index, t_break)` 内最后一根**同色** K 线的区间，其余规则完全相同；
+   没有同色 K 线则不配对。问的是"最后一根反向 K 线"本身是否比"任意最近 K 线区间"更有信息。
+8. 屏障模拟统一走 `analysis/barriers.py`，不重复实现。
+
+### 订单块测试清单
+
+| 场景 | 用例 |
+| --- | --- |
+| 正常路径 | 多头/空头腿、订单块取最后一根反向 K 线、区间与止损几何 |
+| 边界 | 腿内无反向 K 线 → 不产生；回踩超过 `max_retest_bars` → `expired` |
+| 边界 | 回踩前收盘跌破区间 → `invalidated`，之后不再触发 |
+| 因果 | 追加未来 K 线，靠前事件的区间/入场/止损不变 |
+| 隔离 | 同 `ob_index` 的多空事件不混用 `pair_id` |
+| 对照 | 同腿最后一根同色 K 线、公式一致、`pair_id` 相同 |
+| 成交 | 同根双触按止损、TIMEOUT 按收盘、OPEN 不进统计 |
+| 空值 | 空行情、无摆动点、零 ATR → 空事件 + 全零计数 |
+| 幂等 | 同一输入重复检测结果一致 |
 
 ## P3-paper / P4 设计
 

@@ -6,6 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from chart_pattern_recognition.analysis.setups import SetupId
 from chart_pattern_recognition.evaluation.evidence import (
@@ -90,6 +91,19 @@ def test_bh_adjust_is_monotonic() -> None:
     assert adjusted[ids[1]] == 0.04
     assert adjusted[ids[2]] == 0.04
     assert adjusted[ids[0]] <= adjusted[ids[2]] <= adjusted[ids[1]]
+
+
+def test_bh_adjust_uses_cumulative_attempts() -> None:
+    ids = list(SetupId)
+    pvalues = {ids[0]: 0.01, ids[1]: 0.04, ids[2]: 0.03}
+
+    batch = bh_adjust(pvalues)
+    cumulative = bh_adjust(pvalues, m=6)
+
+    assert cumulative[ids[0]] == pytest.approx(0.06), "rank 1：0.01 × 6 / 1"
+    assert cumulative[ids[0]] > batch[ids[0]], "累计尝试次数更多时校正必须更保守"
+    assert cumulative[ids[1]] == pytest.approx(0.08), "rank 3：0.04 × 6 / 3"
+    assert bh_adjust(pvalues, m=1) == batch, "m 小于条数时按条数处理，不得低估"
 
 
 def _record() -> EvidenceRecord:

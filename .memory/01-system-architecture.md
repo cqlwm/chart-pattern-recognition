@@ -21,7 +21,13 @@
 | L4c 交易计划 | 形态 + 入场决策 → 结构止损、分层止盈、跟踪退出与成交模拟 | `entries.py`、`exits.py` |
 | L4.5a 快照 | 把折点/指标/形态折叠成 **as-of 市场状态快照** | `analysis/snapshot.py` |
 | L4.5b Setup | 在 as-of 折点上判定可证伪的交易假设（趋势回撤/区间反转/区间突破） | `analysis/setups.py` |
+| L4.5b 摆动点 | 5 根分形高低点，`confirm_index` 决定可知时刻；SMC 结构事实 | `analysis/swings.py` |
+| L4.5b 流动性扫单 | 摆动点被插针突破后收盘收回；止损放扫针外侧，预注册假设 `SMC1` | `analysis/liquidity_sweep.py` |
+| L4.5b 订单块回踩 | 位移腿里最后一根反向 K 线，回踩区间入场；预注册假设 `SMC2` | `analysis/order_block.py` |
+| L4.5b 屏障模拟 | 入场/止损/目标 + 时间屏障的逐根成交模拟（R 按真实风险归一） | `analysis/barriers.py` |
 | L4.5c Setup 证据 | setup 样本、方向匹配基线、CI/置换检验/FDR/holdout 与 kill list | `evaluation/setup_*.py` |
+| L4.5c 扫单证据 | 8 品种 1h/4h × 三档 target × 同几何对照组；写 `evidence/liquidity_sweep.json` | `evaluation/liquidity_sweep_report.py` |
+| L4.5c 订单块证据 | 8 品种 1h/4h × pool/2R × 同腿同色对照；写 `evidence/order_block.json` | `evaluation/order_block_report.py` |
 | L4.5c 逐笔复盘 | 读样本与行情，重算入场前后结构、核对规则、归因盈亏，写 `.data/trade-review/` | `evaluation/trade_review.py` |
 | L4.5c 出场对照 | 同一入场 × 多套止盈止损的诊断对照；不写证据、不改 Tier | `evaluation/exit_variants.py` |
 | L4.5c 形态共振 | S3 样本 × 触发根同向已确认形态；诊断 n/均值/train-holdout，n<30 标 INSUFFICIENT | `evaluation/pattern_confluence.py` |
@@ -81,6 +87,12 @@ P0 只做**事实层**与**审计层**，不产生交易信号、不计算收益
 | `analysis/hypotheses.py` | H1/H3 注册表：假设、版本、状态、证据引用；不做触发 |
 | `analysis/signal_scan.py` | `scan_signals`：把 S1/S2/S3 与 H3 翻译成统一的 `ChartSignal`，仅供图表标注，不判断好坏 |
 | `analysis/zone_entry.py` | `ZoneEntrySpec` / `detect_zone_setups` / `simulate_zone_trade`：4h 多头下的 1h 回调区间入场，纯函数、只看已收盘 |
+| `analysis/swings.py` | `SwingSpec` / `detect_swings` / `swings_visible_at`：5 根分形摆动点，`confirm_index = index + right_bars`，不重绘、不删除已确认点 |
+| `analysis/liquidity_sweep.py` | `LiquiditySweepSpec` / `detect_sweep_events`：首次刺破即消费、目标为未突破的对侧摆动点、附带同几何对照组 |
+| `analysis/order_block.py` | `OrderBlockSpec` / `detect_order_block_events`：位移腿最后一根反向 K 线成区，首次回踩收盘入场，附带同腿同色对照 |
+| `analysis/barriers.py` | `BarrierSpec` / `simulate_barrier`：目标/止损/超时/未决四态，同根双触按止损，R 以 `entry-stop` 归一 |
+| `analysis/pools.py` | `PoolIndex` / `nearest_pool` / `resolve_target` / `TargetRule`：按价格排序的对侧摆动点池，目标价与"未被突破"判定共用 |
+| `analysis/event.py` | `EventRole`：`primary` 本体 / `control` 对照，扫单与订单块共用 |
 | `analysis/trade_card.py` | `build_trade_card`：TradeIntent → paper/live 交易卡；live 需要 Tier A/B |
 | `analysis/paper_monitor.py` | 逐根模拟纸面交易，输出 outcome / R / MFE / MAE |
 | `analysis/cases.py` | ETH 2026-10-27 case_study fixture；只生成 paper 卡 |
@@ -123,6 +135,11 @@ P0 只做**事实层**与**审计层**，不产生交易信号、不计算收益
 | `structural_exits.py` | 结构出场对照：同一批事件比较固定 3R / 前高前低 / 测量幅度 / AlphaValue 反向 / 4h 结构跟踪；R 以结构止损归一；写 `.data/trade-review/STRUCTURAL_EXITS.md/.json`，仅诊断 |
 | `fvg_entry.py` | FVG 限价入场：突破根三根 FVG 的上沿/50%/远边限价 vs 市价回抽/突破，maker 与 taker 双成本口径 + 同事件基准；写 `.data/trade-review/FVG_ENTRY.md/.json`，仅诊断 |
 | `fvg_hold.py` | FVG 触及概率：趋势向缺口首次触及后 ±race_atr 对称竞速，同深度非 FVG 回抽作对照，输出反弹率、缺口守住率与 lift；写 `.data/trade-review/FVG_HOLD.md/.json`，仅诊断 |
+| `liquidity_sweep_report.py` | 扫单证据：8 品种 1h/4h × pool/2R/3R 三档目标 × 同几何对照组，BH-FDR 与 Tier 判定；写 `evidence/liquidity_sweep.json` 与逐笔样本 |
+| `order_block_report.py` | 订单块证据：8 品种 1h/4h × pool/2R × 同腿同色对照，BH-FDR 与 Tier 判定；写 `evidence/order_block.json` 与逐笔样本 |
+| `rule_stats.py` | 通用聚合：分布 / 对照 lift / 时间切分 / 广度 / 周期一致性 / 风险成本 / 重叠率，并调用 `classify_tier` |
+| `pct_brackets.py` | 诊断：同一入场 × 固定百分比括号（3/1、5/2、10/3）与结构 2R 的美元账本；写 `.data/trade-review/PCT_BRACKETS.md/.json` |
+| `trailing_exits.py` | 诊断：同一入场 × 固定止盈 vs 移动止损（2/4/6 ATR），输出实现盈亏比与美元账本；写 `.data/trade-review/TRAILING_EXITS.md/.json` |
 | `playbook.py` | 假设说明书：把注册规则翻译成入场/出场/失效文本；参数读自 `setup-v1` / `zone-entry-v1` 常量或证据 `extras.params` |
 | `samples.py` | 逐笔样本：`SampleRecord` + JSONL 读写 + 诊断视图计数；只描述当时发生了什么 |
 
@@ -403,6 +420,14 @@ analysis/setups.py ──→ analysis/snapshot.py + analysis/range.py
 analysis/guidance.py ──→ analysis/snapshot.py
 analysis/hypotheses.py ──→ 无（纯注册表）
 analysis/zone_entry.py ──→ atr.py（纯核心；HTF 掩码由调用方传入）
+analysis/swings.py ──→ zigzag.py（仅取 PivotKind 值对象）
+analysis/barriers.py ──→ 无（纯屏障模拟）
+analysis/event.py ──→ 无（纯枚举）
+analysis/pools.py ──→ analysis/swings.py + zigzag.py（PivotKind）
+analysis/liquidity_sweep.py ──→ analysis/swings.py + analysis/barriers.py（纯核心）
+analysis/order_block.py ──→ analysis/swings.py + analysis/barriers.py（纯核心）
+evaluation/liquidity_sweep_report.py ──→ analysis/liquidity_sweep.py + evaluation/{evidence,ledger,samples,stats,setup_registry}.py
+evaluation/order_block_report.py ──→ analysis/order_block.py + evaluation/{evidence,ledger,samples,stats,setup_registry,rule_stats}.py
 analysis/trade_card.py ──→ analysis/hypotheses.py
 analysis/paper_monitor.py ──→ analysis/trade_card.py
 analysis/cases.py ──→ analysis/hypotheses.py + analysis/trade_card.py

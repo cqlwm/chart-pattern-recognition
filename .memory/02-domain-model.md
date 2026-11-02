@@ -62,6 +62,90 @@
 > `confirm_index` 是**时点正确性**的唯一来源。任何历史类比（L4b）必须以它而非 `index`
 > 作为"当时能知道什么"的锚，否则 kNN 的历史分布本身就偷看未来。
 
+## Swing（L4.5b，派生对象，不落库）
+
+SMC 结构事实层：5 根分形（`left_bars=2`、`right_bars=2`）识别的高低点。
+与 `ZigzagPivot` 的区别：折点由 AlphaTrend 趋势段给出、必然交替；摆动点由局部极值给出，
+**可以连续同类**，且不依赖指标层。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| index | int | 极值 K 线位置 |
+| confirm_index | int | 可知时刻 = `index + right_bars` |
+| kind | PivotKind | `LOW = -1` / `HIGH = 1`，与 zigzag 共用同一枚举 |
+| price | float | 高点取 `high[index]`，低点取 `low[index]` |
+| amplitude_atr | float | 与之前最近一个已确认反向摆动点的距离 / `ATR[confirm_index]` |
+
+不变式：
+
+1. `index + right_bars <= len(df) - 1`；右侧不足 `right_bars` 的极值不产出。
+2. 判定为两侧严格比较（`>`），因此等高点在 `smc-v1` 不成点，也不构成流动性池。
+3. `confirmed=True` 的摆动点一经产出不再改变；不因后续出现更极端同类点而删除历史点。
+4. `amplitude_atr` 只与**已确认且 `index` 更早**的反向点比较；没有反向点时整点丢弃。
+
+## LiquiditySweep（H4 的触发对象，派生对象，不落库）
+
+扫单 = 价格插针突破一个已确认摆动点后收盘收回。入场在收回根收盘，止损在扫针外侧，
+因此风险单位天然宽于 1 ATR。规则见 `.memory/04-evaluation.md` 第二十五节
+（`smc-sweep-v1`）。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| role | EventRole | `primary` 本体 / `control` 对照；对照组是"回踩未破"的同几何样本 |
+| pair_id | str | `{symbol}:{interval}:{swing_index}`，sweep 与 control 共用 |
+| direction | int | 多头扫单 +1（扫掉卖方流动性），空头 -1 |
+| trigger_index / trigger_time | int | 首次刺破且收盘收回的那根 |
+| swing_index / swing_confirm_index / swing_price | int / int / float | 被扫的摆动点 |
+| sweep_extreme | float | 扫针极值：多头为 `low[trigger]`，空头为 `high[trigger]` |
+| entry_price / stop_price / target_price | float | 入场 = `close[trigger]` |
+| risk / risk_atr / rr | float | 风险以入场到止损的真实距离计，R 用它归一 |
+| target_swing_index | int \| None | `target_rule=pool` 时的目标摆动点；固定 R 档为 None |
+
+不变式：
+
+1. 一个摆动点最多产生一个事件；首次刺破即消费，之后无论收回与否都不再判定。
+2. `direction * (entry_price - swing_price) > 0`；多头止损 `< entry < target`，空头镜像。
+3. `risk > 0`、`risk_atr ∈ [min_risk_atr, max_risk_atr]`、`rr >= min_rr`，否则不进事件。
+4. 目标摆动点必须 `confirm_index < trigger_index`，且 `max(high[confirm+1..trigger]) < target`。
+5. 对照组与 sweep 同 `pair_id`、同方向、同止损/目标公式，且 `low[control] >= swing_price`。
+6. `OPEN`（数据结束仍未触发屏障）不进入统计。
+
+`ExclusionCounts` 记录 `candidates / close_through / ambiguous / min_risk / risk_cap /
+no_target_pool / rr_below_min / no_control`，用于 fill-rate 口径：被过滤的事件必须进入分母。
+
+## OrderBlock（SMC2 的触发对象，派生对象，不落库）
+
+订单块 = 位移腿里最后一根反向 K 线，价格回踩该 K 线区间时入场。规则见
+`.memory/04-evaluation.md` 第二十六节（`smc-ob-v1`）。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| side | OrderBlockSide | `bullish` / `bearish` |
+| role | EventRole | `primary` 本体 / `control` 同色对照（与 SMC1 共用同一枚举） |
+| pair_id | str | `{symbol}:{interval}:{ob_index}:{side}`，本体与对照共用 |
+| swing_index / swing_confirm_index | int | 位移腿起点（已确认摆动低/高点） |
+| prior_swing_index / prior_swing_price | int / float | 被突破的前一个反向摆动点 |
+| break_index | int | 收盘突破 `prior_swing_price` 的那根 |
+| ob_index | int | 订单块 K 线位置 |
+| zone_low / zone_high | float | 订单块区间（该 K 线的 low/high） |
+| trigger_index / trigger_time | int | 首次回踩且收盘未击穿区间的那根 |
+| entry_price / stop_price / target_price | float | 入场 = `close[trigger]`；止损在区间外侧 0.25 ATR |
+| risk / risk_atr / rr | float | R 以入场到止损的真实距离归一 |
+| target_swing_index | int \| None | `target_rule=pool` 时的目标摆动点 |
+
+不变式：
+
+1. `swing_index <= ob_index < break_index <= trigger_index`。
+2. 多头 `zone_low < zone_high < entry`，止损 `< zone_low`；空头镜像。
+3. `break_index` 之前（含）没有任何一根收盘击穿区间远端；一旦击穿即 `invalidated`。
+4. 同一个 `ob_index + side` 只产生一个事件；重复丢弃。
+5. 对照与本体同 `pair_id`、同方向、同止损/目标公式，区间来自同一腿的最后一根同色 K 线。
+6. `OPEN` 不进入统计。
+
+`OrderBlockExclusions` 记录 `candidates / no_prior_swing / short_leg / no_break / no_ob /
+invalidated / expired / duplicate / min_risk / risk_cap / no_target_pool / rr_below_min /
+no_control`。
+
 ## Leg（L3.5，派生对象，不落库）
 
 一条腿 = 两个已确认折点之间的量化线段。**腿是相似性编码（L4b）的原子单位**，

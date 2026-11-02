@@ -1122,3 +1122,274 @@ uv run python -m chart_pattern_recognition.evaluation.structure_scan
    稳定改善净期望，改为“分布形状工具”，不再作为提升均值的候选。
 8. FVG 限价入场记为 kill list：净期望跨 0、holdout -0.39~-0.47。maker 成本只在
    0.05R 量级，不足以翻正。以后凡“限价成交”类假设，成交根一律不得止盈。
+
+## 二十五、SMC1_LIQUIDITY_SWEEP 预注册（2026-11-02）
+
+### 动机
+
+本仓库已测过 SMC 的三个构件：FVG 限价入场（kill list）、FVG 触及后反弹（lift +0.0%）、
+15m CHoCH（n=26、风险 9.9 ATR）。**流动性扫单尚未测过**：它天然把止损放在扫针外侧，
+风险单位宽于 1 ATR，而成本以 R 计，因此它是唯一可能同时改善"方向信息"与"cost/R"的构件。
+`exit_variants` 的 35 笔诊断显示加宽止损是主导杠杆，但那是同一批样本内的诊断，
+不能替代本节的 70/30 验证。
+
+本节规则在看到任何结果前写死。任何参数改动都是新版本（`smc-sweep-v2`），旧证据不得复用。
+
+### 数据与语料
+
+8 品种（BTC/ETH/SOL/BNB/XRP/DOGE/ADA/LINK）× 1h/4h，2018-01-01 至缓存末端。
+同一 spec 在 1h 与 4h 上各跑一遍，周期一致性按两档均值符号判定。
+
+### 预注册规则（`smc-sweep-v1`）
+
+| 项 | 值 |
+| --- | --- |
+| 摆动点 | 5 根分形（左右各 2），两侧严格；`confirm_index = index + 2` |
+| 幅度过滤 | 与之前最近已确认反向摆动点的距离 ≥ `0.5×ATR[confirm_index]` |
+| 扫单 | 摆动点确认后，第一根 `low < 摆动低点` 的 K 线；`close > 摆动低点` 才算扫单 |
+| 事件基数 | 一个摆动点最多一个事件；首次刺破即消费，`close` 未收回计 `close_through` |
+| 同根歧义 | 同根首次刺破多空两个池 → 两个都丢弃，计 `ambiguous` |
+| 入场 | 收回根 `close` |
+| 止损 | 多头 `low - 0.25×ATR`；空头 `high + 0.25×ATR` |
+| 风险约束 | `0.1 <= risk_atr <= 5.0`，否则丢弃并计数 |
+| 目标（主） | 上方最近的、`confirm_index < trigger` 且截至 trigger 未被突破的摆动高点 |
+| 目标（对照档） | `fixed_2r` / `fixed_3r`：同入场同止损，固定 R 倍数 |
+| 盈亏比 | `rr >= 1.5`，否则丢弃并计数 |
+| 时间屏障 | `max_hold_bars = 200`，超时按收盘出场 |
+| 成本 | fee 0.05% + slippage 0.02%，双边；`cost_r = entry×(2fee+2slip)/risk` |
+| 同根双触 | 按止损 |
+
+### 对照组（同几何，去掉"扫破"）
+
+同一摆动低点，在 `confirm_index < c < trigger` 内找**第一根**回踩但未破的 K 线：
+
+```
+swing_low <= low[c] <= swing_low + 0.5×ATR[c]  且  close[c] > swing_low
+```
+
+入场/止损/目标按同一规则在 `c` 上重算（目标必须是 `c` 时刻已知且未被突破的池），
+`pair_id = {symbol}:{interval}:{swing_index}`。无法配对的事件计 `no_control`，
+**不得用"任意高于摆动低点的 K 线"顶替**。
+
+问的是：扫破这个动作本身，是否比"回踩不破"多出方向信息。
+
+### 排除计数与 fill-rate
+
+`candidates / close_through / ambiguous / min_risk / risk_cap / no_target_pool /
+rr_below_min / no_control` 全部进 `extras`。被过滤的事件必须留在分母里，
+禁止只报存活样本的比例。
+
+### 统计与状态
+
+| 指标 | 要求 |
+| --- | --- |
+| `n` | 必须给；`n < 100` 只报样本不足 |
+| 均值 / 中位数 `r_net` | 两者都给；成本已计入 |
+| 胜率 | 仅参考 |
+| 95% CI | `stats.summarize` 的 circular block bootstrap |
+| `lift` / `p` | 相对同批对照组，`stats.compare` 的双侧置换检验 |
+| train / holdout | 按 `trigger_time` 全局 70/30，不按品种 |
+| 广度 | 分品种均值为正的比例，≥ 0.5 才算通过 |
+| 周期一致性 | 1h 与 4h 均值同号，且两档 `n >= 30` |
+| 风险与成本 | `median_risk_atr`、`mean_cost_r` 必须报 |
+
+状态：
+
+| 状态 | 条件 |
+| --- | --- |
+| `A` | `n >= 100`、均值 > 0、CI 下界 > 0、`lift > 0` 且 `p_adj < 0.05`、train/holdout 同为正、正品种 ≥ 50%、1h/4h 同号 |
+| `B` | 满足 A 的样本与均值条件，但 `p_adj < 0.10` 或广度/周期一致性不足 |
+| `C` | `n >= 100` 但未达 B |
+| `REJECTED` | `n >= 100` 且均值 ≤ 0 或 `lift ≤ 0` |
+| `INSUFFICIENT` | `n < 100`，或 `median_risk_atr < 1.0`（风险单位过窄，成本占比过高） |
+
+### 台账与 M
+
+- `family = "smc"`，`spec_hash` 覆盖完整 spec（含嵌套 `SwingSpec` 与 `target_rule`）与统计配置；
+- 本批三档目标 = 3 个 spec，BH-FDR 的 `M` 取台账已有 spec 数 + 本批新增数；
+- 同一 spec 重跑不增加 M；新构件（OB/BOS/CHoCH）必须独立注册并累加。
+
+### 约束
+
+- 事实层（`analysis/swings.py`、`analysis/liquidity_sweep.py`）不算收益；收益只由
+  `evaluation/liquidity_sweep_report.py` 计算。
+- 状态由 `evidence/liquidity_sweep.json` 决定，不允许人工改。
+- `A` 之前 `paper_only=true`，不生成 live 卡，不接 `/api/analysis`。
+- 首轮结果只记录，不调参；不通过就扩大语料或换假设，不在同一版本上改阈值。
+
+### 首轮结果（2026-11-02，8 品种 1h+4h，2018-01-01 ~ 2026-10-24）
+
+命令：`uv run python -m chart_pattern_recognition.evaluation.liquidity_sweep_report`
+证据：`evidence/liquidity_sweep.json`；台账 `family=smc`，`M=3`。
+
+| 目标 | n | 对照 n | 均值净 R | 中位 | 胜率 | 95% CI | lift | p_adj | train / holdout | median risk ATR | cost/R | 重叠率 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| pool | 71,652 | 36,617 | **-0.239** | -1.100 | 22.9% | [-0.253, -0.225] | -0.085 | 0.0025 | -0.195 / -0.247 | 0.82 | 0.170 | 65.2% |
+| fixed_2r | 92,673 | 57,679 | **-0.198** | -1.070 | 32.2% | [-0.207, -0.189] | +0.022 | 0.0162 | -0.184 / -0.258 | 0.93 | 0.154 | 69.5% |
+| fixed_3r | 92,667 | 57,679 | **-0.195** | -1.084 | 24.6% | [-0.206, -0.184] | -0.004 | 1.000 | -0.168 / -0.252 | 0.93 | 0.154 | 78.3% |
+
+排除计数（pool）：`candidates=191,967 / close_through=93,070 / ambiguous=3,026 /
+risk_cap=134 / no_target_pool=83 / rr_below_min=20,938 / no_control=35,049`；
+固定 R 档的 `no_target_pool` 与 `rr_below_min` 均为 0（不需要池）。
+
+结论：
+
+> 口径修正（2026-11-02）：首轮 `m=3`；SMC2 入库后 family 累计 `M=5`，下表 `p_adj` 已按 `m=5` 重算。
+> 另：首轮实现里"首次刺破"以摆动点 `index` 为键，同一根 K 线同时
+> 是高点与低点时互相覆盖（BTC 1h 单品种就有 484 例），导致池的有效性判断与 `ambiguous`
+> 计数失真。改为 `(index, kind)` 键后重跑；2R/3R 不受影响，pool 档 n 从 72,213 变为 71,652，
+> 结论不变。已补回归测试 `test_one_pierce_per_swing_even_on_outside_bar`。
+
+1. **三档全部 REJECTED**：均值 -0.195 ~ -0.237R，CI 整体在 0 以下，train/holdout 同号且都为负。
+   扫单（插针破摆动点后收回）在 1h/4h 上没有可交易的优势。
+2. **毛期望仍为负**：`mean + cost/R` 分别约 -0.068 / -0.044 / -0.041R。成本不是唯一原因，
+   方向信息本身也不足；这与 FVG 的结论一致（毛≈0、净为负）。
+3. **"加宽风险单位"的假设没有兑现**：median risk 只有 0.83–0.93 ATR，因为入场在收回根收盘，
+   离扫针极值很近。cost/R 从 1h 结构信号的 0.21R 降到 0.154R，改善存在，但毛期望已经为负，
+   省下的成本不足以翻正。**真正加宽风险需要新的构造（止损放到被扫摆动点外侧、入场等回抽），
+   不是改本 spec 的参数。**
+4. **`fixed_2r` 的 lift +0.022 有统计显著性（p_adj 0.0162）但没有经济意义**：+0.022R 远小于
+   0.154R 的成本，且绝对期望为负。`lift` 不能替代绝对净期望，这一条再次成立。
+5. **样本高度重叠**：65.9%–78.3% 的触发落在其他事件的持仓窗内。因此有效独立样本远小于 9 万，
+   CI 与 p 值都偏乐观；但均值距离 0 有 0.2R，符号不会因为去重叠而翻转。
+6. **对照组的作用得到验证**：扫单相对"回踩未破"只多 +0.022R（2R 档），说明"扫破"这个动作
+   本身几乎不携带方向信息；真正决定结果的是出场形状与成本。
+
+处置：
+
+- 记入 kill list，`smc-sweep-v1` 不再调参；不进入 P3，不接 `/api/analysis`。
+- 逐笔样本按固定步长抽样到每档约 2,000 行（`_SAMPLE_CAP`），只用于人工翻看；n 太大时导出全量
+  没有意义，也会让 `evidence/samples/` 膨胀到数百 MB。
+- 下一步若要继续 SMC，只能作为**新 spec**：例如"止损放到被扫摆动点外侧 + 回抽入场"（风险单位
+  预期 1.5–2 ATR）或 order block 回踩，且必须重新预注册、重新计 M。不得在本节结果上改阈值。
+
+
+
+## 二十六、SMC2_ORDER_BLOCK_RETEST 预注册（2026-11-02）
+
+### 动机
+
+SMC 的三条主线已测：FVG（kill list）、CHoCH（n=26）、流动性扫单（SMC1，三档全部 REJECTED）。
+订单块是最后一个未测的核心构件，且它和扫单的失败原因不同：
+
+- 扫单证明"插针破位后收回"不带方向信息，止损也太窄（0.83–0.93 ATR）；
+- 订单块是**位移 + 结构突破**之后的回踩，风险单位由区间宽度决定，天然比扫针宽；
+- 它同时检验一个尚未验证的假设：**突破后的回踩**是否比"任意回踩"更有信息。
+
+本节规则在看到任何结果前写死。任何参数改动都是新版本（`smc-ob-v2`），旧证据不得复用。
+
+### 数据与语料
+
+8 品种（BTC/ETH/SOL/BNB/XRP/DOGE/ADA/LINK）× 1h/4h，2018-01-01 至缓存末端。
+同一 spec 在 1h 与 4h 上各跑一遍，周期一致性按两档均值符号判定。
+
+### 预注册规则（`smc-ob-v1`）
+
+| 项 | 值 |
+| --- | --- |
+| 摆动点 | 沿用 `smc-v1`：5 根分形（左右各 2），两侧严格 |
+| 腿 | 已确认摆动低点 `L` + 之前最近已确认摆动高点 `P`（`confirm_index(P) <= L.index`） |
+| 位移过滤 | `(P.price - L.price) / ATR[L.confirm_index] >= 1.0` |
+| 结构突破 | `t_break` = `L.confirm_index` 之后第一根 `close > P.price`；没有则丢弃 |
+| 订单块 | `[L.index, t_break)` 内**最后一根阴线**；区间 = 该 K 线的 `[low, high]` |
+| 回踩入场 | `t_break` 之后 60 根内，第一根 `low <= zone_high` 且 `close >= zone_low` 的收盘 |
+| 作废 | 回踩前任何一根 `close < zone_low` → `invalidated`，不再触发 |
+| 止损 | `zone_low - 0.25×ATR`（空头镜像 `zone_high + 0.25×ATR`） |
+| 风险约束 | `0.1 <= risk_atr <= 5.0`，否则丢弃并计数 |
+| 目标（主） | 上方最近的、`confirm_index < trigger` 且截至 trigger 未被突破的摆动高点 |
+| 目标（对照档） | `fixed_2r`：同入场同止损，固定 2R |
+| 盈亏比 | `rr >= 1.5`，否则丢弃并计数 |
+| 时间屏障 | `max_hold_bars = 200`，超时按收盘出场 |
+| 成本 | fee 0.05% + slippage 0.02%，双边；`cost_r = entry×(2fee+2slip)/risk` |
+| 同根双触 | 按止损 |
+
+空头镜像：已确认摆动高点 `H` + 之前最近已确认摆动低点，收盘跌破后，`[H.index, t_break)` 内
+最后一根**阳线**成区，回踩 `high >= zone_low` 且 `close <= zone_high` 入场，止损在区间上沿外侧。
+
+### 对照组（同腿、同色 K 线）
+
+同一位移腿 `[L.index, t_break)` 内，取**最后一根与订单块同色的 K 线**（多头为阳线），
+用同一套回踩/止损/目标公式。`pair_id = {symbol}:{interval}:{ob_index}:{side}`。
+
+问的是：**"最后一根反向 K 线"这个选择本身，是否比"同一腿里任意最近的 K 线区间"更有信息。**
+没有同色 K 线则不配对，计 `no_control`，不得用其他区间顶替。
+
+### 排除计数与 fill-rate
+
+`candidates / no_prior_swing / short_leg / no_break / no_ob / invalidated / expired /
+duplicate / min_risk / risk_cap / no_target_pool / rr_below_min / no_control` 全部进 `extras`。
+被过滤的事件必须留在分母里。
+
+### 统计与状态
+
+指标与 SMC1 相同：`n`、均值/中位 `r_net`、胜率、CI、相对对照的 `lift` 与 `p`、
+train/holdout（按 `trigger_time` 全局 70/30）、分品种广度、1h/4h 周期一致性、
+`median_risk_atr`、`mean_cost_r`、`overlap_share`。
+
+状态沿用 Tier 词表：
+
+| 状态 | 条件 |
+| --- | --- |
+| `A` | `n >= 100`、均值 > 0、CI 下界 > 0、`lift > 0` 且 `p_adj < 0.05`、train/holdout 同为正、正品种 ≥ 50%、1h/4h 同号 |
+| `B` | 满足 A 的样本与均值条件，但 `p_adj < 0.10` 或广度/周期一致性不足 |
+| `C` | `n >= 100` 但未达 B |
+| `REJECTED` | `n >= 100` 且均值 ≤ 0 或 `lift ≤ 0` |
+| `INSUFFICIENT` | `n < 100`，或 `median_risk_atr < 1.0` |
+
+### 台账与 M
+
+- `family = "smc"`；本批两档目标 = 2 个新 spec；`M` = 台账已有 spec 数（SMC1 的 3 个）+ 本批新增；
+- 同一 spec 重跑不增加 M；OB 的变体（body 区间、50% 入场、限价）都是新版本，各自计数。
+
+### 约束
+
+- 事实层 `analysis/order_block.py` 不算收益；收益只由 `evaluation/order_block_report.py` 计算。
+- 状态由 `evidence/order_block.json` 决定，不允许人工改。
+- `A` 之前 `paper_only=true`，不生成 live 卡，不接 `/api/analysis`。
+- 首轮结果只记录，不调参；不通过就扩大语料或换假设。
+
+### 首轮结果（2026-11-02，8 品种 1h+4h，2018-01-01 ~ 2026-10-24）
+
+命令：`uv run python -m chart_pattern_recognition.evaluation.order_block_report`
+证据：`evidence/order_block.json`；台账 `family=smc`，`M=5`（SMC1 的 3 个 + 本批 2 个）。
+
+| 目标 | n | 对照 n | 均值净 R | 中位 | 胜率 | 95% CI | lift | p_adj | train / holdout | median risk ATR | cost/R | 重叠率 | 正品种 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| pool | 29,885 | 19,615 | **-0.195** | -1.088 | 24.7% | [-0.216, -0.173] | **+0.136** | 0.00125 | -0.257 / -0.231 | 0.93 | 0.160 | 29.0% | 0/8 |
+| fixed_2r | 47,820 | 45,421 | **-0.154** | -1.059 | 32.8% | [-0.167, -0.141] | **+0.118** | 0.00125 | -0.207 / -0.220 | 1.13 | 0.134 | 48.8% | 0/8 |
+
+排除计数（pool）：`candidates=191,967 / duplicate=45,711 / no_prior_swing=1,914 /
+short_leg=7,097 / no_break=5,535 / no_ob=8,694 / invalidated=11,745 / expired=43,120 /
+risk_cap=39 / no_target_pool=571 / rr_below_min=37,654 / no_control=10,272`。
+
+> 口径修正（2026-11-02）：首轮实现把"已占用"标记放在回踩判定之前，同一订单块一旦被前面的
+> 腿尝试失败就被永久占用（`duplicate=106,831`，`expired` 只有 9,759）。预注册规则是
+> "一个区间最多一个**事件**"，因此改为"成功产出事件才占用"后重跑；n 从 29,524 变为 29,885，
+> `duplicate` 降到 45,711、`expired` 升到 43,120，结论不变。台账两行已按修正后结果替换。
+
+结论：
+
+1. **两档全部 REJECTED**：均值 -0.154 ~ -0.195R，CI 整体在 0 以下，train/holdout 同为负，
+   8 个品种**没有一个为正**，1h/4h 同号（都为负）。这是比 SMC1 更一致的负面结果。
+2. **但订单块这个标签本身是有信息的**：相对"同腿最后一根同色 K 线"的对照，pool 档 lift
+   **+0.136R**、2R 档 **+0.118R**，p_adj 0.00125，远高于 SMC1 的 +0.022。也就是说
+   "最后一根反向 K 线"这个选择不是噪声——它确实比任意最近 K 线区间更好。
+3. **信息量仍然小于成本**：毛期望 `mean + cost/R` 约为 -0.035 / -0.020R。即使把成本压到 0，
+   绝对期望仍为负。**这是本轮最重要的结论：订单块不是被成本吃掉的，而是毛期望本身略负。**
+   因此"降低手续费 / maker 入场 / 换更高周期"都救不了它，不必再试。
+4. **风险单位没有变宽**：median risk 0.93 ATR（pool）/ 1.13 ATR（2R）。订单块区间通常只有
+   一两根 K 线的高度，止损贴着区间外侧，风险仍然接近 1 ATR，没有实现"宽止损"的设想。
+5. **同一区间被多条腿共享**：191,967 个候选里 45,711 个落入已有事件的区间（`duplicate`），
+   另有 43,120 个在回踩窗口内既未成交也未作废（`expired`）。真正独立的区间远少于候选数；
+   叠加 29.0%–48.8% 的持仓重叠，有效样本量进一步下降。
+6. **订单块与扫单的失败方式不同**：SMC1 是"标签没信息"（lift≈0），SMC2 是"有信息但不够"。
+   这条区分对后续假设有价值——找 SMC 构件时，应优先看 lift 是否显著，而不是只看净期望。
+
+处置：
+
+- 记入 kill list，`smc-ob-v1` 不再调参；不进入 P3，不接 `/api/analysis`。
+- **不建议再在 1h/4h 上试 SMC 的其余构件**（BOS/CHoCH 已测、FVG 已测、sweep 与 OB 已测）：
+  四条主线的毛期望都不为正，问题不在构件选择，而在"结构位入场 + 固定括号"这个范式本身。
+- 若继续，应换问题而不是换构件：例如"同一入场下改变持仓时间/仓位"，或改用完全不同的
+  信息源（资金费率、成交量、跨品种）。这需要新的 spec 与新的预注册，不能在本次结果上调参。
+
