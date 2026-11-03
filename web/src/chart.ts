@@ -39,6 +39,13 @@ const priceFormatter = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 4,
 });
 
+const TRADE_LONG_COLOR = "#3fb950";
+const TRADE_SHORT_COLOR = "#ff7b72";
+const TRADE_WIN_COLOR = "#26a69a";
+const TRADE_LOSS_COLOR = "#ef5350";
+/** 选中某笔交易后，其余买卖点降到 33% 不透明度，突出该笔的入场与出场。 */
+const TRADE_DIMMED_ALPHA = "55";
+
 function formatPrice(value: number): string {
   return priceFormatter.format(value);
 }
@@ -114,6 +121,43 @@ function toPatternMarker(
   return marker;
 }
 
+function tradeColor(color: string, dimmed: boolean): string {
+  return dimmed ? `${color}${TRADE_DIMMED_ALPHA}` : color;
+}
+
+/** 入场箭头 + 出场方块；selected 时放大并直接标注「入 / 出」。 */
+function toTradeMarkers(
+  trade: BacktestTrade,
+  selected: boolean,
+  dimmed: boolean,
+  hasExit: boolean,
+): SeriesMarker<Time>[] {
+  const long = trade.direction >= 0;
+  const markers: SeriesMarker<Time>[] = [
+    {
+      time: trade.entry_time as UTCTimestamp,
+      position: long ? "belowBar" : "aboveBar",
+      shape: long ? "arrowUp" : "arrowDown",
+      color: tradeColor(long ? TRADE_LONG_COLOR : TRADE_SHORT_COLOR, dimmed),
+      text: selected ? "入" : long ? "多" : "空",
+      ...(selected ? { size: 2 } : {}),
+    },
+  ];
+  if (hasExit) {
+    markers.push({
+      time: trade.exit_time as UTCTimestamp,
+      position: long ? "aboveBar" : "belowBar",
+      shape: "square",
+      color: tradeColor(
+        trade.net > 0 ? TRADE_WIN_COLOR : TRADE_LOSS_COLOR,
+        dimmed,
+      ),
+      ...(selected ? { size: 2, text: "出" } : {}),
+    });
+  }
+  return markers;
+}
+
 export interface ChartViewOptions {
   container: HTMLElement;
   legend: HTMLElement;
@@ -137,6 +181,8 @@ export class ChartView {
   private pivotMarkers: SeriesMarker<Time>[] = [];
   private patternMarkers: SeriesMarker<Time>[] = [];
   private strategyMarkers: SeriesMarker<Time>[] = [];
+  private trades: BacktestTrade[] = [];
+  private selectedTrade: BacktestTrade | null = null;
   private viewKey: string | null = null;
   private persistTimer: number | null = null;
 
@@ -262,6 +308,8 @@ export class ChartView {
     this.pivotMarkers = data.pivots.map(toMarker);
     this.patternMarkers = [];
     this.strategyMarkers = [];
+    this.trades = [];
+    this.selectedTrade = null;
     this.patternLayer.clear();
     this.refreshMarkers();
 
@@ -298,8 +346,10 @@ export class ChartView {
     this.refreshMarkers();
   }
 
-  /** 交易清单点行：横向滚到该笔入场，不改缩放。 */
+  /** 交易清单点行：高亮该笔入场/出场标记，并横向滚到入场，不改缩放。 */
   focusTrade(trade: BacktestTrade): void {
+    this.selectedTrade = trade;
+    this.renderStrategyMarkers();
     if (this.data === null) {
       return;
     }
@@ -313,39 +363,43 @@ export class ChartView {
 
   /** 回测买卖点：入场箭头 + 出场方块；只画当前 K 线窗口内、时间存在的交易。 */
   showStrategyTrades(trades: BacktestTrade[]): void {
-    const data = this.data;
-    if (data === null) {
-      return;
-    }
-    const barTimes = new Set(data.bars.map((bar) => bar.time));
-    const markers: SeriesMarker<Time>[] = [];
-    for (const trade of trades) {
-      if (!barTimes.has(trade.entry_time)) {
-        continue;
-      }
-      const long = trade.direction >= 0;
-      markers.push({
-        time: trade.entry_time as UTCTimestamp,
-        position: long ? "belowBar" : "aboveBar",
-        shape: long ? "arrowUp" : "arrowDown",
-        color: long ? "#3fb950" : "#ff7b72",
-        text: long ? "多" : "空",
-      });
-      if (barTimes.has(trade.exit_time)) {
-        markers.push({
-          time: trade.exit_time as UTCTimestamp,
-          position: long ? "aboveBar" : "belowBar",
-          shape: "square",
-          color: trade.net > 0 ? "#26a69a" : "#ef5350",
-        });
-      }
-    }
-    this.strategyMarkers = markers;
-    this.refreshMarkers();
+    this.trades = trades;
+    this.selectedTrade = null;
+    this.renderStrategyMarkers();
   }
 
   clearStrategyTrades(): void {
-    this.strategyMarkers = [];
+    this.trades = [];
+    this.selectedTrade = null;
+    this.renderStrategyMarkers();
+  }
+
+  private renderStrategyMarkers(): void {
+    const data = this.data;
+    if (data === null) {
+      this.strategyMarkers = [];
+      this.refreshMarkers();
+      return;
+    }
+    const barTimes = new Set(data.bars.map((bar) => bar.time));
+    const selectedIndex =
+      this.selectedTrade === null ? -1 : this.trades.indexOf(this.selectedTrade);
+    const markers: SeriesMarker<Time>[] = [];
+    this.trades.forEach((trade, index) => {
+      if (!barTimes.has(trade.entry_time)) {
+        return;
+      }
+      const selected = index === selectedIndex;
+      markers.push(
+        ...toTradeMarkers(
+          trade,
+          selected,
+          selectedIndex >= 0 && !selected,
+          barTimes.has(trade.exit_time),
+        ),
+      );
+    });
+    this.strategyMarkers = markers;
     this.refreshMarkers();
   }
 
