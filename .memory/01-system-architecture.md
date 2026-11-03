@@ -46,6 +46,7 @@
 | L4.6 回放审计 | 用未来污染验证快照的 as-of 不变性 | `analysis/replay.py` |
 | L4.7 策略回测 | 策略注册表：信号+屏障 → 统一撮合（单仓/并发）→ 双口径统计；状态与证据 | `strategy/` |
 | L5 展示 | 行情获取、HTTP API、图表页面 | `server/`、`web/` |
+| L5.1 CLI | 只读命令行：缓存盘点/补齐、as-of 快照、折点/形态、终端 K 线、区间回放、形态统计 | `cli/` |
 
 ## 模块职责
 
@@ -427,6 +428,47 @@ Vite + TypeScript 多页应用（`index.html` 图表页 + `research.html` 研究
   切换周期后都回到各自的缩放与横向位置。缓存不可用时静默降级
 - API 通过 Vite `server.proxy` / `preview.proxy` 转发到 `127.0.0.1:8000`，不引入 CORS
 
+### cli/（L5.1）
+
+命令行是**展示与编排适配器**，不复制 L0–L4 的业务逻辑：
+
+- `cli/app.py`：只用 `argparse` 注册子命令与全局选项，负责异常到退出码的映射；
+  不计算指标、不拼业务 dict。
+- `cli/loader.py`：`load_window` 在线走 `server.quotes.load_ohlcv_range`（复用
+  `.data/klines` 缓存、缺口补齐与并发锁）；`--offline` 只读 `KlineStore`；
+  `cache_inventory` 只读扫描缓存并报告覆盖/缺口，不触网。
+- `cli/view.py`：用 `analysis.snapshot.prepare_inputs` + `build_snapshot` 生成
+  as-of 视图；形态明细直接来自 `PatternMatch`，不重算几何；`to_dict` 是 CLI 的
+  稳定 JSON 契约，时间同时给 epoch 秒与 ISO UTC，禁止 NaN。
+- `cli/render.py`：纯函数返回字符串；负责 CJK 对齐表格、终端 K 线、成交量与
+  折点/价位标注；不打印、不读盘、不感知 argparse。`--engine plotext` 时惰性导入
+  `cli/plotext_chart.py`，失败自动回退 plain；plotext 是 optional extra，默认路径不依赖。
+- `cli/commands.py`：每个子命令只做“解析参数 → loader → view → render”；
+  只读，不写 `evidence/`、不追加台账、不修改策略状态。
+- `cli/triangle.py`：对称三角形首次/二次跌破的样本提取、屏障模拟与 R 汇总；
+  纯函数，供 `cpr study triangle` 与未来评估复用。
+- 文本输出固定 section 顺序；`--json` 返回
+  `{"command","ok","data","warnings"}`，空结果不是错误。
+- 时间口径：内部 epoch 秒；输入默认 UTC，`--tz` 只改展示；所有“当时可知”的判断
+  必须用 `confirm_index <= as_of_index`。
+- 退出码：0 成功；2 参数错误；3 数据不可用/区间为空；4 指标 warmup 不足；
+  1 未预期异常。
+
+### CLI 命令面
+
+| 命令 | 用途 |
+| --- | --- |
+| `cpr data status` | 盘点缓存：品种/周期/覆盖/缺口/文件大小 |
+| `cpr data fetch` | 补齐指定区间，复用 `load_ohlcv_range` |
+| `cpr data show` | 打印 OHLCV 明细（text/json/csv） |
+| `cpr analyze` | as-of 快照：regime、结构、折点、关键位、形态与终端图 |
+| `cpr chart` | 只输出终端 K 线图，可叠加折点与价位 |
+| `cpr patterns` | 形态明细：关键点、轨道、确认时点 |
+| `cpr episode` | 以 `--at` 为 as-of 回放一段行情，显示前后文与当时结构 |
+| `cpr study triangle` | 三角形首次/二次跌破的胜率、盈亏比、PF、期望与分组统计 |
+
+CLI 只读；唯一允许的写操作是 `data fetch` 通过 `load_ohlcv_range` 补 K 线缓存。
+
 ## 依赖方向
 
 ```
@@ -475,6 +517,11 @@ strategy/stats.py ──→ strategy/contracts.py + evaluation/stats.py
 strategy/data.py ──→ 无（只读 parquet）
 strategy/service.py ──→ strategy/{engine,registry,data,stats}.py + evaluation/{ledger,evidence}.py
 strategy/builtins/alpha_flip.py ──→ alpha_trend_indicator.py + strategy/contracts.py
+cli/app.py ──→ cli/commands.py
+cli/commands.py ──→ cli/{loader,view,render,triangle}.py
+cli/loader.py ──→ server/{quotes,klines_store,binance}.py
+cli/view.py ──→ analysis/snapshot.py + patterns.py + zigzag.py
+cli/triangle.py ──→ patterns.py + zigzag.py + atr.py
 legs.py ──→ structure.py ──→ L4b
 ```
 
@@ -498,6 +545,11 @@ L4.7 策略回测：`strategy/` 可 import `evaluation/{stats,ledger,evidence}`�
 与 L1 指标；**不得 import `server/`**（行情由 `data.py` 直接读本地 parquet）。
 `server/app.py` 单向依赖 `strategy/`；`analysis/`、`patterns.py`、L1~L3.6 与 `evaluation/`
 均不得 import `strategy/`，避免策略层反向污染研究与指标。
+
+`cli/` 是 L5.1 终端适配层，可单向 import `server/` 数据层、`analysis/snapshot.py`、
+L1~L4 的只读 API；`server/`、`analysis/`、`evaluation/`、`patterns.py`、L1~L3.6
+均不得 import `cli/`。CLI 不写 `evidence/`、不追加台账；`cli/triangle.py` 只做统计，
+不进入策略注册表，也不改变 Tier。
 
 ## 数据流
 

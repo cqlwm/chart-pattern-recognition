@@ -1,0 +1,85 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from chart_pattern_recognition.cli.app import build_parser, main
+from chart_pattern_recognition.cli.errors import ExitCode
+
+
+def test_parser_sets_handler_and_global_options_after_subcommand() -> None:
+    args = build_parser().parse_args(
+        ["analyze", "ETHUSDT", "5m", "--last", "10", "--json", "--offline"]
+    )
+    assert args.handler is not None
+    assert args.json is True
+    assert args.offline is True
+    assert args.last == 10
+
+
+def test_parser_accepts_global_options_before_subcommand() -> None:
+    args = build_parser().parse_args(["--json", "--offline", "data", "status"])
+    assert args.json is True
+    assert args.offline is True
+
+
+def test_parser_engine_and_color_options() -> None:
+    args = build_parser().parse_args(
+        [
+            "chart",
+            "ETHUSDT",
+            "5m",
+            "--last",
+            "10",
+            "--engine",
+            "plotext",
+            "--color",
+            "never",
+        ]
+    )
+    assert args.engine == "plotext"
+    assert args.color == "never"
+
+
+def test_data_status_json_empty_cache(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    code = main(
+        [
+            "data",
+            "status",
+            "--cache-dir",
+            str(tmp_path),
+            "--json",
+        ]
+    )
+    captured = capsys.readouterr()
+    assert code == int(ExitCode.OK)
+    payload = json.loads(captured.out)
+    assert payload["command"] == "data.status"
+    assert payload["ok"] is True
+    assert payload["data"]["entries"] == []
+
+
+def test_analyze_missing_cache_returns_data_error(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    code = main(
+        [
+            "analyze",
+            "ETHUSDT",
+            "5m",
+            "--offline",
+            "--cache-dir",
+            str(tmp_path),
+            "--last",
+            "10",
+        ]
+    )
+    captured = capsys.readouterr()
+    assert code == int(ExitCode.DATA)
+    assert "缓存中没有" in captured.err

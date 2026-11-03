@@ -51,6 +51,22 @@ npm run build
 npm run preview
 ```
 
+## CLI
+
+`CLI/cpr` 复用项目缓存、AlphaTrend/zigzag、形态与快照逻辑，向终端打印
+数据覆盖、折点、形态、关键位与 K 线图；只读，不写证据：
+
+```bash
+./CLI/cpr data status --symbol ETHUSDT
+./CLI/cpr analyze ETHUSDT 5m --last 500
+./CLI/cpr episode ETHUSDT 5m --at "2026-11-02 15:55"
+./CLI/cpr study triangle ETHUSDT BTCUSDT --interval 5m --last 5000
+```
+
+`--offline` 只读 `.data/klines/` 缓存，`--json` 输出稳定 JSON。默认 `--engine plain`
+（无色、AI/日志友好）；安装 `uv sync --extra charts` 后可用 `--engine plotext` 输出彩色
+蜡烛图。完整命令与口径见 [CLI/README.md](CLI/README.md)。
+
 ## API
 
 ```http

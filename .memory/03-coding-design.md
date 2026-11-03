@@ -45,6 +45,14 @@ chart_pattern_recognition/
   structure.py                  # L3.6 编码：特征向量 + 符号串（L4b 用，规划中）
   pipeline.py                   # 拼装：指标 → 折点 → ATR → Episode
   paper_demo.py                 # CLI：H1 ETH case 的 P3-paper + P4 monitor
+  cli/
+    app.py                      # L5.1 argparse 子命令与退出码
+    loader.py                   # 缓存优先的行情加载 + 缓存盘点
+    view.py                     # as-of 视图与稳定 JSON 契约
+    render.py                   # 纯文本表格 / 终端 K 线 / 报告
+    plotext_chart.py            # 可选 plotext 彩色蜡烛图后端（惰性导入）
+    commands.py                 # 子命令编排：data/analyze/chart/episode/patterns
+    triangle.py                 # 对称三角形跌破统计（纯函数）
   evaluation/
     episodes.py                 # L4.0 段 → Episode 表（纯函数）
     stats.py                    # L4.0 基线 / lift / CI / 置换检验（纯函数）
@@ -1038,6 +1046,36 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
 - 列表默认按状态排序，不按均值；`n` 缺失/为 0 的行不参与“最好看”的排序。
 - CI 条用 SVG 直接画，不引图表库；坐标域由当前筛选结果统一计算，避免每行单独缩放。
 - 空目录显示生成命令，不显示“暂无数据”这种无法行动的空态。
+
+## CLI 设计（L5.1）
+
+- 命令层不写业务规则；只允许 `argparse → loader → view → render`。指标、折点、
+  形态、快照与统计全部调用已有模块，禁止在 CLI 里复制几何谓词或 R 计算。
+- `render.py` 的函数统一返回 `str`，接收显式参数，不读全局状态、不打印；命令层
+  负责写 stdout。这样终端输出可以直接在单元测试里断言，不依赖 `capsys` 的细节。
+- 表格按显示宽度对齐：CJK 字符按 2 列宽计算；不引入 `rich` / `textual` 依赖，
+  保证 `uv sync` 不变重。plain 终端图默认无色，避免 ANSI 破坏 AI 解析、日志重定向与
+  不同终端宽度；只有可选的 plotext 后端响应 `--color auto|always|never`。
+- 终端 K 线按列降采样：每列 `open=首根 open`、`close=末根 close`、`high=max`、
+  `low=min`；上涨实体用 `█`、下跌实体用 `▒`、影线用 `│`，因此无色模式也能区分方向。
+  折点覆盖为 `H`/`L`，价位线用 `─`，as-of 用时间轴上的 `▲` 标记；列数由 `--width`
+  控制，行数由 `--height` 控制，坐标只使用显示宽度，不引入图表库。
+- `--engine plotext` 是可选展示后端：`plotext` 仅在 `cli/plotext_chart.py` 内
+  `importlib` 惰性导入，缺失或渲染异常时回退 plain 并把 warning 写 stderr；
+  `--color auto|always|never` 只影响 plotext。JSON 与 plain 输出契约不随后端变化。
+  超过 180 根自动用 `ohlc`，避免蜡烛过密；折点只显示最近 6 个已确认、价位最多 3 条。
+- 时间输入默认 UTC：无时区后缀按 UTC 解释；`--tz` 只影响展示。所有窗口先对齐到
+  `interval_seconds`，再交给 loader；`as_of_index` 是 `<= --at` 的最后一根已收盘 K 线。
+- `--offline` 只读 `KlineStore`；在线补数据只通过 `server.quotes.load_ohlcv_range`，
+  禁止 CLI 自己拼 Binance URL。`data fetch` 是唯一允许写缓存的命令。
+- JSON 契约由 `cli/view.py` 的 `to_dict` 统一生成：顶层
+  `{"command","ok","data","warnings"}`；所有时间同时给 `time`（epoch 秒）与
+  `time_utc`（ISO 字符串）；空列表保持 `[]`，不得用 `null` 代替；禁止 NaN。
+- 错误统一抛 `CliError(code, message)`；`app.main` 捕获后写 stderr 并返回退出码。
+  参数错误 2、数据不可用 3、warmup 不足 4、未预期异常 1；空结果不算错误。
+- `cli/triangle.py` 只做样本提取与屏障模拟：规则参数全部显式传入，默认值集中在
+  `TriangleSpec`；不得读取全局缓存、不得写证据、不得调参。统计口径与
+  `evaluation/stats.py` 的均值/CI 口径保持一致。
 
 ## 测试策略
 

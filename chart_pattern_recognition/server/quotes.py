@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 from pandas import DataFrame
 
@@ -70,14 +72,17 @@ def load_ohlcv_range(
     end_ts: int,
     *,
     market: Market | None = None,
+    cache_dir: Path | None = None,
 ) -> OhlcvResult:
     """读取 `[start_ts, end_ts]` 闭区间的已收盘 K 线，缺什么补什么。
 
     与 `load_ohlcv` 共用 `.data/klines/{market}/` 磁盘缓存与缺口补齐逻辑；
-    返回的窗口只含已收盘 K 线，按时间升序。
+    返回的窗口只含已收盘 K 线，按时间升序。``cache_dir`` 仅用于 CLI/测试注入，
+    缺省仍使用进程级 `.data/klines` 缓存。
     """
+    store = _store if cache_dir is None else KlineStore(cache_dir=cache_dir)
     step = interval_seconds(interval)
-    now = int(_store.now())
+    now = int(store.now())
     end = min(int(end_ts), now)
     end -= end % step
     start = int(start_ts) - int(start_ts) % step
@@ -90,8 +95,8 @@ def load_ohlcv_range(
         raise BinanceError(f"无法确定 {symbol} 的行情市场")
 
     key = KlineKey(resolved, symbol, interval)
-    with _store.session(key):
-        stored = _store.read(key)
+    with store.session(key):
+        stored = store.read(key)
         merged = merge_frames(stored.frame, _closed_rows(tail, step, now))
         # 结束时间可能落在未收盘的那根上，裁到最后一根已收盘 K 线
         end = min(end, _window_end(merged, tail, step, now))
@@ -113,7 +118,7 @@ def load_ohlcv_range(
             raise BinanceError(f"{symbol} {interval} 行情缺口无法补齐：{remaining}")
 
         if len(merged) > len(stored.frame) or earliest_verified != stored.earliest_verified:
-            _store.write(key, merged, earliest_verified=earliest_verified)
+            store.write(key, merged, earliest_verified=earliest_verified)
 
         window = merged.loc[merged["time"].between(start, end)]
         if window.empty:
