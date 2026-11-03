@@ -83,3 +83,26 @@ def test_analyze_missing_cache_returns_data_error(
     captured = capsys.readouterr()
     assert code == int(ExitCode.DATA)
     assert "缓存中没有" in captured.err
+
+
+def test_data_show_missing_cache_reports_data_error_not_crash(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """`data show` 没有 --at 参数，不应因 _resolve_range 访问 args.at 而崩溃。"""
+    code = main(
+        [
+            "data",
+            "show",
+            "ETHUSDT",
+            "5m",
+            "--offline",
+            "--cache-dir",
+            str(tmp_path),
+            "--last",
+            "10",
+        ]
+    )
+    captured = capsys.readouterr()
+    assert code == int(ExitCode.DATA)
+    assert "缓存中没有" in captured.err

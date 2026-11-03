@@ -586,7 +586,9 @@ def _resolve_range(
 ) -> TimeRange:
     start = args.start
     end = end_override if end_override is not None else args.end
-    last = None if args.at is not None or end_override is not None else args.last
+    # `data` 子命令没有 --at；getattr 兼容 analyze/chart/patterns 专有参数
+    at = getattr(args, "at", None)
+    last = None if at is not None or end_override is not None else args.last
     return resolve_range(
         start=start,
         end=end,
