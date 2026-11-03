@@ -48,7 +48,15 @@ def test_strategies_endpoint_lists_flip_strategy() -> None:
 
     assert response.status_code == 200
     rows = response.json()["strategies"]
-    assert [row["id"] for row in rows] == ["alpha_breakout_flip"]
+    assert [row["id"] for row in rows] == [
+        "alpha_breakout_flip",
+        "s1_trend_pullback",
+        "s2_range_reversal",
+        "s3_range_breakout",
+        "h3_zone_entry",
+        "smc1_liquidity_sweep",
+        "smc2_order_block",
+    ]
     assert [param["name"] for param in rows[0]["params"]] == [
         "atr_period",
         "atr_multiple",

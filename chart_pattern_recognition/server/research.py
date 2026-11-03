@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -22,6 +23,8 @@ from ..evaluation.ledger import (
 )
 from ..evaluation.playbook import describe, doc_to_dict
 from ..evaluation.samples import SampleRecord, load_samples, sample_path
+from ..strategy.contracts import Strategy
+from ..strategy.status import derive_status
 from ..zigzag import ZigzagPivot, zigzag_indicator
 
 if TYPE_CHECKING:
@@ -66,6 +69,61 @@ class ResearchSnapshot:
         return tuple(sorted({record.family for record in self.records} | {
             trial.family for trial in self.trials
         }))
+
+
+def strategy_desk(
+    snapshot: ResearchSnapshot,
+    strategies: Sequence[Strategy],
+) -> list[dict[str, object]]:
+    """每个策略一行的研究台数据；状态由证据与台账推导。"""
+    rows: list[dict[str, object]] = []
+    for strategy in strategies:
+        status = derive_status(strategy, records=snapshot.records, trials=snapshot.trials)
+        evidence = status.evidence
+        rows.append(
+            {
+                "id": strategy.id,
+                "hypothesis_id": strategy.hypothesis_id,
+                "name": strategy.name,
+                "description": strategy.description,
+                "version": strategy.version,
+                "family": strategy.family,
+                "lifecycle": strategy.lifecycle.value,
+                "intervals": list(strategy.intervals),
+                "requires_htf": strategy.requires_htf,
+                "params": [
+                    {
+                        "name": spec.name,
+                        "label": spec.label,
+                        "kind": spec.kind,
+                        "default": spec.default,
+                        "min": spec.min,
+                        "max": spec.max,
+                        "step": spec.step,
+                    }
+                    for spec in strategy.params
+                ],
+                "status": status.status.value,
+                "status_reason": status.reason,
+                "tier": evidence.tier.value if evidence is not None else None,
+                "tier_reason": evidence.reason if evidence is not None else None,
+                "n": evidence.n if evidence is not None else (status.holdout.n if status.holdout else None),
+                "mean": (
+                    evidence.mean
+                    if evidence is not None
+                    else (status.holdout.mean if status.holdout else None)
+                ),
+                "win_rate": evidence.win_rate if evidence is not None else None,
+                "ci_low": evidence.ci_low if evidence is not None else None,
+                "ci_high": evidence.ci_high if evidence is not None else None,
+                "spec_hash": evidence.spec_hash if evidence is not None else None,
+                "data_start": evidence.data_start if evidence is not None else None,
+                "data_end": evidence.data_end if evidence is not None else None,
+                "attempts": status.attempts,
+                "last_trial_at": status.last_trial_at,
+            }
+        )
+    return rows
 
 
 def load_snapshot(

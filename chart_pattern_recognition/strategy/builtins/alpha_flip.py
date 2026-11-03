@@ -12,7 +12,7 @@ import numpy as np
 from pandas import DataFrame
 
 from ...alpha_trend_indicator import alpha_trend_indicator
-from ..contracts import ParamSpec, SignalFrame
+from ..contracts import Lifecycle, ParamSpec, SignalFrame
 
 _BREAKOUT_COLUMN = "is_breakout"
 _TREND_COLUMN = "trend"
@@ -26,7 +26,10 @@ class AlphaBreakoutFlip:
     description: str = "is_breakout 突破根入场，反向突破平仓并反手；单仓、永远在场。"
     version: str = "1.0.0"
     family: str = "strategy-alpha-breakout-flip"
+    hypothesis_id: str = "ALPHA_BREAKOUT_FLIP"
+    lifecycle: Lifecycle = Lifecycle.ACTIVE
     intervals: tuple[str, ...] = ("5m", "15m", "1h", "4h")
+    requires_htf: bool = False
     params: tuple[ParamSpec, ...] = (
         ParamSpec(name="atr_period", label="ATR/MFI 周期", kind="int", default=8, min=2, max=50, step=1),
         ParamSpec(
@@ -41,7 +44,14 @@ class AlphaBreakoutFlip:
         ParamSpec(name="invert", label="反向交易(0/1)", kind="bool", default=0, min=0, max=1, step=1),
     )
 
-    def signals(self, frame: DataFrame, params: Mapping[str, float]) -> SignalFrame:
+    def signals(
+        self,
+        frame: DataFrame,
+        params: Mapping[str, float],
+        *,
+        htf: DataFrame | None = None,
+    ) -> SignalFrame:
+        del htf
         period = int(params["atr_period"])
         multiple = float(params["atr_multiple"])
         invert = params.get("invert", 0.0) >= 0.5

@@ -20,59 +20,47 @@
       <main class="research-main">
         <section id="overview" class="overview" aria-label="研究概览"></section>
 
-        <section class="panel hypotheses-panel">
+        <section class="panel desk-panel">
           <div class="panel-head">
-            <h2>假设看板</h2>
+            <h2>策略研究台</h2>
             <div class="filters">
-              <div id="tier-filters" class="chips" role="group" aria-label="按状态筛选"></div>
+              <div id="status-filters" class="chips" role="group" aria-label="按状态筛选"></div>
               <input
                 id="search"
                 class="search"
                 type="search"
-                placeholder="搜索假设或 family"
+                placeholder="搜索策略或假设"
                 autocomplete="off"
                 spellcheck="false"
               />
             </div>
           </div>
-          <div id="hypotheses" class="table-wrap"></div>
+          <div class="desk-controls">
+            <label>交易对 <select id="desk-symbol">
+              <option>BTCUSDT</option>
+              <option selected>ETHUSDT</option>
+              <option>SOLUSDT</option>
+              <option>BNBUSDT</option>
+              <option>XRPUSDT</option>
+              <option>DOGEUSDT</option>
+              <option>ADAUSDT</option>
+              <option>LINKUSDT</option>
+            </select></label>
+            <label>根数 <select id="desk-bars">
+              <option value="1000">1000</option>
+              <option value="5000" selected>5000</option>
+              <option value="20000">20000</option>
+            </select></label>
+          </div>
+          <div id="strategies" class="table-wrap"></div>
         </section>
 
         <section id="detail" class="panel detail-panel" hidden>
           <div class="panel-head">
-            <h2 id="detail-title">证据详情</h2>
+            <h2 id="detail-title">策略详情</h2>
             <button id="detail-close" class="ghost" type="button">关闭</button>
           </div>
           <div id="detail-body" class="detail-body"></div>
-        </section>
-
-        <section id="samples" class="panel samples-panel" hidden>
-          <div class="panel-head">
-            <h2 id="samples-title">逐笔样本</h2>
-            <div id="sample-views" class="chips"></div>
-            <label class="toggle">
-              <input id="hide-future" type="checkbox" />
-              只看入场前
-            </label>
-            <button id="samples-close" class="ghost" type="button">关闭</button>
-          </div>
-          <div class="samples-body">
-            <div id="sample-list" class="sample-list"></div>
-            <div class="sample-detail">
-              <div class="sample-legend">
-                <span><i class="line-zigzag"></i>Zigzag</span>
-                <span><i class="line-alpha"></i>AlphaTrend</span>
-                <span><i class="line-entry"></i>入场</span>
-                <span><i class="line-stop"></i>止损</span>
-                <span><i class="line-target"></i>目标</span>
-                <span><i class="dot-high"></i>已确认高点</span>
-                <span><i class="dot-low"></i>已确认低点</span>
-                <span><i class="dot-unconfirmed"></i>未确认折点</span>
-              </div>
-              <div id="sample-chart" class="sample-chart"></div>
-              <div id="sample-facts" class="sample-facts"></div>
-            </div>
-          </div>
         </section>
 
         <section class="panel trials-panel">

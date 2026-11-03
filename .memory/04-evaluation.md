@@ -1431,3 +1431,31 @@ risk_cap=39 / no_target_pool=571 / rr_below_min=37,654 / no_control=10,272`。
 策略 #1 `alpha_breakout_flip` 在 5m、2024-11-01 → 2025-11-01（train 段）上的样本量必须与
 `evaluation/alpha_breakout_5m.py` 同一窗口一致；成交列表必须与 `flip_trades` 逐笔相等。
 窗口写死在测试里，不随 `now` 漂移。
+
+
+## 二十八、策略研究台口径（2026-11-02）
+
+研究单位从「假设 + 一次性报告」改为「策略 + 可复发回测」。
+
+1. **出场语义统一到引擎**：止损/止盈/到期都由 `Barriers` 表达；从入场根之后逐根判定，
+   同根双触按止损；到期根先判屏障、未触发按收盘平。帧尾未平仓按 `frame_end` 处理：
+   `drop`（SMC / S1-S3）或 `mark_open`（H3 按最后收盘计入）。
+2. **并发持仓**：`INDEPENDENT` 允许每笔独立持有，H3/SMC 的重叠由策略本身决定，引擎不再强制单仓。
+3. **双口径**：图表面板显示百分比收益；证据、台账与状态一律用 R 倍数。无止损的策略没有 R 口径，
+   证据退回百分比并在 `extras.r_based=False` 标注。
+4. **证据写入**：每策略一行，`hypothesis_id = strategy.hypothesis_id`；
+   `baseline_* / lift / p_value / p_adjusted` 无对照时必须是 `None`；
+   `train_mean/holdout_mean` 由 70/30 切分给出；spec 级历史留在 `trials.jsonl`。
+5. **状态**：
+   - `retired`：代码声明 `Lifecycle.RETIRED`
+   - `failed`：最新 holdout 均值 ≤0，或最新证据为 `REJECTED`
+   - `passed`：最新 holdout `n≥30`、均值 >0、CI 下界 >0（研究台晋级，不是 Tier A/B）
+   - `draft`：无证据且无 trial
+   - `pending`：其余（C / INSUFFICIENT / 证据过期）
+6. **研究台接口**：`GET /api/research/strategies` 返回每个策略的状态、最新证据摘要与台账计数；
+   状态由证据与台账推导，不在请求里重算统计。
+7. **迁移验收**（旧语料已不存在，不做逐位复现）：
+   - 检测器一致：策略发出的 `(entry_index, entry_price)` 与对应 `detect_*` 的 primary 事件逐条相等；
+   - oracle 一致：引擎在随机帧上的 `(entry_index, exit_index, direction, r_net)` 与
+     `episodes.build_episode` / `zone_entry.simulate_zone_trade` / `barriers.simulate_barrier` 相等；
+   - 冻结基准：固定语料上 n / mean_r 作为回归基线。

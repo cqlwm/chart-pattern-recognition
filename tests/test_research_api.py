@@ -302,3 +302,19 @@ def test_sample_chart_unknown_id_is_404(
     )
 
     assert response.status_code == 404
+
+
+def test_strategy_desk_lists_all_registered_strategies() -> None:
+    client = TestClient(app)
+
+    response = client.get("/api/research/strategies")
+
+    assert response.status_code == 200
+    payload = response.json()
+    ids = [row["id"] for row in payload["strategies"]]
+    assert "alpha_breakout_flip" in ids
+    assert "s1_trend_pullback" in ids
+    assert "smc2_order_block" in ids
+    for row in payload["strategies"]:
+        assert row["status"] in {"draft", "pending", "failed", "passed", "retired"}
+        assert row["status_reason"]

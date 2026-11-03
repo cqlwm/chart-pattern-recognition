@@ -15,7 +15,7 @@ import numpy as np
 
 from ..evaluation.stats import StatsConfig, summarize
 from ..evidence_tier import EvidenceTier
-from .contracts import DEFAULT_COST, CostModel, StrategyTrade
+from .contracts import DEFAULT_COST, CostModel, ExitKind, StrategyTrade
 
 _STATS = StatsConfig()
 _MIN_SAMPLES = 30
@@ -52,6 +52,16 @@ class BacktestStats:
     net_short: float
     win_rate_long: float
     win_rate_short: float
+    mean_r: float | None
+    median_r: float | None
+    ci_r_low: float | None
+    ci_r_high: float | None
+    total_r: float | None
+    max_drawdown_r: float | None
+    n_stop: int
+    n_target: int
+    n_timeout: int
+    n_open: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,6 +100,16 @@ def empty_stats() -> BacktestStats:
         net_short=0.0,
         win_rate_long=0.0,
         win_rate_short=0.0,
+        mean_r=None,
+        median_r=None,
+        ci_r_low=None,
+        ci_r_high=None,
+        total_r=None,
+        max_drawdown_r=None,
+        n_stop=0,
+        n_target=0,
+        n_timeout=0,
+        n_open=0,
     )
 
 
@@ -110,6 +130,8 @@ def summarize_trades(
     gross_loss = float(-losing.sum())
     long_nets = np.array([t.net for t in trades if t.direction > 0], dtype=np.float64)
     short_nets = np.array([t.net for t in trades if t.direction < 0], dtype=np.float64)
+    r_values = np.array([t.r_net for t in trades if t.r_net is not None], dtype=np.float64)
+    dist_r = summarize(r_values.tolist(), _STATS) if r_values.size else None
 
     return BacktestStats(
         n=len(trades),
@@ -138,7 +160,30 @@ def summarize_trades(
         net_short=float(short_nets.sum()),
         win_rate_long=float((long_nets > 0.0).mean()) if long_nets.size else 0.0,
         win_rate_short=float((short_nets > 0.0).mean()) if short_nets.size else 0.0,
+        mean_r=float(r_values.mean()) if r_values.size else None,
+        median_r=float(np.median(r_values)) if r_values.size else None,
+        ci_r_low=dist_r.ci_low if dist_r is not None else None,
+        ci_r_high=dist_r.ci_high if dist_r is not None else None,
+        total_r=float(r_values.sum()) if r_values.size else None,
+        max_drawdown_r=_max_drawdown_r(trades) if r_values.size else None,
+        n_stop=sum(1 for t in trades if t.exit_kind is ExitKind.STOP),
+        n_target=sum(1 for t in trades if t.exit_kind is ExitKind.TARGET),
+        n_timeout=sum(1 for t in trades if t.exit_kind is ExitKind.TIMEOUT),
+        n_open=sum(1 for t in trades if t.exit_kind is ExitKind.OPEN),
     )
+
+
+def _max_drawdown_r(trades: Sequence[StrategyTrade]) -> float:
+    equity = 0.0
+    peak = 0.0
+    worst = 0.0
+    for trade in sorted(trades, key=lambda item: item.exit_time):
+        if trade.r_net is None:
+            continue
+        equity += trade.r_net
+        peak = max(peak, equity)
+        worst = min(worst, equity - peak)
+    return worst
 
 
 def max_drawdown(trades: Sequence[StrategyTrade]) -> float:
@@ -177,11 +222,12 @@ def equity_curve(
 
 
 def classify_strategy(stats: BacktestStats, *, has_control: bool = False) -> tuple[EvidenceTier, str]:
-    """策略回测的 Tier 判定；没有同几何对照时最高只给 C。"""
+    """策略回测的 Tier 判定；有 R 口径时优先看 R，没有同几何对照时最高只给 C。"""
     if stats.n < _MIN_SAMPLES:
         return EvidenceTier.INSUFFICIENT, f"样本 {stats.n} < {_MIN_SAMPLES}"
-    if not isfinite(stats.mean_net) or stats.mean_net <= 0.0:
-        return EvidenceTier.REJECTED, "每笔均值不为正"
+    mean = stats.mean_r if stats.mean_r is not None else stats.mean_net
+    if not isfinite(mean) or mean <= 0.0:
+        return EvidenceTier.REJECTED, ("R 均值不为正" if stats.mean_r is not None else "每笔均值不为正")
     if not has_control:
         return EvidenceTier.C, "缺少同几何对照组，最高 C"
     return EvidenceTier.C, "仅有对照，仍需 holdout 与 FDR 才可升级"

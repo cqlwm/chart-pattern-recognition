@@ -637,6 +637,15 @@ class BacktestStatsDTO(BaseModel):
     net_short: float
     win_rate_long: float
     win_rate_short: float
+    mean_r: float | None
+    median_r: float | None
+    ci_r_low: float | None
+    ci_r_high: float | None
+    total_r: float | None
+    n_stop: int
+    n_target: int
+    n_timeout: int
+    n_open: int
 
 
 class BacktestTradeDTO(BaseModel):
@@ -682,3 +691,37 @@ class BacktestResponse(BaseModel):
     tier: str
     tier_reason: str
     warnings: list[str]
+
+
+class StrategyDeskRowDTO(BaseModel):
+    """研究台的一行：策略 + 状态 + 最新证据摘要。"""
+
+    id: str
+    hypothesis_id: str
+    name: str
+    description: str
+    version: str
+    family: str
+    lifecycle: str
+    intervals: list[str]
+    requires_htf: bool
+    params: list[StrategyParamDTO]
+    status: str
+    status_reason: str
+    tier: str | None
+    tier_reason: str | None
+    n: int | None
+    mean: float | None
+    win_rate: float | None
+    ci_low: float | None
+    ci_high: float | None
+    spec_hash: str | None
+    data_start: str | None
+    data_end: str | None
+    attempts: int
+    last_trial_at: str | None
+
+
+class StrategyDeskResponse(BaseModel):
+    as_of: str
+    strategies: list[StrategyDeskRowDTO]

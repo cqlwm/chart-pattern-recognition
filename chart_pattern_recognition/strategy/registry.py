@@ -9,10 +9,21 @@ from collections.abc import Mapping
 from math import isfinite
 
 from .builtins.alpha_flip import AlphaBreakoutFlip
+from .builtins.setups import RangeBreakout, RangeReversal, TrendPullback
+from .builtins.smc import LiquiditySweep, OrderBlockRetest
+from .builtins.zone import ZoneEntry
 from .contracts import ParamSpec, Strategy
 from .errors import InvalidParamsError, UnknownStrategyError
 
-_BUILTINS: tuple[Strategy, ...] = (AlphaBreakoutFlip(),)
+_BUILTINS: tuple[Strategy, ...] = (
+    AlphaBreakoutFlip(),
+    TrendPullback(),
+    RangeReversal(),
+    RangeBreakout(),
+    ZoneEntry(),
+    LiquiditySweep(),
+    OrderBlockRetest(),
+)
 
 STRATEGIES: dict[str, Strategy] = {item.id: item for item in _BUILTINS}
 

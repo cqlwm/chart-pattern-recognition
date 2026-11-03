@@ -481,10 +481,18 @@ Binance `GET /api/v3/klines` 每行字段映射（只取前 6 个）：
 | `family` | `strategy-{strategy_id}`，台账预算按 family 计 |
 | `hypothesis_id` | `{family}:{strategy_id}:{spec_hash[:8]}` |
 
-### SignalFrame
+### SignalFrame / Barriers
 
 四个等长布尔数组：`entry_long / entry_short / exit_long / exit_short`。
 信号在**当根收盘**可知，不含未来信息；空信号的策略输出全 False。
+
+可选 `Barriers(stop, target, deadline)` 按入场根给出止损/止盈/到期根（`NaN`/`-1` 表示没有），
+并带 `position`（`single` / `independent`）与 `frame_end`（`drop` / `mark_open`）。
+
+### 研究台状态（DeskStatus）
+
+`draft / pending / failed / passed / retired`，由证据行与台账推导，不重算统计。
+`passed` 表示「holdout 样本 ≥30、均值 >0、CI 下界 >0」，是研究台晋级，**不等同 Tier A/B**。
 
 ### StrategyTrade
 
@@ -497,6 +505,8 @@ Binance `GET /api/v3/klines` 每行字段映射（只取前 6 个）：
 | `bars` | `exit_index - entry_index` |
 | `gross / net` | 小数收益；`net = gross - 2*(fee+slippage)` |
 | `mfe / mae` | 持仓期内最大有利/不利波动（相对入场价的小数），按 entry..exit 的最值计算 |
+| `risk / r_gross / r_net` | 风险单位（`direction*(entry-stop)`）与 R 倍数；无止损时全为 `None` |
+| `exit_kind` | `signal / reverse / stop / target / timeout / open` |
 
 ### BacktestRun
 

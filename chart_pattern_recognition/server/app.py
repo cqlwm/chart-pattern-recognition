@@ -28,6 +28,7 @@ from ..strategy import (
     InvalidParamsError,
     Strategy,
     UnknownStrategyError,
+    get_strategy,
     list_strategies,
     run_query,
 )
@@ -37,6 +38,7 @@ from .binance import (
     BinanceError,
     Market,
     close_shared_client,
+    interval_seconds,
     start_keepalive,
     stop_keepalive,
 )
@@ -49,6 +51,7 @@ from .research import (
     sample_chart_payload,
     sample_to_dict,
     snapshot_to_dict,
+    strategy_desk,
     trials_to_dict,
 )
 from .schemas import (
@@ -74,6 +77,8 @@ from .schemas import (
     ResearchTrialsResponse,
     SampleDetailResponse,
     SampleRowDTO,
+    StrategyDeskResponse,
+    StrategyDeskRowDTO,
     StrategyListResponse,
     StrategyParamDTO,
     StrategyRowDTO,
@@ -177,8 +182,10 @@ def post_backtest(request: BacktestRequest) -> BacktestResponse:
         acknowledge_holdout=request.acknowledge_holdout,
     )
     try:
+        strategy = get_strategy(request.strategy_id)
         frame = _load_backtest_frame(normalized, request)
-        run = run_query(query, frame=frame, ledger_path=_LEDGER_PATH)
+        htf = _load_htf_frame(normalized, request, strategy)
+        run = run_query(query, frame=frame, htf_frame=htf, ledger_path=_LEDGER_PATH)
     except UnknownStrategyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except CorpusNotFoundError as exc:
@@ -213,6 +220,32 @@ def _load_backtest_frame(symbol: str, request: BacktestRequest) -> DataFrame:
     return load_ohlcv(symbol, request.interval, request.bars).frame
 
 
+_HTF_INTERVALS = {"1h": "4h", "15m": "1h"}
+
+
+def _load_htf_frame(
+    symbol: str, request: BacktestRequest, strategy: Strategy
+) -> DataFrame | None:
+    """`requires_htf` 的策略需要上位周期；窗口按主周期根数折算。"""
+    if not strategy.requires_htf:
+        return None
+    htf_interval = _HTF_INTERVALS.get(request.interval)
+    if htf_interval is None:
+        raise HTTPException(
+            status_code=422, detail=f"{strategy.name} 只支持 {', '.join(strategy.intervals)}"
+        )
+    if request.start is not None and request.end is not None:
+        start = _parse_day(request.start)
+        end = _parse_day(request.end)
+        assert start is not None and end is not None
+        return load_ohlcv_range(
+            symbol, htf_interval, int(start.timestamp()), int(end.timestamp())
+        ).frame
+    ratio = max(1, interval_seconds(request.interval) // interval_seconds(htf_interval))
+    limit = max(260, request.bars // ratio + 200)
+    return load_ohlcv(symbol, htf_interval, limit).frame
+
+
 def _parse_day(value: str | None) -> datetime | None:
     if value is None:
         return None
@@ -244,6 +277,17 @@ def _strategy_row(strategy: Strategy) -> StrategyRowDTO:
             )
             for spec in strategy.params
         ],
+    )
+
+
+@app.get("/api/research/strategies", response_model=StrategyDeskResponse)
+def get_research_strategies() -> StrategyDeskResponse:
+    """研究台：策略列表 + 由证据/台账推导的状态标签。"""
+    snapshot = load_snapshot()
+    rows = strategy_desk(snapshot, list_strategies())
+    return StrategyDeskResponse(
+        as_of=snapshot.as_of,
+        strategies=[StrategyDeskRowDTO.model_validate(row) for row in rows],
     )
 
 
@@ -523,6 +567,15 @@ def _backtest_response(run: BacktestRun) -> BacktestResponse:
             net_short=stats.net_short,
             win_rate_long=stats.win_rate_long,
             win_rate_short=stats.win_rate_short,
+            mean_r=stats.mean_r,
+            median_r=stats.median_r,
+            ci_r_low=stats.ci_r_low,
+            ci_r_high=stats.ci_r_high,
+            total_r=stats.total_r,
+            n_stop=stats.n_stop,
+            n_target=stats.n_target,
+            n_timeout=stats.n_timeout,
+            n_open=stats.n_open,
         ),
         equity=[EquityPointDTO(time=point.time, value=point.value) for point in run.equity],
         trades=[

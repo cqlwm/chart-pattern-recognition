@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import Literal, Protocol
 
 import numpy as np
@@ -17,6 +18,38 @@ from numpy.typing import NDArray
 from pandas import DataFrame
 
 ParamKind = Literal["int", "float", "bool"]
+
+
+class PositionPolicy(StrEnum):
+    """持仓模型：单仓翻转 / 每笔独立并发。"""
+
+    SINGLE = "single"
+    INDEPENDENT = "independent"
+
+
+class FrameEnd(StrEnum):
+    """帧末仍有持仓时的处理：丢弃 / 按最后收盘结算。"""
+
+    DROP = "drop"
+    MARK_OPEN = "mark_open"
+
+
+class ExitKind(StrEnum):
+    """出场原因。"""
+
+    SIGNAL = "signal"
+    REVERSE = "reverse"
+    STOP = "stop"
+    TARGET = "target"
+    TIMEOUT = "timeout"
+    OPEN = "open"
+
+
+class Lifecycle(StrEnum):
+    """策略生命周期：退休后不再参与研究台排序。"""
+
+    ACTIVE = "active"
+    RETIRED = "retired"
 
 _COLUMN_TIME = "time"
 _COLUMN_CLOSE = "close"
@@ -65,13 +98,41 @@ DEFAULT_COST = CostModel()
 
 
 @dataclass(frozen=True, slots=True)
+class Barriers:
+    """按入场根给出的止损/止盈/到期根；NaN 或 -1 表示没有。
+
+    `deadline[i]` 是**到期根下标**：该根先判止损/止盈，未触发则按收盘超时平仓。
+    """
+
+    stop: NDArray[np.float64]
+    target: NDArray[np.float64]
+    deadline: NDArray[np.int64]
+
+    def __post_init__(self) -> None:
+        lengths = {len(self.stop), len(self.target), len(self.deadline)}
+        if len(lengths) != 1:
+            raise ValueError(f"barriers 三个数组必须等长，实际 {sorted(lengths)}")
+
+    @classmethod
+    def empty(cls, length: int) -> Barriers:
+        return cls(
+            stop=np.full(length, np.nan, dtype=np.float64),
+            target=np.full(length, np.nan, dtype=np.float64),
+            deadline=np.full(length, -1, dtype=np.int64),
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class SignalFrame:
-    """四个等长布尔数组；在当根收盘即可知，不含未来信息。"""
+    """四个等长布尔数组 + 可选的屏障计划；在当根收盘即可知，不含未来信息。"""
 
     entry_long: NDArray[np.bool_]
     entry_short: NDArray[np.bool_]
     exit_long: NDArray[np.bool_]
     exit_short: NDArray[np.bool_]
+    barriers: Barriers | None = None
+    position: PositionPolicy = PositionPolicy.SINGLE
+    frame_end: FrameEnd = FrameEnd.DROP
 
     def __post_init__(self) -> None:
         lengths = {
@@ -82,6 +143,8 @@ class SignalFrame:
         }
         if len(lengths) != 1:
             raise ValueError(f"四个信号数组必须等长，实际 {sorted(lengths)}")
+        if self.barriers is not None and self.barriers.stop.shape[0] != len(self.entry_long):
+            raise ValueError("barriers 长度必须与信号数组一致")
 
     @property
     def length(self) -> int:
@@ -115,6 +178,10 @@ class StrategyTrade:
     net: float
     mfe: float
     mae: float
+    risk: float | None
+    r_gross: float | None
+    r_net: float | None
+    exit_kind: ExitKind
 
     @property
     def is_win(self) -> bool:
@@ -129,11 +196,20 @@ class Strategy(Protocol):
     description: str
     version: str
     family: str
+    hypothesis_id: str
+    lifecycle: Lifecycle
     intervals: tuple[str, ...]
     params: tuple[ParamSpec, ...]
+    requires_htf: bool
 
-    def signals(self, frame: DataFrame, params: Mapping[str, float]) -> SignalFrame:
-        """给定行情与参数，返回当根可见的四个信号数组。"""
+    def signals(
+        self,
+        frame: DataFrame,
+        params: Mapping[str, float],
+        *,
+        htf: DataFrame | None = None,
+    ) -> SignalFrame:
+        """给定行情与参数，返回当根可见的四个信号数组（含可选屏障）。"""
         ...
 
 

@@ -2,7 +2,18 @@
 
 from __future__ import annotations
 
-from .contracts import CostModel, ParamSpec, SignalFrame, Strategy, StrategyTrade
+from .contracts import (
+    Barriers,
+    CostModel,
+    ExitKind,
+    FrameEnd,
+    Lifecycle,
+    ParamSpec,
+    PositionPolicy,
+    SignalFrame,
+    Strategy,
+    StrategyTrade,
+)
 from .engine import run_backtest
 from .errors import (
     CorpusNotFoundError,
@@ -14,22 +25,31 @@ from .errors import (
 from .registry import get_strategy, list_strategies, resolve_params
 from .service import BacktestQuery, BacktestRun, run_query
 from .stats import BacktestStats, EquityPoint, equity_curve, summarize_trades
+from .status import DeskStatus, StrategyStatus, derive_status
 
 __all__ = [
     "BacktestQuery",
     "BacktestRun",
     "BacktestStats",
+    "Barriers",
     "CorpusNotFoundError",
     "CostModel",
+    "DeskStatus",
     "EquityPoint",
+    "ExitKind",
+    "FrameEnd",
     "HoldoutRejectedError",
     "InvalidParamsError",
+    "Lifecycle",
     "ParamSpec",
+    "PositionPolicy",
     "SignalFrame",
     "Strategy",
     "StrategyError",
+    "StrategyStatus",
     "StrategyTrade",
     "UnknownStrategyError",
+    "derive_status",
     "equity_curve",
     "get_strategy",
     "list_strategies",

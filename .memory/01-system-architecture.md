@@ -44,7 +44,7 @@
 | L4.6 P4 监控 | 对纸面交易逐根计算 target/stop/timeout 与 MFE/MAE | `analysis/paper_monitor.py` |
 | L4.5e 决策日志 | 记录 no-trade/watch/trade 决策、理由与快照哈希 | `analysis/decision_log.py` |
 | L4.6 回放审计 | 用未来污染验证快照的 as-of 不变性 | `analysis/replay.py` |
-| L4.7 策略回测 | 策略注册表：信号数组 → 统一撮合 → 统计/权益；holdout 接台账 | `strategy/` |
+| L4.7 策略回测 | 策略注册表：信号+屏障 → 统一撮合（单仓/并发）→ 双口径统计；状态与证据 | `strategy/` |
 | L5 展示 | 行情获取、HTTP API、图表页面 | `server/`、`web/` |
 
 ## 模块职责
@@ -355,7 +355,12 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | `registry.py` | `STRATEGIES` 注册表、`resolve_params` 参数校验（中文报错） |
 | `data.py` | `load_corpus`：只读本地 parquet（5m 在 `.data/klines5m/`，其余在 `.data/`），缺语料抛 `CorpusNotFoundError` |
 | `service.py` | 编排：加载 → 70/30 切分 → 跑引擎 → 统计 → 台账；不 import FastAPI |
-| `builtins/alpha_flip.py` | 策略 #1 `alpha_breakout_flip`（`is_breakout` 翻转） |
+| `status.py` | 从证据行 + 台账推导研究台状态（draft/pending/failed/passed/retired） |
+| `report.py` | 把一次 suite 汇总成 `EvidenceRecord`（R 口径）并写 `evidence/strategies.json` |
+| `builtins/alpha_flip.py` | `alpha_breakout_flip`（`is_breakout` 翻转，单仓） |
+| `builtins/setups.py` | S1/S2/S3：复用 `analysis/setups`，1/2 ATR 屏障，下个折点到期 |
+| `builtins/zone.py` | H3：4h 趋势掩码 + 1h 回撤区间，无期限、帧末按收盘计入 |
+| `builtins/smc.py` | SMC1 扫单 / SMC2 订单块：结构止损，pool/固定 R，200 根超时 |
 
 策略是**向量化布尔信号**而不是 `on_bar` 对象：可纯函数测试、与指标层同构、天然无前视；
 持仓状态机只在 `engine.py` 出现一次。
@@ -370,7 +375,7 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | `klines_store.py` | 磁盘缓存 `KlineStore`：`.data/klines/{market}/{symbol}_{interval}.parquet`，只存已收盘 K 线，按相邻间距判定缺口，记录头部核实下界 |
 | `quotes.py` | 行情读取编排 `load_ohlcv`：内存 → 磁盘 → 缺口补拉，缓存键为 `(symbol, interval, limit, market)` |
 | `schemas.py` | API 层 Pydantic DTO（Bar / AlphaPoint / Pivot / Pattern / ChartResponse / AnalysisResponse / 研究面 DTO） |
-| `app.py` | FastAPI 应用，`GET /api/chart`、`GET /api/analysis`、`GET /api/strategies`、`POST /api/backtest` 与研究面只读端点，参数校验 + 上游异常转 502 |
+| `app.py` | FastAPI 应用，`GET /api/chart`、`GET /api/analysis`、`GET /api/strategies`、`POST /api/backtest`、`GET /api/research/strategies`（策略研究台）与研究面只读端点，参数校验 + 上游异常转 502 |
 | `research.py` | 只读 `evidence/*.json`、`trials.jsonl` 与 `evidence/samples/*.jsonl`；整理看板/台账/样本，并按样本切行情窗口；不做统计 |
 
 只读公开行情接口，不需要 API Key。行情源可替换：`app` 通过模块级 `load_ohlcv`
@@ -412,8 +417,9 @@ Vite + TypeScript 多页应用（`index.html` 图表页 + `research.html` 研究
   决策面置为错误态，不影响图表与形态列表
 - 控件：symbol、interval、加载按钮
 - 图表右下角「回到最新」按钮：横向跳回最新 K 线（不改缩放），最新 K 线已在视口内时隐藏
-- 研究页：只读假设看板、CI、train/holdout、分品种与台账流；按状态排序，不按均值；
-  空态给出生成命令；不参与任何交易决策
+- 研究页 = 策略研究台：`/api/research/strategies` 返回每个策略的状态标签（待验证/观察中/已通过/已否决/已归档）、
+  最新证据摘要与台账计数；选中策略可在页内直接跑一次回测；下方保留试验台账。
+  假设看板与逐笔样本浏览器已退役（样本改由图表页的交易清单 + 定位替代）
 - 样本视图：诊断筛选 → 样本列表 → 单个样本的 K 线窗口（入场/止损/目标、持仓区间、
   出场后遮罩、只看入场前）；键盘 ↑/↓ 切换样本
 - 本地缓存（localStorage，`web/src/prefs.ts`）：上次的 symbol/interval；按

@@ -2,16 +2,26 @@
 
 逐根收盘处理，顺序固定：
 
-1. 同根多空入场同时为真 → 抛错（策略 bug，不做二选一）。
-2. 有仓且出现本方向 `exit_*`，或出现反向 `entry_*` → 当根收盘平仓。
-3. 空仓且出现 `entry_*` → 当根收盘开仓。
-4. 已持同向仓时收到同向入场信号 → 忽略（不加仓）。
-5. 帧末仍持仓 → 丢弃，不按最后收盘强平。
+1. 已持仓：先判止损 → 再判止盈（同根双触按止损）→ 到期根按收盘超时。
+2. 剩余持仓：收到本方向 `exit_*` 时按收盘平仓。
+3. 空仓/可加仓：按 `entry_*` 在当根收盘开仓（入场根本身不判屏障）。
 
-收益口径：`gross = direction * (exit/entry - 1)`，`net = gross - 2*(fee+slippage)`。
+两种持仓模型：
+
+- `SINGLE`：单仓翻转，反向入场在同一根先平旧仓再开新仓，同向重复入场忽略。
+- `INDEPENDENT`：每笔入场独立持仓，各自带止损/止盈/到期根，允许并发与重叠。
+
+帧末仍有持仓：`DROP` 丢弃，`MARK_OPEN` 按最后收盘结算并标记 `ExitKind.OPEN`。
+
+记账同时给两种口径：
+
+- 百分比：`gross = direction*(exit/entry - 1)`，`net = gross - 2*(fee+slippage)`；
+- R 倍数：`risk = direction*(entry - stop)`，`r_net = r_gross - cost*entry/risk`（无止损时为空）。
 """
 
 from __future__ import annotations
+
+from collections.abc import Callable
 
 import numpy as np
 from numpy.typing import NDArray
@@ -19,7 +29,11 @@ from pandas import DataFrame
 
 from .contracts import (
     DEFAULT_COST,
+    Barriers,
     CostModel,
+    ExitKind,
+    FrameEnd,
+    PositionPolicy,
     SignalFrame,
     StrategyTrade,
     frame_close,
@@ -30,6 +44,31 @@ from .contracts import (
 
 _LONG = 1
 _SHORT = -1
+
+
+class _Open:
+    """引擎内部的持仓；`stop/target` 为 NaN 表示没有该屏障。"""
+
+    __slots__ = ("deadline", "direction", "entry_index", "entry_price", "stop", "target")
+
+    def __init__(
+        self,
+        direction: int,
+        entry_index: int,
+        entry_price: float,
+        stop: float,
+        target: float,
+        deadline: int,
+    ) -> None:
+        self.direction = direction
+        self.entry_index = entry_index
+        self.entry_price = entry_price
+        self.stop = stop
+        self.target = target
+        self.deadline = deadline
+
+
+_Finish = Callable[[_Open, int, float, ExitKind], None]
 
 
 def run_backtest(
@@ -44,7 +83,7 @@ def run_backtest(
     Raises
     ------
     ValueError
-        信号长度与行情不一致，或同一根同时触发多空入场。
+        信号长度与行情不一致、同根同时触发多空入场、或屏障方向与入场方向矛盾。
     """
     if len(frame) != signals.length:
         raise ValueError(f"信号长度 {signals.length} 与行情长度 {len(frame)} 不一致")
@@ -53,84 +92,198 @@ def run_backtest(
     close = frame_close(frame)
     high = frame_high(frame)
     low = frame_low(frame)
+    n = len(close)
+    barriers = signals.barriers or Barriers.empty(n)
     round_trip = cost.round_trip
 
     trades: list[StrategyTrade] = []
-    direction = 0
-    entry_index = 0
+    open_positions: list[_Open] = []
 
-    for i in range(len(close)):
+    def finish(position: _Open, exit_index: int, exit_price: float, kind: ExitKind) -> None:
+        trades.append(
+            _make_trade(
+                symbol,
+                position,
+                exit_index,
+                exit_price,
+                kind,
+                times,
+                close,
+                high,
+                low,
+                round_trip,
+            )
+        )
+
+    for i in range(n):
         long_in = bool(signals.entry_long[i])
         short_in = bool(signals.entry_short[i])
         if long_in and short_in:
             raise ValueError(f"第 {i} 根同时触发多空入场信号，策略输出非法")
 
-        if direction != 0:
-            exit_now = bool(
-                signals.exit_long[i] if direction == _LONG else signals.exit_short[i]
-            )
-            reverse = short_in if direction == _LONG else long_in
-            if exit_now or reverse:
-                trades.append(
-                    _close_trade(
-                        symbol,
-                        direction,
-                        entry_index,
-                        i,
-                        times,
-                        close,
-                        high,
-                        low,
-                        round_trip,
-                    )
-                )
-                direction = 0
+        # 1) 屏障与到期：只在入场根之后判定
+        still_open: list[_Open] = []
+        for position in open_positions:
+            if position.entry_index >= i:
+                still_open.append(position)
+                continue
+            hit = _barrier_exit(position, i, high, low, close)
+            if hit is None:
+                still_open.append(position)
+            else:
+                kind, exit_index, exit_price = hit
+                finish(position, exit_index, exit_price, kind)
+        open_positions = still_open
 
-        if direction == 0:
-            if long_in:
-                direction = _LONG
-                entry_index = i
-            elif short_in:
-                direction = _SHORT
-                entry_index = i
+        # 2) 显式出场信号：平掉对应方向的全部持仓
+        if signals.exit_long[i] and any(p.direction > 0 for p in open_positions):
+            _close_direction(open_positions, _LONG, i, close[i], ExitKind.SIGNAL, finish)
+        if signals.exit_short[i] and any(p.direction < 0 for p in open_positions):
+            _close_direction(open_positions, _SHORT, i, close[i], ExitKind.SIGNAL, finish)
+
+        # 3) 入场
+        if long_in:
+            _enter(open_positions, _LONG, i, close[i], barriers, signals.position, finish)
+        elif short_in:
+            _enter(open_positions, _SHORT, i, close[i], barriers, signals.position, finish)
+
+    last = n - 1
+    if signals.frame_end is FrameEnd.MARK_OPEN:
+        for position in open_positions:
+            finish(position, last, float(close[last]), ExitKind.OPEN)
 
     return tuple(trades)
 
 
-def _close_trade(
-    symbol: str,
+def _barrier_exit(
+    position: _Open,
+    i: int,
+    high: NDArray[np.float64],
+    low: NDArray[np.float64],
+    close: NDArray[np.float64],
+) -> tuple[ExitKind, int, float] | None:
+    """当根是否有出场；止损优先于止盈，到期根在两者之后按收盘平。"""
+    if position.direction > 0:
+        if np.isfinite(position.stop) and low[i] <= position.stop:
+            return ExitKind.STOP, i, position.stop
+        if np.isfinite(position.target) and high[i] >= position.target:
+            return ExitKind.TARGET, i, position.target
+    else:
+        if np.isfinite(position.stop) and high[i] >= position.stop:
+            return ExitKind.STOP, i, position.stop
+        if np.isfinite(position.target) and low[i] <= position.target:
+            return ExitKind.TARGET, i, position.target
+    if position.deadline >= 0 and i >= position.deadline:
+        return ExitKind.TIMEOUT, i, float(close[i])
+    return None
+
+
+def _close_direction(
+    open_positions: list[_Open],
     direction: int,
-    entry_index: int,
     exit_index: int,
+    exit_price: float,
+    kind: ExitKind,
+    finish: _Finish,
+) -> None:
+    keeper: list[_Open] = []
+    for position in open_positions:
+        if position.direction == direction:
+            finish(position, exit_index, exit_price, kind)
+        else:
+            keeper.append(position)
+    open_positions[:] = keeper
+
+
+def _enter(
+    open_positions: list[_Open],
+    direction: int,
+    index: int,
+    price: float,
+    barriers: Barriers,
+    policy: PositionPolicy,
+    finish: _Finish,
+) -> None:
+    stop = float(barriers.stop[index])
+    target = float(barriers.target[index])
+    deadline = int(barriers.deadline[index])
+    _validate_barriers(direction, price, stop, target, index)
+
+    if policy is PositionPolicy.SINGLE and open_positions:
+        existing = open_positions[0]
+        if existing.direction == direction:
+            return
+        finish(existing, index, price, ExitKind.REVERSE)
+        open_positions.clear()
+    open_positions.append(_Open(direction, index, price, stop, target, deadline))
+
+
+def _validate_barriers(
+    direction: int, price: float, stop: float, target: float, index: int
+) -> None:
+    if np.isfinite(stop):
+        if direction > 0 and stop >= price:
+            raise ValueError(f"第 {index} 根多头止损必须在入场价下方")
+        if direction < 0 and stop <= price:
+            raise ValueError(f"第 {index} 根空头止损必须在入场价上方")
+    if np.isfinite(target):
+        if direction > 0 and target <= price:
+            raise ValueError(f"第 {index} 根多头止盈必须在入场价上方")
+        if direction < 0 and target >= price:
+            raise ValueError(f"第 {index} 根空头止盈必须在入场价下方")
+
+
+def _make_trade(
+    symbol: str,
+    position: _Open,
+    exit_index: int,
+    exit_price: float,
+    kind: ExitKind,
     times: NDArray[np.int64],
     close: NDArray[np.float64],
     high: NDArray[np.float64],
     low: NDArray[np.float64],
     round_trip: float,
 ) -> StrategyTrade:
-    entry_price = float(close[entry_index])
-    exit_price = float(close[exit_index])
+    entry_price = position.entry_price
+    direction = position.direction
     gross = direction * (exit_price / entry_price - 1.0)
-    window_high = float(high[entry_index : exit_index + 1].max())
-    window_low = float(low[entry_index : exit_index + 1].min())
+    window_high = float(high[position.entry_index : exit_index + 1].max())
+    window_low = float(low[position.entry_index : exit_index + 1].min())
     if direction > 0:
         mfe = (window_high - entry_price) / entry_price
         mae = (window_low - entry_price) / entry_price
     else:
         mfe = (entry_price - window_low) / entry_price
         mae = (entry_price - window_high) / entry_price
+
+    risk: float | None = None
+    r_gross: float | None = None
+    r_net: float | None = None
+    if np.isfinite(position.stop):
+        risk = direction * (entry_price - position.stop)
+        if risk > 0.0:
+            r_gross = direction * (exit_price - entry_price) / risk
+            r_net = r_gross - entry_price * round_trip / risk
+        else:
+            risk = None
+
     return StrategyTrade(
         symbol=symbol,
         direction=direction,
-        entry_index=entry_index,
+        entry_index=position.entry_index,
         exit_index=exit_index,
-        entry_time=int(times[entry_index]),
+        entry_time=int(times[position.entry_index]),
         exit_time=int(times[exit_index]),
         entry_price=entry_price,
         exit_price=exit_price,
-        bars=exit_index - entry_index,
+        bars=exit_index - position.entry_index,
         gross=gross,
         net=gross - round_trip,
         mfe=mfe,
         mae=mae,
+        risk=risk,
+        r_gross=r_gross,
+        r_net=r_net,
+        exit_kind=kind,
     )

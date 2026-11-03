@@ -7,6 +7,7 @@ import pytest
 from chart_pattern_recognition.evidence_tier import EvidenceTier
 from chart_pattern_recognition.strategy.contracts import (
     CostModel,
+    ExitKind,
     SignalFrame,
     StrategyTrade,
 )
@@ -260,4 +261,8 @@ def _trade(direction: int, net: float, *, exit_time: int = 0) -> StrategyTrade:
         net=net,
         mfe=0.0,
         mae=0.0,
+        risk=None,
+        r_gross=None,
+        r_net=None,
+        exit_kind=ExitKind.SIGNAL,
     )

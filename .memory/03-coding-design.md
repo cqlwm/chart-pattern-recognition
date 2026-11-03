@@ -848,6 +848,14 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
    新增策略不复制撮合逻辑。
 2. **逐笔波动**：`mfe / mae` 取 `entry_index..exit_index` 内的最高/最低价相对入场价的比例，
    多空镜像；这是回测面板「有利/不利波动」列的数据来源，不参与收益计算。
+2b. **屏障与到期**：`Barriers(stop, target, deadline)` 按入场根给出；引擎从入场根之后逐根判定，
+   **止损优先于止盈**（同根双触按止损），到期根先判屏障、未触发按收盘超时。
+   `deadline=-1` 表示无期限；到期根超出帧尾时按 `frame_end` 处理（`drop` / `mark_open`）。
+2c. **持仓模型**：`PositionPolicy.SINGLE` 为翻转单仓（现行为），`INDEPENDENT` 允许并发重叠，
+   每笔独立持有自己的屏障与到期。研究类假设用 `INDEPENDENT`；翻转类策略用 `SINGLE`。
+2d. **双口径记账**：百分比口径 `net = direction*(exit/entry-1) - 2*(fee+slippage)` 保留给图表面板；
+   R 口径 `risk = direction*(entry-stop)`、`r_net = r_gross - round_trip*entry/risk` 用于证据与台账。
+   无止损时 `r_* = None`，禁止补 0。
 3. **引擎语义**（逐根收盘）：
    - 有仓且 `exit_*` → 平仓；
    - 有反向 `entry_*` → 在同一根收盘平旧仓并开新仓（翻转策略靠这条，不需要写 `exit_*`）；
@@ -865,6 +873,9 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
    API 永远传已裁好的 frame，策略层仍然不知道数据从哪来。
 7. **统计复用 `evaluation/stats.py`**：均值/中位数/胜率/自助 CI 直接调用 `summarize`；
    只有回撤与权益曲线是新增（现有 `trend_baseline._streaks` 是私有 R 口径，不复用）。
+7b. **状态与证据**：`status.py` 只读证据+台账推导 `draft/pending/failed/passed/retired`；
+   `report.py` 把一个 suite 汇总成 `EvidenceRecord`（每策略一行，R 口径，`baseline/lift/p` 留 `None`）。
+   `passed` 是研究台晋级（holdout n≥30、均值>0、CI 下界>0），不等同 Tier A/B。
 8. **台账隔离**：
    - 普通回测（train / full）**不写台账**，只读 `attempts / budget / holdout_consumed` 回显；
    - holdout 必须 `acknowledge_holdout=true`，且 `holdout_consumed(spec_hash)` 为真时直接 409；
@@ -953,6 +964,9 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
   按钮位置按 `priceScale('right').width()` 与 `timeScale().height()` 动态计算，
   尺寸变化时重算；最新 K 线在视口内（`getVisibleLogicalRange().to >= 最后一根索引`）
   时隐藏，点击跳转后立即落盘。
+- **研究页是策略研究台**：表格列 = 策略 / 状态 / Tier / n / 均值R / 胜率 / 尝试 / 数据窗口；
+  状态标签由后端推导，前端只渲染；选中后右侧详情可内联跑 `POST /api/backtest`（segment=full，不写台账）。
+  已删除逐笔样本浏览器与 `researchApi.ts` / `sampleChart.ts`。
 - **侧栏为右侧图标栏驱动的三面板**：`策略回测 / 决策 / 形态` 互斥切换，默认「决策」；
   图表页不再展示「信号（Setup / 假设）」列表，也不再画信号 marker（2026-11-02 移除，
   `analysis/signal_scan.py` 一并删除）。

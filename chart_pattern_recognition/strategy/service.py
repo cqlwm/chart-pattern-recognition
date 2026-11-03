@@ -31,7 +31,7 @@ from .stats import (
 
 Segment = Literal["full", "train", "holdout"]
 
-_ENGINE_VERSION = "1"
+_ENGINE_VERSION = "2"
 _SIZING = "unit_arithmetic"
 _MAX_TRADE_ROWS = 2000
 _MIN_BARS = 60
@@ -149,6 +149,7 @@ def run_query(
     data_dir: Path = Path(".data"),
     ledger_path: Path = _LEDGER_PATH,
     cost: CostModel = DEFAULT_COST,
+    htf_frame: DataFrame | None = None,
 ) -> BacktestRun:
     """执行一次回测；只有 holdout 会写台账。
 
@@ -184,7 +185,7 @@ def run_query(
     spec_hash = spec_hash_for(strategy, params, query, span)
 
     segment_frame, split = _segment_frame(frame, query.segment)
-    signals = strategy.signals(segment_frame, params)
+    signals = strategy.signals(segment_frame, params, htf=htf_frame)
     trades = run_backtest(segment_frame, signals, query.symbol, cost=cost)
     stats = summarize_trades(trades, cost=cost)
     equity = equity_curve(trades)
@@ -211,9 +212,9 @@ def run_query(
             version=strategy.version,
             tier=classify_strategy(stats)[0],
             n=stats.n,
-            mean=stats.mean_net,
-            ci_low=stats.ci_low,
-            ci_high=stats.ci_high,
+            mean=_headline_mean(stats),
+            ci_low=stats.ci_r_low if stats.ci_r_low is not None else stats.ci_low,
+            ci_high=stats.ci_r_high if stats.ci_r_high is not None else stats.ci_high,
             p_adjusted=None,
             data_start=_day(seg_start),
             data_end=_day(seg_end),
@@ -263,6 +264,11 @@ def run_query(
         tier_reason=reason,
         warnings=tuple(warnings),
     )
+
+
+def _headline_mean(stats: BacktestStats) -> float:
+    """台账摘要优先写 R 均值；没有风险单位时退回百分比均值。"""
+    return stats.mean_r if stats.mean_r is not None else stats.mean_net
 
 
 def _trade_rows(

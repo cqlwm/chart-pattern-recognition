@@ -324,6 +324,15 @@ export interface BacktestMetrics {
   net_short: number;
   win_rate_long: number;
   win_rate_short: number;
+  mean_r: number | null;
+  median_r: number | null;
+  ci_r_low: number | null;
+  ci_r_high: number | null;
+  total_r: number | null;
+  n_stop: number;
+  n_target: number;
+  n_timeout: number;
+  n_open: number;
 }
 
 export interface BacktestTrade {
