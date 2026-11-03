@@ -24,7 +24,6 @@ from chart_pattern_recognition.evaluation.samples import (
     sample_from_setup,
     sample_id_for,
     sample_path,
-    view_counts,
     write_samples,
 )
 from chart_pattern_recognition.evaluation.setup_samples import SetupSample
@@ -151,29 +150,6 @@ def _record(index: int, **overrides: object) -> SampleRecord:
     return replace(base, **overrides)  # type: ignore[arg-type]
 
 
-def test_view_counts_separate_direction_from_pnl() -> None:
-    records = [
-        _record(1, r_net=-1.0, label_sign=1, outcome=SampleOutcome.STOP),
-        _record(2, r_net=+2.0, label_sign=1, outcome=SampleOutcome.TARGET),
-        _record(3, r_net=+0.5, label_sign=-1, outcome=SampleOutcome.TARGET),
-        _record(
-            4,
-            r_net=-1.0,
-            label_sign=-1,
-            outcome=SampleOutcome.TIMEOUT,
-            mfe_atr=1.9,
-        ),
-    ]
-
-    counts = view_counts(records)
-
-    assert counts["all"] == 4
-    assert counts["winners"] == 2
-    assert counts["losers"] == 2
-    assert counts["direction_right_loss"] == 1
-    assert counts["lucky"] == 1
-    assert counts["near_target"] == 1
-
 
 def test_adjacent_counts_close_triggers_per_symbol() -> None:
     records = [
@@ -186,8 +162,3 @@ def test_adjacent_counts_close_triggers_per_symbol() -> None:
     assert count_adjacent(records, gap_bars=20) == 1
 
 
-def test_empty_samples_have_zero_views() -> None:
-    counts = view_counts([])
-
-    assert counts["all"] == 0
-    assert counts["adjacent"] == 0

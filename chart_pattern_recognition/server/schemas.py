@@ -397,49 +397,6 @@ class HypothesisDocDTO(BaseModel):
     source: str
 
 
-class EvidenceRowDTO(BaseModel):
-    """研究看板的一行证据；可选字段缺失表示"不可识别"，不是 0。"""
-
-    hypothesis_id: str
-    version: str
-    family: str
-    tier: str
-    reason: str
-    spec_hash: str
-    data_start: str
-    data_end: str
-    n: int
-    mean: float
-    median: float
-    win_rate: float
-    ci_low: float
-    ci_high: float
-    baseline_n: int | None
-    baseline_mean: float | None
-    lift: float | None
-    p_value: float | None
-    p_adjusted: float | None
-    direction_hit: float | None
-    train_mean: float | None
-    holdout_mean: float | None
-    positive_symbols: int | None
-    total_symbols: int | None
-    timeframe_consistent: bool | None
-    extras: dict[str, Any]
-    doc: HypothesisDocDTO
-    family_attempts: int
-    holdout_consumed: bool
-    live_eligible: bool
-
-
-class ResearchHypothesesResponse(BaseModel):
-    """假设看板。"""
-
-    as_of: str
-    data_end: str
-    records: list[EvidenceRowDTO]
-
-
 class FamilyBudgetDTO(BaseModel):
     """一个统计族的尝试次数与预算。"""
 
@@ -487,66 +444,6 @@ class ResearchTrialsResponse(BaseModel):
     m_global: int
     budget: int
     records: list[TrialRowDTO]
-
-
-class SampleRowDTO(BaseModel):
-    """一笔逐笔样本；`None` 表示该口径不适用。"""
-
-    sample_id: str
-    hypothesis_id: str
-    version: str
-    symbol: str
-    interval: str
-    direction: int
-    trigger_time: int
-    entry: float
-    stop: float | None
-    target: float | None
-    outcome: str
-    exit_time: int | None
-    exit_price: float | None
-    r_net: float | None
-    r_gross: float | None
-    mfe_atr: float | None
-    mae_atr: float | None
-    label_sign: int | None
-    label_atr: float | None
-    bars_held: int | None
-    regime: str
-    state: str | None
-    range_shape: str | None
-    range_location: str | None
-    distance_to_boundary_atr: float | None
-    pivot_kind: str | None
-    extras: dict[str, Any]
-
-
-class HypothesisSamplesResponse(BaseModel):
-    """某假设的全部样本与诊断视图计数。"""
-
-    hypothesis_id: str
-    total: int
-    views: dict[str, int]
-    samples: list[SampleRowDTO]
-
-
-class SampleChartDTO(BaseModel):
-    """样本前后的一段行情；指标在全历史上算好再截窗。"""
-
-    bars: list[Bar]
-    alpha: list[AlphaPoint]
-    pivots: list[Pivot]
-    start_time: int
-    end_time: int
-    range_high: float | None
-    range_low: float | None
-
-
-class SampleDetailResponse(BaseModel):
-    """样本指标 + 对照图表。"""
-
-    sample: SampleRowDTO
-    chart: SampleChartDTO
 
 
 class StrategyParamDTO(BaseModel):

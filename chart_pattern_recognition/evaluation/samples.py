@@ -192,50 +192,6 @@ def load_samples(path: Path) -> tuple[SampleRecord, ...]:
     return tuple(records)
 
 
-def view_counts(records: Sequence[SampleRecord]) -> dict[str, int]:
-    """诊断视图的计数；口径集中在这里，界面只展示。"""
-    right_but_loss = 0
-    near_target = 0
-    lucky = 0
-    losers = 0
-    winners = 0
-    for record in records:
-        if record.r_net is not None:
-            if record.r_net > 0.0:
-                winners += 1
-            else:
-                losers += 1
-        if (
-            record.label_sign is not None
-            and record.label_sign == record.direction
-            and record.r_net is not None
-            and record.r_net <= 0.0
-        ):
-            right_but_loss += 1
-        if (
-            record.mfe_atr is not None
-            and record.mfe_atr >= 1.8
-            and record.outcome is SampleOutcome.TIMEOUT
-        ):
-            near_target += 1
-        if (
-            record.label_sign is not None
-            and record.label_sign == -record.direction
-            and record.r_net is not None
-            and record.r_net > 0.0
-        ):
-            lucky += 1
-    return {
-        "all": len(records),
-        "winners": winners,
-        "losers": losers,
-        "direction_right_loss": right_but_loss,
-        "near_target": near_target,
-        "lucky": lucky,
-        "adjacent": count_adjacent(records, gap_bars=20),
-    }
-
-
 def count_adjacent(
     records: Sequence[SampleRecord], *, gap_bars: int = 20
 ) -> int:

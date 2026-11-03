@@ -18,7 +18,6 @@ from ..analysis.guidance import build_guidance
 from ..analysis.snapshot import snapshot_from_frame
 from ..atr import atr_series
 from ..evaluation.ledger import DEFAULT_FAMILY_BUDGET, LedgerBudgetExceeded
-from ..evaluation.samples import view_counts
 from ..patterns import PATTERN_NAMES, PatternMatch, detect_patterns
 from ..strategy import (
     BacktestQuery,
@@ -44,12 +43,7 @@ from .binance import (
 )
 from .quotes import load_ohlcv, load_ohlcv_range
 from .research import (
-    find_sample,
-    load_hypothesis_samples,
     load_snapshot,
-    records_to_dict,
-    sample_chart_payload,
-    sample_to_dict,
     snapshot_to_dict,
     strategy_desk,
     trials_to_dict,
@@ -65,18 +59,13 @@ from .schemas import (
     Bar,
     ChartResponse,
     EquityPointDTO,
-    EvidenceRowDTO,
-    HypothesisSamplesResponse,
     LedgerStatusDTO,
     Pattern,
     PatternLine,
     PatternPoint,
     Pivot,
-    ResearchHypothesesResponse,
     ResearchOverviewResponse,
     ResearchTrialsResponse,
-    SampleDetailResponse,
-    SampleRowDTO,
     StrategyDeskResponse,
     StrategyDeskRowDTO,
     StrategyListResponse,
@@ -296,52 +285,6 @@ def get_research_overview() -> ResearchOverviewResponse:
     """返回 Tier 计数、全局 M 与各 family 预算；只读证据目录。"""
     snapshot = load_snapshot()
     return ResearchOverviewResponse.model_validate(snapshot_to_dict(snapshot))
-
-
-@app.get("/api/research/hypotheses", response_model=ResearchHypothesesResponse)
-def get_research_hypotheses() -> ResearchHypothesesResponse:
-    """返回假设看板；`live_eligible` 仅对 Tier A/B 为真。"""
-    snapshot = load_snapshot()
-    return ResearchHypothesesResponse(
-        as_of=snapshot.as_of,
-        data_end=snapshot.data_end,
-        records=[
-            EvidenceRowDTO.model_validate(item)
-            for item in records_to_dict(snapshot)
-        ],
-    )
-
-
-@app.get(
-    "/api/research/hypotheses/{hypothesis_id}/samples",
-    response_model=HypothesisSamplesResponse,
-)
-def get_hypothesis_samples(hypothesis_id: str) -> HypothesisSamplesResponse:
-    """返回某假设的全部逐笔样本；没有样本文件时返回空集合。"""
-    records = load_hypothesis_samples(hypothesis_id)
-    return HypothesisSamplesResponse(
-        hypothesis_id=hypothesis_id,
-        total=len(records),
-        views=view_counts(records),
-        samples=[SampleRowDTO.model_validate(sample_to_dict(item)) for item in records],
-    )
-
-
-@app.get("/api/research/sample-chart", response_model=SampleDetailResponse)
-def get_sample_chart(
-    sample_id: str = Query(min_length=5, max_length=200),
-    before: int = Query(default=150, ge=20, le=500),
-    after: int = Query(default=60, ge=10, le=300),
-) -> SampleDetailResponse:
-    """按样本切一段行情，返回 K 线、折点、AlphaTrend 与价位。"""
-    record = find_sample(sample_id)
-    if record is None:
-        raise HTTPException(status_code=404, detail="样本不存在")
-    try:
-        payload = sample_chart_payload(record, before=before, after=after)
-    except (FileNotFoundError, LookupError) as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    return SampleDetailResponse.model_validate(payload)
 
 
 @app.get("/api/research/trials", response_model=ResearchTrialsResponse)

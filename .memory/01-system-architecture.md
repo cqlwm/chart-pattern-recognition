@@ -140,8 +140,7 @@ P0 只做**事实层**与**审计层**，不产生交易信号、不计算收益
 | `rule_stats.py` | 通用聚合：分布 / 对照 lift / 时间切分 / 广度 / 周期一致性 / 风险成本 / 重叠率，并调用 `classify_tier` |
 | `pct_brackets.py` | 诊断：同一入场 × 固定百分比括号（3/1、5/2、10/3）与结构 2R 的美元账本；写 `.data/trade-review/PCT_BRACKETS.md/.json` |
 | `trailing_exits.py` | 诊断：同一入场 × 固定止盈 vs 移动止损（2/4/6 ATR），输出实现盈亏比与美元账本；写 `.data/trade-review/TRAILING_EXITS.md/.json` |
-| `playbook.py` | 假设说明书：把注册规则翻译成入场/出场/失效文本；参数读自 `setup-v1` / `zone-entry-v1` 常量或证据 `extras.params` |
-| `samples.py` | 逐笔样本：`SampleRecord` + JSONL 读写 + 诊断视图计数；只描述当时发生了什么 |
+| `samples.py` | 逐笔样本：`SampleRecord` + JSONL 读写；只描述当时发生了什么（供复盘脚本使用） |
 
 P2 不接 `/api/analysis`、不改前端；它只回答“哪些 setup 有资格进入 P3”。
 
@@ -375,7 +374,7 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | `klines_store.py` | 磁盘缓存 `KlineStore`：`.data/klines/{market}/{symbol}_{interval}.parquet`，只存已收盘 K 线，按相邻间距判定缺口，记录头部核实下界 |
 | `quotes.py` | 行情读取编排 `load_ohlcv`：内存 → 磁盘 → 缺口补拉，缓存键为 `(symbol, interval, limit, market)` |
 | `schemas.py` | API 层 Pydantic DTO（Bar / AlphaPoint / Pivot / Pattern / ChartResponse / AnalysisResponse / 研究面 DTO） |
-| `app.py` | FastAPI 应用，`GET /api/chart`、`GET /api/analysis`、`GET /api/strategies`、`POST /api/backtest`、`GET /api/research/strategies`（策略研究台）与研究面只读端点，参数校验 + 上游异常转 502 |
+| `app.py` | FastAPI 应用，`GET /api/chart`、`GET /api/analysis`、`GET /api/strategies`、`POST /api/backtest`、`GET /api/research/strategies`、`/overview`、`/trials`，参数校验 + 上游异常转 502 |
 | `research.py` | 只读 `evidence/*.json`、`trials.jsonl` 与 `evidence/samples/*.jsonl`；整理看板/台账/样本，并按样本切行情窗口；不做统计 |
 
 只读公开行情接口，不需要 API Key。行情源可替换：`app` 通过模块级 `load_ohlcv`

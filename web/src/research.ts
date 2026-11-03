@@ -214,6 +214,7 @@ function selectStrategy(row: DeskStrategy): void {
   activeId = row.id;
   renderTable();
   detailEl.hidden = false;
+  document.body.classList.add("has-detail");
   detailTitleEl.textContent = row.name;
 
   const facts = el("dl", "metrics");
@@ -346,6 +347,7 @@ function trialRow(record: TrialRow): HTMLTableRowElement {
 
 detailCloseEl.addEventListener("click", () => {
   detailEl.hidden = true;
+  document.body.classList.remove("has-detail");
   activeId = null;
   renderTable();
 });
