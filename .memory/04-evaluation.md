@@ -1459,3 +1459,28 @@ risk_cap=39 / no_target_pool=571 / rr_below_min=37,654 / no_control=10,272`。
    - oracle 一致：引擎在随机帧上的 `(entry_index, exit_index, direction, r_net)` 与
      `episodes.build_episode` / `zone_entry.simulate_zone_trade` / `barriers.simulate_barrier` 相等；
    - 冻结基准：固定语料上 n / mean_r 作为回归基线。
+
+## 二十九、S2 区间反转边界完整性修正（2026-11-03）
+
+### 缺陷
+
+`S2_RANGE_REVERSAL` 原先只要求“最近折点距 `range_low/high <= tolerance*a`”，但
+`range_low/high` 由**包含当前折点**的窗口取极值。最新线段一旦跌破前低，`range_low`
+就被新低刷新、距离恒为 0，于是趋势破位被当成区间下沿反转。
+
+复现（ETHUSDT 15m，2026-10-30 04:30 UTC）：入场 `2246.19`，当前 LOW `2174.08` 的标签为
+`LL`，已跌破前低 `2305.19`（更早已跌破 `2293.44`）；state 因 `HH + LL` 仍判为 `range`，
+距离 0 触发做多，随后止损。修复前该品种 15 笔 S2 中 14 笔的当前折点均为 `LL/HH`。
+
+### 修正
+
+- 做多：最新 LOW 必须是 `HL / EQL`（`label != LL`）；
+- 做空：最新 HIGH 必须是 `LH / EQH`（`label != HH`）；
+- 等值不算突破；判定沿用 `epsilon_atr` 的标签口径，不新增参数。
+
+### 影响
+
+S2 的触发集合显著缩小，且被剔除的正是“追新极值”的样本。本文档中所有 S2 数字
+（`n=1236 / 514`、lift、Tier 等）均由修正前规则生成，**只能作为历史记录，不能作为
+当前 S2 规则的证据**；引用前必须用当前代码重跑 `evidence/setup_evidence.json`。
+S1/S3 规则未改变。

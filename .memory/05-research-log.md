@@ -120,3 +120,20 @@ uv run pytest && uv run pyright && uv run ruff check .
 
 产物：`.data/trade-review/EXCESS_R.md`、`TREND_BASELINE.md`、`SMC_OB_V2.md`
 （`.data` 不入库）；研究结论以本文档为准。
+
+---
+
+## 2026-11-03 · S2 区间反转的边界完整性缺陷
+
+**结论**：S2 原规则把“跌破前低 / 涨破前高”的新极值当成区间边界，导致反转信号
+实质在追突破。修复后 S2 触发集合显著缩小；修正前的 S2 证据不再适用于当前规则。
+
+**复现**：ETHUSDT 15m，2026-10-30 04:30 UTC 做多 `2246.19`，当前 LOW `2174.08`
+标签 `LL`（前低 `2305.19`），`range_low` 被刷新为新低、距离 0，误触发后止损。
+修复前该品种 15 笔 S2 中 14 笔当前折点为 `LL/HH`。
+
+**修正**：S2 做多要求最新 LOW `label != LL`，做空要求最新 HIGH `label != HH`
+（等值 `EQL/EQH` 不算突破）。S1/S3 不变。
+
+**证据指针**：`tests/test_setups.py` 的 S2 回归用例；口径见
+`.memory/02-domain-model.md` 与 `.memory/04-evaluation.md` 第二十九节。

@@ -3,6 +3,10 @@
 只做触发判定，不计算收益。所有 context 都来自 ``<= as_of_index`` 的 confirmed
 折点、ATR 与收盘价；一个折点最多触发一个同方向 setup。
 
+S2 额外要求区间边界未被最新线段突破：做多的最新 LOW 不能是 ``LL``（跌破前低），
+做空的最新 HIGH 不能是 ``HH``（涨破前高）；否则 ``range_low/high`` 会被新极值刷新，
+“贴近边界”退化为恒真，把趋势破位误判成区间反转。
+
 口径见 `.memory/02-domain-model.md` 与 `.memory/04-evaluation.md`。
 """
 
@@ -18,6 +22,7 @@ from numpy.typing import ArrayLike
 from pandas import DataFrame
 
 from ..zigzag import PivotKind, ZigzagPivot
+from .labels import PivotLabel
 from .range import (
     DEFAULT_RANGE_SPEC,
     RangeContext,
@@ -209,7 +214,9 @@ def detect_setups(
                     distance=(low - price) / atr_at,
                 )
             )
-        elif current.kind is PivotKind.LOW:
+        elif current.kind is PivotKind.LOW and current.label is not PivotLabel.LL:
+            # 最新低点若已是 LL，说明前低失守；此时 range_low 会被新低刷新、
+            # 距离恒为 0，若不拦住就会在下跌途中把破位当成区间下沿抄底。
             distance = (current.price - low) / atr_at
             if distance <= spec.range_spec.boundary_tolerance_atr:
                 triggers.append(
@@ -225,7 +232,8 @@ def detect_setups(
                         distance=abs(distance),
                     )
                 )
-        elif current.kind is PivotKind.HIGH:
+        elif current.kind is PivotKind.HIGH and current.label is not PivotLabel.HH:
+            # 镜像：最新高点已是 HH 时不能把突破上沿当成区间反转做空。
             distance = (high - current.price) / atr_at
             if distance <= spec.range_spec.boundary_tolerance_atr:
                 triggers.append(

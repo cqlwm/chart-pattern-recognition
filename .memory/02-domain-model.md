@@ -633,12 +633,15 @@ Setup 层只回答“是否触发、方向是什么”，收益由 `Episode` 的
 | ID | 前置 | 触发（收盘/折点） | 方向 |
 | --- | --- | --- | --- |
 | S1 趋势回撤 | `state=uptrend` 且最近折点 LOW 且 `close > ema[as_of]`；或镜像 | 在折点 `confirm_index` 入场 | `-pivot.kind` |
-| S2 区间反转 | `state=range`；最近折点 LOW 距 `range_low <= tolerance*a` 且收盘仍在区间内；或镜像 | 同上 | `-pivot.kind` |
+| S2 区间反转 | `state=range`；最近折点 LOW 距 `range_low <= tolerance*a`、收盘仍在区间内，且该 LOW 未跌破前低（`label != LL`）；或镜像（HIGH 未涨破前高，`label != HH`） | 同上 | `-pivot.kind` |
 | S3 区间突破 | `state=range`；`close > range_high + buffer*a` 或 `close < range_low - buffer*a` | 同上 | 上破 +1 / 下破 -1 |
 
 - S2 与 S3 由“收盘在区间内 / 外”互斥；S1 与 S2/S3 由 `state` 互斥。
 - S2/S3 只在 `range.width_atr >= range_spec.min_width_atr` 时成立。
-- 不满足 ATR 有限、EMA 有限（S1）、区间宽度或折点不足时，不触发。
+- S2 还要求**区间边界未被最新线段突破**：做多时最新 LOW 的标签不能是 `LL`，做空时
+  最新 HIGH 的标签不能是 `HH`。否则 `range_low/high` 会被当前新极值刷新、距离恒为 0，
+  “贴近边界”退化为恒真，会把趋势破位误判成区间反转。等值（`EQL/EQH`）不算突破。
+- 不满足 ATR 有限、EMA 有限（S1）、区间宽度、边界完整性或折点不足时，不触发。
 
 ### 字段
 

@@ -109,7 +109,7 @@ def test_range_reversal_long_at_support() -> None:
     pivots = [
         _pivot(1, 90.0, PivotKind.LOW, 2),
         _pivot(3, 100.0, PivotKind.HIGH, 4),
-        _pivot(5, 95.0, PivotKind.LOW, 6),
+        _pivot(5, 90.0, PivotKind.LOW, 6),
         _pivot(7, 110.0, PivotKind.HIGH, 7),
         _pivot(8, 90.0, PivotKind.LOW, 9),
     ]
@@ -125,6 +125,64 @@ def test_range_reversal_long_at_support() -> None:
     assert trigger.range is not None
     assert trigger.range.low == 90.0
     assert trigger.range.high == 110.0
+
+
+def test_range_reversal_long_rejected_when_confirmed_low_breaks_prior_low() -> None:
+    """最新折点 LL 说明支撑已被跌破，不能把它当成新的区间下沿做多。"""
+    close = [100, 90, 100, 100, 95, 100, 100, 112, 100, 87]
+    pivots = [
+        _pivot(1, 90.0, PivotKind.LOW, 2),
+        _pivot(3, 110.0, PivotKind.HIGH, 4),
+        _pivot(5, 95.0, PivotKind.LOW, 6),
+        _pivot(7, 112.0, PivotKind.HIGH, 7),
+        _pivot(8, 85.0, PivotKind.LOW, 9),
+    ]
+
+    triggers = _detect(close, pivots, as_of=9)
+
+    assert SetupId.RANGE_REVERSAL not in {
+        trigger.setup_id for trigger in triggers
+    }, "最新低点已跌破前低（LL），不应触发区间反转做多"
+
+
+def test_range_reversal_short_rejected_when_confirmed_high_breaks_prior_high() -> None:
+    """最新折点 HH 说明阻力已被涨破，不能把它当成新的区间上沿做空。"""
+    close = [100, 110, 100, 100, 105, 100, 100, 88, 100, 113]
+    pivots = [
+        _pivot(1, 110.0, PivotKind.HIGH, 2),
+        _pivot(3, 90.0, PivotKind.LOW, 4),
+        _pivot(5, 105.0, PivotKind.HIGH, 6),
+        _pivot(7, 88.0, PivotKind.LOW, 7),
+        _pivot(8, 115.0, PivotKind.HIGH, 9),
+    ]
+
+    triggers = _detect(close, pivots, as_of=9)
+
+    assert SetupId.RANGE_REVERSAL not in {
+        trigger.setup_id for trigger in triggers
+    }, "最新高点已涨破前高（HH），不应触发区间反转做空"
+
+
+def test_range_reversal_long_allows_higher_low_at_support() -> None:
+    """前低未被跌破（HL）且仍贴近下沿时，区间反转做多保持有效。"""
+    close = [100, 110, 100, 100, 105, 100, 100, 90, 92]
+    pivots = [
+        _pivot(1, 110.0, PivotKind.HIGH, 2),
+        _pivot(3, 90.0, PivotKind.LOW, 4),
+        _pivot(5, 108.0, PivotKind.HIGH, 6),
+        _pivot(7, 91.0, PivotKind.LOW, 8),
+    ]
+
+    triggers = _detect(close, pivots, as_of=8, atr=4.0)
+
+    assert [trigger.setup_id for trigger in triggers] == [
+        SetupId.RANGE_REVERSAL
+    ]
+    trigger = triggers[0]
+    assert trigger.direction == 1
+    assert trigger.state is StructureState.RANGE
+    assert trigger.range is not None
+    assert trigger.range.low == 90.0
 
 
 def test_range_breakout_long_above_resistance() -> None:
@@ -152,7 +210,7 @@ def test_s2_and_s3_are_mutually_exclusive() -> None:
     pivots = [
         _pivot(1, 90.0, PivotKind.LOW, 2),
         _pivot(3, 100.0, PivotKind.HIGH, 4),
-        _pivot(5, 95.0, PivotKind.LOW, 6),
+        _pivot(5, 90.0, PivotKind.LOW, 6),
         _pivot(7, 110.0, PivotKind.HIGH, 7),
         _pivot(8, 90.0, PivotKind.LOW, 9),
     ]

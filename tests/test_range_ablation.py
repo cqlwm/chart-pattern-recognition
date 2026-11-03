@@ -78,7 +78,7 @@ def _dataset() -> SetupDataset:
     pivots = [
         ZigzagPivot(1, None, 90.0, PivotKind.LOW, True, 2),
         ZigzagPivot(3, None, 100.0, PivotKind.HIGH, True, 4),
-        ZigzagPivot(5, None, 95.0, PivotKind.LOW, True, 6),
+        ZigzagPivot(5, None, 90.0, PivotKind.LOW, True, 6),
         ZigzagPivot(7, None, 110.0, PivotKind.HIGH, True, 8),
         ZigzagPivot(8, None, 90.0, PivotKind.LOW, True, 9),
         ZigzagPivot(10, None, 112.0, PivotKind.HIGH, True, 11),
