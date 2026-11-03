@@ -131,6 +131,8 @@ body {
 
 .chart-wrap {
   position: relative;
+  grid-column: 1;
+  grid-row: 1;
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
   min-width: 0;
@@ -189,6 +191,8 @@ body {
 }
 
 .side {
+  grid-column: 2;
+  grid-row: 1;
   display: flex;
   flex-direction: column;
   width: 288px;
@@ -199,6 +203,9 @@ body {
 
 /* 右侧图标栏：点击切换侧栏，再次点击收起 */
 .side-rail {
+  /* 固定占第 3 列：侧栏 hidden 后不参与自动排列，否则图标栏会落到第 2 列，末尾多出一列空白 */
+  grid-column: 3;
+  grid-row: 1;
   display: flex;
   flex-direction: column;
   align-items: center;

@@ -15,7 +15,6 @@ export interface BacktestContext {
 }
 
 export interface BacktestPanelOptions {
-  closeButton: HTMLButtonElement;
   strategySelect: HTMLSelectElement;
   strategyDesc: HTMLElement;
   paramHost: HTMLElement;
@@ -42,7 +41,6 @@ export interface BacktestPanelOptions {
   tradesHost: HTMLTableSectionElement;
   tradesEmpty: HTMLElement;
   note: HTMLElement;
-  onClose: () => void;
   onRun: (run: BacktestResponse) => void;
   onClear: () => void;
   onSelectTrade: (trade: BacktestTrade) => void;
@@ -67,7 +65,6 @@ export class BacktestPanel {
 
   constructor(options: BacktestPanelOptions) {
     this.options = options;
-    this.options.closeButton.addEventListener("click", () => this.options.onClose());
     this.options.resultsClose.addEventListener("click", () => this.clearRun());
     this.options.tabOverview.addEventListener("click", () => this.setTab("overview"));
     this.options.tabTrades.addEventListener("click", () => this.setTab("trades"));

@@ -150,7 +150,6 @@ const analysisScenariosEmpty = requireElement<HTMLParagraphElement>(
 const analysisDisclaimer = requireElement<HTMLParagraphElement>(
   "#analysis-disclaimer",
 );
-const backtestClose = requireElement<HTMLButtonElement>("#backtest-close");
 const strategySelect = requireElement<HTMLSelectElement>("#strategy-select");
 const strategyDesc = requireElement<HTMLParagraphElement>("#strategy-desc");
 const strategyParams = requireElement<HTMLDivElement>("#strategy-params");
@@ -186,7 +185,6 @@ const view = new ChartView({
 });
 
 const backtestPanel = new BacktestPanel({
-  closeButton: backtestClose,
   strategySelect,
   strategyDesc,
   paramHost: strategyParams,
@@ -213,9 +211,6 @@ const backtestPanel = new BacktestPanel({
   tradesHost: backtestTrades,
   tradesEmpty: backtestTradesEmpty,
   note: backtestNote,
-  onClose: () => {
-    setSidePanel("none");
-  },
   onRun: (run) => {
     view.showStrategyTrades(run.trades);
   },
