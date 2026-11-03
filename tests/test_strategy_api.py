@@ -50,6 +50,7 @@ def test_strategies_endpoint_lists_flip_strategy() -> None:
     rows = response.json()["strategies"]
     assert [row["id"] for row in rows] == [
         "alpha_breakout_flip",
+        "alpha_fade_flip",
         "s1_trend_pullback",
         "s2_range_reversal",
         "s3_range_breakout",

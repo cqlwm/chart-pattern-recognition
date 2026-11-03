@@ -137,3 +137,37 @@ uv run pytest && uv run pyright && uv run ruff check .
 
 **证据指针**：`tests/test_setups.py` 的 S2 回归用例；口径见
 `.memory/02-domain-model.md` 与 `.memory/04-evaluation.md` 第二十九节。
+
+---
+
+## 2026-11-03 · AlphaTrend 逆信号策略（ALPHA_FADE_FLIP）
+
+**假设**：突破翻转策略胜率仅 ~26–38% 且长期亏损，说明翻转被震荡吞掉的概率更高。
+在 S1 结构趋势（HH+HL=上涨 / LH+LL=下跌）背景下逆翻转信号做：下跌趋势的多头
+翻转根收盘做空、上涨趋势的空头翻转根收盘做多；止损取最近已确认前高/前低
+（不在入场价正确一侧则跳过该笔）；反向翻转根平仓；单仓。
+
+**实现**：`strategy/builtins/alpha_fade.py`，注册 id `alpha_fade_flip`；
+测试 `tests/test_strategy_fade.py`（17 例，含止损无效跳过与引擎行为契约）。
+
+**结果**（`.data/klines` 缓存语料，默认参数 atr_period=8 / atr_multiple=1.0，
+成本 0.14% 往返，full 段；缓存窗口最长 5000 根，5m ≈ 17 天，BNB/TEM 仅 1000 根）：
+
+| 数据集 | n | 胜率 | 盈亏比 | PF | meanNet | meanR |
+| --- | --- | --- | --- | --- | --- | --- |
+| spot/BTCUSDT/5m | 39 | 46.2% | 0.30 | 0.26 | −0.19% | −0.41 |
+| spot/ETHUSDT/5m | 33 | 45.5% | 0.38 | 0.31 | −0.31% | −0.26 |
+| spot/SOLUSDT/5m | 38 | 44.7% | 0.63 | 0.51 | −0.21% | −0.93 |
+| spot/BTCUSDT/4h | 40 | 42.5% | 1.20 | 0.88 | −0.22% | −0.11 |
+| spot/ETHUSDT/1h | 36 | 61.1% | 0.79 | 1.24 | +0.21% | +0.24 |
+| spot/ETHUSDT/4h | 43 | 58.1% | 1.18 | 1.64 | +0.48% | +0.07 |
+
+**结论**：胜率确实如假设反转（44–61%，对照 flip 的 26–38%），但盈亏比同步崩塌
+（0.30–1.20，对照 flip 的 1.3–1.8）——赢单是震荡回撤（小），亏单是趋势真延续
+（大），恰为突破翻转的镜像。5m 净期望显著为负（PF 0.26–0.51）；仅 ETHUSDT
+1h/4h 转正，但样本 36–43、train/holdout 不一致（4h train 段 meanR −0.09），
+不足为证。与翻转策略互为镜像、均非独立可盈利；只在作为其他顺势入场的
+过滤器/叠加项时才可能有价值。
+
+**复现**：`POST /api/backtest` 或研究台面板选 `alpha_fade_flip`；
+对照 `alpha_breakout_flip` 同窗口运行；测试 `uv run pytest tests/test_strategy_fade.py`。
