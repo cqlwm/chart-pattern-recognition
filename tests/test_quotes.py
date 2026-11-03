@@ -351,3 +351,55 @@ def test_futures_market_writes_its_own_cache_file(
         7200
     ]
     assert store.read(KlineKey(Market.SPOT, "ZHIPUUSDT", "1h")).frame.empty
+
+
+# ---------------------------------------------------------------------------
+# 区间读取（回测用）
+# ---------------------------------------------------------------------------
+
+
+def test_range_reads_covered_window_without_refetch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[int, int]] = []
+    _patch_tail(monkeypatch, [])
+    _patch_ranges(monkeypatch, calls, _rows([3600, 7200, 10_800]))
+    quotes.load_ohlcv("BTCUSDT", "1h", 3)
+    calls.clear()
+
+    result = quotes.load_ohlcv_range("BTCUSDT", "1h", 3600, 7200)
+
+    assert calls == [], "磁盘已覆盖的区间不应重复拉取"
+    assert result.frame["time"].tolist() == [3600, 7200]
+
+
+def test_range_fills_missing_history_and_returns_slice(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[int, int]] = []
+    _patch_tail(monkeypatch, [])
+    _patch_ranges(monkeypatch, calls, _rows([0, 3600, 7200, 10_800]))
+
+    result = quotes.load_ohlcv_range("BTCUSDT", "1h", 0, 7200)
+
+    assert calls == [(0, 3600)], "尾部已在磁盘，只补前面的缺口"
+    assert result.frame["time"].tolist() == [0, 3600, 7200]
+
+
+def test_range_rejects_inverted_window(monkeypatch: pytest.MonkeyPatch) -> None:
+    _patch_tail(monkeypatch, [])
+
+    with pytest.raises(BinanceError, match="区间为空"):
+        quotes.load_ohlcv_range("BTCUSDT", "1h", 10_800, 3600)
+
+
+def test_range_clips_future_end_to_last_closed_bar(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[int, int]] = []
+    _patch_tail(monkeypatch, [])
+    _patch_ranges(monkeypatch, calls, _rows([0, 3600, 7200, 10_800]))
+
+    result = quotes.load_ohlcv_range("BTCUSDT", "1h", 0, 99_999)
+
+    assert result.frame["time"].max() == 7200, "结束时间被裁剪到最后一根已收盘 K 线"

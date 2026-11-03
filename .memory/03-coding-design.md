@@ -34,7 +34,6 @@ chart_pattern_recognition/
     barriers.py                 # 叶子：目标/止损/超时/未决的逐根屏障模拟
     event.py                    # 叶子：primary / control 角色
     pools.py                    # 叶子：对侧摆动点池与目标价规则
-    signal_scan.py               # setup/假设 → 图表信号
     hypotheses.py               # L4.5b 多周期假设注册表（H1）
     trade_card.py               # L4.5d P3-paper/live 交易卡
     paper_monitor.py            # L4.6 P4 纸面交易监控
@@ -97,7 +96,6 @@ tests/
   test_episodes.py              # Episode 生成、出场分支、成本口径
   test_setups.py                # L4.5b setup 触发规则
   test_zone_entry.py            # H3 区间入场：因果、几何、屏障
-  test_signal_scan.py           # 图表信号翻译：方向、价位、排序
   test_hypotheses.py            # L4.5b H1 注册与 ETH case fixture
   test_trade_card.py            # L4.5d paper/live 卡与 JSONL
   test_paper_monitor.py         # L4.6 target/stop/timeout/MFE/MAE
@@ -848,29 +846,34 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
    返回四个等长布尔数组（`entry_long/entry_short/exit_long/exit_short`），与指标层同构：
    纯函数、可用合成 K 线测试、天然无前视。持仓状态机只在 `engine.run_backtest` 出现一次，
    新增策略不复制撮合逻辑。
-2. **引擎语义**（逐根收盘）：
+2. **逐笔波动**：`mfe / mae` 取 `entry_index..exit_index` 内的最高/最低价相对入场价的比例，
+   多空镜像；这是回测面板「有利/不利波动」列的数据来源，不参与收益计算。
+3. **引擎语义**（逐根收盘）：
    - 有仓且 `exit_*` → 平仓；
    - 有反向 `entry_*` → 在同一根收盘平旧仓并开新仓（翻转策略靠这条，不需要写 `exit_*`）；
    - 已持同向仓 → 忽略重复入场；
    - 同根同时触发多空入场 → `ValueError`（策略 bug，不做二选一）；
    - 帧末仍持仓 → 丢弃，不按最后收盘强平。
-3. **成本口径统一**：`net = direction * (exit/entry - 1) - 2*(fee + slippage)`，
+4. **成本口径统一**：`net = direction * (exit/entry - 1) - 2*(fee + slippage)`，
    `fee=0.0005`、`slippage=0.0002`；与 `evaluation/` 各报告一致，禁止策略自定义成本。
-4. **仓位口径固定 1 单位名义**，统计用算术加总，不复利、不折算美元；面板与 CLI 报告可直接对账。
-5. **数据只读本地语料**：`strategy/data.py` 读 `.data/{symbol}_{interval}.parquet`
-   （5m 例外，读 `.data/klines5m/`）。缺语料抛 `CorpusNotFoundError`，API 转 404；
-   不在回测路径上触网，保证同一 spec 结果可复现。
-6. **统计复用 `evaluation/stats.py`**：均值/中位数/胜率/自助 CI 直接调用 `summarize`；
+5. **仓位口径固定 1 单位名义**，统计用算术加总，不复利、不折算美元；面板与 CLI 报告可直接对账。
+6. **行情来源统一**：`POST /api/backtest` 用 `server/quotes` 的
+   `.data/klines/{market}/{symbol}_{interval}.parquet`，与图表同一份缓存、同一套缺口补齐，
+   不再是另一份离线语料。窗口由 `bars`（默认 5000 根）或 `start/end` 决定；
+   `load_ohlcv_range` 负责闭区间补拉，结束时间落在未收盘根时自动裁到最后一根已收盘 K 线。
+   `strategy/data.py` 只在 `run_query(frame=None)` 时使用（CLI / 验收测试），
+   API 永远传已裁好的 frame，策略层仍然不知道数据从哪来。
+7. **统计复用 `evaluation/stats.py`**：均值/中位数/胜率/自助 CI 直接调用 `summarize`；
    只有回撤与权益曲线是新增（现有 `trend_baseline._streaks` 是私有 R 口径，不复用）。
-7. **台账隔离**：
+8. **台账隔离**：
    - 普通回测（train / full）**不写台账**，只读 `attempts / budget / holdout_consumed` 回显；
    - holdout 必须 `acknowledge_holdout=true`，且 `holdout_consumed(spec_hash)` 为真时直接 409；
    - 写入前 `guard_new_attempt`，写入一条 `TrialRecord`，`params` 只放数值。
    - `spec_hash` 载荷：`kind + strategy_id + version + 排序后的 params + symbol + interval
      + cost + sizing + data_start + data_end + segment + engine_version`。改参数即新 spec。
-8. **统计窗口与图表窗口分离**：`stats_*` 是全历史，`chart_*` 是图表已加载的 1000 根；
+9. **统计窗口与图表窗口分离**：`stats_*` 是全历史，`chart_*` 是图表已加载的 1000 根；
    只对落在图表窗口内的交易画 marker，并在面板注明「统计区间」与「图表仅显示 N 根」。
-9. **DTO 显式转换**：`strategy/` 只产出 dataclass，`server/schemas.py` 定义
+10. **DTO 显式转换**：`strategy/` 只产出 dataclass，`server/schemas.py` 定义
    `BacktestResponse` 等 DTO，`app.py` 负责组装；`strategy/` 不 import FastAPI。
 
 ### 策略层测试清单
@@ -884,8 +887,9 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
 7. 冻结窗口（2024-11-01 → 2025-11-01）的样本量与总收益与离线报告同口径。
 8. 参数解析：默认值、未知参数、NaN、越界、bool 0/1。
 9. 语料：5m/15m 路径、裁剪、去重、缺语料中文报错。
-10. API：train 不写台账；holdout 未确认 422、确认后恰好一条、二次 409、预算 409；
-    未知策略 404；缺语料 404；marker 窗口过滤。
+10. API：train 不写台账；holdout 未确认 409、确认后恰好一条、二次 409、预算 409；
+    未知策略 404；缺语料 404；交易清单不受 marker 窗口截断。
+11. MFE/MAE：多空镜像、含出场根、与入场价对齐。
 
 ## 后端设计
 
@@ -949,7 +953,9 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
   按钮位置按 `priceScale('right').width()` 与 `timeScale().height()` 动态计算，
   尺寸变化时重算；最新 K 线在视口内（`getVisibleLogicalRange().to >= 最后一根索引`）
   时隐藏，点击跳转后立即落盘。
-- **P1 侧栏改为「决策 / 形态」两个标签**：默认「决策」，形态列表降为次要标签。
+- **侧栏为右侧图标栏驱动的三面板**：`策略回测 / 决策 / 形态` 互斥切换，默认「决策」；
+  图表页不再展示「信号（Setup / 假设）」列表，也不再画信号 marker（2026-11-02 移除，
+  `analysis/signal_scan.py` 一并删除）。
   决策面只展示事实、`NO_TRADE` 理由、关键位与情景，不展示“胜率/置信度”。
 - `fetchAnalysis` 与 `fetchChart` 并行请求；用 `Promise.allSettled`，图表失败才整体报错，
   分析失败只把决策面置为错误态，不影响 K 线与形态列表。

@@ -63,6 +63,64 @@ def load_ohlcv(
     )
 
 
+def load_ohlcv_range(
+    symbol: str,
+    interval: str,
+    start_ts: int,
+    end_ts: int,
+    *,
+    market: Market | None = None,
+) -> OhlcvResult:
+    """读取 `[start_ts, end_ts]` 闭区间的已收盘 K 线，缺什么补什么。
+
+    与 `load_ohlcv` 共用 `.data/klines/{market}/` 磁盘缓存与缺口补齐逻辑；
+    返回的窗口只含已收盘 K 线，按时间升序。
+    """
+    step = interval_seconds(interval)
+    now = int(_store.now())
+    end = min(int(end_ts), now)
+    end -= end % step
+    start = int(start_ts) - int(start_ts) % step
+    if start > end:
+        raise BinanceError("回测区间为空：起始时间晚于结束时间")
+
+    tail = _fetch_tail(symbol, interval, market)
+    resolved = tail.market if tail is not None else market
+    if resolved is None:
+        raise BinanceError(f"无法确定 {symbol} 的行情市场")
+
+    key = KlineKey(resolved, symbol, interval)
+    with _store.session(key):
+        stored = _store.read(key)
+        merged = merge_frames(stored.frame, _closed_rows(tail, step, now))
+        # 结束时间可能落在未收盘的那根上，裁到最后一根已收盘 K 线
+        end = min(end, _window_end(merged, tail, step, now))
+        if start > end:
+            raise BinanceError("所选区间内没有已收盘 K 线")
+        gaps = _pending_gaps(merged, start, end, step, stored.earliest_verified)
+        earliest_verified = stored.earliest_verified
+        if gaps:
+            head_pending = gaps[0][0] == start
+            merged = merge_frames(
+                merged,
+                _fetch_gaps(symbol, interval, resolved, gaps, step, now),
+            )
+            if head_pending:
+                earliest_verified = start
+
+        remaining = _pending_gaps(merged, start, end, step, earliest_verified)
+        if remaining:
+            raise BinanceError(f"{symbol} {interval} 行情缺口无法补齐：{remaining}")
+
+        if len(merged) > len(stored.frame) or earliest_verified != stored.earliest_verified:
+            _store.write(key, merged, earliest_verified=earliest_verified)
+
+        window = merged.loc[merged["time"].between(start, end)]
+        if window.empty:
+            raise BinanceError(f"{symbol} {interval} 在所选区间内没有已收盘 K 线")
+        return OhlcvResult(resolved, window.reset_index(drop=True))
+
+
 def clear_cache() -> None:
     """清空内存行情缓存（测试与手动刷新用）；磁盘缓存不在此列。"""
     _cache.clear()

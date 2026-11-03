@@ -86,7 +86,6 @@ P0 只做**事实层**与**审计层**，不产生交易信号、不计算收益
 | `analysis/setups.py` | `detect_setups`：在单个 as-of 折点上判定 S1/S2/S3，只返回触发；复用 `range_context`；可选传入可见 facts 供批量扫描避免 O(P²) |
 | `analysis/guidance.py` | `build_guidance`：P1 固定 `no_trade`，输出失败门槛、观察位与上下行情景；不产出交易卡 |
 | `analysis/hypotheses.py` | H1/H3 注册表：假设、版本、状态、证据引用；不做触发 |
-| `analysis/signal_scan.py` | `scan_signals`：把 S1/S2/S3 与 H3 翻译成统一的 `ChartSignal`，仅供图表标注，不判断好坏 |
 | `analysis/zone_entry.py` | `ZoneEntrySpec` / `detect_zone_setups` / `simulate_zone_trade`：4h 多头下的 1h 回调区间入场，纯函数、只看已收盘 |
 | `analysis/swings.py` | `SwingSpec` / `detect_swings` / `swings_visible_at`：5 根分形摆动点，`confirm_index = index + right_bars`，不重绘、不删除已确认点 |
 | `analysis/liquidity_sweep.py` | `LiquiditySweepSpec` / `detect_sweep_events`：首次刺破即消费、目标为未突破的对侧摆动点、附带同几何对照组 |
@@ -404,8 +403,10 @@ Vite + TypeScript 多页应用（`index.html` 图表页 + `research.html` 研究
 - 主图：K 线
 - 叠加：AlphaTrend 棘轮线（`alpha_value`）、zigzag 折线（折点连线）
 - 折点：series markers，已确认/未确认用不同颜色
-- 侧栏：「决策 / 形态」两个标签。决策面展示 `no_trade`、结构/regime、关键位、理由与
-  情景；形态列表支持名称搜索与点击跳转，叠加区间高亮（series primitive）、
+- 右侧图标栏：`策略回测 / 决策 / 形态` 三个面板互斥，点击图标展开、再次点击收起；
+  决策面展示 `no_trade`、结构/regime、关键位、理由与情景（2026-11-02 起移除「信号」区块）；
+  回测面板选择策略与区间后运行，K 线叠加买卖点、图下方显示指标与权益曲线；
+  形态列表支持名称搜索与点击跳转，叠加区间高亮（series primitive）、
   颈线/上下轨（LineSeries）、关键点 marker
 - 数据：`/api/chart` 与 `/api/analysis` 并行请求；图表失败才整体报错，分析失败只把
   决策面置为错误态，不影响图表与形态列表

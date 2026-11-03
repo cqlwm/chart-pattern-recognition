@@ -10,16 +10,13 @@ from fastapi.testclient import TestClient
 from httpx2 import Response
 
 import chart_pattern_recognition.server.app as api_module
+from chart_pattern_recognition.server.binance import BinanceError
 
 
-@pytest.fixture()
-def corpus(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    data_dir = tmp_path / "data"
-    directory = data_dir / "klines5m"
-    directory.mkdir(parents=True)
+def _frame() -> pd.DataFrame:
     index = np.arange(600, dtype=np.float64)
     close = 100.0 + 6.0 * np.sin(index / 5.0) + index * 0.02
-    pd.DataFrame(
+    return pd.DataFrame(
         {
             "time": 1_700_000_000 + index.astype(np.int64) * 300,
             "open": close,
@@ -28,9 +25,16 @@ def corpus(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
             "close": close,
             "volume": 10.0 + (index % 5),
         }
-    ).to_parquet(directory / "BTCUSDT_5m.parquet", index=False)
+    )
 
-    monkeypatch.setattr(api_module, "_DATA_DIR", data_dir)
+
+@pytest.fixture()
+def corpus(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """把行情层换成固定 600 根合成 K 线，避免测试触网。"""
+    def fake_load(symbol: str, request: object) -> pd.DataFrame:
+        return _frame()
+
+    monkeypatch.setattr(api_module, "_load_backtest_frame", fake_load)
     monkeypatch.setattr(api_module, "_LEDGER_PATH", tmp_path / "trials.jsonl")
     return tmp_path
 
@@ -107,7 +111,8 @@ def test_holdout_records_exactly_one_trial_and_cannot_repeat(corpus: Path) -> No
     assert len((corpus / "trials.jsonl").read_text(encoding="utf-8").splitlines()) == 1
 
 
-def test_marker_window_filters_trades_but_keeps_full_stats(corpus: Path) -> None:
+def test_trade_list_is_not_truncated_by_marker_window(corpus: Path) -> None:
+    """marker 窗口只影响图表标注（前端按已加载 K 线筛），清单返回整段回测的成交。"""
     full = _post(
         {"strategy_id": "alpha_breakout_flip", "symbol": "BTCUSDT", "interval": "5m"}
     ).json()
@@ -122,12 +127,9 @@ def test_marker_window_filters_trades_but_keeps_full_stats(corpus: Path) -> None
         }
     ).json()
 
-    assert windowed["metrics"]["n"] == full["metrics"]["n"], "统计仍按全量计算"
-    assert 0 < len(windowed["trades"]) < len(full["trades"])
-    assert all(
-        first_time <= trade["entry_time"] <= first_time + 300 * 100
-        for trade in windowed["trades"]
-    )
+    assert windowed["metrics"]["n"] == full["metrics"]["n"]
+    assert len(windowed["trades"]) == len(full["trades"])
+    assert windowed["trades_truncated"] is False
 
 
 def test_changing_params_changes_spec_hash(corpus: Path) -> None:
@@ -153,11 +155,17 @@ def test_unknown_strategy_returns_404(corpus: Path) -> None:
     assert "未知策略" in response.json()["detail"]
 
 
-def test_missing_corpus_returns_404(corpus: Path) -> None:
+def test_market_data_failure_returns_502(
+    corpus: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def boom(symbol: str, request: object) -> pd.DataFrame:
+        raise BinanceError("行情源不可用")
+
+    monkeypatch.setattr(api_module, "_load_backtest_frame", boom)
     response = _post({"strategy_id": "alpha_breakout_flip", "symbol": "SOLUSDT", "interval": "5m"})
 
-    assert response.status_code == 404
-    assert "语料" in response.json()["detail"]
+    assert response.status_code == 502
+    assert "行情源不可用" in response.json()["detail"]
 
 
 def test_invalid_param_returns_422(corpus: Path) -> None:

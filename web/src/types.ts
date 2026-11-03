@@ -82,22 +82,6 @@ export interface Pattern {
 
 export type Market = "spot" | "futures";
 
-export type SignalSource = "setup" | "hypothesis";
-
-/** 图上可标注的一次触发；setup 没有 entry/stop/target。 */
-export interface ChartSignal {
-  id: string;
-  source: SignalSource;
-  direction: number;
-  time: number;
-  price: number;
-  label: string;
-  basis: "rule" | "barrier";
-  entry: number | null;
-  stop: number | null;
-  target: number | null;
-}
-
 export interface ChartResponse {
   symbol: string;
   interval: string;
@@ -106,7 +90,6 @@ export interface ChartResponse {
   alpha_trend: AlphaPoint[];
   pivots: Pivot[];
   patterns: Pattern[];
-  signals: ChartSignal[];
 }
 
 export type StructureState = "uptrend" | "downtrend" | "range" | "unknown";
@@ -295,6 +278,7 @@ export interface BacktestRequest {
   symbol: string;
   interval: string;
   params?: Record<string, number>;
+  bars?: number;
   segment?: BacktestSegment;
   start?: string | null;
   end?: string | null;
@@ -328,6 +312,18 @@ export interface BacktestMetrics {
   avg_bars: number;
   n_long: number;
   n_short: number;
+  gross_profit: number;
+  gross_loss: number;
+  avg_win: number;
+  avg_loss: number;
+  largest_win: number;
+  largest_loss: number;
+  fee_cost: number;
+  slippage_cost: number;
+  net_long: number;
+  net_short: number;
+  win_rate_long: number;
+  win_rate_short: number;
 }
 
 export interface BacktestTrade {
@@ -338,6 +334,8 @@ export interface BacktestTrade {
   exit: number;
   bars: number;
   net: number;
+  mfe: number;
+  mae: number;
 }
 
 export interface EquityPoint {

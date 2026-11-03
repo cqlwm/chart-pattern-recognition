@@ -20,6 +20,8 @@ ParamKind = Literal["int", "float", "bool"]
 
 _COLUMN_TIME = "time"
 _COLUMN_CLOSE = "close"
+_COLUMN_HIGH = "high"
+_COLUMN_LOW = "low"
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,6 +113,8 @@ class StrategyTrade:
     bars: int
     gross: float
     net: float
+    mfe: float
+    mae: float
 
     @property
     def is_win(self) -> bool:
@@ -139,3 +143,11 @@ def frame_times(frame: DataFrame) -> NDArray[np.int64]:
 
 def frame_close(frame: DataFrame) -> NDArray[np.float64]:
     return frame[_COLUMN_CLOSE].to_numpy(dtype=np.float64)
+
+
+def frame_high(frame: DataFrame) -> NDArray[np.float64]:
+    return frame[_COLUMN_HIGH].to_numpy(dtype=np.float64)
+
+
+def frame_low(frame: DataFrame) -> NDArray[np.float64]:
+    return frame[_COLUMN_LOW].to_numpy(dtype=np.float64)

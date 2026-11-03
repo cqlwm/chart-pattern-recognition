@@ -72,15 +72,78 @@
 
           <section id="backtest-results" class="backtest-results" hidden>
             <header class="results-head">
-              <strong id="results-title">回测结果</strong>
+              <div class="results-tabs" role="tablist" aria-label="回测结果">
+                <button
+                  id="results-tab-overview"
+                  class="results-tab active"
+                  type="button"
+                  role="tab"
+                  aria-selected="true"
+                >
+                  概览
+                </button>
+                <button
+                  id="results-tab-trades"
+                  class="results-tab"
+                  type="button"
+                  role="tab"
+                  aria-selected="false"
+                >
+                  交易清单
+                </button>
+              </div>
               <span id="results-window" class="results-window"></span>
+              <button
+                id="results-expand"
+                class="ghost-icon"
+                type="button"
+                title="展开 / 收起"
+                aria-label="展开或收起结果面板"
+              >
+                ⤢
+              </button>
               <button id="results-close" class="ghost-icon" type="button" aria-label="关闭结果">×</button>
             </header>
-            <div class="results-body">
-              <dl id="backtest-metrics" class="results-metrics"></dl>
-              <div id="backtest-equity" class="results-equity"></div>
+
+            <div id="results-overview" class="results-pane">
+              <div class="results-body">
+                <dl id="backtest-metrics" class="results-metrics"></dl>
+                <div id="backtest-equity" class="results-equity"></div>
+              </div>
+              <div class="results-facts-row">
+                <section class="results-facts-block">
+                  <h3>表现分析</h3>
+                  <dl id="backtest-breakdown" class="results-facts"></dl>
+                </section>
+                <section class="results-facts-block">
+                  <h3>多空对比</h3>
+                  <dl id="backtest-directions" class="results-facts"></dl>
+                </section>
+              </div>
+              <p id="backtest-note" class="results-note"></p>
             </div>
-            <p id="backtest-note" class="results-note"></p>
+
+            <div id="results-trades" class="results-pane" hidden>
+              <div class="trade-table-wrap">
+                <table class="trade-table">
+                  <thead>
+                    <tr>
+                      <th>#</th>
+                      <th>方向</th>
+                      <th>入场时间</th>
+                      <th class="num">入场价</th>
+                      <th>出场时间</th>
+                      <th class="num">出场价</th>
+                      <th class="num">回报</th>
+                      <th class="num">MFE</th>
+                      <th class="num">MAE</th>
+                    </tr>
+                  </thead>
+                  <tbody id="backtest-trades"></tbody>
+                </table>
+                <p id="backtest-trades-empty" class="trade-empty" hidden>当前回测没有成交</p>
+              </div>
+            </div>
           </section>
         </div>
 
@@ -98,9 +161,29 @@
               <p id="strategy-desc" class="panel-desc"></p>
               <div id="strategy-params" class="panel-params"></div>
               <label class="panel-field">
-                <span>回测区间</span>
+                <span>数据范围</span>
+                <select id="range-select">
+                  <option value="5000" selected>最近 5000 根</option>
+                  <option value="1000">最近 1000 根</option>
+                  <option value="20000">最近 20000 根</option>
+                  <option value="50000">最近 50000 根</option>
+                  <option value="custom">自定义起止日期…</option>
+                </select>
+              </label>
+              <div id="range-custom" class="range-custom" hidden>
+                <label class="panel-field">
+                  <span>开始日期</span>
+                  <input id="range-start" type="date" />
+                </label>
+                <label class="panel-field">
+                  <span>结束日期</span>
+                  <input id="range-end" type="date" />
+                </label>
+              </div>
+              <label class="panel-field">
+                <span>统计口径</span>
                 <select id="segment-select">
-                  <option value="full" selected>全部历史（看图，含 holdout）</option>
+                  <option value="full" selected>整段（不切分，含 holdout）</option>
                   <option value="train">训练段 70%（不写台账）</option>
                   <option value="holdout">Holdout 30%（写台账，仅一次）</option>
                 </select>
@@ -133,14 +216,6 @@
               <ul id="analysis-levels" class="analysis-list"></ul>
               <p id="analysis-levels-empty" class="analysis-empty" hidden>
                 无可用关键位
-              </p>
-            </section>
-
-            <section class="analysis-section">
-              <h3>信号（Setup / 假设）</h3>
-              <ul id="signal-list" class="analysis-list"></ul>
-              <p id="signal-empty" class="analysis-empty" hidden>
-                当前窗口没有触发
               </p>
             </section>
 

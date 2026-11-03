@@ -102,21 +102,6 @@ class Pattern(BaseModel):
     lines: list[PatternLine]
 
 
-class ChartSignal(BaseModel):
-    """图上可标注的一次触发。"""
-
-    id: str
-    source: Literal["setup", "hypothesis"]
-    direction: int
-    time: int
-    price: float
-    label: str
-    basis: Literal["rule", "barrier"]
-    entry: float | None
-    stop: float | None
-    target: float | None
-
-
 class ChartResponse(BaseModel):
     """一次请求返回绘图所需的全部数据。"""
 
@@ -127,7 +112,6 @@ class ChartResponse(BaseModel):
     alpha_trend: list[AlphaPoint]
     pivots: list[Pivot]
     patterns: list[Pattern]
-    signals: list[ChartSignal]
 
 
 class RegimeSnapshotDTO(BaseModel):
@@ -594,12 +578,18 @@ class StrategyListResponse(BaseModel):
 
 
 class BacktestRequest(BaseModel):
-    """一次回测请求；`segment` 决定统计区间。"""
+    """一次回测请求。
+
+    - `bars`：行情窗口（最近 N 根已收盘 K 线，默认 5000）；
+    - `start` / `end`：给出时按闭区间读取，忽略 `bars`；
+    - `segment`：在所选窗口内再按 70/30 切训练段 / holdout。
+    """
 
     strategy_id: str
     symbol: str
     interval: str
     params: dict[str, float] = {}
+    bars: int = 5000
     segment: Literal["full", "train", "holdout"] = "full"
     start: str | None = None
     end: str | None = None
@@ -635,6 +625,18 @@ class BacktestStatsDTO(BaseModel):
     avg_bars: float
     n_long: int
     n_short: int
+    gross_profit: float
+    gross_loss: float
+    avg_win: float
+    avg_loss: float
+    largest_win: float
+    largest_loss: float
+    fee_cost: float
+    slippage_cost: float
+    net_long: float
+    net_short: float
+    win_rate_long: float
+    win_rate_short: float
 
 
 class BacktestTradeDTO(BaseModel):
@@ -645,6 +647,8 @@ class BacktestTradeDTO(BaseModel):
     exit: float
     bars: int
     net: float
+    mfe: float
+    mae: float
 
 
 class EquityPointDTO(BaseModel):

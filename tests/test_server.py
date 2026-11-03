@@ -506,7 +506,6 @@ def test_chart_endpoint_returns_payload(monkeypatch: pytest.MonkeyPatch) -> None
     assert payload["alpha_trend"]
     assert len(payload["pivots"]) >= 2
     assert isinstance(payload["patterns"], list)
-    assert isinstance(payload["signals"], list)
 
 
 def test_chart_and_analysis_reuse_cached_ohlcv(
@@ -557,9 +556,9 @@ def test_chart_and_analysis_reuse_cached_ohlcv(
     assert client.get("/api/analysis", params=params).status_code == 200
     assert client.get("/api/chart", params=params).status_code == 200
 
-    assert calls == [("1h", 2), ("4h", 2), ("4h", 2)], (
-        "磁盘已覆盖窗口时只拉 2 根尾部；1h 请求命中内存缓存，"
-        "4h 失败不写缓存所以第三次图请求会再试一次"
+    assert calls == [("1h", 2)], (
+        "磁盘已覆盖窗口时只拉 2 根尾部；图表不再为信号附带 4h 请求，"
+        "重复请求命中内存缓存"
     )
 
 

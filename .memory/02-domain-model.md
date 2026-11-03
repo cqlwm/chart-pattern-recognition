@@ -496,6 +496,7 @@ Binance `GET /api/v3/klines` 每行字段映射（只取前 6 个）：
 | `entry_price / exit_price` | 收盘价成交 |
 | `bars` | `exit_index - entry_index` |
 | `gross / net` | 小数收益；`net = gross - 2*(fee+slippage)` |
+| `mfe / mae` | 持仓期内最大有利/不利波动（相对入场价的小数），按 entry..exit 的最值计算 |
 
 ### BacktestRun
 
@@ -525,10 +526,10 @@ Binance `GET /api/v3/klines` 每行字段映射（只取前 6 个）：
 | ChartResponse | symbol, interval, market, bars, alpha_trend, pivots, patterns | 前端一次请求拿全量；market 为实际命中的现货/合约市场 |
 | StrategyParamDTO | name, label, kind, default, min, max, step | 策略参数元数据 |
 | StrategyRowDTO | id, name, description, version, family, intervals, params | `/api/strategies` 的一项 |
-| BacktestRequest | strategy_id, symbol, interval, params, segment, start, end, marker_start, marker_end, acknowledge_holdout | `segment` 为 `full/train/holdout` |
+| BacktestRequest | strategy_id, symbol, interval, params, bars, segment, start, end, marker_start, marker_end, acknowledge_holdout | `bars` 默认 5000；给出 `start/end` 时按闭区间读取并忽略 `bars`；`segment` 在所选窗口内再切 `full/train/holdout` |
 | BacktestWindowDTO | stats_start, stats_end, bars, split, split_time, chart_start, chart_end | 统计窗口与图表窗口分离 |
-| BacktestTradeDTO | entry_time, exit_time, direction, entry, exit, bars, net | 图上买卖点用 |
-| BacktestResponse | strategy_id, symbol, interval, segment, window, metrics, equity, trades, trades_truncated, ledger | `ledger` 回显 spec_hash/attempts/budget/holdout_consumed |
+| BacktestTradeDTO | entry_time, exit_time, direction, entry, exit, bars, net, mfe, mae | 图上买卖点与交易清单用；MFE/MAE 为小数 |
+| BacktestResponse | strategy_id, symbol, interval, segment, window, metrics, equity, trades, trades_truncated, ledger | `metrics` 含总损益/回撤/盈亏比/毛利毛损/平均与最大单笔/手续费与滑点/多空分项；`trades` 取最近 2000 笔，图表标注由前端按已加载 K 线再筛 |
 
 - `pivots`、`patterns[].points`、`patterns[].lines` 的 `time` 都由 `index` 映射到对应
   K 线的 `time`，不使用 DataFrame 标签，避免索引类型差异。

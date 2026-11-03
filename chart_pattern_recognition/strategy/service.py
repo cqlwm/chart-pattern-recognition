@@ -145,6 +145,7 @@ def _segment_frame(frame: DataFrame, segment: Segment) -> tuple[DataFrame, int]:
 def run_query(
     query: BacktestQuery,
     *,
+    frame: DataFrame | None = None,
     data_dir: Path = Path(".data"),
     ledger_path: Path = _LEDGER_PATH,
     cost: CostModel = DEFAULT_COST,
@@ -164,9 +165,15 @@ def run_query(
     """
     strategy = get_strategy(query.strategy_id)
     params = resolve_params(strategy, query.params)
-    frame = load_corpus(
-        query.symbol, query.interval, start=query.start, end=query.end, data_dir=data_dir
+    # API 传入已由行情层裁好的 frame；CLI / 验收测试不传，回落到离线语料。
+    source = (
+        frame
+        if frame is not None
+        else load_corpus(
+            query.symbol, query.interval, start=query.start, end=query.end, data_dir=data_dir
+        )
     )
+    frame = source
     if len(frame) < _MIN_BARS:
         raise ValueError(
             f"{query.symbol} {query.interval} 的语料只有 {len(frame)} 根，至少需要 {_MIN_BARS} 根"
@@ -179,7 +186,7 @@ def run_query(
     segment_frame, split = _segment_frame(frame, query.segment)
     signals = strategy.signals(segment_frame, params)
     trades = run_backtest(segment_frame, signals, query.symbol, cost=cost)
-    stats = summarize_trades(trades)
+    stats = summarize_trades(trades, cost=cost)
     equity = equity_curve(trades)
 
     seg_start, seg_end = frame_bounds(segment_frame)
@@ -224,7 +231,7 @@ def run_query(
     if query.segment == "train":
         warnings.append("train 区间不含 holdout；holdout 需在面板显式确认后单独运行")
 
-    visible, truncated = _visible_trades(trades, query.marker_start, query.marker_end)
+    rows, truncated = _trade_rows(trades)
 
     return BacktestRun(
         strategy=strategy,
@@ -232,7 +239,7 @@ def run_query(
         params=params,
         stats=stats,
         equity=equity,
-        trades=visible,
+        trades=rows,
         trades_truncated=truncated,
         window=BacktestWindow(
             stats_start=_day(seg_start),
@@ -258,15 +265,10 @@ def run_query(
     )
 
 
-def _visible_trades(
+def _trade_rows(
     trades: tuple[StrategyTrade, ...],
-    marker_start: int | None,
-    marker_end: int | None,
 ) -> tuple[tuple[StrategyTrade, ...], bool]:
-    """只保留图表窗口内的交易；没有窗口时取最近 `_MAX_TRADE_ROWS` 条。"""
-    if marker_start is not None and marker_end is not None:
-        inside = tuple(t for t in trades if marker_start <= t.entry_time <= marker_end)
-        return inside[:_MAX_TRADE_ROWS], len(inside) > _MAX_TRADE_ROWS
+    """交易清单取最近 `_MAX_TRADE_ROWS` 笔；图表标注由前端按已加载 K 线再筛。"""
     if len(trades) <= _MAX_TRADE_ROWS:
         return trades, False
     return trades[-_MAX_TRADE_ROWS:], True

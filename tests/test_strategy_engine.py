@@ -148,6 +148,28 @@ def test_round_trip_cost_is_deducted_from_net() -> None:
     assert trade.net == pytest.approx(-0.0014)
 
 
+def test_trade_records_favorable_and_adverse_excursion() -> None:
+    frame = _frame([100.0, 100.0, 105.0, 96.0, 103.0])
+    signals = _signals(entry_long=[False, True, False, False, False],
+                       exit_long=[False, False, False, False, True])
+
+    trade = run_backtest(frame, signals, "BTCUSDT", cost=CostModel(fee=0.0, slippage=0.0))[0]
+
+    assert trade.mfe == pytest.approx(0.06), "持仓期内最高 106（收盘 105 + 1）相对入场 100"
+    assert trade.mae == pytest.approx(-0.05), "最低 95（收盘 96 - 1）相对入场 100"
+
+
+def test_short_trade_excursions_are_mirrored() -> None:
+    frame = _frame([100.0, 100.0, 105.0, 94.0, 99.0])
+    signals = _signals(entry_short=[False, True, False, False, False],
+                       exit_short=[False, False, False, False, True])
+
+    trade = run_backtest(frame, signals, "BTCUSDT", cost=CostModel(fee=0.0, slippage=0.0))[0]
+
+    assert trade.mfe == pytest.approx(0.07), "空头的有利波动是最低 93 相对入场 100"
+    assert trade.mae == pytest.approx(-0.06), "不利波动是最高 106 相对入场 100"
+
+
 def test_summarize_reports_win_rate_profit_factor_and_breadth() -> None:
     trades = (
         _trade(1, 0.02),
@@ -164,6 +186,16 @@ def test_summarize_reports_win_rate_profit_factor_and_breadth() -> None:
     assert stats.total_net == pytest.approx(-0.01)
     assert stats.profit_factor == pytest.approx(0.03 / 0.04)
     assert (stats.n_long, stats.n_short) == (2, 2)
+    assert stats.gross_profit == pytest.approx(0.03)
+    assert stats.gross_loss == pytest.approx(0.04)
+    assert stats.avg_win == pytest.approx(0.015)
+    assert stats.avg_loss == pytest.approx(0.02)
+    assert stats.largest_win == pytest.approx(0.02)
+    assert stats.largest_loss == pytest.approx(-0.03)
+    assert stats.net_long == pytest.approx(0.03)
+    assert stats.net_short == pytest.approx(-0.04)
+    assert stats.win_rate_long == pytest.approx(1.0)
+    assert stats.win_rate_short == pytest.approx(0.0)
 
 
 def test_summarize_returns_none_profit_factor_without_losses() -> None:
@@ -226,4 +258,6 @@ def _trade(direction: int, net: float, *, exit_time: int = 0) -> StrategyTrade:
         bars=1,
         gross=net,
         net=net,
+        mfe=0.0,
+        mae=0.0,
     )

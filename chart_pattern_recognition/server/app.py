@@ -15,14 +15,8 @@ from numpy.typing import NDArray
 from pandas import DataFrame
 
 from ..analysis.guidance import build_guidance
-from ..analysis.signal_scan import scan_signals
-from ..analysis.snapshot import (
-    StructureState,
-    snapshot_from_frame,
-    structure_state_series,
-)
-from ..analysis.zone_entry import align_htf, htf_trend_mask
-from ..atr import atr_series, ema_series
+from ..analysis.snapshot import snapshot_from_frame
+from ..atr import atr_series
 from ..evaluation.ledger import DEFAULT_FAMILY_BUDGET, LedgerBudgetExceeded
 from ..evaluation.samples import view_counts
 from ..patterns import PATTERN_NAMES, PatternMatch, detect_patterns
@@ -46,7 +40,7 @@ from .binance import (
     start_keepalive,
     stop_keepalive,
 )
-from .quotes import load_ohlcv
+from .quotes import load_ohlcv, load_ohlcv_range
 from .research import (
     find_sample,
     load_hypothesis_samples,
@@ -67,7 +61,6 @@ from .schemas import (
     BacktestWindowDTO,
     Bar,
     ChartResponse,
-    ChartSignal,
     EquityPointDTO,
     EvidenceRowDTO,
     HypothesisSamplesResponse,
@@ -90,10 +83,8 @@ from .schemas import (
 )
 
 _SYMBOL_PATTERN = re.compile(r"[A-Z0-9]{5,20}")
-_DATA_DIR = Path(".data")
 _LEDGER_PATH = Path("evidence/trials.jsonl")
 _ATR_PERIOD = 8
-_EMA_PERIOD = 200
 
 
 @asynccontextmanager
@@ -130,19 +121,11 @@ def get_chart(
     except BinanceError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
-    htf_frame = None
-    if interval == "1h":
-        try:
-            htf_frame = load_ohlcv(normalized, "4h", 1000, market=result.market).frame
-        except BinanceError:
-            htf_frame = None
-
     return build_chart_response(
         result.frame,
         normalized,
         interval,
         market=result.market,
-        htf_frame=htf_frame,
     )
 
 
@@ -194,7 +177,8 @@ def post_backtest(request: BacktestRequest) -> BacktestResponse:
         acknowledge_holdout=request.acknowledge_holdout,
     )
     try:
-        run = run_query(query, data_dir=_DATA_DIR, ledger_path=_LEDGER_PATH)
+        frame = _load_backtest_frame(normalized, request)
+        run = run_query(query, frame=frame, ledger_path=_LEDGER_PATH)
     except UnknownStrategyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except CorpusNotFoundError as exc:
@@ -203,8 +187,30 @@ def post_backtest(request: BacktestRequest) -> BacktestResponse:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except (InvalidParamsError, ValueError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except BinanceError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     return _backtest_response(run)
+
+
+def _load_backtest_frame(symbol: str, request: BacktestRequest) -> DataFrame:
+    """回测行情统一走 `.data/klines/{market}/` 缓存（与图表同一份数据）。
+
+    `start`/`end` 都给时按闭区间读取；否则取最近 `bars` 根（默认 5000）。
+    """
+    if request.start is not None or request.end is not None:
+        if request.start is None or request.end is None:
+            raise HTTPException(status_code=422, detail="自定义区间需要同时给出 start 与 end")
+        start = _parse_day(request.start)
+        end = _parse_day(request.end)
+        assert start is not None and end is not None
+        return load_ohlcv_range(
+            symbol,
+            request.interval,
+            int(start.timestamp()),
+            int(end.timestamp()),
+        ).frame
+    return load_ohlcv(symbol, request.interval, request.bars).frame
 
 
 def _parse_day(value: str | None) -> datetime | None:
@@ -330,7 +336,6 @@ def build_chart_response(
     interval: str,
     *,
     market: Market = Market.SPOT,
-    htf_frame: DataFrame | None = None,
 ) -> ChartResponse:
     """把 OHLCV DataFrame（含 time 列）转换为 API 载荷。
 
@@ -390,24 +395,6 @@ def build_chart_response(
     )
     patterns = [_pattern_payload(match, times) for match in matches]
 
-    htf_mask: NDArray[np.bool_] | None = None
-    trend_mask: NDArray[np.bool_] | None = None
-    if htf_frame is not None:
-        htf_mask = align_htf(df, htf_frame, htf_trend_mask(htf_frame))
-        states = structure_state_series(df, result.pivots, atr)
-        trend_mask = np.array(
-            [state is StructureState.UPTREND for state in states],
-            dtype=np.bool_,
-        )
-    signals = scan_signals(
-        df,
-        result.pivots,
-        atr,
-        ema_series(enriched["close"], period=_EMA_PERIOD),
-        htf_uptrend=htf_mask,
-        trend_uptrend=trend_mask,
-    )
-
     return ChartResponse(
         symbol=symbol,
         interval=interval,
@@ -416,21 +403,6 @@ def build_chart_response(
         alpha_trend=alpha_trend,
         pivots=pivots,
         patterns=patterns,
-        signals=[
-            ChartSignal(
-                id=signal.signal_id,
-                source=signal.source.value,
-                direction=signal.direction,
-                time=signal.time,
-                price=signal.price,
-                label=signal.label,
-                basis=signal.basis.value,
-                entry=signal.entry,
-                stop=signal.stop,
-                target=signal.target,
-            )
-            for signal in signals
-        ],
     )
 
 
@@ -539,6 +511,18 @@ def _backtest_response(run: BacktestRun) -> BacktestResponse:
             avg_bars=stats.avg_bars,
             n_long=stats.n_long,
             n_short=stats.n_short,
+            gross_profit=stats.gross_profit,
+            gross_loss=stats.gross_loss,
+            avg_win=stats.avg_win,
+            avg_loss=stats.avg_loss,
+            largest_win=stats.largest_win,
+            largest_loss=stats.largest_loss,
+            fee_cost=stats.fee_cost,
+            slippage_cost=stats.slippage_cost,
+            net_long=stats.net_long,
+            net_short=stats.net_short,
+            win_rate_long=stats.win_rate_long,
+            win_rate_short=stats.win_rate_short,
         ),
         equity=[EquityPointDTO(time=point.time, value=point.value) for point in run.equity],
         trades=[
@@ -550,6 +534,8 @@ def _backtest_response(run: BacktestRun) -> BacktestResponse:
                 exit=trade.exit_price,
                 bars=trade.bars,
                 net=trade.net,
+                mfe=trade.mfe,
+                mae=trade.mae,
             )
             for trade in run.trades
         ],

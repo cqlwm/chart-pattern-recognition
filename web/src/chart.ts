@@ -20,7 +20,6 @@ import type {
   BacktestTrade,
   Bar,
   ChartResponse,
-  ChartSignal,
   Pattern,
   PatternPoint,
   PatternStatus,
@@ -28,7 +27,6 @@ import type {
   VertexRole,
 } from "./types";
 import { PatternLayer } from "./patternLayer";
-import { SignalBoxLayer } from "./signalBoxLayer";
 import {
   chartViewKey,
   type ChartViewStateStore,
@@ -116,17 +114,6 @@ function toPatternMarker(
   return marker;
 }
 
-function toSignalMarker(signal: ChartSignal): SeriesMarker<Time> {
-  const bullish = signal.direction >= 0;
-  return {
-    time: signal.time as UTCTimestamp,
-    position: bullish ? "belowBar" : "aboveBar",
-    shape: bullish ? "arrowUp" : "arrowDown",
-    color: signal.source === "hypothesis" ? "#ffa657" : "#a371f7",
-    text: signal.id.split("_")[0],
-  };
-}
-
 export interface ChartViewOptions {
   container: HTMLElement;
   legend: HTMLElement;
@@ -149,9 +136,7 @@ export class ChartView {
   private pivotByTime = new Map<number, Pivot>();
   private pivotMarkers: SeriesMarker<Time>[] = [];
   private patternMarkers: SeriesMarker<Time>[] = [];
-  private signalMarkers: SeriesMarker<Time>[] = [];
   private strategyMarkers: SeriesMarker<Time>[] = [];
-  private readonly signalBox: SignalBoxLayer;
   private viewKey: string | null = null;
   private persistTimer: number | null = null;
 
@@ -206,7 +191,6 @@ export class ChartView {
     });
     this.markers = createSeriesMarkers(this.candles, []);
     this.patternLayer = new PatternLayer(this.chart, this.candles);
-    this.signalBox = new SignalBoxLayer(this.candles);
 
     // 只跟随用户手势记录视图：setData / fitContent 是程序行为，不能覆盖用户的选择。
     const onGesture = (): void => {
@@ -276,11 +260,9 @@ export class ChartView {
     this.alpha.setData(data.alpha_trend.map(toLine));
     this.zigzag.setData(data.pivots.map(toLine));
     this.pivotMarkers = data.pivots.map(toMarker);
-    this.signalMarkers = data.signals.map(toSignalMarker);
     this.patternMarkers = [];
     this.strategyMarkers = [];
     this.patternLayer.clear();
-    this.clearSignal();
     this.refreshMarkers();
 
     const saved = this.viewStore.load(this.viewKey);
@@ -302,7 +284,6 @@ export class ChartView {
     if (this.data === null) {
       return;
     }
-    this.clearSignal();
     this.patternLayer.focus(pattern, this.data.bars.length);
     this.patternMarkers = pattern.points.map((point) =>
       toPatternMarker(point, pattern.status),
@@ -317,79 +298,17 @@ export class ChartView {
     this.refreshMarkers();
   }
 
-  /** 选中信号后定位到该根 K 线，并画出 entry/stop/target；setup 没有价位时不画线。 */
-  focusSignal(signal: ChartSignal): void {
-    this.clearSignal();
-    this.scrollToTime(signal.time);
-    if (
-      this.data === null ||
-      signal.entry === null ||
-      signal.stop === null ||
-      signal.target === null
-    ) {
-      return;
-    }
-    const start = this.data.bars.findIndex((bar) => bar.time === signal.time);
-    if (start < 0) {
-      return;
-    }
-    this.signalBox.show({
-      startIndex: start,
-      endIndex: this.findExitIndex(start, signal),
-      entry: signal.entry,
-      stop: signal.stop,
-      target: signal.target,
-    });
-  }
-
-  /** 从信号下一根开始找先到的一侧；同根双触发按止损，与后端口径一致。 */
-  private findExitIndex(start: number, signal: ChartSignal): number {
-    if (this.data === null || signal.stop === null || signal.target === null) {
-      return start;
-    }
-    const { bars } = this.data;
-    const stop = signal.stop;
-    const target = signal.target;
-    const bullish = signal.direction >= 0;
-    for (let index = start + 1; index < bars.length; index += 1) {
-      const bar = bars[index];
-      if (bar === undefined) {
-        break;
-      }
-      if (bullish) {
-        if (bar.low <= stop) {
-          return index;
-        }
-        if (bar.high >= target) {
-          return index;
-        }
-      } else {
-        if (bar.high >= stop) {
-          return index;
-        }
-        if (bar.low <= target) {
-          return index;
-        }
-      }
-    }
-    return bars.length - 1;
-  }
-
-  private scrollToTime(time: number): void {
+  /** 交易清单点行：横向滚到该笔入场，不改缩放。 */
+  focusTrade(trade: BacktestTrade): void {
     if (this.data === null) {
       return;
     }
-    const index = this.data.bars.findIndex((bar) => bar.time === time);
+    const index = this.data.bars.findIndex((bar) => bar.time === trade.entry_time);
     if (index < 0) {
       return;
     }
-    // 与形态一致：只横向滚动，不重算 barSpacing，保持用户当前的时间/价格轴精度。
     this.patternLayer.scrollToIndex(index, this.data.bars.length);
     this.schedulePersist();
-  }
-
-  clearSignal(): void {
-    this.signalBox.clear();
   }
 
   /** 回测买卖点：入场箭头 + 出场方块；只画当前 K 线窗口内、时间存在的交易。 */
@@ -439,7 +358,6 @@ export class ChartView {
         (marker) => !patternTimes.has(Number(marker.time)),
       ),
       ...this.patternMarkers,
-      ...this.signalMarkers,
       ...this.strategyMarkers,
     ];
     merged.sort((left, right) => Number(left.time) - Number(right.time));

@@ -1410,8 +1410,10 @@ risk_cap=39 / no_target_pool=571 / rr_below_min=37,654 / no_control=10,272`。
 
 ### 数据与切分
 
-1. 只读本地语料：`.data/{symbol}_{interval}.parquet`；5m 例外读 `.data/klines5m/`。
-   回测路径不触网，保证同一 spec 可复现。
+1. 行情统一走 `.data/klines/{market}/{symbol}_{interval}.parquet`（与图表同一份缓存）。
+   窗口二选一：`bars`（最近 N 根已收盘 K 线，默认 5000）或 `start/end` 闭区间；
+   区间结束时间晚于最后一根已收盘 K 线时自动裁剪。`data_end` 变化即视为新 spec。
+   `.data/{symbol}_{interval}.parquet` 只服务 `evaluation/` 的研究脚本与 CLI 回测。
 2. 时间切分沿用 70/30：前 70% 为 train，后 30% 为 holdout，切点随 `data_start/data_end` 固定。
 3. `segment` 三档：`train`（默认推荐）、`holdout`（需显式确认）、`full`（仅用于展示）。
 

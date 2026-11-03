@@ -23,6 +23,8 @@ from .contracts import (
     SignalFrame,
     StrategyTrade,
     frame_close,
+    frame_high,
+    frame_low,
     frame_times,
 )
 
@@ -49,6 +51,8 @@ def run_backtest(
 
     times = frame_times(frame)
     close = frame_close(frame)
+    high = frame_high(frame)
+    low = frame_low(frame)
     round_trip = cost.round_trip
 
     trades: list[StrategyTrade] = []
@@ -69,7 +73,15 @@ def run_backtest(
             if exit_now or reverse:
                 trades.append(
                     _close_trade(
-                        symbol, direction, entry_index, i, times, close, round_trip
+                        symbol,
+                        direction,
+                        entry_index,
+                        i,
+                        times,
+                        close,
+                        high,
+                        low,
+                        round_trip,
                     )
                 )
                 direction = 0
@@ -92,11 +104,21 @@ def _close_trade(
     exit_index: int,
     times: NDArray[np.int64],
     close: NDArray[np.float64],
+    high: NDArray[np.float64],
+    low: NDArray[np.float64],
     round_trip: float,
 ) -> StrategyTrade:
     entry_price = float(close[entry_index])
     exit_price = float(close[exit_index])
     gross = direction * (exit_price / entry_price - 1.0)
+    window_high = float(high[entry_index : exit_index + 1].max())
+    window_low = float(low[entry_index : exit_index + 1].min())
+    if direction > 0:
+        mfe = (window_high - entry_price) / entry_price
+        mae = (window_low - entry_price) / entry_price
+    else:
+        mfe = (entry_price - window_low) / entry_price
+        mae = (entry_price - window_high) / entry_price
     return StrategyTrade(
         symbol=symbol,
         direction=direction,
@@ -109,4 +131,6 @@ def _close_trade(
         bars=exit_index - entry_index,
         gross=gross,
         net=gross - round_trip,
+        mfe=mfe,
+        mae=mae,
     )

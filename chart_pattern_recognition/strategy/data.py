@@ -1,11 +1,13 @@
-"""L4.7 本地语料读取：只读 parquet，不触网。
+"""L4.7 离线语料读取：只读 parquet，不触网。
+
+用途：CLI 与验收测试（`run_query` 不传 `frame` 时）走这里。
+**API 不走这里**：`POST /api/backtest` 用 `server/quotes` 的 `.data/klines/`
+缓存，和图表同一份数据，见 `.memory/03-coding-design.md`。
 
 路径约定：
 
-- 5m：`.data/klines5m/{symbol}_5m.parquet`（补齐脚本写的两年缓存）
-- 其他周期：`.data/{symbol}_{interval}.parquet`（2018 起的离线语料）
-
-回测必须离线可复现：同一 spec 在不同时间跑，只要 `start/end` 相同结果就相同。
+- 5m：`.data/klines5m/{symbol}_5m.parquet`
+- 其他周期：`.data/{symbol}_{interval}.parquet`
 """
 
 from __future__ import annotations

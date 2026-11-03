@@ -15,7 +15,7 @@ import numpy as np
 
 from ..evaluation.stats import StatsConfig, summarize
 from ..evidence_tier import EvidenceTier
-from .contracts import StrategyTrade
+from .contracts import DEFAULT_COST, CostModel, StrategyTrade
 
 _STATS = StatsConfig()
 _MIN_SAMPLES = 30
@@ -40,6 +40,18 @@ class BacktestStats:
     avg_bars: float
     n_long: int
     n_short: int
+    gross_profit: float
+    gross_loss: float
+    avg_win: float
+    avg_loss: float
+    largest_win: float
+    largest_loss: float
+    fee_cost: float
+    slippage_cost: float
+    net_long: float
+    net_short: float
+    win_rate_long: float
+    win_rate_short: float
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,20 +78,38 @@ def empty_stats() -> BacktestStats:
         avg_bars=0.0,
         n_long=0,
         n_short=0,
+        gross_profit=0.0,
+        gross_loss=0.0,
+        avg_win=0.0,
+        avg_loss=0.0,
+        largest_win=0.0,
+        largest_loss=0.0,
+        fee_cost=0.0,
+        slippage_cost=0.0,
+        net_long=0.0,
+        net_short=0.0,
+        win_rate_long=0.0,
+        win_rate_short=0.0,
     )
 
 
-def summarize_trades(trades: Sequence[StrategyTrade]) -> BacktestStats:
+def summarize_trades(
+    trades: Sequence[StrategyTrade], *, cost: CostModel = DEFAULT_COST
+) -> BacktestStats:
     """汇总成交；空样本返回零值而不是抛错（面板需要展示"无交易"）。"""
     if not trades:
         return empty_stats()
 
     nets = np.array([t.net for t in trades], dtype=np.float64)
     dist = summarize(nets.tolist(), _STATS)
-    wins = int(np.count_nonzero(nets > 0.0))
-    losses = int(np.count_nonzero(nets < 0.0))
-    gross_win = float(nets[nets > 0.0].sum())
-    gross_loss = float(-nets[nets < 0.0].sum())
+    winning = nets[nets > 0.0]
+    losing = nets[nets < 0.0]
+    wins = int(winning.size)
+    losses = int(losing.size)
+    gross_win = float(winning.sum())
+    gross_loss = float(-losing.sum())
+    long_nets = np.array([t.net for t in trades if t.direction > 0], dtype=np.float64)
+    short_nets = np.array([t.net for t in trades if t.direction < 0], dtype=np.float64)
 
     return BacktestStats(
         n=len(trades),
@@ -94,8 +124,20 @@ def summarize_trades(trades: Sequence[StrategyTrade]) -> BacktestStats:
         profit_factor=(gross_win / gross_loss) if gross_loss > 0.0 else None,
         max_drawdown=max_drawdown(trades),
         avg_bars=float(np.mean([t.bars for t in trades])),
-        n_long=sum(1 for t in trades if t.direction > 0),
-        n_short=sum(1 for t in trades if t.direction < 0),
+        n_long=int(long_nets.size),
+        n_short=int(short_nets.size),
+        gross_profit=gross_win,
+        gross_loss=gross_loss,
+        avg_win=float(winning.mean()) if wins else 0.0,
+        avg_loss=float(-losing.mean()) if losses else 0.0,
+        largest_win=float(nets.max()) if nets.size else 0.0,
+        largest_loss=float(nets.min()) if nets.size else 0.0,
+        fee_cost=len(trades) * 2.0 * cost.fee,
+        slippage_cost=len(trades) * 2.0 * cost.slippage,
+        net_long=float(long_nets.sum()),
+        net_short=float(short_nets.sum()),
+        win_rate_long=float((long_nets > 0.0).mean()) if long_nets.size else 0.0,
+        win_rate_short=float((short_nets > 0.0).mean()) if short_nets.size else 0.0,
     )
 
 
