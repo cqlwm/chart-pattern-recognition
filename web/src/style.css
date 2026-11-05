@@ -1441,6 +1441,12 @@ button {
   padding: 0 6px 8px;
   overflow-y: auto;
   list-style: none;
+  /* 保留滚动能力，但隐藏原生滚动条，避免破坏面板的视觉完整性 */
+  scrollbar-width: none;
+}
+
+.picker-list::-webkit-scrollbar {
+  display: none;
 }
 
 .picker-item {
