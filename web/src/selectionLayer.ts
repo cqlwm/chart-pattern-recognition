@@ -1,4 +1,4 @@
-/** 主图的时间选区背景带：随缩放/平移跟随逻辑索引，不拦截鼠标事件。 */
+/** 跨周期浮窗的全高时间选区带；主图二维矩形由 SelectionOverlay 负责。 */
 
 import {
   type IChartApiBase,

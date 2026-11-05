@@ -1049,11 +1049,15 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
 
 ### 跨周期观察（2026-11-05）
 
-- `rangeSelection.ts`：横向时间选区，逻辑索引吸附到 K 线；框选期间显示一层透明的
-  捕获层接管 pointer 事件，完全绕开 lightweight-charts 的指针处理，同时关闭主图
-  `handleScroll/handleScale`；结束/取消后隐藏捕获层并恢复交互。单击退化为选择单根，
-  兼容只派发 click 的环境。
-- `selectionLayer.ts`：series primitive 绘制半透明选区带，随缩放/平移跟随逻辑索引。
+- `rangeSelection.ts`：两次单击定二维矩形。第一次单击记录角点（时间索引 + 价格），
+  移动鼠标实时预览，第二次单击确定对角并生成 `RangeSelection`；框选期间显示透明
+  捕获层接管 click/pointermove，完全绕开 lightweight-charts 的指针处理，同时关闭
+  主图 `handleScroll/handleScale`；结束/取消后隐藏捕获层并恢复交互。真实鼠标用
+  clientX/clientY，合成 click 在 client 坐标为 0 时退回 offsetX/offsetY。
+- `selectionOverlay.ts`：主图二维矩形 DOM 叠加层，按 UTC 时间 + 价格定位，宽度使用
+  `barSpacing` 补齐半根 K 线；订阅时间轴可见范围/尺寸变化后重算，因此缩放/平移仍贴合。
+  矩形价格范围当前只用于展示，周期选择只取时间范围。
+- `selectionLayer.ts`：series primitive 绘制浮窗的全高时间选区带。
 - `timeframeMenu.ts`：选区结束后弹出周期菜单；按目标周期预估根数，超过 4500 根禁用；
   当前周期不出现在选项中。
 - `floatingChart.ts`：独立 lightweight-charts 实例；请求 `[选区起点 - 120 根, 选区终点]`

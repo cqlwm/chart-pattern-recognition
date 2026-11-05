@@ -32,7 +32,6 @@ import type {
 import type { IndicatorDatum } from "./indicators";
 import { PatternLayer } from "./patternLayer";
 import { chartViewKey, type ChartViewStateStore } from "./prefs";
-import { SelectionLayer } from "./selectionLayer";
 
 /** 滚轮缩放会连续触发事件，等手势停下来再写 localStorage。 */
 const VIEW_PERSIST_DELAY_MS = 250;
@@ -206,7 +205,6 @@ export class ChartView {
   private readonly zigzag: ISeriesApi<"Line">;
   private readonly markers: ISeriesMarkersPluginApi<Time>;
   private readonly patternLayer: PatternLayer;
-  private readonly selectionLayer: SelectionLayer;
   private readonly readout: HTMLElement;
   private readonly jumpLatest: HTMLButtonElement;
   private readonly viewStore: ChartViewStateStore;
@@ -291,7 +289,6 @@ export class ChartView {
     });
     this.markers = createSeriesMarkers(this.candles, []);
     this.patternLayer = new PatternLayer(this.chart, this.candles);
-    this.selectionLayer = new SelectionLayer(this.candles);
 
     // 只跟随用户手势记录视图：setData / fitContent 是程序行为，不能覆盖用户的选择。
     const onGesture = (): void => {
@@ -383,7 +380,6 @@ export class ChartView {
     this.strategyOverlays = [];
     this.selectedTrade = null;
     this.patternLayer.clear();
-    this.selectionLayer.clear();
     this.refreshMarkers();
 
     const saved = this.viewStore.load(this.viewKey);
@@ -582,16 +578,39 @@ export class ChartView {
     return this.data?.bars.some((bar) => bar.time === time) ?? false;
   }
 
-  /** 选区背景带：按逻辑索引绘制，跟随时间轴缩放与平移。 */
-  setSelectionRange(from: number, to: number): void {
-    this.selectionLayer.setRange(Math.min(from, to), Math.max(from, to));
+  /** 像素纵坐标 → 价格；用于框选第二个角点。 */
+  priceAtY(y: number): number | null {
+    return this.candles.coordinateToPrice(y);
   }
 
-  clearSelectionRange(): void {
-    this.selectionLayer.clear();
+  /** UTC 秒 → 像素横坐标；用于二维选区叠加层。 */
+  timeToX(time: number): number | null {
+    const x = this.chart.timeScale().timeToCoordinate(time as UTCTimestamp);
+    return x === null ? null : Number(x);
   }
 
-  /** 像素横坐标 → 逻辑索引；用于把拖拽位置吸附到 K 线。 */
+  /** 价格 → 像素纵坐标；用于二维选区叠加层。 */
+  priceToY(price: number): number | null {
+    return this.candles.priceToCoordinate(price);
+  }
+
+  /** 当前时间轴每根 K 线的像素宽度。 */
+  barSpacing(): number {
+    return this.chart.timeScale().options().barSpacing;
+  }
+
+  /** 订阅图表布局变化（缩放/平移/尺寸），返回取消函数。 */
+  subscribeLayout(callback: () => void): () => void {
+    const timeScale = this.chart.timeScale();
+    timeScale.subscribeVisibleLogicalRangeChange(callback);
+    timeScale.subscribeSizeChange(callback);
+    return () => {
+      timeScale.unsubscribeVisibleLogicalRangeChange(callback);
+      timeScale.unsubscribeSizeChange(callback);
+    };
+  }
+
+  /** 像素横坐标 → 逻辑索引；用于把框选位置吸附到 K 线。 */
   logicalAtX(x: number): number | null {
     const logical = this.chart.timeScale().coordinateToLogical(x);
     return logical === null ? null : Number(logical);

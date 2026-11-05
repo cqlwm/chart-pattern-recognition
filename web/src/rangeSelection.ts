@@ -1,4 +1,4 @@
-/** 主图时间区间框选：拖拽时吸附到 K 线，结束时交给周期菜单。 */
+/** 主图二维框选：第一次单击定角点，移动鼠标预览，第二次单击定对角。 */
 
 import { intervalSeconds } from "./timeframes";
 import type { Bar } from "./types";
@@ -14,6 +14,9 @@ export interface RangeSelection {
   coverEndTime: number;
   bars: number;
   interval: string;
+  /** 选区价格上/下沿；当前只用于矩形展示，不参与周期选择。 */
+  highPrice: number;
+  lowPrice: number;
 }
 
 export interface RangeSelectionOptions {
@@ -23,21 +26,28 @@ export interface RangeSelectionOptions {
   getBars: () => Bar[];
   getInterval: () => string;
   logicalAtX: (x: number) => number | null;
+  priceAtY: (y: number) => number | null;
   setInteractionEnabled: (enabled: boolean) => void;
-  setRange: (from: number, to: number) => void;
+  setRect: (
+    from: number,
+    to: number,
+    topPrice: number,
+    bottomPrice: number,
+  ) => void;
   clearRange: () => void;
   onSelect: (selection: RangeSelection) => void;
   onCancel: () => void;
   onModeChange: (active: boolean) => void;
 }
 
+const DEFAULT_HINT = "单击选择第一个角点，移动鼠标，再次单击完成 · Esc 取消";
+const SECOND_HINT = "移动鼠标调整方框，再次单击确定对角 · Esc 取消";
+
 export class RangeSelectionController {
   private readonly options: RangeSelectionOptions;
   private active = false;
-  private dragging = false;
-  private startIndex: number | null = null;
-  private currentIndex: number | null = null;
-  private pointerId: number | null = null;
+  private anchorIndex: number | null = null;
+  private anchorPrice: number | null = null;
 
   constructor(options: RangeSelectionOptions) {
     this.options = options;
@@ -54,51 +64,33 @@ export class RangeSelectionController {
     this.active = active;
     if (active) {
       this.options.clearRange();
+      this.anchorIndex = null;
+      this.anchorPrice = null;
       this.options.container.classList.add("range-selecting");
       this.options.capture.hidden = false;
       this.options.hint.hidden = false;
+      this.options.hint.textContent = DEFAULT_HINT;
       this.options.setInteractionEnabled(false);
-      // 透明捕获层盖住图表，拖拽完全绕开 lightweight-charts 的指针处理。
-      this.options.capture.addEventListener(
-        "pointerdown",
-        this.handlePointerDown,
-      );
+      // 透明捕获层盖住图表，点击/移动完全绕开 lightweight-charts 的指针处理。
+      this.options.capture.addEventListener("click", this.handleClick);
       this.options.capture.addEventListener(
         "pointermove",
         this.handlePointerMove,
       );
-      this.options.capture.addEventListener("pointerup", this.handlePointerUp);
-      this.options.capture.addEventListener(
-        "pointercancel",
-        this.handlePointerCancel,
-      );
-      // 部分自动化/辅助环境只派发 click；单击退化为选择单根 K 线。
-      this.options.capture.addEventListener("click", this.handleClick);
       document.addEventListener("keydown", this.handleKeyDown);
     } else {
       this.options.container.classList.remove("range-selecting");
       this.options.capture.hidden = true;
       this.options.hint.hidden = true;
       this.options.setInteractionEnabled(true);
-      this.options.capture.removeEventListener(
-        "pointerdown",
-        this.handlePointerDown,
-      );
+      this.options.capture.removeEventListener("click", this.handleClick);
       this.options.capture.removeEventListener(
         "pointermove",
         this.handlePointerMove,
       );
-      this.options.capture.removeEventListener("pointerup", this.handlePointerUp);
-      this.options.capture.removeEventListener(
-        "pointercancel",
-        this.handlePointerCancel,
-      );
-      this.options.capture.removeEventListener("click", this.handleClick);
       document.removeEventListener("keydown", this.handleKeyDown);
-      this.dragging = false;
-      this.startIndex = null;
-      this.currentIndex = null;
-      this.releasePointer();
+      this.anchorIndex = null;
+      this.anchorPrice = null;
     }
     this.options.onModeChange(active);
   }
@@ -115,86 +107,66 @@ export class RangeSelectionController {
     this.options.onCancel();
   }
 
-  private readonly handleKeyDown = (event: KeyboardEvent): void => {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      this.cancel();
-    }
-  };
-
-  private readonly handlePointerDown = (event: PointerEvent): void => {
-    if (!this.active || event.button !== 0) {
+  private readonly handleClick = (event: MouseEvent): void => {
+    if (!this.active) {
       return;
     }
     const bars = this.options.getBars();
     if (bars.length === 0) {
       return;
     }
-    const index = this.indexAtClientX(event.clientX, bars.length);
-    if (index === null) {
+    const x = this.eventX(event);
+    const index = this.indexAtX(x, bars.length);
+    const price = this.priceAtY(this.eventY(event));
+    if (index === null || price === null) {
       return;
     }
     event.preventDefault();
     event.stopPropagation();
-    this.dragging = true;
-    this.pointerId = event.pointerId;
-    this.startIndex = index;
-    this.currentIndex = index;
-    this.options.capture.setPointerCapture(event.pointerId);
-    this.updateBand();
+
+    if (this.anchorIndex === null || this.anchorPrice === null) {
+      this.anchorIndex = index;
+      this.anchorPrice = price;
+      this.options.setRect(index, index, price, price);
+      this.options.hint.textContent = SECOND_HINT;
+      return;
+    }
+
+    this.finalizeSelection(index, price);
   };
 
   private readonly handlePointerMove = (event: PointerEvent): void => {
-    if (!this.dragging) {
+    if (
+      !this.active ||
+      this.anchorIndex === null ||
+      this.anchorPrice === null
+    ) {
       return;
     }
     const bars = this.options.getBars();
-    const index = this.indexAtClientX(event.clientX, bars.length);
-    if (index === null) {
+    const x = this.eventX(event);
+    const index = this.indexAtX(x, bars.length);
+    const price = this.priceAtY(this.eventY(event));
+    if (index === null || price === null) {
       return;
     }
-    event.preventDefault();
-    event.stopPropagation();
-    this.currentIndex = index;
-    this.updateBand();
+    this.options.setRect(
+      this.anchorIndex,
+      index,
+      Math.max(this.anchorPrice, price),
+      Math.min(this.anchorPrice, price),
+    );
   };
 
-  private readonly handlePointerUp = (event: PointerEvent): void => {
-    if (!this.dragging) {
-      return;
-    }
+  private finalizeSelection(index: number, price: number): void {
     const bars = this.options.getBars();
-    const index = this.indexAtClientX(event.clientX, bars.length) ??
-      this.currentIndex;
-    event.preventDefault();
-    event.stopPropagation();
-    this.dragging = false;
-    this.releasePointer();
-    if (index === null || this.startIndex === null || bars.length === 0) {
-      this.clear();
+    const anchorIndex = this.anchorIndex;
+    const anchorPrice = this.anchorPrice;
+    if (anchorIndex === null || anchorPrice === null) {
       return;
     }
-    const from = Math.min(this.startIndex, index);
-    const to = Math.max(this.startIndex, index);
-    this.finalizeSelection(from, to);
-  };
-
-  private readonly handleClick = (event: MouseEvent): void => {
-    if (!this.active || this.dragging) {
-      return;
-    }
-    const bars = this.options.getBars();
-    const index = this.indexAtClientX(event.clientX, bars.length);
-    if (index === null) {
-      return;
-    }
-    event.preventDefault();
-    event.stopPropagation();
-    this.finalizeSelection(index, index);
-  };
-
-  private finalizeSelection(from: number, to: number): void {
-    const bars = this.options.getBars();
+    const from = Math.min(anchorIndex, index);
+    const to = Math.max(anchorIndex, index);
     const startBar = bars[from];
     const endBar = bars[to];
     if (startBar === undefined || endBar === undefined) {
@@ -211,26 +183,37 @@ export class RangeSelectionController {
       coverEndTime: endBar.time + step,
       bars: to - from + 1,
       interval,
+      highPrice: Math.max(anchorPrice, price),
+      lowPrice: Math.min(anchorPrice, price),
     };
-    this.startIndex = null;
-    this.currentIndex = null;
+    this.options.setRect(
+      selection.startIndex,
+      selection.endIndex,
+      selection.highPrice,
+      selection.lowPrice,
+    );
     this.setActive(false);
     this.options.onSelect(selection);
   }
 
-  private readonly handlePointerCancel = (): void => {
-    if (!this.dragging) {
-      return;
-    }
-    this.clear();
-  };
+  /**
+   * 真实鼠标用 clientX/clientY；部分自动化/合成 click 只填 offsetX/offsetY，
+   * 此时 clientX/clientY 为 0，退回 offset 坐标。
+   */
+  private eventX(event: MouseEvent | PointerEvent): number {
+    const rect = this.options.capture.getBoundingClientRect();
+    return event.clientX !== 0 ? event.clientX - rect.left : event.offsetX;
+  }
 
-  private indexAtClientX(clientX: number, length: number): number | null {
+  private eventY(event: MouseEvent | PointerEvent): number {
+    const rect = this.options.capture.getBoundingClientRect();
+    return event.clientY !== 0 ? event.clientY - rect.top : event.offsetY;
+  }
+
+  private indexAtX(x: number, length: number): number | null {
     if (length <= 0) {
       return null;
     }
-    const rect = this.options.container.getBoundingClientRect();
-    const x = clientX - rect.left;
     const logical = this.options.logicalAtX(x);
     if (logical === null) {
       return null;
@@ -238,21 +221,14 @@ export class RangeSelectionController {
     return Math.min(length - 1, Math.max(0, Math.round(logical)));
   }
 
-  private updateBand(): void {
-    if (this.startIndex === null || this.currentIndex === null) {
-      this.options.clearRange();
-      return;
-    }
-    this.options.setRange(this.startIndex, this.currentIndex);
+  private priceAtY(y: number): number | null {
+    return this.options.priceAtY(y);
   }
 
-  private releasePointer(): void {
-    if (this.pointerId === null) {
-      return;
+  private readonly handleKeyDown = (event: KeyboardEvent): void => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      this.cancel();
     }
-    if (this.options.capture.hasPointerCapture(this.pointerId)) {
-      this.options.capture.releasePointerCapture(this.pointerId);
-    }
-    this.pointerId = null;
-  }
+  };
 }

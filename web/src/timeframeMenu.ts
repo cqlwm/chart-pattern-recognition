@@ -25,6 +25,10 @@ export interface TimeframeMenuOpenOptions {
   maxBars: number;
 }
 
+const priceFormat = new Intl.NumberFormat("en-US", {
+  maximumFractionDigits: 4,
+});
+
 export class TimeframeMenu {
   private readonly options: TimeframeMenuOptions;
 
@@ -41,7 +45,9 @@ export class TimeframeMenu {
     this.options.summary.textContent =
       `${formatRangeTime(config.selection.startTime)} → ` +
       `${formatRangeTime(config.selection.coverEndTime)} · ` +
-      `${config.selection.bars} 根 ${config.currentInterval}`;
+      `${config.selection.bars} 根 ${config.currentInterval}\n` +
+      `价格 ${priceFormat.format(config.selection.lowPrice)} → ` +
+      `${priceFormat.format(config.selection.highPrice)}`;
     this.options.hint.textContent =
       `目标周期超过 ${config.maxBars} 根时不可选；浮窗会叠加主图周期折点。`;
 

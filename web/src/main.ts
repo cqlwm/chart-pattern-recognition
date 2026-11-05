@@ -24,6 +24,7 @@ import {
   type RangeSelection,
 } from "./rangeSelection";
 import { fetchTrials } from "./researchApi";
+import { SelectionOverlay } from "./selectionOverlay";
 import { SettingsDialog } from "./settingsDialog";
 import { StrategyResultsView, type StrategyResultTab } from "./strategyResults";
 import { TimeframeMenu } from "./timeframeMenu";
@@ -202,6 +203,7 @@ const addStrategyButton = requireElement<HTMLButtonElement>("#add-strategy");
 const rangeToolButton = requireElement<HTMLButtonElement>("#range-tool");
 const rangeHint = requireElement<HTMLElement>("#range-hint");
 const rangeCapture = requireElement<HTMLElement>("#range-capture");
+const rangeSelectionEl = requireElement<HTMLElement>("#range-selection");
 const pickerRoot = requireElement<HTMLElement>("#picker");
 const timeframeMenuRoot = requireElement<HTMLElement>("#timeframe-menu");
 const timeframeSummary = requireElement<HTMLElement>("#timeframe-summary");
@@ -387,6 +389,14 @@ const addMenu = new AddMenu({
   },
 });
 
+const selectionOverlay = new SelectionOverlay({
+  root: rangeSelectionEl,
+  timeToX: (time) => view.timeToX(time),
+  priceToY: (price) => view.priceToY(price),
+  barSpacing: () => view.barSpacing(),
+  subscribe: (callback) => view.subscribeLayout(callback),
+});
+
 const rangeSelection = new RangeSelectionController({
   container: chartContainer,
   capture: rangeCapture,
@@ -394,9 +404,18 @@ const rangeSelection = new RangeSelectionController({
   getBars: () => currentData?.bars ?? [],
   getInterval: () => currentInterval,
   logicalAtX: (x) => view.logicalAtX(x),
+  priceAtY: (y) => view.priceAtY(y),
   setInteractionEnabled: (enabled) => view.setInteractionEnabled(enabled),
-  setRange: (from, to) => view.setSelectionRange(from, to),
-  clearRange: () => view.clearSelectionRange(),
+  setRect: (from, to, top, bottom) => {
+    const bars = currentData?.bars ?? [];
+    const start = bars[Math.min(from, to)];
+    const end = bars[Math.max(from, to)];
+    if (start === undefined || end === undefined) {
+      return;
+    }
+    selectionOverlay.show(start.time, end.time, top, bottom);
+  },
+  clearRange: () => selectionOverlay.hide(),
   onSelect: (selection) => {
     openTimeframeMenu(selection);
   },
@@ -782,9 +801,14 @@ function openFloatingChart(interval: string): void {
   if (floatingChart.isOpen) {
     floatingChart.close();
   }
-  // close 会触发 clearSelectionVisuals；这里恢复新选区的背景带。
+  // close 会触发 clearSelectionVisuals；这里恢复新选区的矩形。
   pendingSelection = selection;
-  view.setSelectionRange(selection.startIndex, selection.endIndex);
+  selectionOverlay.show(
+    selection.startTime,
+    selection.endTime,
+    selection.highPrice,
+    selection.lowPrice,
+  );
   const anchor = chartContainer.getBoundingClientRect();
   const endX = view.coordinateAtTime(selection.endTime) ?? anchor.width - 80;
   floatingChart.open({
@@ -886,7 +910,12 @@ function applyChart(data: ChartResponse, rerun: boolean): void {
         (bar) => bar.time === pendingSelection?.endTime,
       );
       if (from >= 0 && to >= 0) {
-        view.setSelectionRange(from, to);
+        selectionOverlay.show(
+          pendingSelection.startTime,
+          pendingSelection.endTime,
+          pendingSelection.highPrice,
+          pendingSelection.lowPrice,
+        );
       } else {
         clearSelectionVisuals();
       }

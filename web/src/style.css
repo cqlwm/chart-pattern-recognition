@@ -345,7 +345,7 @@ button {
   inset: 0;
 }
 
-/* 框选模式下的透明捕获层：拖拽不再经过 lightweight-charts 的指针处理 */
+/* 框选模式下的透明捕获层：点击/移动不再经过 lightweight-charts 的指针处理 */
 .range-capture {
   position: absolute;
   inset: 0;
@@ -353,6 +353,46 @@ button {
   cursor: crosshair;
   background: transparent;
   touch-action: none;
+}
+
+/* 主图二维选区矩形：由 SelectionOverlay 按逻辑索引/价格实时定位 */
+.range-selection {
+  position: absolute;
+  z-index: 3;
+  box-sizing: border-box;
+  background: rgba(56, 189, 248, 0.08);
+  border: 1px solid rgba(56, 189, 248, 0.72);
+  border-radius: 2px;
+  pointer-events: none;
+}
+
+.range-selection .range-handle {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  background: #7dd3fc;
+  border: 1px solid #0b1016;
+  border-radius: 50%;
+}
+
+.range-handle.tl {
+  top: -4px;
+  left: -4px;
+}
+
+.range-handle.tr {
+  top: -4px;
+  right: -4px;
+}
+
+.range-handle.bl {
+  bottom: -4px;
+  left: -4px;
+}
+
+.range-handle.br {
+  right: -4px;
+  bottom: -4px;
 }
 
 .range-hint {
@@ -1895,6 +1935,7 @@ button {
   font-family: var(--font-mono);
   font-size: 9px;
   line-height: 1.6;
+  white-space: pre-line;
 }
 
 .timeframe-list {
