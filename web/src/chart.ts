@@ -361,6 +361,23 @@ export class ChartView {
     this.schedulePersist();
   }
 
+  /** 当前加载窗口内最早一根 K 线的时间；无数据时为 null。 */
+  firstBarTime(): number | null {
+    const first = this.data?.bars[0];
+    return first === undefined ? null : first.time;
+  }
+
+  /** 当前加载窗口内最新一根 K 线的时间；无数据时为 null。 */
+  lastBarTime(): number | null {
+    const last = this.data?.bars.at(-1);
+    return last === undefined ? null : last.time;
+  }
+
+  /** 某根 K 线是否已在当前加载窗口内。 */
+  hasBarTime(time: number): boolean {
+    return this.data?.bars.some((bar) => bar.time === time) ?? false;
+  }
+
   /** 回测买卖点：入场箭头 + 出场方块；只画当前 K 线窗口内、时间存在的交易。 */
   showStrategyTrades(trades: BacktestTrade[]): void {
     this.trades = trades;
@@ -382,8 +399,11 @@ export class ChartView {
       return;
     }
     const barTimes = new Set(data.bars.map((bar) => bar.time));
+    // 选中的交易不在当前窗口内时不淡化他人，否则会"全部变淡却没有焦点"。
     const selectedIndex =
-      this.selectedTrade === null ? -1 : this.trades.indexOf(this.selectedTrade);
+      this.selectedTrade === null || !barTimes.has(this.selectedTrade.entry_time)
+        ? -1
+        : this.trades.indexOf(this.selectedTrade);
     const markers: SeriesMarker<Time>[] = [];
     this.trades.forEach((trade, index) => {
       if (!barTimes.has(trade.entry_time)) {

@@ -508,6 +508,119 @@ def test_chart_endpoint_returns_payload(monkeypatch: pytest.MonkeyPatch) -> None
     assert isinstance(payload["patterns"], list)
 
 
+def test_chart_endpoint_without_start_keeps_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: dict[str, int] = {}
+
+    def fake_load(
+        symbol: str,
+        interval: str,
+        limit: int,
+        *,
+        market: Market | None = None,
+    ) -> OhlcvResult:
+        seen["limit"] = limit
+        return _stub_fetch(symbol, interval, limit, market=market)
+
+    monkeypatch.setattr(api_module, "load_ohlcv", fake_load)
+
+    response = TestClient(api_module.app).get(
+        "/api/chart",
+        params={"symbol": "BTCUSDT", "interval": "1h", "limit": 500},
+    )
+
+    assert response.status_code == 200
+    assert seen == {"limit": 500}, "默认路径应原样使用 limit"
+
+
+def test_chart_endpoint_with_start_computes_covering_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = 1_700_000_000 + 100 * 3600
+    start = 1_700_000_000
+    seen: dict[str, int] = {}
+
+    def fake_load(
+        symbol: str,
+        interval: str,
+        limit: int,
+        *,
+        market: Market | None = None,
+    ) -> OhlcvResult:
+        seen["limit"] = limit
+        return _stub_fetch(symbol, interval, limit, market=market)
+
+    monkeypatch.setattr(api_module, "load_ohlcv", fake_load)
+    monkeypatch.setattr(api_module.time, "time", lambda: float(now))
+
+    response = TestClient(api_module.app).get(
+        "/api/chart",
+        params={"symbol": "BTCUSDT", "interval": "1h", "limit": 500, "start": start},
+    )
+
+    assert response.status_code == 200
+    assert seen == {"limit": 102}, f"100 根跨度 + 2 根对齐余量，实际 {seen.get('limit')}"
+
+
+def test_chart_endpoint_start_floors_at_minimum(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = 1_700_000_000
+    seen: dict[str, int] = {}
+
+    def fake_load(
+        symbol: str,
+        interval: str,
+        limit: int,
+        *,
+        market: Market | None = None,
+    ) -> OhlcvResult:
+        seen["limit"] = limit
+        return _stub_fetch(symbol, interval, limit, market=market)
+
+    monkeypatch.setattr(api_module, "load_ohlcv", fake_load)
+    monkeypatch.setattr(api_module.time, "time", lambda: float(now))
+
+    response = TestClient(api_module.app).get(
+        "/api/chart",
+        params={"symbol": "BTCUSDT", "interval": "1h", "start": now - 30},
+    )
+
+    assert response.status_code == 200
+    assert seen == {"limit": 50}, f"起点太近时至少 50 根，实际 {seen.get('limit')}"
+
+
+def test_chart_endpoint_start_caps_at_max_bars(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = 10_000_000_000
+    seen: dict[str, int] = {}
+
+    def fake_load(
+        symbol: str,
+        interval: str,
+        limit: int,
+        *,
+        market: Market | None = None,
+    ) -> OhlcvResult:
+        seen["limit"] = limit
+        return _stub_fetch(symbol, interval, limit, market=market)
+
+    monkeypatch.setattr(api_module, "load_ohlcv", fake_load)
+    monkeypatch.setattr(api_module.time, "time", lambda: float(now))
+
+    response = TestClient(api_module.app).get(
+        "/api/chart",
+        params={"symbol": "BTCUSDT", "interval": "1h", "start": 0},
+    )
+
+    assert response.status_code == 200
+    assert seen == {"limit": 50_000}, (
+        f"起点过远时截断到 50000 根（与最大回测窗口一致），实际 {seen.get('limit')}"
+    )
+
+
 def test_chart_and_analysis_reuse_cached_ohlcv(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

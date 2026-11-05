@@ -4,6 +4,8 @@ export interface ChartQuery {
   symbol: string;
   interval: string;
   limit: number;
+  /** 历史起点（epoch 秒）；给出时后端忽略 limit，自动覆盖 [start, 最新]。 */
+  start?: number;
 }
 
 /** 请求后端图表数据，失败时抛出可直接展示的中文错误。 */
@@ -27,11 +29,15 @@ export async function fetchAnalysis(
 }
 
 function queryString(query: ChartQuery): string {
-  return new URLSearchParams({
+  const params = new URLSearchParams({
     symbol: query.symbol,
     interval: query.interval,
     limit: String(query.limit),
-  }).toString();
+  });
+  if (query.start !== undefined) {
+    params.set("start", String(query.start));
+  }
+  return params.toString();
 }
 
 export async function readError(response: Response): Promise<string> {

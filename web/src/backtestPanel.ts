@@ -62,6 +62,7 @@ export class BacktestPanel {
   private tab: ResultsTab = "overview";
   private expanded = false;
   private activeTradeRow: HTMLTableRowElement | null = null;
+  private storedRun: BacktestResponse | null = null;
 
   constructor(options: BacktestPanelOptions) {
     this.options = options;
@@ -98,11 +99,23 @@ export class BacktestPanel {
     }
   }
 
+  /** 最近一次成功回测的结果；图表补齐历史后需要重放其买卖点。 */
+  get lastRun(): BacktestResponse | null {
+    return this.storedRun;
+  }
+
   /** symbol/interval 变化时调用：清掉旧回测，避免标注错位。 */
   setContext(symbol: string, interval: string, barTimes: number[]): void {
     this.context = { symbol, interval, barTimes };
     this.clearRun();
     this.renderStrategy();
+  }
+
+  /** 图表补齐历史后调用：只扩展可见 K 线窗口，不清空当前回测结果。 */
+  extendContext(barTimes: number[]): void {
+    if (this.context !== null) {
+      this.context = { ...this.context, barTimes };
+    }
   }
 
   /** 侧栏展开时刷新台账提示（由 main 的图标栏调用）。 */
@@ -243,6 +256,7 @@ export class BacktestPanel {
   }
 
   private renderRun(run: BacktestResponse): void {
+    this.storedRun = run;
     const metrics = run.metrics;
     const headline: Array<[string, string, Tone]> = [
       ["总损益", percent(metrics.total_net), sign(metrics.total_net)],
@@ -431,6 +445,7 @@ export class BacktestPanel {
 
   private clearRun(): void {
     this.seq += 1;
+    this.storedRun = null;
     this.options.results.hidden = true;
     this.options.metricsHost.replaceChildren();
     this.options.breakdownHost.replaceChildren();

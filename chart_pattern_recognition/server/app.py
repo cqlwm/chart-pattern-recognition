@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import time
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
@@ -96,22 +97,42 @@ app = FastAPI(
 )
 
 
+_MAX_CHART_BARS = 50_000
+_MIN_CHART_BARS = 50
+
+
+def _start_bars(start_ts: int, interval: str, *, now: int | None = None) -> int:
+    """把 start 时间戳换算成 `load_ohlcv` 的根数：覆盖 `[start, 最新]` 并留对齐余量。
+
+    上限 `_MAX_CHART_BARS` 与回测面板的最大窗口一致；起点太近时保底
+    `_MIN_CHART_BARS` 根，避免极限请求。
+    """
+    step = interval_seconds(interval)
+    current = int(time.time()) if now is None else int(now)
+    bars = max(0, (current - int(start_ts)) // step) + 2
+    return max(_MIN_CHART_BARS, min(_MAX_CHART_BARS, bars))
+
+
 @app.get("/api/chart", response_model=ChartResponse)
 def get_chart(
     symbol: str = Query(default="BTCUSDT", min_length=5, max_length=20),
     interval: str = Query(default="1h"),
     limit: int = Query(default=500, ge=50, le=1000),
+    start: int | None = Query(default=None),
     market: Annotated[Market | None, Query()] = None,
 ) -> ChartResponse:
     """返回指定交易对的 K 线、AlphaTrend 曲线与 zigzag 折点。
 
     `market` 缺省时先取现货，交易对只在合约市场存在时自动回退到合约。
     行情走 `load_ohlcv`，TTL 内重复请求不触网。
+    `start`（epoch 秒）给出时忽略 `limit`，自动换算覆盖 `[start, 最新]` 的根数
+    （上限 50000 根），供前端点击超出当前窗口的历史交易时补齐 K 线。
     """
     normalized = _normalize_request(symbol, interval)
+    bars = _start_bars(start, interval) if start is not None else limit
 
     try:
-        result = load_ohlcv(normalized, interval, limit, market=market)
+        result = load_ohlcv(normalized, interval, bars, market=market)
     except BinanceError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 

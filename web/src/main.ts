@@ -10,6 +10,7 @@ import {
 } from "./prefs";
 import type {
   AnalysisResponse,
+  BacktestTrade,
   ChartResponse,
   GuidanceAction,
   LevelKind,
@@ -24,6 +25,21 @@ import type {
 } from "./types";
 
 const LIMIT = 1000;
+/** 点击窗口外交易时，向其入场前多加载的上下文根数。 */
+const CONTEXT_BARS = 300;
+
+const INTERVAL_SECONDS: Record<string, number> = {
+  "1m": 60,
+  "5m": 300,
+  "15m": 900,
+  "1h": 3600,
+  "4h": 14400,
+  "1d": 86400,
+};
+
+function intervalSeconds(interval: string): number {
+  return INTERVAL_SECONDS[interval] ?? 3600;
+}
 
 const MARKET_LABELS: Record<Market, string> = {
   spot: "现货",
@@ -218,12 +234,17 @@ const backtestPanel = new BacktestPanel({
     view.clearStrategyTrades();
   },
   onSelectTrade: (trade) => {
-    view.focusTrade(trade);
+    void focusTrade(trade);
   },
 });
 
 let patterns: Pattern[] = [];
 let activeId: string | null = null;
+/** 当前图表已加载的标的与周期；补齐历史请求以此为准，避免拿到改了输入但未加载的值。 */
+let currentSymbol = "";
+let currentInterval = "";
+/** 连续点击交易或重新加载图表时，丢弃过期的补齐结果。 */
+let focusSeq = 0;
 
 /** 恢复上次选择的交易对与周期；周期不在下拉选项内时保持默认。 */
 function restorePrefs(): void {
@@ -526,6 +547,7 @@ async function load(): Promise<void> {
   }
 
   savePrefs({ symbol, interval: intervalSelect.value });
+  focusSeq += 1;
   setLoading(true);
   errorBox.hidden = true;
   const query = {
@@ -550,23 +572,73 @@ async function load(): Promise<void> {
     }
 
     const data: ChartResponse = chartResult.value;
-    view.render(data);
+    applyChart(data);
     backtestPanel.setContext(
       data.symbol,
       data.interval,
       data.bars.map((bar) => bar.time),
     );
-    renderPatterns(data.patterns);
-    status.textContent =
-      `${data.symbol} · ${data.interval} · ${MARKET_LABELS[data.market]} · ` +
-      `${data.bars.length} 根 K 线 · ${data.pivots.length} 个折点 · ` +
-      `${data.patterns.length} 个形态`;
-
   } catch (error) {
     status.textContent = "";
     showError(errorMessage(error));
   } finally {
     setLoading(false);
+  }
+}
+
+/** 渲染图表数据与依赖它的形态清单、状态行；普通加载与补齐历史共用。 */
+function applyChart(data: ChartResponse): void {
+  view.render(data);
+  currentSymbol = data.symbol;
+  currentInterval = data.interval;
+  renderPatterns(data.patterns);
+  status.textContent =
+    `${data.symbol} · ${data.interval} · ${MARKET_LABELS[data.market]} · ` +
+    `${data.bars.length} 根 K 线 · ${data.pivots.length} 个折点 · ` +
+    `${data.patterns.length} 个形态`;
+}
+
+/**
+ * 点击交易清单：交易在当前窗口内直接聚焦；在窗口外时先按
+ * `[入场前 CONTEXT_BARS 根, 最新]` 补齐历史 K 线，再重放买卖点并聚焦。
+ */
+async function focusTrade(trade: BacktestTrade): Promise<void> {
+  const first = view.firstBarTime();
+  const last = view.lastBarTime();
+  const target = Math.min(trade.entry_time, trade.exit_time);
+  if (first === null || last === null || target >= first) {
+    view.focusTrade(trade);
+    return;
+  }
+
+  const symbol = currentSymbol;
+  const interval = currentInterval;
+  const start = target - CONTEXT_BARS * intervalSeconds(interval);
+  const seq = ++focusSeq;
+  try {
+    const data = await fetchChart({ symbol, interval, limit: LIMIT, start });
+    if (seq !== focusSeq || data.symbol !== symbol || data.interval !== interval) {
+      return;
+    }
+    applyChart(data);
+    backtestPanel.extendContext(data.bars.map((bar) => bar.time));
+    const run = backtestPanel.lastRun;
+    if (run !== null) {
+      view.showStrategyTrades(run.trades);
+    }
+    if (view.hasBarTime(trade.entry_time)) {
+      view.focusTrade(trade);
+    } else {
+      showError(
+        `已加载 ${data.bars.length} 根 K 线仍无法覆盖该笔交易，` +
+          "可能超出交易所可提供的历史",
+      );
+    }
+  } catch (error) {
+    if (seq !== focusSeq) {
+      return;
+    }
+    showError(errorMessage(error));
   }
 }
 

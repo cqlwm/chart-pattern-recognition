@@ -72,10 +72,19 @@
 
 ```bash
 # 1) 更新行情缓存（缺 K 线时执行；已覆盖则跳过）
+# 注意：规则表口径是 USDT 永续，必须注入 futures fetch_page；
+# load_history 默认走现货，直接调用会违反品种口径（2026-11-03 修正此复现片段）。
 uv run python - <<'PY'
 from chart_pattern_recognition.evaluation.history import load_history
+from chart_pattern_recognition.server.binance import Market, fetch_klines
+
+def futures_page(symbol, interval, start_ms, end_ms, limit):
+    return fetch_klines(symbol, interval, limit,
+                        start_time=start_ms, end_time=end_ms,
+                        market=Market.FUTURES)
+
 for s in ("BTCUSDT","ETHUSDT","SOLUSDT","BNBUSDT","XRPUSDT","DOGEUSDT","ADAUSDT","LINKUSDT"):
-    load_history(s, "1h", "2026-10-01", "2026-12-31")
+    load_history(s, "1h", "2026-10-01", "2026-12-31", fetch_page=futures_page)
 PY
 
 # 2) 扫描并更新账本（幂等，可重复执行）
@@ -88,5 +97,9 @@ uv run python -m chart_pattern_recognition.evaluation.boundary_momentum
 ## 七、当前状态
 
 - 已判定前向样本：**0**
-- 原因：本地缓存数据截止 2026-10-24，早于预注册时间；符合预期。
-- 下一次判定：n ≥ 200 时执行 `summarize()`，结果写入 `.memory/05-research-log.md`。
+- 2026-11-03：前向管道启动。修正复现片段的数据口径（现货 → USDT 永续，
+  仅数据准备修正，spec 指纹不变）；永续 1h 缓存覆盖 2026-10-01 起；
+  账本第 1 笔：DOGEUSDT 做空（confirm 2026-11-03 13:00 UTC，入场 0.07509，
+  止损 0.077209，目标 0.070851），status=open。
+- 下一次判定：n ≥ 200 时执行 `summarize()`，结果写入 `.memory/05-research-log.md`；
+  提前否决线见第四节（前 100 笔均值 < −0.10R / 目标命中率 < 10% 等）。
