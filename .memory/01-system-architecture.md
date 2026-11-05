@@ -422,31 +422,22 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 
 ### web/
 
-Vite + TypeScript 多页应用（`index.html` 图表页 + `research.html` 研究页 + `audit.html` 审计页），
-`lightweight-charts` v5 渲染图表页：
+Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲染图表终端：
 
-- 主图：K 线
-- 叠加：AlphaTrend 棘轮线（`alpha_value`）、zigzag 折线（折点连线）
-- 折点：series markers，已确认/未确认用不同颜色
-- 右侧图标栏：`策略回测 / 决策 / 形态` 三个面板互斥，点击图标展开、再次点击收起；
-  决策面展示 `no_trade`、结构/regime、关键位、理由与情景（2026-11-02 起移除「信号」区块）；
-  回测面板选择策略与区间后运行，K 线叠加买卖点、图下方显示指标与权益曲线；
-  点击交易清单某一行时，该笔入场/出场标记放大并标注「入 / 出」，其余买卖点淡化，
-  交易在已加载窗口之外时先按「入场前 300 根 → 最新」自动补齐历史 K 线
-  （`/api/chart?start=`，上限 50000 根）再聚焦，失败或超出可补范围时给出提示；
-  形态列表支持名称搜索与点击跳转，叠加区间高亮（series primitive）、
-  颈线/上下轨（LineSeries）、关键点 marker
+- 顶部：symbol、周期分段、加载按钮，以及「指标 / 策略」选择入口
+- 图例区：已添加指标/策略行，支持显隐、参数弹窗、移除；策略行显示运行状态与总损益
+- 指标：AlphaTrend、Zigzag、EMA、成交量。AlphaTrend/Zigzag 使用 `/api/chart` 的服务端序列；
+  EMA/成交量由前端从已加载 K 线计算，仅用于图表展示，不参与策略/研究判定
+- 策略：`/api/strategies` 读取注册表；添加后按当前 symbol/interval 调 `/api/backtest`，
+  交易标记按策略颜色叠加；图下方结果抽屉展示指标、权益和交易清单；
+  点击交易时若超出当前窗口，按「入场前 300 根 → 最新」补历史
+  （`/api/chart?start=`，上限 50000 根）
+- 折点：series markers，已确认/未确认用不同颜色；形态列表在右侧抽屉，支持搜索、跳转、
+  区间高亮、颈线与轨道
+- 右侧图标栏只保留「决策 / 形态」两个抽屉，默认收起；研究页、审计页已退役，
+  `/api/research/*` 与 `/api/audit/*` 保留为只读后端接口，前端不再提供入口
 - 数据：`/api/chart` 与 `/api/analysis` 并行请求；图表失败才整体报错，分析失败只把
   决策面置为错误态，不影响图表与形态列表
-- 控件：symbol、interval、加载按钮
-- 图表右下角「回到最新」按钮：横向跳回最新 K 线（不改缩放），最新 K 线已在视口内时隐藏
-- 研究页 = 策略研究台：`/api/research/strategies` 返回每个策略的状态标签（待验证/观察中/已通过/已否决/已归档）、
-  最新证据摘要与台账计数；选中策略可在页内直接跑一次回测；下方保留试验台账。
-  假设看板与逐笔样本浏览器已退役（样本改由图表页的交易清单 + 定位替代）
-- 审计页 = 研究审计台：`/api/audit/cases` 返回案件、指纹、校验状态与审计记录；
-  选中案件可「冻结当前产物」「校验哈希」并追加人工审计记录；不触发研究命令
-- 样本视图：诊断筛选 → 样本列表 → 单个样本的 K 线窗口（入场/止损/目标、持仓区间、
-  出场后遮罩、只看入场前）；键盘 ↑/↓ 切换样本
 - 本地缓存（localStorage，`web/src/prefs.ts`）：上次的 symbol/interval；按
   `symbol:interval` 分别保存时间轴视图（barSpacing + rightOffset），刷新、点加载、
   切换周期后都回到各自的缩放与横向位置。缓存不可用时静默降级
@@ -658,7 +649,8 @@ uv run uvicorn chart_pattern_recognition.server.app:app --port 8000   # 后端
 cd web && npm run dev                                                 # 前端 5173，/api 代理到 8000
 ```
 
-页面不直接访问 Binance：所有行情与指标计算都在 Python 侧完成，前端只消费 JSON。
+页面不直接访问 Binance：行情、AlphaTrend、zigzag、形态与策略回测都在 Python 侧完成。
+图表展示层的 EMA/成交量由前端从已加载 K 线计算，只用于显示，不参与策略、证据或研究判定。
 
 ## 性能与约束
 

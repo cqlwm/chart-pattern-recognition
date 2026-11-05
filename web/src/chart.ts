@@ -2,15 +2,18 @@ import {
   CandlestickSeries,
   ColorType,
   CrosshairMode,
+  HistogramSeries,
   LineSeries,
   LineStyle,
   createChart,
   createSeriesMarkers,
   type CandlestickData,
+  type HistogramData,
   type IChartApi,
   type ISeriesApi,
   type ISeriesMarkersPluginApi,
   type LineData,
+  type LineWidth,
   type SeriesMarker,
   type Time,
   type UTCTimestamp,
@@ -26,11 +29,9 @@ import type {
   Pivot,
   VertexRole,
 } from "./types";
+import type { IndicatorDatum } from "./indicators";
 import { PatternLayer } from "./patternLayer";
-import {
-  chartViewKey,
-  type ChartViewStateStore,
-} from "./prefs";
+import { chartViewKey, type ChartViewStateStore } from "./prefs";
 
 /** 滚轮缩放会连续触发事件，等手势停下来再写 localStorage。 */
 const VIEW_PERSIST_DELAY_MS = 250;
@@ -39,15 +40,43 @@ const priceFormatter = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 4,
 });
 
-const TRADE_LONG_COLOR = "#3fb950";
-const TRADE_SHORT_COLOR = "#ff7b72";
-const TRADE_WIN_COLOR = "#26a69a";
-const TRADE_LOSS_COLOR = "#ef5350";
-/** 选中某笔交易后，其余买卖点降到 33% 不透明度，突出该笔的入场与出场。 */
 const TRADE_DIMMED_ALPHA = "55";
+
+export interface StrategyOverlay {
+  key: string;
+  color: string;
+  trades: BacktestTrade[];
+  visible: boolean;
+}
+
+export interface OverlayLineOptions {
+  name: string;
+  color: string;
+  lineWidth: LineWidth;
+}
+
+interface OverlayLine {
+  series: ISeriesApi<"Line">;
+  name: string;
+  data: LineData<Time>[];
+  visible: boolean;
+}
 
 function formatPrice(value: number): string {
   return priceFormatter.format(value);
+}
+
+function formatVolume(value: number): string {
+  if (value >= 1_000_000_000) {
+    return `${(value / 1_000_000_000).toFixed(2)}B`;
+  }
+  if (value >= 1_000_000) {
+    return `${(value / 1_000_000).toFixed(2)}M`;
+  }
+  if (value >= 1_000) {
+    return `${(value / 1_000).toFixed(1)}K`;
+  }
+  return value.toFixed(2);
 }
 
 function formatTime(time: Time): string {
@@ -131,6 +160,7 @@ function toTradeMarkers(
   selected: boolean,
   dimmed: boolean,
   hasExit: boolean,
+  color: string,
 ): SeriesMarker<Time>[] {
   const long = trade.direction >= 0;
   const markers: SeriesMarker<Time>[] = [
@@ -138,7 +168,7 @@ function toTradeMarkers(
       time: trade.entry_time as UTCTimestamp,
       position: long ? "belowBar" : "aboveBar",
       shape: long ? "arrowUp" : "arrowDown",
-      color: tradeColor(long ? TRADE_LONG_COLOR : TRADE_SHORT_COLOR, dimmed),
+      color: tradeColor(color, dimmed),
       text: selected ? "入" : long ? "多" : "空",
       ...(selected ? { size: 2 } : {}),
     },
@@ -148,24 +178,26 @@ function toTradeMarkers(
       time: trade.exit_time as UTCTimestamp,
       position: long ? "aboveBar" : "belowBar",
       shape: "square",
-      color: tradeColor(
-        trade.net > 0 ? TRADE_WIN_COLOR : TRADE_LOSS_COLOR,
-        dimmed,
-      ),
+      color: tradeColor(color, dimmed),
       ...(selected ? { size: 2, text: "出" } : {}),
     });
   }
   return markers;
 }
 
+function toLineWidth(value: number): LineWidth {
+  const rounded = Math.round(value);
+  return Math.min(4, Math.max(1, rounded)) as LineWidth;
+}
+
 export interface ChartViewOptions {
   container: HTMLElement;
-  legend: HTMLElement;
+  readout: HTMLElement;
   jumpLatest: HTMLButtonElement;
   viewStore: ChartViewStateStore;
 }
 
-/** 封装 lightweight-charts 的创建、数据更新、十字光标图例与「回到最新」按钮。 */
+/** 封装 lightweight-charts 的创建、数据更新、叠加指标与「回到最新」按钮。 */
 export class ChartView {
   private readonly chart: IChartApi;
   private readonly candles: ISeriesApi<"Candlestick">;
@@ -173,43 +205,63 @@ export class ChartView {
   private readonly zigzag: ISeriesApi<"Line">;
   private readonly markers: ISeriesMarkersPluginApi<Time>;
   private readonly patternLayer: PatternLayer;
-  private readonly legend: HTMLElement;
+  private readonly readout: HTMLElement;
   private readonly jumpLatest: HTMLButtonElement;
   private readonly viewStore: ChartViewStateStore;
+  private readonly overlaySeries = new Map<string, OverlayLine>();
+  private volumeSeries: ISeriesApi<"Histogram"> | null = null;
   private data: ChartResponse | null = null;
   private pivotByTime = new Map<number, Pivot>();
   private pivotMarkers: SeriesMarker<Time>[] = [];
   private patternMarkers: SeriesMarker<Time>[] = [];
   private strategyMarkers: SeriesMarker<Time>[] = [];
-  private trades: BacktestTrade[] = [];
+  private strategyOverlays: StrategyOverlay[] = [];
   private selectedTrade: BacktestTrade | null = null;
+  private alphaVisible = true;
+  private zigzagVisible = true;
   private viewKey: string | null = null;
   private persistTimer: number | null = null;
 
   constructor(options: ChartViewOptions) {
-    const { container, legend, jumpLatest, viewStore } = options;
-    this.legend = legend;
+    const { container, readout, jumpLatest, viewStore } = options;
+    this.readout = readout;
     this.jumpLatest = jumpLatest;
     this.viewStore = viewStore;
     this.chart = createChart(container, {
       autoSize: true,
       layout: {
-        background: { type: ColorType.Solid, color: "#0b0f17" },
-        textColor: "#c9d1d9",
+        background: { type: ColorType.Solid, color: "#07090d" },
+        textColor: "#aeb8c5",
+        fontFamily:
+          "'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif",
+        fontSize: 11,
         attributionLogo: false,
       },
       grid: {
-        vertLines: { color: "#161c27" },
-        horzLines: { color: "#161c27" },
+        vertLines: { color: "rgba(255, 255, 255, 0.045)" },
+        horzLines: { color: "rgba(255, 255, 255, 0.045)" },
       },
-      rightPriceScale: { borderColor: "#232b3a" },
+      rightPriceScale: {
+        borderColor: "rgba(255, 255, 255, 0.08)",
+        scaleMargins: { top: 0.08, bottom: 0.12 },
+      },
       timeScale: {
-        borderColor: "#232b3a",
+        borderColor: "rgba(255, 255, 255, 0.08)",
         timeVisible: true,
         secondsVisible: false,
         rightOffset: 4,
       },
-      crosshair: { mode: CrosshairMode.Normal },
+      crosshair: {
+        mode: CrosshairMode.Normal,
+        vertLine: {
+          color: "rgba(125, 211, 252, 0.35)",
+          labelBackgroundColor: "#151b24",
+        },
+        horzLine: {
+          color: "rgba(125, 211, 252, 0.35)",
+          labelBackgroundColor: "#151b24",
+        },
+      },
     });
 
     this.candles = this.chart.addSeries(CandlestickSeries, {
@@ -270,27 +322,44 @@ export class ChartView {
         return;
       }
 
-      const alpha = param.seriesData.get(this.alpha);
-      const alphaValue =
-        alpha !== undefined && "value" in alpha ? alpha.value : null;
       const seconds = param.time as UTCTimestamp;
       const pivot = this.pivotByTime.get(seconds);
-
       const parts = [
         formatTime(param.time),
         `O ${formatPrice(bar.open)}`,
         `H ${formatPrice(bar.high)}`,
         `L ${formatPrice(bar.low)}`,
         `C ${formatPrice(bar.close)}`,
-        `Alpha ${alphaValue === null ? "—" : formatPrice(alphaValue)}`,
       ];
+
+      if (this.alphaVisible) {
+        const alpha = param.seriesData.get(this.alpha);
+        if (alpha !== undefined && "value" in alpha) {
+          parts.push(`Alpha ${formatPrice(alpha.value)}`);
+        }
+      }
+      for (const line of this.overlaySeries.values()) {
+        if (!line.visible) {
+          continue;
+        }
+        const point = param.seriesData.get(line.series);
+        if (point !== undefined && "value" in point) {
+          parts.push(`${line.name} ${formatPrice(point.value)}`);
+        }
+      }
+      if (this.volumeSeries !== null) {
+        const volume = param.seriesData.get(this.volumeSeries);
+        if (volume !== undefined && "value" in volume) {
+          parts.push(`Vol ${formatVolume(volume.value)}`);
+        }
+      }
       if (pivot !== undefined) {
         parts.push(
           `${pivot.kind === "high" ? "高点" : "低点"} ${formatPrice(pivot.value)}` +
             (pivot.confirmed ? "" : "（未确认）"),
         );
       }
-      this.legend.textContent = parts.join("   ");
+      this.readout.textContent = parts.join("   ");
     });
   }
 
@@ -308,7 +377,7 @@ export class ChartView {
     this.pivotMarkers = data.pivots.map(toMarker);
     this.patternMarkers = [];
     this.strategyMarkers = [];
-    this.trades = [];
+    this.strategyOverlays = [];
     this.selectedTrade = null;
     this.patternLayer.clear();
     this.refreshMarkers();
@@ -326,6 +395,137 @@ export class ChartView {
     this.syncLayout();
     this.syncJumpLatest();
     this.renderSummary();
+  }
+
+  setAlphaVisible(visible: boolean): void {
+    this.alphaVisible = visible;
+    this.alpha.applyOptions({ visible });
+    this.renderSummary();
+  }
+
+  setAlphaLineWidth(width: number): void {
+    this.alpha.applyOptions({ lineWidth: toLineWidth(width) });
+  }
+
+  setZigzagVisible(visible: boolean): void {
+    this.zigzagVisible = visible;
+    this.zigzag.applyOptions({ visible });
+    this.refreshMarkers();
+    this.renderSummary();
+  }
+
+  setZigzagLineWidth(width: number): void {
+    this.zigzag.applyOptions({ lineWidth: toLineWidth(width) });
+  }
+
+  /** 新增或更新一条主图叠加线；同一 id 重复调用只替换数据。 */
+  setOverlayLine(
+    id: string,
+    data: IndicatorDatum[],
+    options: OverlayLineOptions,
+  ): void {
+    const points = data.map(toLine);
+    const existing = this.overlaySeries.get(id);
+    if (existing !== undefined) {
+      existing.series.applyOptions({
+        color: options.color,
+        lineWidth: options.lineWidth,
+        visible: true,
+      });
+      existing.series.setData(points);
+      this.overlaySeries.set(id, {
+        ...existing,
+        name: options.name,
+        data: points,
+        visible: true,
+      });
+      this.renderSummary();
+      return;
+    }
+
+    const series = this.chart.addSeries(LineSeries, {
+      color: options.color,
+      lineWidth: options.lineWidth,
+      priceLineVisible: false,
+      lastValueVisible: false,
+      crosshairMarkerVisible: false,
+    });
+    series.setData(points);
+    this.overlaySeries.set(id, {
+      series,
+      name: options.name,
+      data: points,
+      visible: true,
+    });
+    this.renderSummary();
+  }
+
+  setOverlayVisible(id: string, visible: boolean): void {
+    const line = this.overlaySeries.get(id);
+    if (line === undefined) {
+      return;
+    }
+    line.series.applyOptions({ visible });
+    line.visible = visible;
+    this.renderSummary();
+  }
+
+  setOverlayLineWidth(id: string, width: number): void {
+    this.overlaySeries.get(id)?.series.applyOptions({
+      lineWidth: toLineWidth(width),
+    });
+  }
+
+  removeOverlay(id: string): void {
+    const line = this.overlaySeries.get(id);
+    if (line === undefined) {
+      return;
+    }
+    this.chart.removeSeries(line.series);
+    this.overlaySeries.delete(id);
+    this.renderSummary();
+  }
+
+  /** 成交量单独占一个 pane；关闭时连同 pane 一起移除。 */
+  setVolume(visible: boolean, bars: Bar[]): void {
+    if (!visible) {
+      if (this.volumeSeries !== null) {
+        this.chart.removeSeries(this.volumeSeries);
+        this.volumeSeries = null;
+        this.chart.removePane(1);
+      }
+      this.renderSummary();
+      return;
+    }
+
+    const points: HistogramData<Time>[] = bars.map((bar) => ({
+      time: bar.time as UTCTimestamp,
+      value: bar.volume,
+      color:
+        bar.close >= bar.open
+          ? "rgba(38, 166, 154, 0.45)"
+          : "rgba(239, 83, 80, 0.45)",
+    }));
+
+    if (this.volumeSeries === null) {
+      this.volumeSeries = this.chart.addSeries(
+        HistogramSeries,
+        {
+          priceFormat: { type: "volume" },
+          priceLineVisible: false,
+          lastValueVisible: false,
+        },
+        1,
+      );
+      this.chart.panes()[1]?.setHeight(120);
+    }
+    this.volumeSeries.setData(points);
+    this.renderSummary();
+  }
+
+  setStrategyOverlays(overlays: StrategyOverlay[]): void {
+    this.strategyOverlays = overlays;
+    this.renderStrategyMarkers();
   }
 
   focusPattern(pattern: Pattern): void {
@@ -378,19 +578,6 @@ export class ChartView {
     return this.data?.bars.some((bar) => bar.time === time) ?? false;
   }
 
-  /** 回测买卖点：入场箭头 + 出场方块；只画当前 K 线窗口内、时间存在的交易。 */
-  showStrategyTrades(trades: BacktestTrade[]): void {
-    this.trades = trades;
-    this.selectedTrade = null;
-    this.renderStrategyMarkers();
-  }
-
-  clearStrategyTrades(): void {
-    this.trades = [];
-    this.selectedTrade = null;
-    this.renderStrategyMarkers();
-  }
-
   private renderStrategyMarkers(): void {
     const data = this.data;
     if (data === null) {
@@ -399,26 +586,29 @@ export class ChartView {
       return;
     }
     const barTimes = new Set(data.bars.map((bar) => bar.time));
-    // 选中的交易不在当前窗口内时不淡化他人，否则会"全部变淡却没有焦点"。
-    const selectedIndex =
-      this.selectedTrade === null || !barTimes.has(this.selectedTrade.entry_time)
-        ? -1
-        : this.trades.indexOf(this.selectedTrade);
+    const selectedPresent =
+      this.selectedTrade !== null && barTimes.has(this.selectedTrade.entry_time);
     const markers: SeriesMarker<Time>[] = [];
-    this.trades.forEach((trade, index) => {
-      if (!barTimes.has(trade.entry_time)) {
-        return;
+    for (const overlay of this.strategyOverlays) {
+      if (!overlay.visible) {
+        continue;
       }
-      const selected = index === selectedIndex;
-      markers.push(
-        ...toTradeMarkers(
-          trade,
-          selected,
-          selectedIndex >= 0 && !selected,
-          barTimes.has(trade.exit_time),
-        ),
-      );
-    });
+      for (const trade of overlay.trades) {
+        if (!barTimes.has(trade.entry_time)) {
+          continue;
+        }
+        const selected = trade === this.selectedTrade;
+        markers.push(
+          ...toTradeMarkers(
+            trade,
+            selected,
+            selectedPresent && !selected,
+            barTimes.has(trade.exit_time),
+            overlay.color,
+          ),
+        );
+      }
+    }
     this.strategyMarkers = markers;
     this.refreshMarkers();
   }
@@ -427,13 +617,12 @@ export class ChartView {
     const patternTimes = new Set(
       this.patternMarkers.map((marker) => Number(marker.time)),
     );
-    const merged = [
-      ...this.pivotMarkers.filter(
-        (marker) => !patternTimes.has(Number(marker.time)),
-      ),
-      ...this.patternMarkers,
-      ...this.strategyMarkers,
-    ];
+    const pivots = this.zigzagVisible
+      ? this.pivotMarkers.filter(
+          (marker) => !patternTimes.has(Number(marker.time)),
+        )
+      : [];
+    const merged = [...pivots, ...this.patternMarkers, ...this.strategyMarkers];
     merged.sort((left, right) => Number(left.time) - Number(right.time));
     this.markers.setMarkers(merged);
   }
@@ -499,15 +688,37 @@ export class ChartView {
       return;
     }
 
-    const alpha = data.alpha_trend.at(-1);
-    this.legend.textContent = [
+    const parts = [
       `${data.symbol} · ${data.interval}`,
       `O ${formatPrice(last.open)}`,
       `H ${formatPrice(last.high)}`,
       `L ${formatPrice(last.low)}`,
       `C ${formatPrice(last.close)}`,
-      `Alpha ${alpha === undefined ? "—" : formatPrice(alpha.value)}`,
-      `${data.pivots.length} 个折点`,
-    ].join("   ");
+    ];
+    if (this.alphaVisible) {
+      const alpha = data.alpha_trend.at(-1);
+      if (alpha !== undefined) {
+        parts.push(`Alpha ${formatPrice(alpha.value)}`);
+      }
+    }
+    if (this.zigzagVisible) {
+      const pivot = data.pivots.at(-1);
+      if (pivot !== undefined) {
+        parts.push(`Zigzag ${formatPrice(pivot.value)}`);
+      }
+    }
+    for (const line of this.overlaySeries.values()) {
+      if (!line.visible) {
+        continue;
+      }
+      const point = line.data.at(-1);
+      if (point !== undefined) {
+        parts.push(`${line.name} ${formatPrice(point.value)}`);
+      }
+    }
+    if (this.volumeSeries !== null) {
+      parts.push(`Vol ${formatVolume(last.volume)}`);
+    }
+    this.readout.textContent = parts.join("   ");
   }
 }

@@ -1,15 +1,30 @@
 import "./style.css";
 
 import { fetchAnalysis, fetchChart } from "./api";
-import { BacktestPanel } from "./backtestPanel";
-import { ChartView } from "./chart";
+import { AddMenu } from "./addMenu";
+import { fetchStrategies, runBacktest } from "./backtestApi";
+import { ChartView, type StrategyOverlay } from "./chart";
+import {
+  INDICATORS,
+  STRATEGY_COLORS,
+  computeIndicator,
+  defaultIndicatorParams,
+  indicatorParamSummary,
+  type IndicatorDef,
+  type IndicatorId,
+} from "./indicators";
 import {
   createChartViewStateStore,
   loadPrefs,
   savePrefs,
 } from "./prefs";
+import { SettingsDialog } from "./settingsDialog";
+import { StrategyResultsView, type StrategyResultTab } from "./strategyResults";
 import type {
   AnalysisResponse,
+  BacktestRequest,
+  BacktestResponse,
+  BacktestSegment,
   BacktestTrade,
   ChartResponse,
   GuidanceAction,
@@ -19,6 +34,7 @@ import type {
   Pattern,
   RangeLocation,
   RangeShape,
+  StrategyRow,
   StructureState,
   TrendSide,
   VolBand,
@@ -27,6 +43,7 @@ import type {
 const LIMIT = 1000;
 /** 点击窗口外交易时，向其入场前多加载的上下文根数。 */
 const CONTEXT_BARS = 300;
+const DEFAULT_STRATEGY_BARS = 5000;
 
 const INTERVAL_SECONDS: Record<string, number> = {
   "1m": 60,
@@ -36,10 +53,6 @@ const INTERVAL_SECONDS: Record<string, number> = {
   "4h": 14400,
   "1d": 86400,
 };
-
-function intervalSeconds(interval: string): number {
-  return INTERVAL_SECONDS[interval] ?? 3600;
-}
 
 const MARKET_LABELS: Record<Market, string> = {
   spot: "现货",
@@ -122,6 +135,36 @@ const PRICE_FORMAT = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 2,
 });
 
+const ICONS = {
+  eye: '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2.5 9s2.4-4.2 6.5-4.2S15.5 9 15.5 9s-2.4 4.2-6.5 4.2S2.5 9 2.5 9Z"/><circle cx="9" cy="9" r="2.1"/></svg>',
+  eyeOff:
+    '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2.5 9s2.4-4.2 6.5-4.2S15.5 9 15.5 9s-2.4 4.2-6.5 4.2S2.5 9 2.5 9Z"/><circle cx="9" cy="9" r="2.1"/><path d="m3 15 12-12" class="strike"/></svg>',
+  gear: '<svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="2.5"/><path d="M9 2.6v1.6M9 13.8v1.6M2.6 9h1.6M13.8 9h1.6M4.5 4.5l1.1 1.1M12.4 12.4l1.1 1.1M13.5 4.5l-1.1 1.1M5.6 12.4l-1.1 1.1"/></svg>',
+  trash:
+    '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3.5 5h11M7 5V3.6h4V5M5 5l.6 9.4h6.8L13 5"/><path d="M7.5 7.5v4.5M10.5 7.5v4.5"/></svg>',
+} as const;
+
+type IconName = keyof typeof ICONS;
+
+interface ActiveIndicator {
+  def: IndicatorDef;
+  params: Record<string, number>;
+  visible: boolean;
+}
+
+interface ActiveStrategy {
+  row: StrategyRow;
+  color: string;
+  params: Record<string, number>;
+  bars: number;
+  segment: BacktestSegment;
+  visible: boolean;
+  running: boolean;
+  error: string | null;
+  run: BacktestResponse | null;
+  seq: number;
+}
+
 function requireElement<T extends Element>(selector: string): T {
   const element = document.querySelector<T>(selector);
   if (element === null) {
@@ -132,13 +175,19 @@ function requireElement<T extends Element>(selector: string): T {
 
 const form = requireElement<HTMLFormElement>("#controls");
 const symbolInput = requireElement<HTMLInputElement>("#symbol");
-const intervalSelect = requireElement<HTMLSelectElement>("#interval");
+const intervalSwitch = requireElement<HTMLElement>("#interval-switch");
 const submitButton = requireElement<HTMLButtonElement>("#load");
 const chartContainer = requireElement<HTMLDivElement>("#chart");
-const legend = requireElement<HTMLDivElement>("#legend");
+const chartReadout = requireElement<HTMLDivElement>("#chart-readout");
+const chartSymbol = requireElement<HTMLSpanElement>("#chart-symbol");
+const chartInterval = requireElement<HTMLSpanElement>("#chart-interval");
+const chartMarket = requireElement<HTMLSpanElement>("#chart-market");
+const legendHost = requireElement<HTMLDivElement>("#legend");
 const jumpLatest = requireElement<HTMLButtonElement>("#jump-latest");
-const status = requireElement<HTMLDivElement>("#status");
+const statusText = requireElement<HTMLSpanElement>("#status-text");
+const statusWrap = requireElement<HTMLDivElement>("#status");
 const errorBox = requireElement<HTMLDivElement>("#error");
+const toast = requireElement<HTMLDivElement>("#toast");
 const patternSearch = requireElement<HTMLInputElement>("#pattern-search");
 const patternList = requireElement<HTMLUListElement>("#pattern-list");
 const patternCount = requireElement<HTMLSpanElement>("#pattern-count");
@@ -146,10 +195,38 @@ const patternEmpty = requireElement<HTMLParagraphElement>("#pattern-empty");
 const side = requireElement<HTMLElement>("#side");
 const panelAnalysis = requireElement<HTMLElement>("#panel-analysis");
 const panelPatterns = requireElement<HTMLElement>("#panel-patterns");
-const panelBacktest = requireElement<HTMLElement>("#panel-backtest");
-const railBacktest = requireElement<HTMLButtonElement>("#rail-backtest");
 const railAnalysis = requireElement<HTMLButtonElement>("#rail-analysis");
 const railPatterns = requireElement<HTMLButtonElement>("#rail-patterns");
+const addIndicatorButton = requireElement<HTMLButtonElement>("#add-indicator");
+const addStrategyButton = requireElement<HTMLButtonElement>("#add-strategy");
+const pickerRoot = requireElement<HTMLElement>("#picker");
+const resultRoot = requireElement<HTMLElement>("#strategy-results");
+const resultName = requireElement<HTMLElement>("#results-name");
+const resultWindow = requireElement<HTMLElement>("#results-window");
+const resultTabsHost = requireElement<HTMLElement>("#results-strategy-tabs");
+const resultStatus = requireElement<HTMLElement>("#results-status");
+const resultTabOverview = requireElement<HTMLButtonElement>("#results-tab-overview");
+const resultTabTrades = requireElement<HTMLButtonElement>("#results-tab-trades");
+const resultOverview = requireElement<HTMLElement>("#results-overview");
+const resultTrades = requireElement<HTMLElement>("#results-trades");
+const resultExpand = requireElement<HTMLButtonElement>("#results-expand");
+const backtestMetrics = requireElement<HTMLElement>("#backtest-metrics");
+const backtestBreakdown = requireElement<HTMLElement>("#backtest-breakdown");
+const backtestDirections = requireElement<HTMLElement>("#backtest-directions");
+const backtestEquity = requireElement<HTMLElement>("#backtest-equity");
+const backtestTrades = requireElement<HTMLTableSectionElement>("#backtest-trades");
+const backtestTradesEmpty = requireElement<HTMLElement>("#backtest-trades-empty");
+const backtestNote = requireElement<HTMLElement>("#backtest-note");
+const resultClose = requireElement<HTMLButtonElement>("#results-close");
+const settingsRoot = requireElement<HTMLElement>("#settings-modal");
+const settingsKind = requireElement<HTMLElement>("#settings-kind");
+const settingsTitle = requireElement<HTMLElement>("#settings-title");
+const settingsDesc = requireElement<HTMLElement>("#settings-desc");
+const settingsBody = requireElement<HTMLElement>("#settings-body");
+const settingsReset = requireElement<HTMLButtonElement>("#settings-reset");
+const settingsCancel = requireElement<HTMLButtonElement>("#settings-cancel");
+const settingsClose = requireElement<HTMLButtonElement>("#settings-close");
+const settingsApply = requireElement<HTMLButtonElement>("#settings-apply");
 const analysisAction = requireElement<HTMLDivElement>("#analysis-action");
 const analysisAsOf = requireElement<HTMLDivElement>("#analysis-asof");
 const analysisSummary = requireElement<HTMLDListElement>("#analysis-summary");
@@ -166,60 +243,25 @@ const analysisScenariosEmpty = requireElement<HTMLParagraphElement>(
 const analysisDisclaimer = requireElement<HTMLParagraphElement>(
   "#analysis-disclaimer",
 );
-const strategySelect = requireElement<HTMLSelectElement>("#strategy-select");
-const strategyDesc = requireElement<HTMLParagraphElement>("#strategy-desc");
-const strategyParams = requireElement<HTMLDivElement>("#strategy-params");
-const rangeSelect = requireElement<HTMLSelectElement>("#range-select");
-const rangeCustom = requireElement<HTMLDivElement>("#range-custom");
-const rangeStart = requireElement<HTMLInputElement>("#range-start");
-const rangeEnd = requireElement<HTMLInputElement>("#range-end");
-const segmentSelect = requireElement<HTMLSelectElement>("#segment-select");
-const backtestLedger = requireElement<HTMLParagraphElement>("#backtest-ledger");
-const runBacktestButton = requireElement<HTMLButtonElement>("#run-backtest");
-const backtestError = requireElement<HTMLParagraphElement>("#backtest-error");
-const backtestResults = requireElement<HTMLElement>("#backtest-results");
-const resultsWindow = requireElement<HTMLElement>("#results-window");
-const resultsClose = requireElement<HTMLButtonElement>("#results-close");
-const resultsTabOverview = requireElement<HTMLButtonElement>("#results-tab-overview");
-const resultsTabTrades = requireElement<HTMLButtonElement>("#results-tab-trades");
-const resultsOverview = requireElement<HTMLElement>("#results-overview");
-const resultsTrades = requireElement<HTMLElement>("#results-trades");
-const resultsExpand = requireElement<HTMLButtonElement>("#results-expand");
-const backtestMetrics = requireElement<HTMLDListElement>("#backtest-metrics");
-const backtestBreakdown = requireElement<HTMLDListElement>("#backtest-breakdown");
-const backtestDirections = requireElement<HTMLDListElement>("#backtest-directions");
-const backtestEquity = requireElement<HTMLDivElement>("#backtest-equity");
-const backtestTrades = requireElement<HTMLTableSectionElement>("#backtest-trades");
-const backtestTradesEmpty = requireElement<HTMLElement>("#backtest-trades-empty");
-const backtestNote = requireElement<HTMLParagraphElement>("#backtest-note");
 
 const view = new ChartView({
   container: chartContainer,
-  legend,
+  readout: chartReadout,
   jumpLatest,
   viewStore: createChartViewStateStore(),
 });
 
-const backtestPanel = new BacktestPanel({
-  strategySelect,
-  strategyDesc,
-  paramHost: strategyParams,
-  rangeSelect,
-  rangeCustom,
-  rangeStart,
-  rangeEnd,
-  segmentSelect,
-  ledgerLine: backtestLedger,
-  runButton: runBacktestButton,
-  errorBox: backtestError,
-  results: backtestResults,
-  resultsWindow,
-  resultsClose,
-  tabOverview: resultsTabOverview,
-  tabTrades: resultsTabTrades,
-  overviewPane: resultsOverview,
-  tradesPane: resultsTrades,
-  expandButton: resultsExpand,
+const results = new StrategyResultsView({
+  root: resultRoot,
+  name: resultName,
+  windowLabel: resultWindow,
+  tabsHost: resultTabsHost,
+  status: resultStatus,
+  tabOverview: resultTabOverview,
+  tabTrades: resultTabTrades,
+  overviewPane: resultOverview,
+  tradesPane: resultTrades,
+  expandButton: resultExpand,
   metricsHost: backtestMetrics,
   breakdownHost: backtestBreakdown,
   directionsHost: backtestDirections,
@@ -227,44 +269,93 @@ const backtestPanel = new BacktestPanel({
   tradesHost: backtestTrades,
   tradesEmpty: backtestTradesEmpty,
   note: backtestNote,
-  onRun: (run) => {
-    view.showStrategyTrades(run.trades);
-  },
-  onClear: () => {
-    view.clearStrategyTrades();
+  closeButton: resultClose,
+  onSelectStrategy: (id) => {
+    selectedStrategyId = id;
+    updateWorkspace();
   },
   onSelectTrade: (trade) => {
     void focusTrade(trade);
   },
+  onClose: () => {
+    selectedStrategyId = null;
+    renderLegend();
+  },
 });
 
-let patterns: Pattern[] = [];
-let activeId: string | null = null;
-/** 当前图表已加载的标的与周期；补齐历史请求以此为准，避免拿到改了输入但未加载的值。 */
-let currentSymbol = "";
-let currentInterval = "";
-/** 连续点击交易或重新加载图表时，丢弃过期的补齐结果。 */
-let focusSeq = 0;
+const settings = new SettingsDialog({
+  root: settingsRoot,
+  kind: settingsKind,
+  title: settingsTitle,
+  desc: settingsDesc,
+  body: settingsBody,
+  reset: settingsReset,
+  cancel: settingsCancel,
+  close: settingsClose,
+  apply: settingsApply,
+});
 
-/** 恢复上次选择的交易对与周期；周期不在下拉选项内时保持默认。 */
-function restorePrefs(): void {
-  const prefs = loadPrefs();
-  if (prefs === null) {
-    return;
-  }
-  symbolInput.value = prefs.symbol;
-  const intervals = Array.from(
-    intervalSelect.options,
-    (option) => option.value,
-  );
-  if (intervals.includes(prefs.interval)) {
-    intervalSelect.value = prefs.interval;
-  }
+let strategies: StrategyRow[] = [];
+let activeIndicators: ActiveIndicator[] = INDICATORS.filter(
+  (indicator) => indicator.defaultVisible,
+).map((indicator) => ({
+  def: indicator,
+  params: defaultIndicatorParams(indicator),
+  visible: true,
+}));
+const activeStrategies: ActiveStrategy[] = [];
+let selectedStrategyId: string | null = null;
+
+let currentSymbol = "";
+let currentInterval = "1h";
+let currentData: ChartResponse | null = null;
+let focusSeq = 0;
+let toastTimer: number | null = null;
+
+const addMenu = new AddMenu({
+  root: pickerRoot,
+  tabIndicator: requireElement<HTMLButtonElement>("#picker-tab-indicator"),
+  tabStrategy: requireElement<HTMLButtonElement>("#picker-tab-strategy"),
+  search: requireElement<HTMLInputElement>("#picker-search"),
+  list: requireElement<HTMLUListElement>("#picker-list"),
+  empty: requireElement<HTMLParagraphElement>("#picker-empty"),
+  close: requireElement<HTMLButtonElement>("#picker-close"),
+  isActive: (kind, id) => {
+    if (kind === "indicator") {
+      return activeIndicators.some((item) => item.def.id === id);
+    }
+    return activeStrategies.some((item) => item.row.id === id);
+  },
+  onAddIndicator: (indicator) => {
+    addIndicator(indicator);
+  },
+  onAddStrategy: (strategy) => {
+    addStrategy(strategy);
+  },
+});
+
+let sidePanel: "analysis" | "patterns" | "none" = "none";
+let patterns: Pattern[] = [];
+let activePatternId: string | null = null;
+
+function intervalSeconds(interval: string): number {
+  return INTERVAL_SECONDS[interval] ?? 3600;
 }
 
 function setLoading(loading: boolean): void {
   submitButton.disabled = loading;
   submitButton.textContent = loading ? "加载中…" : "加载";
+  if (loading) {
+    statusText.textContent = "加载中…";
+    statusWrap.classList.add("busy");
+    statusWrap.classList.remove("error");
+  }
+}
+
+function setStatus(text: string, error = false): void {
+  statusText.textContent = text;
+  statusWrap.classList.toggle("error", error);
+  statusWrap.classList.remove("busy");
 }
 
 function showError(message: string): void {
@@ -272,100 +363,25 @@ function showError(message: string): void {
   errorBox.hidden = false;
 }
 
-function formatRange(seconds: number): string {
-  const iso = new Date(seconds * 1000).toISOString();
-  return `${iso.slice(0, 10)} ${iso.slice(11, 16)}`;
+function hideError(): void {
+  errorBox.hidden = true;
+  errorBox.textContent = "";
 }
 
-function createPatternItem(pattern: Pattern): HTMLLIElement {
-  const item = document.createElement("li");
-
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "pattern-item";
-  button.dataset.id = pattern.id;
-  if (pattern.id === activeId) {
-    button.classList.add("active");
+function showToast(message: string): void {
+  toast.textContent = message;
+  toast.hidden = false;
+  if (toastTimer !== null) {
+    window.clearTimeout(toastTimer);
   }
-
-  const top = document.createElement("span");
-  top.className = "pattern-row";
-
-  const name = document.createElement("span");
-  name.className = "pattern-name";
-  name.textContent = pattern.name;
-
-  const direction = document.createElement("span");
-  direction.className = `badge ${pattern.direction}`;
-  direction.textContent = DIRECTION_LABELS[pattern.direction];
-
-  const statusBadge = document.createElement("span");
-  statusBadge.className = `badge ${pattern.status}`;
-  statusBadge.textContent = STATUS_LABELS[pattern.status];
-  if (pattern.forming_reason !== null) {
-    statusBadge.title = FORMING_TITLES[pattern.forming_reason];
-  }
-  top.append(name, direction, statusBadge);
-
-  const meta = document.createElement("span");
-  meta.className = "pattern-meta";
-  meta.textContent =
-    `${formatRange(pattern.start_time)} → ${formatRange(pattern.end_time)}` +
-    ` · 匹配 ${pattern.score.toFixed(2)}`;
-
-  button.append(top, meta);
-  button.addEventListener("click", () => {
-    activeId = pattern.id;
-    for (const element of patternList.querySelectorAll<HTMLButtonElement>(
-      ".pattern-item",
-    )) {
-      element.classList.toggle("active", element.dataset.id === activeId);
-    }
-    view.focusPattern(pattern);
-  });
-
-  item.append(button);
-  return item;
+  toastTimer = window.setTimeout(() => {
+    toast.hidden = true;
+    toastTimer = null;
+  }, 4200);
 }
 
-function applyFilter(): void {
-  const query = patternSearch.value.trim().toLowerCase();
-  const filtered = patterns.filter(
-    (pattern) =>
-      pattern.name.toLowerCase().includes(query) ||
-      pattern.kind.includes(query),
-  );
-  patternCount.textContent =
-    patterns.length === 0 ? "" : `${filtered.length}/${patterns.length}`;
-  patternList.replaceChildren();
-
-  if (
-    activeId !== null &&
-    filtered.every((pattern) => pattern.id !== activeId)
-  ) {
-    activeId = null;
-    view.clearPattern();
-  }
-
-  if (filtered.length === 0) {
-    patternEmpty.hidden = false;
-    patternEmpty.textContent =
-      patterns.length === 0 ? "当前周期未识别到形态" : "没有匹配的形态";
-    return;
-  }
-
-  patternEmpty.hidden = true;
-  const fragment = document.createDocumentFragment();
-  for (const pattern of filtered) {
-    fragment.append(createPatternItem(pattern));
-  }
-  patternList.append(fragment);
-}
-
-function renderPatterns(next: Pattern[]): void {
-  patterns = next;
-  activeId = null;
-  applyFilter();
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 function formatPrice(value: number): string {
@@ -381,7 +397,15 @@ function formatAtr(value: number | null): string {
 }
 
 function formatAsOf(seconds: number | null): string {
-  return seconds === null ? "as_of —" : `as_of ${formatRange(seconds)} UTC`;
+  if (seconds === null) {
+    return "as_of —";
+  }
+  const iso = new Date(seconds * 1000).toISOString();
+  return `as_of ${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`;
+}
+
+function formatPercent(value: number): string {
+  return `${(value * 100).toFixed(2)}%`;
 }
 
 function appendSummaryRow(label: string, value: string): void {
@@ -421,16 +445,13 @@ function renderLevels(snapshot: AnalysisResponse["snapshot"]): void {
     title.textContent = `${LEVEL_LABELS[level.kind]} ${formatPrice(level.price)}`;
     const meta = document.createElement("span");
     meta.className = "level-meta";
-    meta.textContent =
-      `${SOURCE_LABELS[level.source]} · ${formatAtr(level.distance_atr)}`;
+    meta.textContent = `${SOURCE_LABELS[level.source]} · ${formatAtr(level.distance_atr)}`;
     item.append(title, meta);
     analysisLevels.append(item);
   }
 }
 
-function renderReasons(
-  reasons: AnalysisResponse["guidance"]["reasons"],
-): void {
+function renderReasons(reasons: AnalysisResponse["guidance"]["reasons"]): void {
   analysisReasons.replaceChildren();
   for (const reason of reasons) {
     const item = document.createElement("li");
@@ -508,53 +529,162 @@ function renderAnalysisError(message: string): void {
   analysisDisclaimer.textContent = "";
 }
 
-type SidePanel = "analysis" | "patterns" | "backtest" | "none";
+function createPatternItem(pattern: Pattern): HTMLLIElement {
+  const item = document.createElement("li");
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "pattern-item";
+  button.dataset["id"] = pattern.id;
+  if (pattern.id === activePatternId) {
+    button.classList.add("active");
+  }
 
-let sidePanel: SidePanel = "analysis";
+  const top = document.createElement("span");
+  top.className = "pattern-row";
+  const name = document.createElement("span");
+  name.className = "pattern-name";
+  name.textContent = pattern.name;
+  const direction = document.createElement("span");
+  direction.className = `badge ${pattern.direction}`;
+  direction.textContent = DIRECTION_LABELS[pattern.direction];
+  const statusBadge = document.createElement("span");
+  statusBadge.className = `badge ${pattern.status}`;
+  statusBadge.textContent = STATUS_LABELS[pattern.status];
+  if (pattern.forming_reason !== null) {
+    statusBadge.title = FORMING_TITLES[pattern.forming_reason];
+  }
+  top.append(name, direction, statusBadge);
 
-/** 右侧图标栏：同一时刻只开一个面板，再次点击当前图标即收起。 */
-function setSidePanel(next: SidePanel): void {
+  const meta = document.createElement("span");
+  meta.className = "pattern-meta";
+  meta.textContent =
+    `${formatRange(pattern.start_time)} → ${formatRange(pattern.end_time)}` +
+    ` · 匹配 ${pattern.score.toFixed(2)}`;
+
+  button.append(top, meta);
+  button.addEventListener("click", () => {
+    activePatternId = pattern.id;
+    for (const element of patternList.querySelectorAll<HTMLButtonElement>(
+      ".pattern-item",
+    )) {
+      element.classList.toggle("active", element.dataset["id"] === activePatternId);
+    }
+    view.focusPattern(pattern);
+  });
+  item.append(button);
+  return item;
+}
+
+function applyFilter(): void {
+  const query = patternSearch.value.trim().toLowerCase();
+  const filtered = patterns.filter(
+    (pattern) =>
+      pattern.name.toLowerCase().includes(query) ||
+      pattern.kind.includes(query),
+  );
+  patternCount.textContent =
+    patterns.length === 0 ? "" : `${filtered.length}/${patterns.length}`;
+  patternList.replaceChildren();
+
+  if (
+    activePatternId !== null &&
+    filtered.every((pattern) => pattern.id !== activePatternId)
+  ) {
+    activePatternId = null;
+    view.clearPattern();
+  }
+
+  if (filtered.length === 0) {
+    patternEmpty.hidden = false;
+    patternEmpty.textContent =
+      patterns.length === 0 ? "当前周期未识别到形态" : "没有匹配的形态";
+    return;
+  }
+
+  patternEmpty.hidden = true;
+  const fragment = document.createDocumentFragment();
+  for (const pattern of filtered) {
+    fragment.append(createPatternItem(pattern));
+  }
+  patternList.append(fragment);
+}
+
+function renderPatterns(next: Pattern[]): void {
+  patterns = next;
+  activePatternId = null;
+  applyFilter();
+}
+
+function formatRange(seconds: number): string {
+  const iso = new Date(seconds * 1000).toISOString();
+  return `${iso.slice(0, 10)} ${iso.slice(11, 16)}`;
+}
+
+function setSidePanel(next: "analysis" | "patterns" | "none"): void {
   sidePanel = next;
+  side.hidden = next === "none";
   panelAnalysis.hidden = next !== "analysis";
   panelPatterns.hidden = next !== "patterns";
-  panelBacktest.hidden = next !== "backtest";
-  side.hidden = next === "none";
   railAnalysis.classList.toggle("active", next === "analysis");
   railPatterns.classList.toggle("active", next === "patterns");
-  railBacktest.classList.toggle("active", next === "backtest");
   railAnalysis.setAttribute("aria-expanded", String(next === "analysis"));
   railPatterns.setAttribute("aria-expanded", String(next === "patterns"));
-  railBacktest.setAttribute("aria-expanded", String(next === "backtest"));
-  if (next === "backtest") {
-    backtestPanel.refresh();
+  if (next === "patterns") {
+    applyFilter();
   }
 }
 
-function toggleSidePanel(target: Exclude<SidePanel, "none">): void {
+function toggleSidePanel(target: "analysis" | "patterns"): void {
   setSidePanel(sidePanel === target ? "none" : target);
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+function setActiveInterval(interval: string): void {
+  currentInterval = interval;
+  for (const button of intervalSwitch.querySelectorAll<HTMLButtonElement>("button")) {
+    button.classList.toggle("active", button.dataset["interval"] === interval);
+  }
 }
 
-async function load(): Promise<void> {
+function restorePrefs(): void {
+  const prefs = loadPrefs();
+  if (prefs === null) {
+    return;
+  }
+  symbolInput.value = prefs.symbol;
+  const available = Array.from(
+    intervalSwitch.querySelectorAll<HTMLButtonElement>("button"),
+  ).map((button) => button.dataset["interval"] ?? "");
+  if (available.includes(prefs.interval)) {
+    setActiveInterval(prefs.interval);
+  }
+}
+
+function handleSymbol(): string | null {
   const symbol = symbolInput.value.trim().toUpperCase();
   symbolInput.value = symbol;
   if (!/^[A-Z0-9]{5,20}$/.test(symbol)) {
     showError("交易对只能包含字母和数字，长度 5-20，例如 BTCUSDT");
+    return null;
+  }
+  return symbol;
+}
+
+async function load(): Promise<void> {
+  const symbol = handleSymbol();
+  if (symbol === null) {
     return;
   }
 
-  savePrefs({ symbol, interval: intervalSelect.value });
+  savePrefs({ symbol, interval: currentInterval });
   focusSeq += 1;
   setLoading(true);
-  errorBox.hidden = true;
+  hideError();
   const query = {
     symbol,
-    interval: intervalSelect.value,
+    interval: currentInterval,
     limit: LIMIT,
   };
+
   try {
     const [chartResult, analysisResult] = await Promise.allSettled([
       fetchChart(query),
@@ -571,41 +701,459 @@ async function load(): Promise<void> {
       throw chartResult.reason;
     }
 
-    const data: ChartResponse = chartResult.value;
-    applyChart(data);
-    backtestPanel.setContext(
-      data.symbol,
-      data.interval,
-      data.bars.map((bar) => bar.time),
-    );
+    applyChart(chartResult.value, true);
   } catch (error) {
-    status.textContent = "";
+    setStatus("加载失败", true);
     showError(errorMessage(error));
   } finally {
     setLoading(false);
   }
 }
 
-/** 渲染图表数据与依赖它的形态清单、状态行；普通加载与补齐历史共用。 */
-function applyChart(data: ChartResponse): void {
+/** 渲染图表与依赖它的形态清单、叠加指标；补齐历史时 `rerun=false`。 */
+function applyChart(data: ChartResponse, rerun: boolean): void {
   view.render(data);
+  currentData = data;
   currentSymbol = data.symbol;
   currentInterval = data.interval;
+  chartSymbol.textContent = data.symbol;
+  chartInterval.textContent = data.interval;
+  chartMarket.textContent = MARKET_LABELS[data.market];
+  setStatus(
+    `${data.bars.length} 根 · ${data.pivots.length} 折点 · ${data.patterns.length} 形态`,
+  );
+  applyIndicators(data);
   renderPatterns(data.patterns);
-  status.textContent =
-    `${data.symbol} · ${data.interval} · ${MARKET_LABELS[data.market]} · ` +
-    `${data.bars.length} 根 K 线 · ${data.pivots.length} 个折点 · ` +
-    `${data.patterns.length} 个形态`;
+  updateWorkspace();
+  if (rerun) {
+    rerunStrategies();
+  }
 }
 
-/**
- * 点击交易清单：交易在当前窗口内直接聚焦；在窗口外时先按
- * `[入场前 CONTEXT_BARS 根, 最新]` 补齐历史 K 线，再重放买卖点并聚焦。
- */
+function rerunStrategies(): void {
+  for (const strategy of activeStrategies) {
+    if (strategy.segment === "holdout") {
+      strategy.seq += 1;
+      strategy.running = false;
+      strategy.error = "Holdout 不自动重跑，请在设置中手动运行";
+      strategy.run = null;
+      updateWorkspace();
+      continue;
+    }
+    void runStrategy(strategy);
+  }
+}
+
+async function runStrategy(strategy: ActiveStrategy): Promise<void> {
+  const data = currentData;
+  if (data === null) {
+    return;
+  }
+  if (!strategy.row.intervals.includes(data.interval)) {
+    strategy.running = false;
+    strategy.error = `${strategy.row.name} 不支持 ${data.interval}`;
+    strategy.run = null;
+    updateWorkspace();
+    return;
+  }
+
+  const seq = ++strategy.seq;
+  strategy.running = true;
+  strategy.error = null;
+  strategy.run = null;
+  updateWorkspace();
+
+  const body: BacktestRequest = {
+    strategy_id: strategy.row.id,
+    symbol: data.symbol,
+    interval: data.interval,
+    params: strategy.params,
+    bars: strategy.bars,
+    segment: strategy.segment,
+    marker_start: data.bars[0]?.time ?? null,
+    marker_end: data.bars.at(-1)?.time ?? null,
+    acknowledge_holdout: strategy.segment === "holdout",
+  };
+
+  try {
+    const run = await runBacktest(body);
+    if (seq !== strategy.seq) {
+      return;
+    }
+    strategy.run = run;
+  } catch (error) {
+    if (seq !== strategy.seq) {
+      return;
+    }
+    strategy.error = errorMessage(error);
+    strategy.run = null;
+  } finally {
+    if (seq === strategy.seq) {
+      strategy.running = false;
+      updateWorkspace();
+    }
+  }
+}
+
+function addStrategy(row: StrategyRow): void {
+  if (activeStrategies.some((item) => item.row.id === row.id)) {
+    return;
+  }
+  if (currentData === null) {
+    showToast("图表尚未加载完成，请稍后再添加策略");
+    return;
+  }
+  if (!row.intervals.includes(currentData.interval)) {
+    showToast(`${row.name} 不支持 ${currentData.interval} 周期`);
+    return;
+  }
+  const used = new Set(activeStrategies.map((item) => item.color));
+  const color =
+    STRATEGY_COLORS.find((candidate) => !used.has(candidate)) ??
+    STRATEGY_COLORS[activeStrategies.length % STRATEGY_COLORS.length] ??
+    "#38bdf8";
+  const strategy: ActiveStrategy = {
+    row,
+    color,
+    params: Object.fromEntries(
+      row.params.map((param) => [param.name, param.default]),
+    ),
+    bars: DEFAULT_STRATEGY_BARS,
+    segment: "full",
+    visible: true,
+    running: false,
+    error: null,
+    run: null,
+    seq: 0,
+  };
+  activeStrategies.push(strategy);
+  selectedStrategyId = row.id;
+  updateWorkspace();
+  void runStrategy(strategy);
+}
+
+function removeStrategy(id: string): void {
+  const index = activeStrategies.findIndex((item) => item.row.id === id);
+  if (index < 0) {
+    return;
+  }
+  const removed = activeStrategies[index];
+  if (removed !== undefined) {
+    removed.seq += 1;
+  }
+  activeStrategies.splice(index, 1);
+  if (selectedStrategyId === id) {
+    selectedStrategyId = activeStrategies[0]?.row.id ?? null;
+  }
+  updateWorkspace();
+}
+
+function addIndicator(def: IndicatorDef): void {
+  if (activeIndicators.some((item) => item.def.id === def.id)) {
+    return;
+  }
+  activeIndicators.push({
+    def,
+    params: defaultIndicatorParams(def),
+    visible: true,
+  });
+  applyIndicators(currentData);
+  renderLegend();
+}
+
+function removeIndicator(id: IndicatorId): void {
+  const index = activeIndicators.findIndex((item) => item.def.id === id);
+  if (index < 0) {
+    return;
+  }
+  activeIndicators.splice(index, 1);
+  applyIndicators(currentData);
+  renderLegend();
+}
+
+function toggleIndicator(id: IndicatorId): void {
+  const indicator = activeIndicators.find((item) => item.def.id === id);
+  if (indicator === undefined) {
+    return;
+  }
+  indicator.visible = !indicator.visible;
+  applyIndicators(currentData);
+  renderLegend();
+}
+
+function indicatorById(id: IndicatorId): ActiveIndicator | undefined {
+  return activeIndicators.find((item) => item.def.id === id);
+}
+
+function applyIndicators(data: ChartResponse | null): void {
+  const alpha = indicatorById("alpha_trend");
+  const zigzag = indicatorById("zigzag");
+  const ema = indicatorById("ema");
+  const volume = indicatorById("volume");
+
+  view.setAlphaVisible(alpha?.visible ?? false);
+  if (alpha !== undefined) {
+    view.setAlphaLineWidth(alpha.params["lineWidth"] ?? 2);
+  }
+
+  view.setZigzagVisible(zigzag?.visible ?? false);
+  if (zigzag !== undefined) {
+    view.setZigzagLineWidth(zigzag.params["lineWidth"] ?? 2);
+  }
+
+  if (ema !== undefined && data !== null) {
+    view.setOverlayLine(
+      "ema",
+      computeIndicator("ema", ema.params, data.bars),
+      {
+        name: "EMA",
+        color: ema.def.color,
+        lineWidth: toLineWidth(ema.params["lineWidth"] ?? 2),
+      },
+    );
+    view.setOverlayVisible("ema", ema.visible);
+  } else {
+    view.removeOverlay("ema");
+  }
+
+  if (volume !== undefined && data !== null) {
+    view.setVolume(volume.visible, data.bars);
+  } else {
+    view.setVolume(false, []);
+  }
+}
+
+function toLineWidth(value: number): 1 | 2 | 3 | 4 {
+  const rounded = Math.round(value);
+  return Math.min(4, Math.max(1, rounded)) as 1 | 2 | 3 | 4;
+}
+
+function renderLegend(): void {
+  const rows: HTMLElement[] = [];
+
+  for (const indicator of activeIndicators) {
+    const row = legendRow({
+      key: `indicator:${indicator.def.id}`,
+      color: indicator.def.color,
+      name: indicator.def.name,
+      meta: indicatorParamSummary(indicator.def, indicator.params),
+      visible: indicator.visible,
+      active: false,
+      onMain: () => openIndicatorSettings(indicator),
+      onToggle: () => toggleIndicator(indicator.def.id),
+      onSettings: () => openIndicatorSettings(indicator),
+      onRemove: () => removeIndicator(indicator.def.id),
+    });
+    rows.push(row);
+  }
+
+  for (const strategy of activeStrategies) {
+    const meta = strategy.running
+      ? "运行中…"
+      : strategy.error !== null
+        ? "回测失败"
+        : strategy.run !== null
+          ? `${formatPercent(strategy.run.metrics.total_net)} · ${strategy.run.metrics.n} 笔`
+          : "等待运行";
+    const row = legendRow({
+      key: `strategy:${strategy.row.id}`,
+      color: strategy.color,
+      name: strategy.row.name,
+      meta,
+      visible: strategy.visible,
+      active: strategy.row.id === selectedStrategyId,
+      warning: strategy.error !== null,
+      onMain: () => {
+        selectedStrategyId = strategy.row.id;
+        updateWorkspace();
+      },
+      onToggle: () => {
+        strategy.visible = !strategy.visible;
+        updateWorkspace();
+      },
+      onSettings: () => openStrategySettings(strategy),
+      onRemove: () => removeStrategy(strategy.row.id),
+    });
+    rows.push(row);
+  }
+
+  if (rows.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "legend-empty";
+    empty.textContent = "从右上角添加指标或策略";
+    legendHost.replaceChildren(empty);
+    return;
+  }
+  legendHost.replaceChildren(...rows);
+}
+
+function legendRow(config: {
+  key: string;
+  color: string;
+  name: string;
+  meta: string;
+  visible: boolean;
+  active: boolean;
+  warning?: boolean;
+  onMain: () => void;
+  onToggle: () => void;
+  onSettings: () => void;
+  onRemove: () => void;
+}): HTMLElement {
+  const row = document.createElement("div");
+  row.className = "legend-row";
+  if (!config.visible) {
+    row.classList.add("is-hidden");
+  }
+  if (config.active) {
+    row.classList.add("is-active");
+  }
+  if (config.warning === true) {
+    row.classList.add("has-warning");
+  }
+
+  const main = document.createElement("button");
+  main.type = "button";
+  main.className = "legend-main";
+  const dot = document.createElement("span");
+  dot.className = "legend-dot";
+  dot.style.background = config.color;
+  dot.style.color = config.color;
+  const name = document.createElement("span");
+  name.className = "legend-name";
+  name.textContent = config.name;
+  const meta = document.createElement("span");
+  meta.className = "legend-meta";
+  meta.textContent = config.meta;
+  main.append(dot, name, meta);
+  main.addEventListener("click", config.onMain);
+
+  const actions = document.createElement("div");
+  actions.className = "legend-actions";
+  actions.append(
+    iconButton(config.visible ? "eye" : "eyeOff", config.visible ? "隐藏" : "显示", config.onToggle),
+    iconButton("gear", "设置", config.onSettings),
+    iconButton("trash", "移除", config.onRemove),
+  );
+
+  row.append(main, actions);
+  return row;
+}
+
+function iconButton(
+  icon: IconName,
+  title: string,
+  onClick: () => void,
+): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "legend-icon";
+  button.title = title;
+  button.setAttribute("aria-label", title);
+  button.innerHTML = ICONS[icon];
+  button.addEventListener("click", (event) => {
+    event.stopPropagation();
+    onClick();
+  });
+  return button;
+}
+
+function openIndicatorSettings(indicator: ActiveIndicator): void {
+  settings.open({
+    kind: "indicator",
+    title: indicator.def.name,
+    description: indicator.def.description,
+    params: indicator.def.params,
+    values: indicator.params,
+    onSubmit: (values) => {
+      indicator.params = values;
+      applyIndicators(currentData);
+      renderLegend();
+    },
+  });
+}
+
+function openStrategySettings(strategy: ActiveStrategy): void {
+  settings.open({
+    kind: "strategy",
+    title: strategy.row.name,
+    description: strategy.row.description,
+    params: strategy.row.params,
+    values: strategy.params,
+    extra: { bars: strategy.bars, segment: strategy.segment },
+    defaultExtra: { bars: DEFAULT_STRATEGY_BARS, segment: "full" },
+    onSubmit: (values, extra) => {
+      const segment = extra.segment ?? "full";
+      if (
+        segment === "holdout" &&
+        !window.confirm("Holdout 只能消费一次，确认继续？")
+      ) {
+        return;
+      }
+      strategy.params = values;
+      strategy.bars = extra.bars ?? DEFAULT_STRATEGY_BARS;
+      strategy.segment = segment;
+      void runStrategy(strategy);
+    },
+  });
+}
+
+function resultTab(strategy: ActiveStrategy): StrategyResultTab {
+  return {
+    id: strategy.row.id,
+    name: strategy.row.name,
+    color: strategy.color,
+    running: strategy.running,
+    error: strategy.error,
+    run: strategy.run,
+  };
+}
+
+function updateWorkspace(): void {
+  renderLegend();
+  const overlays: StrategyOverlay[] = activeStrategies.map((strategy) => ({
+    key: strategy.row.id,
+    color: strategy.color,
+    trades: strategy.run?.trades ?? [],
+    visible: strategy.visible,
+  }));
+  view.setStrategyOverlays(overlays);
+
+  const tabs = activeStrategies.map(resultTab);
+  results.setTabs(tabs, selectedStrategyId);
+  const selected =
+    activeStrategies.find((item) => item.row.id === selectedStrategyId) ?? null;
+  if (selected === null) {
+    results.hide();
+    return;
+  }
+  const tab = resultTab(selected);
+  if (selected.running) {
+    results.showRunning(tab);
+  } else if (selected.error !== null) {
+    results.showError(tab, selected.error);
+  } else if (selected.run !== null) {
+    results.show(tab, selected.run);
+  } else {
+    results.hide();
+  }
+}
+
 async function focusTrade(trade: BacktestTrade): Promise<void> {
+  const selected = activeStrategies.find(
+    (item) => item.row.id === selectedStrategyId,
+  );
+  if (selected === undefined) {
+    return;
+  }
+  if (!selected.visible) {
+    selected.visible = true;
+    updateWorkspace();
+  }
+
   const first = view.firstBarTime();
   const last = view.lastBarTime();
-  const target = Math.min(trade.entry_time, trade.exit_time);
+  const target = trade.entry_time;
   if (first === null || last === null || target >= first) {
     view.focusTrade(trade);
     return;
@@ -620,18 +1168,12 @@ async function focusTrade(trade: BacktestTrade): Promise<void> {
     if (seq !== focusSeq || data.symbol !== symbol || data.interval !== interval) {
       return;
     }
-    applyChart(data);
-    backtestPanel.extendContext(data.bars.map((bar) => bar.time));
-    const run = backtestPanel.lastRun;
-    if (run !== null) {
-      view.showStrategyTrades(run.trades);
-    }
+    applyChart(data, false);
     if (view.hasBarTime(trade.entry_time)) {
       view.focusTrade(trade);
     } else {
       showError(
-        `已加载 ${data.bars.length} 根 K 线仍无法覆盖该笔交易，` +
-          "可能超出交易所可提供的历史",
+        `已加载 ${data.bars.length} 根 K 线仍无法覆盖该笔交易，可能超出交易所可提供的历史`,
       );
     }
   } catch (error) {
@@ -642,26 +1184,76 @@ async function focusTrade(trade: BacktestTrade): Promise<void> {
   }
 }
 
+async function initStrategies(): Promise<void> {
+  try {
+    const payload = await fetchStrategies();
+    strategies = payload.strategies;
+    addMenu.setStrategies(strategies);
+  } catch (error) {
+    addMenu.setStrategyError(errorMessage(error));
+  }
+}
+
 form.addEventListener("submit", (event) => {
   event.preventDefault();
   void load();
 });
-intervalSelect.addEventListener("change", () => {
-  void load();
-});
-patternSearch.addEventListener("input", () => {
-  applyFilter();
-});
-railAnalysis.addEventListener("click", () => {
-  toggleSidePanel("analysis");
-});
-railPatterns.addEventListener("click", () => {
-  toggleSidePanel("patterns");
-});
-railBacktest.addEventListener("click", () => {
-  toggleSidePanel("backtest");
+
+for (const button of intervalSwitch.querySelectorAll<HTMLButtonElement>("button")) {
+  button.addEventListener("click", () => {
+    const interval = button.dataset["interval"] ?? "1h";
+    if (interval === currentInterval) {
+      return;
+    }
+    setActiveInterval(interval);
+    void load();
+  });
+}
+
+addIndicatorButton.addEventListener("click", () => {
+  if (addMenu.isOpen && addMenu.currentKind === "indicator") {
+    addMenu.close();
+    return;
+  }
+  addMenu.open("indicator");
 });
 
+addStrategyButton.addEventListener("click", () => {
+  if (addMenu.isOpen && addMenu.currentKind === "strategy") {
+    addMenu.close();
+    return;
+  }
+  addMenu.open("strategy");
+});
+
+document.addEventListener("pointerdown", (event) => {
+  if (!addMenu.isOpen) {
+    return;
+  }
+  const target = event.target;
+  if (!(target instanceof Node)) {
+    return;
+  }
+  if (
+    pickerRoot.contains(target) ||
+    addIndicatorButton.contains(target) ||
+    addStrategyButton.contains(target)
+  ) {
+    return;
+  }
+  addMenu.close();
+});
+
+railAnalysis.addEventListener("click", () => toggleSidePanel("analysis"));
+railPatterns.addEventListener("click", () => toggleSidePanel("patterns"));
+for (const button of document.querySelectorAll<HTMLButtonElement>(".side-close")) {
+  button.addEventListener("click", () => setSidePanel("none"));
+}
+patternSearch.addEventListener("input", () => applyFilter());
+
 restorePrefs();
-void backtestPanel.init();
+setActiveInterval(currentInterval);
+renderLegend();
+setSidePanel("none");
+void initStrategies();
 void load();

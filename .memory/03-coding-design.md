@@ -1036,16 +1036,13 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
 - 列表默认按时间倒序、按诊断视图筛选；诊断口径（方向对但亏、运气盈利）在 Python 里算，
   前端只展示计数。
 
-### 研究页
+### 前端研究页（已退役，2026-11-05）
 
-- 后端 `server/research.py` 只读，不计算统计；三个端点分别是 overview / hypotheses / trials。
-- 证据目录里除 `range_ablation.json` 之外的 JSON 必须是统一 schema，否则报错，
-  不静默跳过（防止旧文件伪装成新证据）。
-- 前端 `research.html` + `src/research.ts` 与图表页共用 Vite 应用，不共享 DOM 代码；
-  类型定义在 `src/researchApi.ts`。
-- 列表默认按状态排序，不按均值；`n` 缺失/为 0 的行不参与“最好看”的排序。
-- CI 条用 SVG 直接画，不引图表库；坐标域由当前筛选结果统一计算，避免每行单独缩放。
-- 空目录显示生成命令，不显示“暂无数据”这种无法行动的空态。
+- 删除 `research.html`、`audit.html`、`src/research.ts`、`src/audit.ts` 及其 API 适配层；
+  Vite 只保留 `index.html` 单入口。
+- 后端 `server/research.py` 与 audit 路由保留为只读 API；前端不再提供研究台/审计入口。
+- 研究入口改为图表页的指标与策略：指标行支持显隐、参数、移除；策略回测结果在图下方抽屉。
+- EMA/成交量由前端从已加载 K 线计算，只用于图表展示；策略回测仍走 `/api/backtest`。
 
 ## CLI 设计（L5.1）
 

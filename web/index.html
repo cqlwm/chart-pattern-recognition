@@ -4,48 +4,88 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="data:," />
-    <title>AlphaTrend · Zigzag</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <title>CPR · 图表终端</title>
   </head>
   <body>
     <div id="app">
-      <header class="toolbar">
-        <div class="brand">AlphaTrend <span>·</span> Zigzag</div>
-        <nav class="nav">
-          <a class="active" href="/">图表</a>
-          <a href="/research.html">研究</a>
-          <a href="/audit.html">审计</a>
-        </nav>
-        <form id="controls" class="controls">
-          <label>
-            交易对
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark">CPR</span>
+          <span class="brand-sub">图表终端</span>
+        </div>
+
+        <form id="controls" class="symbol-form">
+          <label class="symbol-field">
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <circle cx="8.5" cy="8.5" r="5.5" />
+              <path d="m12.6 12.6 4.1 4.1" />
+            </svg>
             <input
               id="symbol"
               name="symbol"
               value="BTCUSDT"
               autocomplete="off"
               spellcheck="false"
+              aria-label="交易对"
             />
           </label>
-          <label>
-            周期
-            <select id="interval" name="interval">
-              <option value="1m">1m</option>
-              <option value="5m">5m</option>
-              <option value="15m">15m</option>
-              <option value="1h" selected>1h</option>
-              <option value="4h">4h</option>
-              <option value="1d">1d</option>
-            </select>
-          </label>
-          <button id="load" type="submit">加载</button>
+          <div id="interval-switch" class="interval-switch" role="group" aria-label="K 线周期">
+            <button type="button" data-interval="1m">1m</button>
+            <button type="button" data-interval="5m">5m</button>
+            <button type="button" data-interval="15m">15m</button>
+            <button type="button" data-interval="1h" class="active">1h</button>
+            <button type="button" data-interval="4h">4h</button>
+            <button type="button" data-interval="1d">1d</button>
+          </div>
+          <button id="load" class="primary-btn" type="submit">加载</button>
         </form>
-        <div id="status" class="status"></div>
+
+        <div class="workspace-actions">
+          <button id="add-indicator" class="tool-btn" type="button">
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M3 16.5 7 10l3 3.5 2.5-5L17 16.5" />
+              <path d="M3 16.5h14" />
+            </svg>
+            指标
+          </button>
+          <button id="add-strategy" class="tool-btn" type="button">
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <path d="m10 3 7 3.5-7 3.5-7-3.5z" />
+              <path d="m3 9.5 7 3.5 7-3.5" />
+              <path d="m3 13 7 3.5 7-3.5" />
+            </svg>
+            策略
+          </button>
+        </div>
+
+        <div id="status" class="topbar-status">
+          <i class="live-dot"></i>
+          <span id="status-text">加载中…</span>
+        </div>
       </header>
 
-      <main class="stage">
+      <main class="workspace">
         <div class="chart-wrap">
           <div class="chart-canvas">
             <div id="chart" class="chart"></div>
+
+            <div id="chart-header" class="chart-header">
+              <div id="chart-title" class="chart-title">
+                <span id="chart-symbol" class="chart-symbol">—</span>
+                <span id="chart-interval" class="chart-interval"></span>
+                <span id="chart-market" class="chart-market"></span>
+              </div>
+              <div id="legend" class="legend" aria-label="已添加的指标与策略"></div>
+            </div>
+
+            <div id="chart-readout" class="chart-readout">加载中…</div>
+
             <button
               id="jump-latest"
               class="jump-latest"
@@ -59,20 +99,19 @@
                 <path d="M8.5 3.5 13 8l-4.5 4.5" />
               </svg>
             </button>
-            <div id="legend" class="legend">加载中…</div>
-            <div class="hints">
-              <span><i class="dot alpha"></i>AlphaTrend</span>
-              <span><i class="dot zigzag"></i>Zigzag</span>
-              <span><i class="dot high"></i>已确认高点</span>
-              <span><i class="dot low"></i>已确认低点</span>
-              <span><i class="dot provisional"></i>未确认折点</span>
-            </div>
-            <div id="error" class="error" hidden></div>
 
+            <div id="error" class="error" hidden></div>
+            <div id="toast" class="toast" hidden></div>
           </div>
 
-          <section id="backtest-results" class="backtest-results" hidden>
+          <section id="strategy-results" class="results-drawer" hidden>
             <header class="results-head">
+              <div class="results-title">
+                <span class="results-eyebrow">策略回测</span>
+                <h2 id="results-name">—</h2>
+                <span id="results-window" class="results-window"></span>
+              </div>
+              <div id="results-strategy-tabs" class="strategy-tabs"></div>
               <div class="results-tabs" role="tablist" aria-label="回测结果">
                 <button
                   id="results-tab-overview"
@@ -93,7 +132,6 @@
                   交易清单
                 </button>
               </div>
-              <span id="results-window" class="results-window"></span>
               <button
                 id="results-expand"
                 class="ghost-icon"
@@ -103,8 +141,12 @@
               >
                 ⤢
               </button>
-              <button id="results-close" class="ghost-icon" type="button" aria-label="关闭结果">×</button>
+              <button id="results-close" class="ghost-icon" type="button" aria-label="关闭结果">
+                ×
+              </button>
             </header>
+
+            <div id="results-status" class="results-status" hidden></div>
 
             <div id="results-overview" class="results-pane">
               <div class="results-body">
@@ -148,65 +190,30 @@
           </section>
         </div>
 
-        <aside id="side" class="side" aria-label="侧边栏">
-          <section id="panel-backtest" class="panel-backtest" aria-label="策略回测" hidden>
-            <header class="side-panel-head">
-              <h2>策略回测</h2>
-            </header>
-            <div class="side-panel-body">
-              <label class="panel-field">
-                <span>策略</span>
-                <select id="strategy-select"></select>
-              </label>
-              <p id="strategy-desc" class="panel-desc"></p>
-              <div id="strategy-params" class="panel-params"></div>
-              <label class="panel-field">
-                <span>数据范围</span>
-                <select id="range-select">
-                  <option value="5000" selected>最近 5000 根</option>
-                  <option value="1000">最近 1000 根</option>
-                  <option value="20000">最近 20000 根</option>
-                  <option value="50000">最近 50000 根</option>
-                  <option value="custom">自定义起止日期…</option>
-                </select>
-              </label>
-              <div id="range-custom" class="range-custom" hidden>
-                <label class="panel-field">
-                  <span>开始日期</span>
-                  <input id="range-start" type="date" />
-                </label>
-                <label class="panel-field">
-                  <span>结束日期</span>
-                  <input id="range-end" type="date" />
-                </label>
-              </div>
-              <label class="panel-field">
-                <span>统计口径</span>
-                <select id="segment-select">
-                  <option value="full" selected>整段（不切分，含 holdout）</option>
-                  <option value="train">训练段 70%（不写台账）</option>
-                  <option value="holdout">Holdout 30%（写台账，仅一次）</option>
-                </select>
-              </label>
-              <p id="backtest-ledger" class="panel-ledger"></p>
-              <button id="run-backtest" class="run-button" type="button">运行回测</button>
-              <p id="backtest-error" class="panel-error" hidden></p>
-            </div>
-          </section>
-
+        <aside id="side" class="side-drawer" aria-label="侧边栏" hidden>
           <section
             id="panel-analysis"
-            class="panel-analysis"
+            class="side-panel"
             role="tabpanel"
-            aria-labelledby="tab-analysis"
+            aria-labelledby="rail-analysis"
           >
-            <header class="decision-head">
+            <header class="drawer-head">
+              <div>
+                <span class="drawer-eyebrow">市场状态</span>
+                <h2>决策面板</h2>
+              </div>
+              <button class="ghost-icon side-close" type="button" aria-label="关闭决策面板">
+                ×
+              </button>
+            </header>
+
+            <div class="decision-head">
               <div>
                 <div class="decision-label">当前指导</div>
                 <div id="analysis-action" class="decision-action">加载中…</div>
               </div>
               <div id="analysis-asof" class="decision-asof"></div>
-            </header>
+            </div>
 
             <dl id="analysis-summary" class="analysis-summary"></dl>
             <div id="analysis-quality" class="analysis-quality">等待分析…</div>
@@ -214,9 +221,7 @@
             <section class="analysis-section">
               <h3>关键位</h3>
               <ul id="analysis-levels" class="analysis-list"></ul>
-              <p id="analysis-levels-empty" class="analysis-empty" hidden>
-                无可用关键位
-              </p>
+              <p id="analysis-levels-empty" class="analysis-empty" hidden>无可用关键位</p>
             </section>
 
             <section class="analysis-section">
@@ -227,9 +232,7 @@
             <section class="analysis-section">
               <h3>情景（描述，不是建议）</h3>
               <ul id="analysis-scenarios" class="analysis-list"></ul>
-              <p id="analysis-scenarios-empty" class="analysis-empty" hidden>
-                无可用情景
-              </p>
+              <p id="analysis-scenarios-empty" class="analysis-empty" hidden>无可用情景</p>
             </section>
 
             <p id="analysis-disclaimer" class="analysis-disclaimer"></p>
@@ -237,14 +240,22 @@
 
           <section
             id="panel-patterns"
-            class="patterns"
+            class="side-panel patterns"
             role="tabpanel"
-            aria-labelledby="tab-patterns"
+            aria-labelledby="rail-patterns"
             hidden
           >
             <header class="patterns-head">
+              <div class="drawer-head">
+                <div>
+                  <span class="drawer-eyebrow">结构识别</span>
+                  <h2>形态匹配</h2>
+                </div>
+                <button class="ghost-icon side-close" type="button" aria-label="关闭形态面板">
+                  ×
+                </button>
+              </div>
               <div class="patterns-title">
-                <h2>形态匹配</h2>
                 <span id="pattern-count" class="pattern-count"></span>
               </div>
               <input
@@ -257,32 +268,18 @@
               />
             </header>
             <ul id="pattern-list" class="pattern-list"></ul>
-            <p id="pattern-empty" class="pattern-empty">
-              加载后显示当前行情的形态
-            </p>
+            <p id="pattern-empty" class="pattern-empty">加载后显示当前行情的形态</p>
           </section>
         </aside>
+
         <nav class="side-rail" aria-label="侧栏开关">
           <button
-            id="rail-backtest"
+            id="rail-analysis"
             class="rail-btn"
             type="button"
-            title="策略回测"
-            aria-label="策略回测"
+            title="决策面板"
+            aria-label="决策面板"
             aria-expanded="false"
-            aria-controls="panel-backtest"
-          >
-            <svg viewBox="0 0 18 18" aria-hidden="true">
-              <path d="M3 15V9M6.7 15V5M10.3 15V11M14 15V7" />
-            </svg>
-          </button>
-          <button
-            id="rail-analysis"
-            class="rail-btn active"
-            type="button"
-            title="决策"
-            aria-label="决策"
-            aria-expanded="true"
             aria-controls="panel-analysis"
           >
             <svg viewBox="0 0 18 18" aria-hidden="true">
@@ -295,8 +292,8 @@
             id="rail-patterns"
             class="rail-btn"
             type="button"
-            title="形态"
-            aria-label="形态"
+            title="形态匹配"
+            aria-label="形态匹配"
             aria-expanded="false"
             aria-controls="panel-patterns"
           >
@@ -308,6 +305,59 @@
           </button>
         </nav>
       </main>
+
+      <div id="picker" class="picker" hidden>
+        <div class="picker-card" role="dialog" aria-label="添加指标或策略">
+          <header class="picker-head">
+            <div class="picker-tabs" role="tablist" aria-label="添加类型">
+              <button id="picker-tab-indicator" class="picker-tab active" type="button" role="tab" aria-selected="true">
+                指标
+              </button>
+              <button id="picker-tab-strategy" class="picker-tab" type="button" role="tab" aria-selected="false">
+                策略
+              </button>
+            </div>
+            <button id="picker-close" class="ghost-icon" type="button" aria-label="关闭">×</button>
+          </header>
+          <div class="picker-search">
+            <svg viewBox="0 0 18 18" aria-hidden="true">
+              <circle cx="7.5" cy="7.5" r="5" />
+              <path d="m11.3 11.3 3.7 3.7" />
+            </svg>
+            <input
+              id="picker-search"
+              type="search"
+              placeholder="搜索指标或策略"
+              autocomplete="off"
+              spellcheck="false"
+            />
+          </div>
+          <ul id="picker-list" class="picker-list"></ul>
+          <p id="picker-empty" class="picker-empty" hidden>没有匹配项</p>
+        </div>
+      </div>
+
+      <div id="settings-modal" class="modal" hidden>
+        <div class="modal-backdrop" data-settings-close></div>
+        <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+          <header class="modal-head">
+            <div>
+              <span id="settings-kind" class="eyebrow">指标设置</span>
+              <h2 id="settings-title">设置</h2>
+            </div>
+            <button id="settings-close" class="ghost-icon" type="button" aria-label="关闭">×</button>
+          </header>
+          <p id="settings-desc" class="modal-desc"></p>
+          <div id="settings-body" class="settings-body"></div>
+          <footer class="modal-foot">
+            <button id="settings-reset" class="ghost-btn" type="button">恢复默认</button>
+            <div class="modal-actions">
+              <button id="settings-cancel" class="ghost-btn" type="button">取消</button>
+              <button id="settings-apply" class="primary-btn" type="button">应用</button>
+            </div>
+          </footer>
+        </div>
+      </div>
     </div>
     <noscript>该页面需要启用 JavaScript。</noscript>
     <script type="module" src="/src/main.ts"></script>

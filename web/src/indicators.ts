@@ -1,0 +1,212 @@
+/** 图表叠加指标：只负责展示层的元数据与轻量计算，不参与策略/回测判定。 */
+
+import type { Bar } from "./types";
+
+export type IndicatorId = "alpha_trend" | "zigzag" | "ema" | "volume";
+
+export type IndicatorKind = "line" | "histogram";
+
+export type IndicatorParamKind = "int" | "float";
+
+export interface IndicatorParam {
+  name: string;
+  label: string;
+  kind: IndicatorParamKind;
+  default: number;
+  min: number;
+  max: number;
+  step: number;
+}
+
+export interface IndicatorDef {
+  id: IndicatorId;
+  name: string;
+  description: string;
+  kind: IndicatorKind;
+  color: string;
+  defaultVisible: boolean;
+  params: IndicatorParam[];
+}
+
+export interface IndicatorDatum {
+  time: number;
+  value: number;
+  color?: string;
+}
+
+export const INDICATORS: readonly IndicatorDef[] = [
+  {
+    id: "alpha_trend",
+    name: "AlphaTrend",
+    description: "ATR 棘轮趋势线；方向切换处即趋势段起点。",
+    kind: "line",
+    color: "#58a6ff",
+    defaultVisible: true,
+    params: [
+      {
+        name: "lineWidth",
+        label: "线宽",
+        kind: "int",
+        default: 2,
+        min: 1,
+        max: 4,
+        step: 1,
+      },
+    ],
+  },
+  {
+    id: "zigzag",
+    name: "Zigzag",
+    description: "由 AlphaTrend 趋势段提取的交替高低点，折点连线构成结构骨架。",
+    kind: "line",
+    color: "#f0b90b",
+    defaultVisible: true,
+    params: [
+      {
+        name: "lineWidth",
+        label: "线宽",
+        kind: "int",
+        default: 2,
+        min: 1,
+        max: 4,
+        step: 1,
+      },
+    ],
+  },
+  {
+    id: "ema",
+    name: "EMA",
+    description: "指数移动平均线，默认 200 周期，用于观察价格相对长期均线的位置。",
+    kind: "line",
+    color: "#a371f7",
+    defaultVisible: false,
+    params: [
+      {
+        name: "period",
+        label: "周期",
+        kind: "int",
+        default: 200,
+        min: 5,
+        max: 500,
+        step: 1,
+      },
+      {
+        name: "lineWidth",
+        label: "线宽",
+        kind: "int",
+        default: 2,
+        min: 1,
+        max: 4,
+        step: 1,
+      },
+    ],
+  },
+  {
+    id: "volume",
+    name: "成交量",
+    description: "K 线成交量柱；上涨根为绿色，下跌根为红色。",
+    kind: "histogram",
+    color: "#8b98a9",
+    defaultVisible: false,
+    params: [],
+  },
+];
+
+export const STRATEGY_COLORS: readonly string[] = [
+  "#38bdf8",
+  "#f59e0b",
+  "#34d399",
+  "#f472b6",
+  "#a78bfa",
+  "#fb7185",
+  "#22d3ee",
+  "#facc15",
+];
+
+export function getIndicator(id: string): IndicatorDef | null {
+  return INDICATORS.find((item) => item.id === id) ?? null;
+}
+
+export function defaultIndicatorParams(
+  indicator: IndicatorDef,
+): Record<string, number> {
+  return Object.fromEntries(
+    indicator.params.map((param) => [param.name, param.default]),
+  );
+}
+
+export function indicatorParamSummary(
+  indicator: IndicatorDef,
+  params: Record<string, number>,
+): string {
+  if (indicator.params.length === 0) {
+    return "默认参数";
+  }
+  return indicator.params
+    .map((param) => `${param.label} ${formatParam(param, params[param.name] ?? param.default)}`)
+    .join(" · ");
+}
+
+export function formatParam(param: IndicatorParam, value: number): string {
+  if (param.kind === "int") {
+    return String(Math.round(value));
+  }
+  return Number.isInteger(value) ? String(value) : value.toFixed(2);
+}
+
+/** 计算 EMA；warmup 区直接跳过，返回与输入等长的 null 数组。 */
+export function emaSeries(values: number[], period: number): Array<number | null> {
+  if (period <= 0 || values.length === 0) {
+    return [];
+  }
+  const result: Array<number | null> = new Array<number | null>(values.length).fill(null);
+  const multiplier = 2 / (period + 1);
+  let sum = 0;
+  for (let index = 0; index < values.length; index += 1) {
+    const value = values[index];
+    if (value === undefined) {
+      continue;
+    }
+    if (index < period) {
+      sum += value;
+      if (index === period - 1) {
+        result[index] = sum / period;
+      }
+      continue;
+    }
+    const previous = result[index - 1];
+    result[index] = (value - (previous ?? value)) * multiplier + (previous ?? value);
+  }
+  return result;
+}
+
+/** 从已加载 K 线计算展示型指标；AlphaTrend/Zigzag 使用服务端已算好的序列。 */
+export function computeIndicator(
+  id: IndicatorId,
+  params: Record<string, number>,
+  bars: Bar[],
+): IndicatorDatum[] {
+  if (id === "ema") {
+    const period = Math.max(1, Math.round(params.period ?? 200));
+    const closes = bars.map((bar) => bar.close);
+    const ema = emaSeries(closes, period);
+    return ema.flatMap((value, index) => {
+      if (value === null) {
+        return [];
+      }
+      const bar = bars[index];
+      return bar === undefined ? [] : [{ time: bar.time, value }];
+    });
+  }
+  if (id === "volume") {
+    return bars.map((bar) => ({
+      time: bar.time,
+      value: bar.volume,
+      color:
+        bar.close >= bar.open
+          ? "rgba(38, 166, 154, 0.45)"
+          : "rgba(239, 83, 80, 0.45)",
+    }));
+  }
+  return [];
+}

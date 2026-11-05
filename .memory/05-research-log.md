@@ -307,7 +307,8 @@ R = 入场价到止损距离，train/holdout 按 70/30 入场根切分后池化�
 
 **动作**：新增 L4.8 审计层，把每条研究结论冻结成 `manifest`（git commit、规则文件
 SHA-256、冻结窗口内的 OHLCV 指纹、产物语义哈希），并提供 hash-only 校验与
-append-only 人工审计记录。案件注册表见 `evidence/cases.json`，前端入口 `/audit.html`。
+append-only 人工审计记录。案件注册表见 `evidence/cases.json`，前端入口 `/audit.html`
+（该前端入口已于 2026-11-05 退役，只读 API 保留）。
 
 **首个发现**：注册的 4 个案件里只有 `boundary-momentum-v1` 可以冻结；
 `setup-v1`、`smc1-liquidity-sweep`、`smc2-order-block` 被标为**阻塞**：
@@ -321,5 +322,5 @@ append-only 人工审计记录。案件注册表见 `evidence/cases.json`，前�
 **结论**：证据指纹层第一次把“结论是否可复现”变成可检查的状态，并立即暴露了
 数据血缘缺口。三份历史证据在重新冻结原始语料前，不得进入人工审计或 paper。
 
-**复现**：`GET /api/audit/cases`，或打开 `/audit.html` 查看各案件的
+**复现**：`GET /api/audit/cases`（前端 `/audit.html` 已于 2026-11-05 退役）查看各案件的
 `manifest_status` 与 `blocked_reason`。

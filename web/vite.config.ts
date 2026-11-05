@@ -19,8 +19,6 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: resolve(root, "index.html"),
-        research: resolve(root, "research.html"),
-        audit: resolve(root, "audit.html"),
       },
     },
   },
