@@ -45,6 +45,7 @@
 | L4.5e 决策日志 | 记录 no-trade/watch/trade 决策、理由与快照哈希 | `analysis/decision_log.py` |
 | L4.6 回放审计 | 用未来污染验证快照的 as-of 不变性 | `analysis/replay.py` |
 | L4.7 策略回测 | 策略注册表：信号+屏障 → 统一撮合（单仓/并发）→ 双口径统计；状态与证据 | `strategy/` |
+| L4.8 审计 | 案件注册、产物指纹、校验状态、人工审计记录 | `evaluation/manifest.py`、`evaluation/reviews.py`、`server/audit.py` |
 | L5 展示 | 行情获取、HTTP API、图表页面 | `server/`、`web/` |
 | L5.1 CLI | 只读命令行：缓存盘点/补齐、as-of 快照、折点/形态、终端 K 线、区间回放、形态统计 | `cli/` |
 
@@ -255,6 +256,24 @@ P2 不接 `/api/analysis`、不改前端；它只回答“哪些 setup 有资格
 - `near_duplicates()`：按数值参数相对距离识别“只改了参数”的变体，只提示，不改 M。
 - 台账只写不读回证据；证据细节仍以 `evidence/*.json` 为准。
 
+### evaluation/manifest.py + reviews.py（L4.8 审计层）
+
+- `CaseSpec` 来自 `evidence/cases.json`：只声明 `case_id`、规则文件、数据文件模板、
+  冻结窗口、复现命令与产物，不计算收益、不写证据。
+- `build_manifest(case, root, git, environment, created_at)` 冻结当前产物：
+  - `git`：commit + dirty + dirty 文件；
+  - `spec`：规则文件 SHA-256 与其声明的 `spec_hash` 集合；
+  - `data`：冻结窗口内每个数据文件的规范化 OHLCV 指纹、行数、缺口率；
+  - `outputs`：产物语义哈希（JSON 忽略 `generated_at`、JSONL 忽略 `recorded_at`）；
+  - `manifest_hash` 只覆盖稳定字段，`created_at` 不参与哈希。
+- `verify_manifest(manifest, root, git)` 只重算与比对，不执行研究命令。状态固定为
+  `OK / CODE_CHANGED / DIRTY_WORKTREE / SPEC_CHANGED / DATA_CHANGED / OUTPUT_CHANGED`。
+- `AuditReview` 是 append-only `evidence/audits.jsonl`；`review.manifest_hash` 与
+  最新 manifest 不一致即 `expired`，过期是读取时推导，不写死。
+- 不自动重跑：复现命令与冻结窗口由 manifest 给出，由人工在终端执行；前端只做
+  hash-only 校验，避免 API 长任务与写盘。
+- 本层不 import `server/app.py`、`strategy/` 或行情层；`server/audit.py` 单向依赖它。
+
 ### evaluation/spec.py + generator.py（假设生成，L4.5c）
 
 - `HypothesisSpec` 是声明式规则（context / trigger / exit / direction / params），
@@ -403,7 +422,7 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 
 ### web/
 
-Vite + TypeScript 多页应用（`index.html` 图表页 + `research.html` 研究页），
+Vite + TypeScript 多页应用（`index.html` 图表页 + `research.html` 研究页 + `audit.html` 审计页），
 `lightweight-charts` v5 渲染图表页：
 
 - 主图：K 线
@@ -424,6 +443,8 @@ Vite + TypeScript 多页应用（`index.html` 图表页 + `research.html` 研究
 - 研究页 = 策略研究台：`/api/research/strategies` 返回每个策略的状态标签（待验证/观察中/已通过/已否决/已归档）、
   最新证据摘要与台账计数；选中策略可在页内直接跑一次回测；下方保留试验台账。
   假设看板与逐笔样本浏览器已退役（样本改由图表页的交易清单 + 定位替代）
+- 审计页 = 研究审计台：`/api/audit/cases` 返回案件、指纹、校验状态与审计记录；
+  选中案件可「冻结当前产物」「校验哈希」并追加人工审计记录；不触发研究命令
 - 样本视图：诊断筛选 → 样本列表 → 单个样本的 K 线窗口（入场/止损/目标、持仓区间、
   出场后遮罩、只看入场前）；键盘 ↑/↓ 切换样本
 - 本地缓存（localStorage，`web/src/prefs.ts`）：上次的 symbol/interval；按
@@ -504,6 +525,10 @@ analysis/decision_log.py ──→ analysis/snapshot.py
 evaluation/zone_entry_report.py ──→ analysis/zone_entry.py + evaluation/stats.py
 evaluation/setup_samples.py ──→ analysis/setups.py + evaluation/episodes.py
 evaluation/setup_report.py ──→ evaluation/setup_samples.py + evaluation/setup_registry.py + evaluation/stats.py
+evaluation/manifest.py ──→ evaluation/evidence.py（仅 spec_hash_of）
+evaluation/reviews.py ──→ evaluation/evidence.py（仅 spec_hash_of）
+server/audit.py ──→ evaluation/{manifest,reviews}.py + server/schemas.py
+server/app.py ──→ server/audit.py（只注册路由）
 evaluation/range_ablation.py ──→ evaluation/setup_samples.py + evaluation/stats.py
 evaluation/trade_review.py ──→ evaluation/samples.py + analysis/setups.py + analysis/snapshot.py + analysis/range.py
 evaluation/exit_variants.py ──→ evaluation/trade_review.py + evaluation/samples.py + evaluation/episodes.py
@@ -611,6 +636,14 @@ offline 出场对照：
 同上的样本与入场根
   └─ 每个样本 × 每个 ExitVariant（固定/结构/部分止盈/跟踪/收回）
         └─ .data/trade-review/{hypothesis}_exit_variants.md/.json（诊断，不写 evidence）
+
+offline 审计：
+evidence/cases.json + .data + evidence/*.json
+  └─ build_manifest（冻结窗口 + 语义哈希 + git/spec/环境）
+        └─ evidence/manifests/{case_id}.jsonl（append-only，最新一行是当前对象）
+              ├─ verify_manifest（hash-only）→ /api/audit/cases/{id}
+              └─ AuditReview append → evidence/audits.jsonl
+                    └─ review.manifest_hash ≠ 最新 manifest → expired
 ```
 
 P0 只有事实快照与日志；`MarketSnapshot` 不计算 R、不产出 setup、不做入场判断。

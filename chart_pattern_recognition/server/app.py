@@ -33,6 +33,7 @@ from ..strategy import (
     run_query,
 )
 from ..zigzag import PivotKind, zigzag_indicator
+from .audit import router as audit_router
 from .binance import (
     SUPPORTED_INTERVALS,
     BinanceError,
@@ -95,6 +96,7 @@ app = FastAPI(
     version="0.1.0",
     lifespan=_lifespan,
 )
+app.include_router(audit_router)
 
 
 _MAX_CHART_BARS = 50_000

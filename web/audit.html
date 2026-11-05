@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="data:," />
+    <title>研究审计 · chart-pattern-recognition</title>
+  </head>
+  <body>
+    <div id="app" class="research-app audit-app">
+      <header class="toolbar">
+        <div class="brand">研究审计 <span>·</span> 指纹</div>
+        <nav class="nav">
+          <a href="/">图表</a>
+          <a href="/research.html">研究</a>
+          <a class="active" href="/audit.html" aria-current="page">审计</a>
+        </nav>
+        <div id="status" class="status"></div>
+      </header>
+
+      <main class="research-main audit-main">
+        <section class="panel audit-list-panel">
+          <div class="panel-head">
+            <h2>案件</h2>
+            <div id="audit-summary" class="budget"></div>
+          </div>
+          <div id="cases" class="table-wrap"></div>
+        </section>
+
+        <section id="detail" class="panel audit-detail-panel">
+          <div class="panel-head">
+            <h2 id="detail-title">选择一个案件</h2>
+          </div>
+          <div id="detail-body" class="detail-body">
+            <p class="empty">左侧选择一个案件查看指纹、校验状态与审计记录</p>
+          </div>
+        </section>
+      </main>
+    </div>
+    <script type="module" src="/src/audit.ts"></script>
+  </body>
+</html>

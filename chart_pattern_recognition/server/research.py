@@ -22,7 +22,7 @@ from ..strategy.status import derive_status
 
 _EVIDENCE_DIR = Path("evidence")
 _LEDGER_PATH = Path("evidence/trials.jsonl")
-_NON_EVIDENCE_FILES = frozenset({"range_ablation.json"})
+_NON_EVIDENCE_FILES = frozenset({"range_ablation.json", "cases.json"})
 
 
 @dataclass(frozen=True, slots=True)

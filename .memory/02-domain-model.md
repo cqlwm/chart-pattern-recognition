@@ -954,6 +954,102 @@ P1 的最小指导对象。它不是交易卡：没有入场、止损、目标�
 3. `max_bars` 是固定 horizon，超过原 episode 段末仍继续计算；因此结果不是 P2 证据。
 4. 结构止损跳过的样本不计 0R，聚合必须同时报告 `traded / skipped`。
 
+## CaseSpec（L4.8，注册表）
+
+`evidence/cases.json` 的一行 = 一个可审计的研究案件。它只声明“审计对象是什么”，
+不计算收益、不判定 Tier。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `case_id` | str | 稳定主键；与 `hypothesis_id` + `version` 一起标识一次研究 |
+| `hypothesis_id / version` | str | 归属与规则版本 |
+| `spec_path` | str | 规则实现所在文件（相对仓库根） |
+| `spec_hashes` | list[str] | 可选；不填时从证据 JSON 的 `records[].spec_hash` 提取 |
+| `command` | list[str] | 复现命令；只展示、由人工在终端执行，API 不自动跑 |
+| `data` | `DataSpec \| None` | 冻结数据源；`None` 表示原始数据已不可得 |
+| `outputs` | list[`OutputSpec`] | 产物清单 |
+| `blocked_reason` | str \| None | 数据源缺失等原因；有值时案件只读，不允许冻结 |
+
+`DataSpec`：
+
+| 字段 | 说明 |
+| --- | --- |
+| `market` | `spot` / `futures`；必须与证据生成时的口径一致 |
+| `symbols / intervals` | 参与的数据集；按 `path_template` 展开 |
+| `path_template` | 例如 `.data/klines/spot/{symbol}_{interval}.parquet` |
+| `window.start / window.end` | ISO UTC；`end = "latest"` 时在冻结时解析为数据末端 |
+
+`OutputSpec`：`path`、`kind`（`json` / `jsonl` / `parquet`）、`append_only`。
+
+不变式：
+
+1. `data = None` 或 `blocked_reason` 非空时，禁止生成 manifest；前端显示阻塞原因，
+   而不是伪造一份“可复现”的指纹。
+2. `market` 必须与证据实际使用的市场一致；现货/永续混用属于数据口径错误。
+3. 数据窗口冻结后，窗口外的 K 线变化不影响指纹；窗口内任何一根变化都必须改变指纹。
+
+## ArtifactManifest（L4.8，落盘审计对象）
+
+一次冻结的产物快照，append-only 写入 `evidence/manifests/{case_id}.jsonl`，
+最新一行是当前审计对象。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `case_id / hypothesis_id / version` | str | 归属 |
+| `manifest_hash` | str | 稳定字段的 SHA-256 前 16 位 |
+| `created_at` | str | 冻结时间；**不参与** `manifest_hash` |
+| `git` | `GitState` | `commit`、`dirty`、`dirty_files` |
+| `environment` | `EnvironmentState` | Python 版本、`uv.lock` SHA-256 |
+| `spec` | `SpecRef` | 规则文件 SHA-256 + `spec_hashes` |
+| `data` | `DataFingerprint` | 冻结窗口、逐文件行数/缺口/内容指纹、聚合指纹 |
+| `command` | list[str] | 复现命令 |
+| `outputs` | list[`OutputRef`] | 每个产物的语义哈希、行数、是否 append-only |
+
+`DataFileFingerprint`：`path / symbol / interval / step_seconds / rows / first_time /
+last_time / missing_bars / gap_ratio / digest`。
+
+`OutputRef`：`path / kind / rows / semantic_hash / append_only`。
+
+不变式：
+
+1. `manifest_hash = spec_hash_of(稳定字段)`；`created_at`、文件 mtime、绝对路径
+   不参与哈希。
+2. 数据指纹只覆盖 `window` 内的 K 线，按 `time` 排序后对 `time + OHLCV` 的
+   规范化字节取哈希；parquet 文件级元数据不参与。
+3. JSON 产物忽略 `generated_at`；JSONL 产物忽略 `recorded_at`。这是语义哈希，
+   不是文件哈希。
+4. append-only 产物冻结 `rows + prefix_hash`；文件后续追加不影响校验，
+   前缀被改写才失败。
+5. `dirty = true` 的 manifest 可以生成，但校验状态必须是 `DIRTY_WORKTREE`，
+   不得视为可审计。
+
+## AuditReview（L4.8，append-only）
+
+一行 = 一次人工审计，写 `evidence/audits.jsonl`。它只记录“人检查了什么、结论是什么”，
+不重算统计、不改变 Tier。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `review_id` | str | `sha256(case_id\|manifest_hash\|created_at\|reviewer)` 前 16 位 |
+| `case_id / manifest_hash` | str | 被审对象；`manifest_hash` 是绑定键 |
+| `reviewer` | str | 审计人标识 |
+| `scope` | `ReviewScope` | `manifest` < `samples` < `claim`，强度递增 |
+| `verdict` | `ReviewVerdict` | `pass` / `concern` / `fail` |
+| `checklist` | dict[str, bool] | 勾选项，如 `git_clean / spec_match / data_match / outputs_match` |
+| `sample_ids` | list[str] | 逐笔审计抽到的样本；`scope=manifest` 时为空 |
+| `findings` | list[`AuditFinding`] | `severity / where / note` |
+| `created_at` | str | 记录时间 |
+
+不变式：
+
+1. 追加写入；同一 `review_id` 重复写入是幂等的，不产生第二行。
+2. `verdict != pass` 必须至少有一条 `finding`；`verdict = pass` 不得包含
+   `blocker` 级 finding。
+3. `expired` 是读取时推导：`review.manifest_hash` 与最新 manifest 不一致即失效；
+   不重写历史记录。
+4. `scope=manifest` 只证明“指纹未漂移”；要支持 paper/live 判定，至少需要
+   `scope=samples` 且 `verdict=pass`。
+
 ## 下游消费约定
 
 L4a 与 L4b 的输入不同，不得互相复用归一化逻辑：
