@@ -43,6 +43,8 @@ npm run dev
 不交易理由与上下行情景；「形态」列出当前行情识别到的形态，可按中文名称或类型搜索，点击条目
 会跳转到形态区间，并用蓝色背景、颈线/轨道与关键点 marker 标出结构。标记为「形成中」的条目
 可能随新 K 线变化。指标与策略通过顶部按钮添加，在图例区管理；策略结果在图下方抽屉展示。
+策略结果抽屉新增「研究记录」页签：展示本次回测口径、本族 Holdout 尝试预算进度和本族历史
+记录；只有 holdout 会写入研究记录，full/train 仅用于观察和调参。
 
 生产构建与本地预览（preview 同样代理 `/api`）：
 
@@ -285,6 +287,9 @@ assert_asof_invariance(df, "BTCUSDT", "1h", indices=[100, 200, 300])
 | 近邻 | 数值参数相对距离 < 5% 视为同一尝试的变体，只提示，不改 M |
 | 无基线 | `baseline_n / lift / p_adj` 为 `null`，不写 0 |
 
+策略回测中，`full` / `train` 是探索性回测，不写台账；只有 `holdout` 写入一条
+`TrialRecord`。图表页策略结果抽屉的「研究记录」页签会显示当前族的 Holdout 预算进度与历史。
+
 ```bash
 uv run python -m chart_pattern_recognition.evaluation.setup_report        # 证据 + 样本
 uv run python -m chart_pattern_recognition.evaluation.zone_entry_report   # 证据 + 样本
@@ -304,7 +309,8 @@ uv run python -m chart_pattern_recognition.evaluation.generated_report --batch 1
 
 研究页与审计页已于 2026-11-05 从前端退役；证据与台账仍由上述 CLI 离线生成并落盘，
 供后续分析与脚本使用。前端不再维护假设看板、逐笔样本浏览器或审计页面，研究入口收敛为
-图表页的指标与策略。
+图表页的指标与策略。策略结果抽屉的「研究记录」页签只读 `/api/research/trials`，按当前
+策略族过滤展示 Holdout 历史。
 
 样本写 `evidence/samples/{hypothesis}.jsonl`，一行一笔；它只用于观察结构，
 不参与 Tier 判定，也不影响 M。当前规模：S1 4255、S2 1236、S3 35、H3 121，

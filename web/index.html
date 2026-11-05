@@ -110,6 +110,7 @@
                 <span class="results-eyebrow">策略回测</span>
                 <h2 id="results-name">—</h2>
                 <span id="results-window" class="results-window"></span>
+                <span id="results-status-badge" class="research-badge" hidden></span>
               </div>
               <div id="results-strategy-tabs" class="strategy-tabs"></div>
               <div class="results-tabs" role="tablist" aria-label="回测结果">
@@ -130,6 +131,15 @@
                   aria-selected="false"
                 >
                   交易清单
+                </button>
+                <button
+                  id="results-tab-research"
+                  class="results-tab"
+                  type="button"
+                  role="tab"
+                  aria-selected="false"
+                >
+                  研究记录
                 </button>
               </div>
               <button
@@ -186,6 +196,60 @@
                 </table>
                 <p id="backtest-trades-empty" class="trade-empty" hidden>当前回测没有成交</p>
               </div>
+            </div>
+
+            <div id="results-research" class="results-pane" hidden>
+              <div id="research-warning" class="research-warning" hidden></div>
+
+              <div class="research-grid">
+                <section class="research-card">
+                  <h3>本次回测</h3>
+                  <dl id="research-run-facts" class="research-facts"></dl>
+                  <div class="research-spec">
+                    <span class="research-spec-label">规格</span>
+                    <code id="research-spec" class="research-spec-hash">—</code>
+                    <button id="research-copy" class="ghost-btn research-copy" type="button">
+                      复制
+                    </button>
+                  </div>
+                </section>
+
+                <section class="research-card">
+                  <h3>研究记录</h3>
+                  <dl id="research-ledger-facts" class="research-facts"></dl>
+                  <div id="research-progress" class="research-progress" hidden>
+                    <div class="research-progress-track">
+                      <span id="research-progress-fill"></span>
+                    </div>
+                    <span id="research-progress-label" class="research-progress-label"></span>
+                  </div>
+                </section>
+              </div>
+
+              <section class="research-history">
+                <header class="research-history-head">
+                  <h3>本族 Holdout 记录</h3>
+                  <span id="research-history-count" class="research-history-count"></span>
+                </header>
+                <div class="research-table-wrap">
+                  <table class="research-table">
+                    <thead>
+                      <tr>
+                        <th>时间</th>
+                        <th>规格</th>
+                        <th>数据窗口</th>
+                        <th class="num">n</th>
+                        <th class="num" title="优先 R 倍数；无风险单位时为百分比">均值</th>
+                        <th class="num">95% CI</th>
+                        <th>Tier</th>
+                        <th>标的 / 周期</th>
+                      </tr>
+                    </thead>
+                    <tbody id="research-history-body"></tbody>
+                  </table>
+                  <p id="research-history-empty" class="research-history-empty" hidden></p>
+                </div>
+              </section>
             </div>
           </section>
         </div>

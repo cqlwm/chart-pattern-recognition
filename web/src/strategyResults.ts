@@ -1,9 +1,9 @@
 /** 图表下方的策略结果抽屉：概览指标、权益曲线与交易清单。 */
 
-import type { BacktestResponse, BacktestTrade } from "./types";
+import type { BacktestResponse, BacktestTrade, TrialRow } from "./types";
 
 type Tone = "positive" | "negative" | null;
-type ResultsTab = "overview" | "trades";
+type ResultsTab = "overview" | "trades" | "research";
 
 export interface StrategyResultTab {
   id: string;
@@ -18,12 +18,26 @@ export interface StrategyResultsOptions {
   root: HTMLElement;
   name: HTMLElement;
   windowLabel: HTMLElement;
+  statusBadge: HTMLElement;
   tabsHost: HTMLElement;
   status: HTMLElement;
   tabOverview: HTMLButtonElement;
   tabTrades: HTMLButtonElement;
+  tabResearch: HTMLButtonElement;
   overviewPane: HTMLElement;
   tradesPane: HTMLElement;
+  researchPane: HTMLElement;
+  researchWarning: HTMLElement;
+  researchRunFacts: HTMLElement;
+  researchLedgerFacts: HTMLElement;
+  researchProgress: HTMLElement;
+  researchProgressFill: HTMLElement;
+  researchProgressLabel: HTMLElement;
+  researchSpec: HTMLElement;
+  researchCopy: HTMLButtonElement;
+  researchHistoryBody: HTMLTableSectionElement;
+  researchHistoryEmpty: HTMLElement;
+  researchHistoryCount: HTMLElement;
   expandButton: HTMLButtonElement;
   metricsHost: HTMLElement;
   breakdownHost: HTMLElement;
@@ -47,6 +61,9 @@ export class StrategyResultsView {
   private tab: ResultsTab = "overview";
   private expanded = false;
   private activeTradeRow: HTMLTableRowElement | null = null;
+  private currentRun: BacktestResponse | null = null;
+  private trials: TrialRow[] = [];
+  private trialsError: string | null = null;
 
   constructor(options: StrategyResultsOptions) {
     this.options = options;
@@ -56,6 +73,10 @@ export class StrategyResultsView {
     });
     this.options.tabOverview.addEventListener("click", () => this.setTab("overview"));
     this.options.tabTrades.addEventListener("click", () => this.setTab("trades"));
+    this.options.tabResearch.addEventListener("click", () => this.setTab("research"));
+    this.options.researchCopy.addEventListener("click", () => {
+      void this.copySpec();
+    });
     this.options.expandButton.addEventListener("click", () => this.toggleExpand());
   }
 
@@ -65,12 +86,15 @@ export class StrategyResultsView {
 
   showRunning(tab: StrategyResultTab): void {
     this.options.root.hidden = false;
+    this.currentRun = null;
     this.options.name.textContent = tab.name;
     this.options.windowLabel.textContent = "运行中…";
     this.options.status.hidden = false;
     this.options.status.className = "results-status";
     this.options.status.textContent = "正在运行回测，结果返回后自动刷新";
+    this.setStatusBadge(null, tab);
     this.clearMetrics();
+    this.clearResearch("回测运行中，完成后显示研究记录");
     this.options.root.classList.remove("expanded");
     this.expanded = false;
     this.setTab("overview");
@@ -78,23 +102,29 @@ export class StrategyResultsView {
 
   showError(tab: StrategyResultTab, message: string): void {
     this.options.root.hidden = false;
+    this.currentRun = null;
     this.options.name.textContent = tab.name;
     this.options.windowLabel.textContent = "回测失败";
     this.options.status.hidden = false;
     this.options.status.className = "results-status error";
     this.options.status.textContent = message;
+    this.setStatusBadge(null, tab);
     this.clearMetrics();
+    this.clearResearch("回测失败，暂无研究记录");
     this.setTab("overview");
   }
 
   show(tab: StrategyResultTab, run: BacktestResponse): void {
     this.options.root.hidden = false;
+    this.currentRun = run;
     this.options.name.textContent = tab.name;
     this.options.windowLabel.textContent =
       `${run.symbol} · ${run.interval} · ${run.window.stats_start} → ${run.window.stats_end} · ${run.metrics.n} 笔`;
     this.options.status.hidden = true;
     this.options.status.textContent = "";
     this.options.status.className = "results-status";
+    this.setStatusBadge(run, tab);
+    this.renderResearch(run);
     this.renderRun(run);
   }
 
@@ -103,10 +133,20 @@ export class StrategyResultsView {
     this.renderTabs(tabs, activeId);
   }
 
+  /** 台账历史由外部注入；研究页签只按当前策略族过滤。 */
+  setTrials(records: TrialRow[], error: string | null): void {
+    this.trials = records;
+    this.trialsError = error;
+    if (this.currentRun !== null) {
+      this.renderResearch(this.currentRun);
+    }
+  }
+
   hide(): void {
     this.options.root.hidden = true;
     this.options.root.classList.remove("expanded");
     this.expanded = false;
+    this.currentRun = null;
   }
 
   private renderTabs(tabs: StrategyResultTab[], activeId: string | null): void {
@@ -185,8 +225,6 @@ export class StrategyResultsView {
     );
 
     this.options.note.textContent = [
-      `台账：${run.ledger.family} · spec ${run.ledger.spec_hash.slice(0, 8)} · 已用 ${run.ledger.attempts}/${run.ledger.budget}`,
-      run.ledger.recorded ? `已记录 trial ${run.ledger.trial_id ?? ""}` : "本次未写台账",
       run.trades_truncated ? "交易清单只显示最近 2000 笔" : "",
       ...run.warnings,
     ]
@@ -251,12 +289,227 @@ export class StrategyResultsView {
   private setTab(tab: ResultsTab): void {
     this.tab = tab;
     const overview = tab === "overview";
+    const trades = tab === "trades";
+    const research = tab === "research";
     this.options.overviewPane.hidden = !overview;
-    this.options.tradesPane.hidden = overview;
+    this.options.tradesPane.hidden = !trades;
+    this.options.researchPane.hidden = !research;
     this.options.tabOverview.classList.toggle("active", overview);
-    this.options.tabTrades.classList.toggle("active", !overview);
+    this.options.tabTrades.classList.toggle("active", trades);
+    this.options.tabResearch.classList.toggle("active", research);
     this.options.tabOverview.setAttribute("aria-selected", String(overview));
-    this.options.tabTrades.setAttribute("aria-selected", String(!overview));
+    this.options.tabTrades.setAttribute("aria-selected", String(trades));
+    this.options.tabResearch.setAttribute("aria-selected", String(research));
+  }
+
+  private setStatusBadge(
+    run: BacktestResponse | null,
+    tab: StrategyResultTab | null = null,
+  ): void {
+    const badge = this.options.statusBadge;
+    if (run === null) {
+      if (tab?.error !== null && tab?.error !== undefined) {
+        badge.hidden = false;
+        badge.className = "research-badge error";
+        badge.textContent = "回测失败";
+        return;
+      }
+      if (tab?.running === true) {
+        badge.hidden = false;
+        badge.className = "research-badge running";
+        badge.textContent = "运行中";
+        return;
+      }
+      badge.hidden = true;
+      return;
+    }
+
+    badge.hidden = false;
+    if (run.ledger.recorded) {
+      badge.className = "research-badge recorded";
+      badge.textContent = "已记录";
+    } else if (run.ledger.holdout_consumed) {
+      badge.className = "research-badge consumed";
+      badge.textContent = "Holdout 已消费";
+    } else if (run.ledger.attempts >= run.ledger.budget) {
+      badge.className = "research-badge exhausted";
+      badge.textContent = "预算用尽";
+    } else {
+      badge.className = "research-badge exploratory";
+      badge.textContent = "探索回测";
+    }
+  }
+
+  private renderResearch(run: BacktestResponse): void {
+    const ledger = run.ledger;
+    this.options.researchRunFacts.replaceChildren();
+    addResearchFact(this.options.researchRunFacts, "口径", segmentLabel(run.segment));
+    addResearchFact(
+      this.options.researchRunFacts,
+      "标的 / 周期",
+      `${run.symbol} · ${run.interval}`,
+    );
+    addResearchFact(
+      this.options.researchRunFacts,
+      "统计窗口",
+      `${run.window.stats_start} → ${run.window.stats_end} · ${run.window.bars} 根`,
+    );
+    addResearchFact(
+      this.options.researchRunFacts,
+      "参数",
+      formatParams(run.params),
+    );
+
+    this.options.researchSpec.textContent = ledger.spec_hash.slice(0, 8);
+    this.options.researchSpec.title = ledger.spec_hash;
+
+    this.options.researchLedgerFacts.replaceChildren();
+    addResearchFact(this.options.researchLedgerFacts, "策略族", ledger.family);
+    addResearchFact(
+      this.options.researchLedgerFacts,
+      "Holdout 尝试",
+      `${ledger.attempts} / ${ledger.budget}`,
+    );
+    addResearchFact(
+      this.options.researchLedgerFacts,
+      "Holdout 状态",
+      ledger.recorded
+        ? "已消费（本次已记录）"
+        : ledger.holdout_consumed
+          ? "已消费"
+          : "未消费",
+    );
+    addResearchFact(
+      this.options.researchLedgerFacts,
+      "本次记录",
+      ledger.trial_id ?? "—",
+    );
+
+    const ratio = ledger.budget > 0 ? ledger.attempts / ledger.budget : 0;
+    this.options.researchProgress.hidden = ledger.budget <= 0;
+    this.options.researchProgressFill.style.width = `${Math.min(100, ratio * 100).toFixed(1)}%`;
+    this.options.researchProgressLabel.textContent = `${ledger.attempts} / ${ledger.budget}`;
+
+    this.renderResearchWarning(run);
+    this.renderResearchHistory(run);
+  }
+
+  private renderResearchWarning(run: BacktestResponse): void {
+    const ledger = run.ledger;
+    let message: string | null = null;
+    let tone = "warning";
+
+    if (run.segment === "full") {
+      message =
+        "full 区间包含 Holdout，结果仅用于观察，不计入正式研究记录。要形成证据，请把统计口径改为 Holdout 并运行一次。";
+    } else if (run.segment === "train") {
+      message =
+        "train 区间不含 Holdout，适合调参；要形成证据，请用 Holdout 运行一次。";
+      tone = "info";
+    } else if (ledger.recorded) {
+      message = "本次 Holdout 已写入研究记录；同一规格不能重复运行。";
+      tone = "success";
+    } else if (ledger.holdout_consumed) {
+      message = "该规格的 Holdout 已被消费，不能再次运行。";
+    } else if (ledger.attempts >= ledger.budget) {
+      message = "本族 Holdout 尝试预算已用尽，需要换族或扩大语料。";
+      tone = "error";
+    }
+
+    if (message === null) {
+      this.options.researchWarning.hidden = true;
+      this.options.researchWarning.textContent = "";
+      return;
+    }
+    this.options.researchWarning.hidden = false;
+    this.options.researchWarning.className = `research-warning ${tone}`;
+    this.options.researchWarning.textContent = message;
+  }
+
+  private renderResearchHistory(run: BacktestResponse): void {
+    const ledger = run.ledger;
+    this.options.researchHistoryBody.replaceChildren();
+
+    if (this.trialsError !== null) {
+      this.options.researchHistoryCount.textContent = "—";
+      this.options.researchHistoryEmpty.hidden = false;
+      this.options.researchHistoryEmpty.textContent =
+        `研究记录加载失败：${this.trialsError}`;
+      return;
+    }
+
+    const records = this.trials
+      .filter((record) => record.family === ledger.family)
+      .sort((left, right) => right.recorded_at.localeCompare(left.recorded_at));
+
+    this.options.researchHistoryCount.textContent = `${records.length} 条`;
+    if (records.length === 0) {
+      this.options.researchHistoryEmpty.hidden = false;
+      this.options.researchHistoryEmpty.textContent = "本族还没有正式 Holdout 记录";
+      return;
+    }
+
+    this.options.researchHistoryEmpty.hidden = true;
+    const rows = records.map((record) => {
+      const row = document.createElement("tr");
+      if (record.trial_id === ledger.trial_id) {
+        row.classList.add("is-current");
+      }
+      const cells: Array<[string, string]> = [
+        [formatShortTime(record.recorded_at), ""],
+        [record.spec_hash.slice(0, 8), "mono"],
+        [`${record.data_start} → ${record.data_end}`, "mono"],
+        [String(record.n), "num"],
+        [formatMetric(record.mean), "num"],
+        [`[${formatMetric(record.ci_low)}, ${formatMetric(record.ci_high)}]`, "num"],
+        [record.tier, "research-tier"],
+        [formatTrialScope(record.note), "mono"],
+      ];
+      for (const [text, className] of cells) {
+        const cell = document.createElement("td");
+        cell.textContent = text;
+        if (className !== "") {
+          cell.className = className;
+        }
+        row.append(cell);
+      }
+      return row;
+    });
+    this.options.researchHistoryBody.replaceChildren(...rows);
+  }
+
+  private clearResearch(message: string): void {
+    this.options.researchRunFacts.replaceChildren();
+    this.options.researchLedgerFacts.replaceChildren();
+    this.options.researchProgress.hidden = true;
+    this.options.researchProgressFill.style.width = "0%";
+    this.options.researchProgressLabel.textContent = "";
+    this.options.researchWarning.hidden = true;
+    this.options.researchWarning.textContent = "";
+    this.options.researchSpec.textContent = "—";
+    this.options.researchSpec.title = "";
+    this.options.researchHistoryBody.replaceChildren();
+    this.options.researchHistoryCount.textContent = "";
+    this.options.researchHistoryEmpty.hidden = false;
+    this.options.researchHistoryEmpty.textContent = message;
+  }
+
+  private async copySpec(): Promise<void> {
+    const run = this.currentRun;
+    if (run === null) {
+      return;
+    }
+    const button = this.options.researchCopy;
+    const original = button.textContent;
+    try {
+      await navigator.clipboard.writeText(run.ledger.spec_hash);
+      button.textContent = "已复制";
+    } catch {
+      button.textContent = "复制失败";
+    }
+    window.setTimeout(() => {
+      button.textContent = original;
+    }, 1400);
   }
 
   private toggleExpand(): void {
@@ -330,6 +583,55 @@ function fact(label: string, value: string, tone: Tone): HTMLElement {
   detail.textContent = value;
   wrapper.append(term, detail);
   return wrapper;
+}
+
+function addResearchFact(host: HTMLElement, label: string, value: string): void {
+  const term = document.createElement("dt");
+  term.textContent = label;
+  const detail = document.createElement("dd");
+  detail.textContent = value;
+  host.append(term, detail);
+}
+
+function segmentLabel(segment: BacktestResponse["segment"]): string {
+  if (segment === "train") {
+    return "训练段 70%";
+  }
+  if (segment === "holdout") {
+    return "Holdout 30%";
+  }
+  return "整段（含 Holdout）";
+}
+
+function formatParams(params: Record<string, number>): string {
+  const entries = Object.entries(params).sort(([left], [right]) =>
+    left.localeCompare(right),
+  );
+  if (entries.length === 0) {
+    return "默认参数";
+  }
+  return entries
+    .map(([name, value]) => `${name} ${Number.isInteger(value) ? value : value.toFixed(2)}`)
+    .join(" · ");
+}
+
+function formatShortTime(value: string): string {
+  return value.replace("T", " ").slice(0, 16);
+}
+
+function formatTrialScope(note: string | null): string {
+  if (note === null) {
+    return "—";
+  }
+  const parts = note.split("/");
+  if (parts.length >= 3 && parts[0] === "holdout") {
+    return `${parts[1]} · ${parts[2]}`;
+  }
+  return note;
+}
+
+function formatMetric(value: number): string {
+  return value.toFixed(3);
 }
 
 function percent(value: number): string {

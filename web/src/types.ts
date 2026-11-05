@@ -362,6 +362,31 @@ export interface BacktestLedger {
   trial_id: string | null;
 }
 
+export interface TrialRow {
+  trial_id: string;
+  spec_hash: string;
+  hypothesis_id: string;
+  family: string;
+  version: string;
+  tier: string;
+  n: number;
+  mean: number;
+  ci_low: number;
+  ci_high: number;
+  p_adjusted: number | null;
+  data_start: string;
+  data_end: string;
+  recorded_at: string;
+  note: string | null;
+}
+
+export interface TrialsResponse {
+  as_of: string;
+  m_global: number;
+  budget: number;
+  records: TrialRow[];
+}
+
 export interface BacktestResponse {
   strategy_id: string;
   strategy_name: string;

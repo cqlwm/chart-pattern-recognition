@@ -1040,8 +1040,11 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
 
 - 删除 `research.html`、`audit.html`、`src/research.ts`、`src/audit.ts` 及其 API 适配层；
   Vite 只保留 `index.html` 单入口。
-- 后端 `server/research.py` 与 audit 路由保留为只读 API；前端不再提供研究台/审计入口。
+- 后端 `server/research.py` 与 audit 路由保留为只读 API；前端不再提供独立研究台/审计页。
 - 研究入口改为图表页的指标与策略：指标行支持显隐、参数、移除；策略回测结果在图下方抽屉。
+- 策略结果抽屉的「研究记录」页签只读 `/api/research/trials`，按当前族过滤；展示本次口径、
+  Holdout 预算进度与历史记录，不写文件。
+- full/train 不写台账，只有 holdout 写；台账写入成功后前端重新拉取历史。
 - EMA/成交量由前端从已加载 K 线计算，只用于图表展示；策略回测仍走 `/api/backtest`。
 
 ## CLI 设计（L5.1）

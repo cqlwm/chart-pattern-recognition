@@ -18,6 +18,7 @@ import {
   loadPrefs,
   savePrefs,
 } from "./prefs";
+import { fetchTrials } from "./researchApi";
 import { SettingsDialog } from "./settingsDialog";
 import { StrategyResultsView, type StrategyResultTab } from "./strategyResults";
 import type {
@@ -36,6 +37,7 @@ import type {
   RangeShape,
   StrategyRow,
   StructureState,
+  TrialRow,
   TrendSide,
   VolBand,
 } from "./types";
@@ -205,10 +207,24 @@ const resultName = requireElement<HTMLElement>("#results-name");
 const resultWindow = requireElement<HTMLElement>("#results-window");
 const resultTabsHost = requireElement<HTMLElement>("#results-strategy-tabs");
 const resultStatus = requireElement<HTMLElement>("#results-status");
+const resultStatusBadge = requireElement<HTMLElement>("#results-status-badge");
 const resultTabOverview = requireElement<HTMLButtonElement>("#results-tab-overview");
 const resultTabTrades = requireElement<HTMLButtonElement>("#results-tab-trades");
+const resultTabResearch = requireElement<HTMLButtonElement>("#results-tab-research");
 const resultOverview = requireElement<HTMLElement>("#results-overview");
 const resultTrades = requireElement<HTMLElement>("#results-trades");
+const resultResearch = requireElement<HTMLElement>("#results-research");
+const researchWarning = requireElement<HTMLElement>("#research-warning");
+const researchRunFacts = requireElement<HTMLElement>("#research-run-facts");
+const researchLedgerFacts = requireElement<HTMLElement>("#research-ledger-facts");
+const researchProgress = requireElement<HTMLElement>("#research-progress");
+const researchProgressFill = requireElement<HTMLElement>("#research-progress-fill");
+const researchProgressLabel = requireElement<HTMLElement>("#research-progress-label");
+const researchSpec = requireElement<HTMLElement>("#research-spec");
+const researchCopy = requireElement<HTMLButtonElement>("#research-copy");
+const researchHistoryBody = requireElement<HTMLTableSectionElement>("#research-history-body");
+const researchHistoryEmpty = requireElement<HTMLElement>("#research-history-empty");
+const researchHistoryCount = requireElement<HTMLElement>("#research-history-count");
 const resultExpand = requireElement<HTMLButtonElement>("#results-expand");
 const backtestMetrics = requireElement<HTMLElement>("#backtest-metrics");
 const backtestBreakdown = requireElement<HTMLElement>("#backtest-breakdown");
@@ -255,12 +271,26 @@ const results = new StrategyResultsView({
   root: resultRoot,
   name: resultName,
   windowLabel: resultWindow,
+  statusBadge: resultStatusBadge,
   tabsHost: resultTabsHost,
   status: resultStatus,
   tabOverview: resultTabOverview,
   tabTrades: resultTabTrades,
+  tabResearch: resultTabResearch,
   overviewPane: resultOverview,
   tradesPane: resultTrades,
+  researchPane: resultResearch,
+  researchWarning,
+  researchRunFacts,
+  researchLedgerFacts,
+  researchProgress,
+  researchProgressFill,
+  researchProgressLabel,
+  researchSpec,
+  researchCopy,
+  researchHistoryBody,
+  researchHistoryEmpty,
+  researchHistoryCount,
   expandButton: resultExpand,
   metricsHost: backtestMetrics,
   breakdownHost: backtestBreakdown,
@@ -305,6 +335,8 @@ let activeIndicators: ActiveIndicator[] = INDICATORS.filter(
 }));
 const activeStrategies: ActiveStrategy[] = [];
 let selectedStrategyId: string | null = null;
+let trialRecords: TrialRow[] = [];
+let trialsError: string | null = null;
 
 let currentSymbol = "";
 let currentInterval = "1h";
@@ -781,6 +813,9 @@ async function runStrategy(strategy: ActiveStrategy): Promise<void> {
       return;
     }
     strategy.run = run;
+    if (run.ledger.recorded) {
+      void refreshTrials();
+    }
   } catch (error) {
     if (seq !== strategy.seq) {
       return;
@@ -1194,6 +1229,17 @@ async function initStrategies(): Promise<void> {
   }
 }
 
+async function refreshTrials(): Promise<void> {
+  try {
+    const payload = await fetchTrials();
+    trialRecords = payload.records;
+    trialsError = null;
+  } catch (error) {
+    trialsError = errorMessage(error);
+  }
+  results.setTrials(trialRecords, trialsError);
+}
+
 form.addEventListener("submit", (event) => {
   event.preventDefault();
   void load();
@@ -1256,4 +1302,5 @@ setActiveInterval(currentInterval);
 renderLegend();
 setSidePanel("none");
 void initStrategies();
+void refreshTrials();
 void load();

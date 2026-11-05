@@ -430,12 +430,14 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
   EMA/成交量由前端从已加载 K 线计算，仅用于图表展示，不参与策略/研究判定
 - 策略：`/api/strategies` 读取注册表；添加后按当前 symbol/interval 调 `/api/backtest`，
   交易标记按策略颜色叠加；图下方结果抽屉展示指标、权益和交易清单；
+  「研究记录」页签展示本次口径、本族 Holdout 尝试预算进度和本族历史记录；
   点击交易时若超出当前窗口，按「入场前 300 根 → 最新」补历史
   （`/api/chart?start=`，上限 50000 根）
 - 折点：series markers，已确认/未确认用不同颜色；形态列表在右侧抽屉，支持搜索、跳转、
   区间高亮、颈线与轨道
-- 右侧图标栏只保留「决策 / 形态」两个抽屉，默认收起；研究页、审计页已退役，
-  `/api/research/*` 与 `/api/audit/*` 保留为只读后端接口，前端不再提供入口
+- 右侧图标栏只保留「决策 / 形态」两个抽屉，默认收起；研究页、审计页已退役。
+  策略结果抽屉的「研究记录」页签读取 `/api/research/trials` 并按 family 过滤；
+  `/api/audit/*` 保留为只读 API，但前端不再提供独立审计入口
 - 数据：`/api/chart` 与 `/api/analysis` 并行请求；图表失败才整体报错，分析失败只把
   决策面置为错误态，不影响图表与形态列表
 - 本地缓存（localStorage，`web/src/prefs.ts`）：上次的 symbol/interval；按
