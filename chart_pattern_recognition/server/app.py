@@ -101,6 +101,7 @@ app.include_router(audit_router)
 
 _MAX_CHART_BARS = 50_000
 _MIN_CHART_BARS = 50
+_MAX_RANGE_BARS = 5_000
 
 
 def _start_bars(start_ts: int, interval: str, *, now: int | None = None) -> int:
@@ -121,20 +122,45 @@ def get_chart(
     interval: str = Query(default="1h"),
     limit: int = Query(default=500, ge=50, le=1000),
     start: int | None = Query(default=None),
+    end: int | None = Query(default=None),
     market: Annotated[Market | None, Query()] = None,
 ) -> ChartResponse:
     """返回指定交易对的 K 线、AlphaTrend 曲线与 zigzag 折点。
 
     `market` 缺省时先取现货，交易对只在合约市场存在时自动回退到合约。
-    行情走 `load_ohlcv`，TTL 内重复请求不触网。
-    `start`（epoch 秒）给出时忽略 `limit`，自动换算覆盖 `[start, 最新]` 的根数
+    `start` 单独给出时忽略 `limit`，自动换算覆盖 `[start, 最新]` 的根数
     （上限 50000 根），供前端点击超出当前窗口的历史交易时补齐 K 线。
+    `start` + `end` 一起给出时按闭区间读取，供跨周期浮窗取选区行情；
+    `end` 必须大于 `start`，且目标区间不超过 `_MAX_RANGE_BARS` 根。
     """
     normalized = _normalize_request(symbol, interval)
-    bars = _start_bars(start, interval) if start is not None else limit
 
     try:
-        result = load_ohlcv(normalized, interval, bars, market=market)
+        if end is not None:
+            if start is None:
+                raise HTTPException(
+                    status_code=422, detail="end 需要与 start 一起使用"
+                )
+            if end <= start:
+                raise HTTPException(
+                    status_code=422, detail="end 必须大于 start"
+                )
+            step = interval_seconds(interval)
+            estimated = (end - start) // step + 1
+            if estimated > _MAX_RANGE_BARS:
+                raise HTTPException(
+                    status_code=422,
+                    detail=(
+                        f"区间过大：{interval} 约 {estimated} 根，"
+                        f"上限 {_MAX_RANGE_BARS}；请缩小选区"
+                    ),
+                )
+            result = load_ohlcv_range(
+                normalized, interval, start, end, market=market
+            )
+        else:
+            requested = _start_bars(start, interval) if start is not None else limit
+            result = load_ohlcv(normalized, interval, requested, market=market)
     except BinanceError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 

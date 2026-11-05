@@ -47,6 +47,12 @@
         </form>
 
         <div class="workspace-actions">
+          <button id="range-tool" class="tool-btn" type="button" title="框选时间区间">
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M3 5.5h14M3 14.5h14M6 5.5v9M14 5.5v9" />
+            </svg>
+            区间
+          </button>
           <button id="add-indicator" class="tool-btn" type="button">
             <svg viewBox="0 0 20 20" aria-hidden="true">
               <path d="M3 16.5 7 10l3 3.5 2.5-5L17 16.5" />
@@ -74,6 +80,7 @@
         <div class="chart-wrap">
           <div class="chart-canvas">
             <div id="chart" class="chart"></div>
+            <div id="range-capture" class="range-capture" hidden></div>
 
             <div id="chart-header" class="chart-header">
               <div id="chart-title" class="chart-title">
@@ -85,6 +92,9 @@
             </div>
 
             <div id="chart-readout" class="chart-readout">加载中…</div>
+            <div id="range-hint" class="range-hint" hidden>
+              拖动框选时间区间；单击选择单根 · Esc 取消
+            </div>
 
             <button
               id="jump-latest"
@@ -400,6 +410,61 @@
           <p id="picker-empty" class="picker-empty" hidden>没有匹配项</p>
         </div>
       </div>
+
+      <div id="timeframe-menu" class="timeframe-menu" hidden>
+        <div class="timeframe-card">
+          <header class="timeframe-head">
+            <div>
+              <span class="timeframe-eyebrow">跨周期观察</span>
+              <h2>选择目标周期</h2>
+            </div>
+            <button id="timeframe-close" class="ghost-icon" type="button" aria-label="关闭">
+              ×
+            </button>
+          </header>
+          <p id="timeframe-summary" class="timeframe-summary"></p>
+          <div id="timeframe-list" class="timeframe-list"></div>
+          <p id="timeframe-hint" class="timeframe-hint"></p>
+        </div>
+      </div>
+
+      <section id="floating-chart" class="floating-chart" hidden>
+        <header id="floating-head" class="floating-head">
+          <div class="floating-title">
+            <span class="floating-eyebrow">跨周期观察</span>
+            <div class="floating-title-row">
+              <h2 id="floating-symbol">—</h2>
+              <span id="floating-interval" class="floating-interval"></span>
+            </div>
+            <span id="floating-range" class="floating-range"></span>
+          </div>
+          <div class="floating-controls">
+            <label class="floating-toggle">
+              <input id="floating-parent-toggle" type="checkbox" checked />
+              <span id="floating-parent-label">主图折点</span>
+            </label>
+            <select
+              id="floating-interval-select"
+              class="floating-select"
+              aria-label="目标周期"
+            ></select>
+            <button id="floating-close" class="ghost-icon" type="button" aria-label="关闭浮窗">
+              ×
+            </button>
+          </div>
+        </header>
+        <div class="floating-body">
+          <div id="floating-chart-canvas" class="floating-chart-canvas"></div>
+          <div id="floating-status" class="floating-status" hidden></div>
+        </div>
+        <footer class="floating-foot">
+          <span class="floating-legend"><i class="dot zigzag"></i> Zigzag</span>
+          <span class="floating-legend"><i class="dot selection"></i> 选区</span>
+          <span class="floating-legend"><i class="dot parent-high"></i> 主图高点</span>
+          <span class="floating-legend"><i class="dot parent-low"></i> 主图低点</span>
+          <span id="floating-count" class="floating-count"></span>
+        </footer>
+      </section>
 
       <div id="settings-modal" class="modal" hidden>
         <div class="modal-backdrop" data-settings-close></div>

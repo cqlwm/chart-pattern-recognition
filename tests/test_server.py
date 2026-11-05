@@ -758,6 +758,142 @@ def test_chart_endpoint_returns_502_on_upstream_error(
     assert "行情源不可用" in response.json()["detail"]
 
 
+def test_chart_endpoint_range_uses_load_ohlcv_range(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: dict[str, object] = {}
+
+    def fake_range(
+        symbol: str,
+        interval: str,
+        start_sec: int,
+        end_sec: int,
+        *,
+        market: Market | None = None,
+    ) -> OhlcvResult:
+        seen.update(
+            symbol=symbol,
+            interval=interval,
+            start=start_sec,
+            end=end_sec,
+            market=market,
+        )
+        return OhlcvResult(Market.SPOT, _triangle_frame())
+
+    def fail_load(*args: object, **kwargs: object) -> OhlcvResult:
+        raise AssertionError("range 请求不应调用 load_ohlcv")
+
+    monkeypatch.setattr(api_module, "load_ohlcv", fail_load)
+    monkeypatch.setattr(api_module, "load_ohlcv_range", fake_range)
+
+    response = TestClient(api_module.app).get(
+        "/api/chart",
+        params={
+            "symbol": "btcusdt",
+            "interval": "5m",
+            "start": 1_700_000_000,
+            "end": 1_700_003_000,
+        },
+    )
+
+    assert response.status_code == 200
+    assert seen == {
+        "symbol": "BTCUSDT",
+        "interval": "5m",
+        "start": 1_700_000_000,
+        "end": 1_700_003_000,
+        "market": None,
+    }
+    assert len(response.json()["bars"]) == 120
+
+
+def test_chart_endpoint_range_requires_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(api_module, "load_ohlcv", _stub_fetch)
+
+    response = TestClient(api_module.app).get(
+        "/api/chart",
+        params={"symbol": "BTCUSDT", "interval": "1h", "end": 1_700_003_000},
+    )
+
+    assert response.status_code == 422
+    assert "start" in response.json()["detail"]
+
+
+def test_chart_endpoint_range_rejects_empty(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(api_module, "load_ohlcv", _stub_fetch)
+
+    response = TestClient(api_module.app).get(
+        "/api/chart",
+        params={
+            "symbol": "BTCUSDT",
+            "interval": "1h",
+            "start": 1_700_003_000,
+            "end": 1_700_003_000,
+        },
+    )
+
+    assert response.status_code == 422
+    assert "end 必须大于 start" in response.json()["detail"]
+
+
+def test_chart_endpoint_range_rejects_too_large(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    called = False
+
+    def fake_range(*args: object, **kwargs: object) -> OhlcvResult:
+        nonlocal called
+        called = True
+        return OhlcvResult(Market.SPOT, _triangle_frame())
+
+    monkeypatch.setattr(api_module, "load_ohlcv_range", fake_range)
+
+    response = TestClient(api_module.app).get(
+        "/api/chart",
+        params={
+            "symbol": "BTCUSDT",
+            "interval": "1m",
+            "start": 1_700_000_000,
+            "end": 1_700_000_000 + 5000 * 60,
+        },
+    )
+
+    assert response.status_code == 422
+    assert "区间过大" in response.json()["detail"]
+    assert called is False, "超限请求必须在读行情前拒绝"
+
+
+def test_chart_endpoint_range_returns_502_on_upstream_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def boom(
+        symbol: str,
+        interval: str,
+        start_sec: int,
+        end_sec: int,
+        *,
+        market: Market | None = None,
+    ) -> OhlcvResult:
+        raise BinanceError("区间行情不可用")
+
+    monkeypatch.setattr(api_module, "load_ohlcv_range", boom)
+
+    response = TestClient(api_module.app).get(
+        "/api/chart",
+        params={
+            "symbol": "BTCUSDT",
+            "interval": "5m",
+            "start": 1_700_000_000,
+            "end": 1_700_003_000,
+        },
+    )
+
+    assert response.status_code == 502
+    assert "区间行情不可用" in response.json()["detail"]
+
+
 def test_chart_endpoint_rejects_invalid_symbol(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(api_module, "load_ohlcv", _stub_fetch)
 

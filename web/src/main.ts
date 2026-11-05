@@ -4,6 +4,7 @@ import { fetchAnalysis, fetchChart } from "./api";
 import { AddMenu } from "./addMenu";
 import { fetchStrategies, runBacktest } from "./backtestApi";
 import { ChartView, type StrategyOverlay } from "./chart";
+import { FloatingChartWindow } from "./floatingChart";
 import {
   INDICATORS,
   STRATEGY_COLORS,
@@ -18,9 +19,15 @@ import {
   loadPrefs,
   savePrefs,
 } from "./prefs";
+import {
+  RangeSelectionController,
+  type RangeSelection,
+} from "./rangeSelection";
 import { fetchTrials } from "./researchApi";
 import { SettingsDialog } from "./settingsDialog";
 import { StrategyResultsView, type StrategyResultTab } from "./strategyResults";
+import { TimeframeMenu } from "./timeframeMenu";
+import { MAX_RANGE_BARS, intervalSeconds } from "./timeframes";
 import type {
   AnalysisResponse,
   BacktestRequest,
@@ -46,15 +53,6 @@ const LIMIT = 1000;
 /** 点击窗口外交易时，向其入场前多加载的上下文根数。 */
 const CONTEXT_BARS = 300;
 const DEFAULT_STRATEGY_BARS = 5000;
-
-const INTERVAL_SECONDS: Record<string, number> = {
-  "1m": 60,
-  "5m": 300,
-  "15m": 900,
-  "1h": 3600,
-  "4h": 14400,
-  "1d": 86400,
-};
 
 const MARKET_LABELS: Record<Market, string> = {
   spot: "现货",
@@ -201,7 +199,29 @@ const railAnalysis = requireElement<HTMLButtonElement>("#rail-analysis");
 const railPatterns = requireElement<HTMLButtonElement>("#rail-patterns");
 const addIndicatorButton = requireElement<HTMLButtonElement>("#add-indicator");
 const addStrategyButton = requireElement<HTMLButtonElement>("#add-strategy");
+const rangeToolButton = requireElement<HTMLButtonElement>("#range-tool");
+const rangeHint = requireElement<HTMLElement>("#range-hint");
+const rangeCapture = requireElement<HTMLElement>("#range-capture");
 const pickerRoot = requireElement<HTMLElement>("#picker");
+const timeframeMenuRoot = requireElement<HTMLElement>("#timeframe-menu");
+const timeframeSummary = requireElement<HTMLElement>("#timeframe-summary");
+const timeframeList = requireElement<HTMLElement>("#timeframe-list");
+const timeframeHint = requireElement<HTMLElement>("#timeframe-hint");
+const timeframeClose = requireElement<HTMLButtonElement>("#timeframe-close");
+const floatingRoot = requireElement<HTMLElement>("#floating-chart");
+const floatingHead = requireElement<HTMLElement>("#floating-head");
+const floatingSymbol = requireElement<HTMLElement>("#floating-symbol");
+const floatingIntervalEl = requireElement<HTMLElement>("#floating-interval");
+const floatingRange = requireElement<HTMLElement>("#floating-range");
+const floatingChartHost = requireElement<HTMLElement>("#floating-chart-canvas");
+const floatingStatus = requireElement<HTMLElement>("#floating-status");
+const floatingIntervalSelect =
+  requireElement<HTMLSelectElement>("#floating-interval-select");
+const floatingParentToggle =
+  requireElement<HTMLInputElement>("#floating-parent-toggle");
+const floatingParentLabel = requireElement<HTMLElement>("#floating-parent-label");
+const floatingClose = requireElement<HTMLButtonElement>("#floating-close");
+const floatingCount = requireElement<HTMLElement>("#floating-count");
 const resultRoot = requireElement<HTMLElement>("#strategy-results");
 const resultName = requireElement<HTMLElement>("#results-name");
 const resultWindow = requireElement<HTMLElement>("#results-window");
@@ -341,6 +361,7 @@ let trialsError: string | null = null;
 let currentSymbol = "";
 let currentInterval = "1h";
 let currentData: ChartResponse | null = null;
+let pendingSelection: RangeSelection | null = null;
 let focusSeq = 0;
 let toastTimer: number | null = null;
 
@@ -366,17 +387,68 @@ const addMenu = new AddMenu({
   },
 });
 
+const rangeSelection = new RangeSelectionController({
+  container: chartContainer,
+  capture: rangeCapture,
+  hint: rangeHint,
+  getBars: () => currentData?.bars ?? [],
+  getInterval: () => currentInterval,
+  logicalAtX: (x) => view.logicalAtX(x),
+  setInteractionEnabled: (enabled) => view.setInteractionEnabled(enabled),
+  setRange: (from, to) => view.setSelectionRange(from, to),
+  clearRange: () => view.clearSelectionRange(),
+  onSelect: (selection) => {
+    openTimeframeMenu(selection);
+  },
+  onCancel: () => {
+    clearSelectionVisuals();
+  },
+  onModeChange: (active) => {
+    rangeToolButton.classList.toggle("active", active);
+    rangeHint.hidden = !active;
+  },
+});
+
+const timeframeMenu = new TimeframeMenu({
+  root: timeframeMenuRoot,
+  summary: timeframeSummary,
+  list: timeframeList,
+  hint: timeframeHint,
+  close: timeframeClose,
+  onSelect: (interval) => {
+    openFloatingChart(interval);
+  },
+  onCancel: () => {
+    clearSelectionVisuals();
+  },
+});
+
+const floatingChart = new FloatingChartWindow({
+  root: floatingRoot,
+  head: floatingHead,
+  symbolEl: floatingSymbol,
+  intervalEl: floatingIntervalEl,
+  rangeEl: floatingRange,
+  chartHost: floatingChartHost,
+  status: floatingStatus,
+  intervalSelect: floatingIntervalSelect,
+  parentToggle: floatingParentToggle,
+  parentLabel: floatingParentLabel,
+  closeButton: floatingClose,
+  count: floatingCount,
+  onClose: () => {
+    clearSelectionVisuals();
+  },
+});
+
 let sidePanel: "analysis" | "patterns" | "none" = "none";
 let patterns: Pattern[] = [];
 let activePatternId: string | null = null;
 
-function intervalSeconds(interval: string): number {
-  return INTERVAL_SECONDS[interval] ?? 3600;
-}
-
 function setLoading(loading: boolean): void {
   submitButton.disabled = loading;
   submitButton.textContent = loading ? "加载中…" : "加载";
+  rangeToolButton.disabled = loading || currentData === null;
   if (loading) {
     statusText.textContent = "加载中…";
     statusWrap.classList.add("busy");
@@ -670,6 +742,63 @@ function toggleSidePanel(target: "analysis" | "patterns"): void {
   setSidePanel(sidePanel === target ? "none" : target);
 }
 
+/** 清空选区、周期菜单和框选状态，不主动关闭浮窗。 */
+function clearSelectionVisuals(): void {
+  pendingSelection = null;
+  timeframeMenu.close();
+  rangeSelection.clear();
+  rangeToolButton.classList.remove("active");
+  rangeHint.hidden = true;
+}
+
+/** 关闭浮窗并清空选区；浮窗的 onClose 会回到 clearSelectionVisuals。 */
+function clearAllSelection(): void {
+  if (floatingChart.isOpen) {
+    floatingChart.close();
+  } else {
+    clearSelectionVisuals();
+  }
+}
+
+function openTimeframeMenu(selection: RangeSelection): void {
+  pendingSelection = selection;
+  const anchor = chartContainer.getBoundingClientRect();
+  const endX = view.coordinateAtTime(selection.endTime) ?? anchor.width - 80;
+  timeframeMenu.open({
+    selection,
+    currentInterval,
+    anchor,
+    endX,
+    maxBars: MAX_RANGE_BARS,
+  });
+}
+
+function openFloatingChart(interval: string): void {
+  const selection = pendingSelection;
+  const data = currentData;
+  if (selection === null || data === null) {
+    return;
+  }
+  if (floatingChart.isOpen) {
+    floatingChart.close();
+  }
+  // close 会触发 clearSelectionVisuals；这里恢复新选区的背景带。
+  pendingSelection = selection;
+  view.setSelectionRange(selection.startIndex, selection.endIndex);
+  const anchor = chartContainer.getBoundingClientRect();
+  const endX = view.coordinateAtTime(selection.endTime) ?? anchor.width - 80;
+  floatingChart.open({
+    symbol: data.symbol,
+    selection,
+    mainInterval: data.interval,
+    initialInterval: interval,
+    parentPivots: data.pivots,
+    parentInterval: data.interval,
+    anchor,
+    anchorX: endX,
+  });
+}
+
 function setActiveInterval(interval: string): void {
   currentInterval = interval;
   for (const button of intervalSwitch.querySelectorAll<HTMLButtonElement>("button")) {
@@ -707,6 +836,7 @@ async function load(): Promise<void> {
     return;
   }
 
+  clearAllSelection();
   savePrefs({ symbol, interval: currentInterval });
   focusSeq += 1;
   setLoading(true);
@@ -745,6 +875,23 @@ async function load(): Promise<void> {
 /** 渲染图表与依赖它的形态清单、叠加指标；补齐历史时 `rerun=false`。 */
 function applyChart(data: ChartResponse, rerun: boolean): void {
   view.render(data);
+  if (pendingSelection !== null) {
+    if (pendingSelection.interval !== data.interval) {
+      clearSelectionVisuals();
+    } else {
+      const from = data.bars.findIndex(
+        (bar) => bar.time === pendingSelection?.startTime,
+      );
+      const to = data.bars.findIndex(
+        (bar) => bar.time === pendingSelection?.endTime,
+      );
+      if (from >= 0 && to >= 0) {
+        view.setSelectionRange(from, to);
+      } else {
+        clearSelectionVisuals();
+      }
+    }
+  }
   currentData = data;
   currentSymbol = data.symbol;
   currentInterval = data.interval;
@@ -1255,6 +1402,19 @@ for (const button of intervalSwitch.querySelectorAll<HTMLButtonElement>("button"
     void load();
   });
 }
+
+rangeToolButton.addEventListener("click", () => {
+  if (currentData === null) {
+    return;
+  }
+  if (rangeSelection.isActive) {
+    rangeSelection.cancel();
+    return;
+  }
+  clearAllSelection();
+  addMenu.close();
+  rangeSelection.setActive(true);
+});
 
 addIndicatorButton.addEventListener("click", () => {
   if (addMenu.isOpen && addMenu.currentKind === "indicator") {

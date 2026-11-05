@@ -1047,6 +1047,24 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
 - full/train 不写台账，只有 holdout 写；台账写入成功后前端重新拉取历史。
 - EMA/成交量由前端从已加载 K 线计算，只用于图表展示；策略回测仍走 `/api/backtest`。
 
+### 跨周期观察（2026-11-05）
+
+- `rangeSelection.ts`：横向时间选区，逻辑索引吸附到 K 线；框选期间显示一层透明的
+  捕获层接管 pointer 事件，完全绕开 lightweight-charts 的指针处理，同时关闭主图
+  `handleScroll/handleScale`；结束/取消后隐藏捕获层并恢复交互。单击退化为选择单根，
+  兼容只派发 click 的环境。
+- `selectionLayer.ts`：series primitive 绘制半透明选区带，随缩放/平移跟随逻辑索引。
+- `timeframeMenu.ts`：选区结束后弹出周期菜单；按目标周期预估根数，超过 4500 根禁用；
+  当前周期不出现在选项中。
+- `floatingChart.ts`：独立 lightweight-charts 实例；请求 `[选区起点 - 120 根, 选区终点]`
+  的目标周期行情，计算后 `setVisibleRange` 锁回选区；选区过短时至少展示 6 根目标周期
+  K 线。渲染 K 线、Zigzag、选区蓝带与主图已确认折点（高于/低于主图折点用红/绿虚线，
+  折点时间吸附到最近的子周期 K 线）。
+- `api.ts`：`ChartQuery` 增加 `end`；后端 `/api/chart` 在 `start`+`end` 时走
+  `load_ohlcv_range`，按闭区间读取，最多 5000 根；超限/缺少 start/空区间返回 422。
+- 测试：`tests/test_server.py` 覆盖区间读取、缺少 start、空区间、超限与上游 502；
+  前端用 `tsc --noEmit` 与浏览器手动验证。
+
 ## CLI 设计（L5.1）
 
 - 命令层不写业务规则；只允许 `argparse → loader → view → render`。指标、折点、

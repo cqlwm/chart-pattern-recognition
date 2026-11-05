@@ -395,7 +395,7 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | `klines_store.py` | 磁盘缓存 `KlineStore`：`.data/klines/{market}/{symbol}_{interval}.parquet`，只存已收盘 K 线，按相邻间距判定缺口，记录头部核实下界 |
 | `quotes.py` | 行情读取编排 `load_ohlcv`：内存 → 磁盘 → 缺口补拉，缓存键为 `(symbol, interval, limit, market)` |
 | `schemas.py` | API 层 Pydantic DTO（Bar / AlphaPoint / Pivot / Pattern / ChartResponse / AnalysisResponse / 研究面 DTO） |
-| `app.py` | FastAPI 应用，`GET /api/chart`、`GET /api/analysis`、`GET /api/strategies`、`POST /api/backtest`、`GET /api/research/strategies`、`/overview`、`/trials`，参数校验 + 上游异常转 502 |
+| `app.py` | FastAPI 应用，`GET /api/chart`（`start` 单独给出时覆盖到最新；`start`+`end` 按闭区间读取，上限 5000 根）、`GET /api/analysis`、`GET /api/strategies`、`POST /api/backtest`、`GET /api/research/strategies`、`/overview`、`/trials`，参数校验 + 上游异常转 502 |
 | `research.py` | 只读 `evidence/*.json`、`trials.jsonl` 与 `evidence/samples/*.jsonl`；整理看板/台账/样本，并按样本切行情窗口；不做统计 |
 
 只读公开行情接口，不需要 API Key。行情源可替换：`app` 通过模块级 `load_ohlcv`
@@ -435,6 +435,12 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
   （`/api/chart?start=`，上限 50000 根）
 - 折点：series markers，已确认/未确认用不同颜色；形态列表在右侧抽屉，支持搜索、跳转、
   区间高亮、颈线与轨道
+- 跨周期观察：`区间` 工具横向框选时间范围（吸附到 K 线，单击退化为单根）；框选时用
+  透明捕获层接管 pointer 事件，避免与 chart 内部手势冲突；选区结束后
+  周期菜单按目标周期预估根数，超过 4500 根禁用。选择周期后打开可拖动/缩放浮窗，
+  显示目标周期 K 线 + Zigzag，并叠加主图周期已确认折点；浮窗先取 120 根 warmup
+  计算指标，再用 `setVisibleRange` 锁定选区；选区过短时至少展示 6 根目标周期 K 线。
+  主图与浮窗都用 series primitive 绘制选区带
 - 右侧图标栏只保留「决策 / 形态」两个抽屉，默认收起；研究页、审计页已退役。
   策略结果抽屉的「研究记录」页签读取 `/api/research/trials` 并按 family 过滤；
   `/api/audit/*` 保留为只读 API，但前端不再提供独立审计入口

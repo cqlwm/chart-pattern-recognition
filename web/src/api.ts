@@ -6,6 +6,8 @@ export interface ChartQuery {
   limit: number;
   /** 历史起点（epoch 秒）；给出时后端忽略 limit，自动覆盖 [start, 最新]。 */
   start?: number;
+  /** 历史终点（epoch 秒）；与 start 一起给出时按闭区间读取，供跨周期浮窗使用。 */
+  end?: number;
 }
 
 /** 请求后端图表数据，失败时抛出可直接展示的中文错误。 */
@@ -36,6 +38,9 @@ function queryString(query: ChartQuery): string {
   });
   if (query.start !== undefined) {
     params.set("start", String(query.start));
+  }
+  if (query.end !== undefined) {
+    params.set("end", String(query.end));
   }
   return params.toString();
 }

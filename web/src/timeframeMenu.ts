@@ -1,0 +1,140 @@
+/** 选区后的周期选择菜单：按目标周期预估根数，超限则禁用。 */
+
+import {
+  INTERVALS,
+  estimateBars,
+  formatRangeTime,
+} from "./timeframes";
+import type { RangeSelection } from "./rangeSelection";
+
+export interface TimeframeMenuOptions {
+  root: HTMLElement;
+  summary: HTMLElement;
+  list: HTMLElement;
+  hint: HTMLElement;
+  close: HTMLButtonElement;
+  onSelect: (interval: string) => void;
+  onCancel: () => void;
+}
+
+export interface TimeframeMenuOpenOptions {
+  selection: RangeSelection;
+  currentInterval: string;
+  anchor: DOMRect;
+  endX: number;
+  maxBars: number;
+}
+
+export class TimeframeMenu {
+  private readonly options: TimeframeMenuOptions;
+
+  constructor(options: TimeframeMenuOptions) {
+    this.options = options;
+    this.options.close.addEventListener("click", () => this.cancel());
+  }
+
+  get isOpen(): boolean {
+    return !this.options.root.hidden;
+  }
+
+  open(config: TimeframeMenuOpenOptions): void {
+    this.options.summary.textContent =
+      `${formatRangeTime(config.selection.startTime)} → ` +
+      `${formatRangeTime(config.selection.coverEndTime)} · ` +
+      `${config.selection.bars} 根 ${config.currentInterval}`;
+    this.options.hint.textContent =
+      `目标周期超过 ${config.maxBars} 根时不可选；浮窗会叠加主图周期折点。`;
+
+    const nodes = INTERVALS.filter(
+      (interval) => interval !== config.currentInterval,
+    ).map((interval) => this.option(interval, config.selection, config.maxBars));
+
+    this.options.list.replaceChildren(...nodes);
+    this.options.root.hidden = false;
+    this.position(config.anchor, config.endX);
+    document.addEventListener("pointerdown", this.handleOutside, true);
+    document.addEventListener("keydown", this.handleKeyDown);
+  }
+
+  close(): void {
+    this.options.root.hidden = true;
+    document.removeEventListener("pointerdown", this.handleOutside, true);
+    document.removeEventListener("keydown", this.handleKeyDown);
+  }
+
+  cancel(): void {
+    this.close();
+    this.options.onCancel();
+  }
+
+  private option(
+    interval: string,
+    selection: RangeSelection,
+    maxBars: number,
+  ): HTMLButtonElement {
+    const estimate = estimateBars(
+      selection.startTime,
+      selection.coverEndTime,
+      interval,
+    );
+    const overLimit = estimate > maxBars;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "timeframe-option";
+    if (overLimit) {
+      button.classList.add("over-limit");
+      button.disabled = true;
+    }
+
+    const label = document.createElement("span");
+    label.className = "timeframe-option-label";
+    label.textContent = interval;
+    const bars = document.createElement("span");
+    bars.className = "timeframe-option-bars";
+    bars.textContent = overLimit
+      ? `约 ${estimate} 根 · 超过上限`
+      : `约 ${estimate} 根`;
+    const action = document.createElement("span");
+    action.className = "timeframe-option-action";
+    action.textContent = overLimit ? "不可选" : "打开";
+    button.append(label, bars, action);
+
+    button.addEventListener("click", () => {
+      this.close();
+      this.options.onSelect(interval);
+    });
+    return button;
+  }
+
+  private position(anchor: DOMRect, endX: number): void {
+    const width = 292;
+    const gap = 10;
+    let left = anchor.left + endX + gap;
+    if (left + width > window.innerWidth - 12) {
+      left = anchor.left + endX - width - gap;
+    }
+    left = Math.min(
+      window.innerWidth - width - 12,
+      Math.max(12, left),
+    );
+    const maxTop = Math.max(12, window.innerHeight - 330);
+    const top = Math.min(maxTop, Math.max(72, anchor.top + 84));
+    this.options.root.style.left = `${Math.round(left)}px`;
+    this.options.root.style.top = `${Math.round(top)}px`;
+  }
+
+  private readonly handleOutside = (event: PointerEvent): void => {
+    const target = event.target;
+    if (target instanceof Node && this.options.root.contains(target)) {
+      return;
+    }
+    this.cancel();
+  };
+
+  private readonly handleKeyDown = (event: KeyboardEvent): void => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      this.cancel();
+    }
+  };
+}

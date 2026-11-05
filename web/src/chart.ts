@@ -32,6 +32,7 @@ import type {
 import type { IndicatorDatum } from "./indicators";
 import { PatternLayer } from "./patternLayer";
 import { chartViewKey, type ChartViewStateStore } from "./prefs";
+import { SelectionLayer } from "./selectionLayer";
 
 /** 滚轮缩放会连续触发事件，等手势停下来再写 localStorage。 */
 const VIEW_PERSIST_DELAY_MS = 250;
@@ -205,6 +206,7 @@ export class ChartView {
   private readonly zigzag: ISeriesApi<"Line">;
   private readonly markers: ISeriesMarkersPluginApi<Time>;
   private readonly patternLayer: PatternLayer;
+  private readonly selectionLayer: SelectionLayer;
   private readonly readout: HTMLElement;
   private readonly jumpLatest: HTMLButtonElement;
   private readonly viewStore: ChartViewStateStore;
@@ -289,6 +291,7 @@ export class ChartView {
     });
     this.markers = createSeriesMarkers(this.candles, []);
     this.patternLayer = new PatternLayer(this.chart, this.candles);
+    this.selectionLayer = new SelectionLayer(this.candles);
 
     // 只跟随用户手势记录视图：setData / fitContent 是程序行为，不能覆盖用户的选择。
     const onGesture = (): void => {
@@ -380,6 +383,7 @@ export class ChartView {
     this.strategyOverlays = [];
     this.selectedTrade = null;
     this.patternLayer.clear();
+    this.selectionLayer.clear();
     this.refreshMarkers();
 
     const saved = this.viewStore.load(this.viewKey);
@@ -576,6 +580,40 @@ export class ChartView {
   /** 某根 K 线是否已在当前加载窗口内。 */
   hasBarTime(time: number): boolean {
     return this.data?.bars.some((bar) => bar.time === time) ?? false;
+  }
+
+  /** 选区背景带：按逻辑索引绘制，跟随时间轴缩放与平移。 */
+  setSelectionRange(from: number, to: number): void {
+    this.selectionLayer.setRange(Math.min(from, to), Math.max(from, to));
+  }
+
+  clearSelectionRange(): void {
+    this.selectionLayer.clear();
+  }
+
+  /** 像素横坐标 → 逻辑索引；用于把拖拽位置吸附到 K 线。 */
+  logicalAtX(x: number): number | null {
+    const logical = this.chart.timeScale().coordinateToLogical(x);
+    return logical === null ? null : Number(logical);
+  }
+
+  /** 像素横坐标 → UTC 秒；用于定位菜单。 */
+  timeAtX(x: number): number | null {
+    const time = this.chart.timeScale().coordinateToTime(x);
+    return typeof time === "number" ? time : null;
+  }
+
+  /** UTC 秒 → 像素横坐标（相对图表容器）。 */
+  coordinateAtTime(time: number): number | null {
+    return this.chart.timeScale().timeToCoordinate(time as UTCTimestamp);
+  }
+
+  /** 框选期间关闭主图平移/缩放，结束后恢复默认交互。 */
+  setInteractionEnabled(enabled: boolean): void {
+    this.chart.applyOptions({
+      handleScroll: enabled,
+      handleScale: enabled,
+    });
   }
 
   private renderStrategyMarkers(): void {
