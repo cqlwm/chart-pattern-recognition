@@ -1058,6 +1058,11 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
   `barSpacing` 补齐半根 K 线；订阅时间轴可见范围/尺寸变化后重算，因此缩放/平移仍贴合。
   矩形价格范围当前只用于展示，周期选择只取时间范围。
 - `selectionLayer.ts`：series primitive 绘制浮窗的全高时间选区带。
+- `zigzagStructure.ts`：把已确认折点整理为线段（起止时间/价格/标签、段高/段低），
+  只保留与选区时间相交的线段，输出制表符分隔的文本供「复制 Zigzag 结构」使用。
+  标签来自图表 API `Pivot.label`，不在前端重复计算。
+- `analysis/labels.py::pivot_label`：ATR 归一化折点标签的唯一实现，snapshot 与
+  `build_chart_response` 共用；high 返回 HH/LH/EQH，low 返回 HL/LL/EQL，ATR 无效返回 NA。
 - `timeframeMenu.ts`：选区结束后弹出周期菜单；按目标周期预估根数，超过 4500 根禁用；
   当前周期不出现在选项中。
 - `floatingChart.ts`：独立 lightweight-charts 实例；请求 `[选区起点 - 120 根, 选区终点]`

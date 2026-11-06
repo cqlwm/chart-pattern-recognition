@@ -16,7 +16,8 @@ from numpy.typing import NDArray
 from pandas import DataFrame
 
 from ..analysis.guidance import build_guidance
-from ..analysis.snapshot import snapshot_from_frame
+from ..analysis.labels import PivotLabel, pivot_label
+from ..analysis.snapshot import DEFAULT_SNAPSHOT_SPEC, snapshot_from_frame
 from ..atr import atr_series
 from ..evaluation.ledger import DEFAULT_FAMILY_BUDGET, LedgerBudgetExceeded
 from ..patterns import PATTERN_NAMES, PatternMatch, detect_patterns
@@ -407,22 +408,38 @@ def build_chart_response(
         if not np.isnan(v)
     ]
 
-    pivots = [
-        Pivot(
-            time=int(times[pivot.index]),
-            value=pivot.price,
-            kind="low" if pivot.kind is PivotKind.LOW else "high",
-            confirmed=pivot.confirmed,
-        )
-        for pivot in result.pivots
-    ]
-
     atr = atr_series(
         enriched["high"],
         enriched["low"],
         enriched["close"],
         period=_ATR_PERIOD,
     )
+    last_confirmed_price: dict[str, float] = {}
+    pivots: list[Pivot] = []
+    for pivot in result.pivots:
+        kind = "low" if pivot.kind is PivotKind.LOW else "high"
+        label = PivotLabel.NA
+        if pivot.confirmed:
+            previous = last_confirmed_price.get(kind)
+            if previous is not None:
+                label = pivot_label(
+                    pivot.price,
+                    previous,
+                    float(atr[pivot.index]),
+                    kind,
+                    DEFAULT_SNAPSHOT_SPEC.epsilon_atr,
+                )
+            last_confirmed_price[kind] = pivot.price
+        pivots.append(
+            Pivot(
+                time=int(times[pivot.index]),
+                value=pivot.price,
+                kind=kind,
+                confirmed=pivot.confirmed,
+                label=label,
+            )
+        )
+
     matches = detect_patterns(
         result.pivots,
         atr,

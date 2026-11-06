@@ -29,6 +29,7 @@ import { SettingsDialog } from "./settingsDialog";
 import { StrategyResultsView, type StrategyResultTab } from "./strategyResults";
 import { TimeframeMenu } from "./timeframeMenu";
 import { MAX_RANGE_BARS, intervalSeconds } from "./timeframes";
+import { formatZigzagStructure } from "./zigzagStructure";
 import type {
   AnalysisResponse,
   BacktestRequest,
@@ -210,6 +211,7 @@ const timeframeSummary = requireElement<HTMLElement>("#timeframe-summary");
 const timeframeList = requireElement<HTMLElement>("#timeframe-list");
 const timeframeHint = requireElement<HTMLElement>("#timeframe-hint");
 const timeframeClose = requireElement<HTMLButtonElement>("#timeframe-close");
+const timeframeCopy = requireElement<HTMLButtonElement>("#timeframe-copy");
 const floatingRoot = requireElement<HTMLElement>("#floating-chart");
 const floatingHead = requireElement<HTMLElement>("#floating-head");
 const floatingSymbol = requireElement<HTMLElement>("#floating-symbol");
@@ -434,6 +436,18 @@ const timeframeMenu = new TimeframeMenu({
   list: timeframeList,
   hint: timeframeHint,
   close: timeframeClose,
+  copyButton: timeframeCopy,
+  buildStructureText: () => {
+    if (pendingSelection === null || currentData === null) {
+      return "";
+    }
+    return formatZigzagStructure(
+      currentData.symbol,
+      currentData.interval,
+      pendingSelection,
+      currentData.pivots,
+    );
+  },
   onSelect: (interval) => {
     openFloatingChart(interval);
   },

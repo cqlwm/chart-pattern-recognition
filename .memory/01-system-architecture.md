@@ -439,7 +439,10 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
   第二次定对角。矩形包含时间与价格，但周期选择只取时间范围；框选时用透明捕获层
   接管 click/pointermove，避免与 chart 内部手势冲突。主图矩形由 DOM 叠加层按
   时间/价格定位，并随缩放/平移重算；浮窗用 series primitive 绘制全高时间带。
-  周期菜单按目标周期预估根数，超过 4500 根禁用。选择周期后打开可拖动/缩放浮窗，
+  周期菜单按目标周期预估根数，超过 4500 根禁用；菜单底部提供「复制 Zigzag 结构」，
+  前端按选区时间过滤确认折点并生成 TSV。图表 API 的 `pivots` 附带结构标签
+  （HH/HL/LH/LL/EQH/EQL/NA），由共享 `analysis/labels.pivot_label` 基于 ATR(8)
+  和前一个同类确认折点计算。选择周期后打开可拖动/缩放浮窗，
   显示目标周期 K 线 + Zigzag，并叠加主图周期已确认折点；浮窗先取 120 根 warmup
   计算指标，再用 `setVisibleRange` 锁定选区；选区过短时至少展示 6 根目标周期 K 线
 - 右侧图标栏只保留「决策 / 形态」两个抽屉，默认收起；研究页、审计页已退役。

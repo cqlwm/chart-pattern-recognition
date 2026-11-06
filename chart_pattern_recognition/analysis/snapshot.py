@@ -38,7 +38,7 @@ from ..patterns import (
     detect_patterns,
 )
 from ..zigzag import PivotKind, ZigzagPivot, zigzag_indicator
-from .labels import PivotLabel
+from .labels import PivotLabel, pivot_label
 from .range import (
     DEFAULT_RANGE_SPEC,
     RangeContext,
@@ -591,11 +591,11 @@ def pivot_facts_at(
         previous = last_by_kind.get(pivot.kind)
         label = PivotLabel.NA
         if previous is not None:
-            label = _pivot_label(
+            label = pivot_label(
                 pivot.price,
                 previous.price,
                 float(atr[pivot.index]),
-                pivot.kind,
+                "high" if pivot.kind is PivotKind.HIGH else "low",
                 epsilon_atr,
             )
         fact = PivotFact(
@@ -729,7 +729,13 @@ def structure_state_series(
         label = (
             PivotLabel.NA
             if previous is None
-            else _pivot_label(pivot.price, previous, atr_value, pivot.kind, epsilon_atr)
+            else pivot_label(
+                pivot.price,
+                previous,
+                atr_value,
+                "high" if pivot.kind is PivotKind.HIGH else "low",
+                epsilon_atr,
+            )
         )
         labels.append((confirm_index, label, pivot.kind))
 
@@ -927,23 +933,6 @@ def _vol_band(
     if rank < high_band:
         return VolBand.MID
     return VolBand.HIGH
-
-
-def _pivot_label(
-    price: float,
-    previous_price: float,
-    atr_value: float,
-    kind: PivotKind,
-    epsilon_atr: float,
-) -> PivotLabel:
-    if not isfinite(atr_value) or atr_value <= 0.0:
-        return PivotLabel.NA
-    delta = (price - previous_price) / atr_value
-    if abs(delta) <= epsilon_atr:
-        return PivotLabel.EQH if kind is PivotKind.HIGH else PivotLabel.EQL
-    if kind is PivotKind.HIGH:
-        return PivotLabel.HH if delta > 0.0 else PivotLabel.LH
-    return PivotLabel.HL if delta > 0.0 else PivotLabel.LL
 
 
 def _amplitude_atr(price: float, previous_price: float, atr_value: float) -> float | None:

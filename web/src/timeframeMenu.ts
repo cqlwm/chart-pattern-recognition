@@ -13,6 +13,8 @@ export interface TimeframeMenuOptions {
   list: HTMLElement;
   hint: HTMLElement;
   close: HTMLButtonElement;
+  copyButton: HTMLButtonElement;
+  buildStructureText: () => string;
   onSelect: (interval: string) => void;
   onCancel: () => void;
 }
@@ -29,12 +31,43 @@ const priceFormat = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 4,
 });
 
+const COPY_LABEL = "复制 Zigzag 结构";
+const COPY_RESET_MS = 2600;
+
+async function copyText(text: string): Promise<void> {
+  if (navigator.clipboard !== undefined) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return;
+    } catch {
+      // 浏览器拒绝 Clipboard API 时退回 execCommand。
+    }
+  }
+  const area = document.createElement("textarea");
+  area.value = text;
+  area.readOnly = true;
+  area.style.position = "fixed";
+  area.style.opacity = "0";
+  document.body.appendChild(area);
+  area.focus();
+  area.select();
+  const copied = document.execCommand("copy");
+  area.remove();
+  if (!copied) {
+    throw new Error("clipboard unavailable");
+  }
+}
+
 export class TimeframeMenu {
   private readonly options: TimeframeMenuOptions;
+  private copyTimer: number | null = null;
 
   constructor(options: TimeframeMenuOptions) {
     this.options = options;
     this.options.close.addEventListener("click", () => this.cancel());
+    this.options.copyButton.addEventListener("click", () => {
+      void this.handleCopy();
+    });
   }
 
   get isOpen(): boolean {
@@ -42,6 +75,13 @@ export class TimeframeMenu {
   }
 
   open(config: TimeframeMenuOpenOptions): void {
+    if (this.copyTimer !== null) {
+      window.clearTimeout(this.copyTimer);
+      this.copyTimer = null;
+    }
+    this.options.copyButton.textContent = COPY_LABEL;
+    this.options.copyButton.classList.remove("copied");
+    this.options.copyButton.disabled = false;
     this.options.summary.textContent =
       `${formatRangeTime(config.selection.startTime)} → ` +
       `${formatRangeTime(config.selection.coverEndTime)} · ` +
@@ -71,6 +111,40 @@ export class TimeframeMenu {
   cancel(): void {
     this.close();
     this.options.onCancel();
+  }
+
+  private async handleCopy(): Promise<void> {
+    const button = this.options.copyButton;
+    if (this.copyTimer !== null) {
+      window.clearTimeout(this.copyTimer);
+      this.copyTimer = null;
+    }
+    const text = this.options.buildStructureText();
+    if (text === "") {
+      button.textContent = "当前选区没有确认 Zigzag 线段";
+      this.copyTimer = window.setTimeout(() => {
+        button.textContent = COPY_LABEL;
+        this.copyTimer = null;
+      }, COPY_RESET_MS);
+      return;
+    }
+    button.disabled = true;
+    button.classList.remove("copied");
+    button.textContent = "复制中…";
+    try {
+      await copyText(text);
+      button.textContent = "已复制 Zigzag 结构";
+      button.classList.add("copied");
+    } catch {
+      button.textContent = "复制失败，请检查剪贴板权限";
+    } finally {
+      button.disabled = false;
+      this.copyTimer = window.setTimeout(() => {
+        button.textContent = COPY_LABEL;
+        button.classList.remove("copied");
+        this.copyTimer = null;
+      }, COPY_RESET_MS);
+    }
   }
 
   private option(

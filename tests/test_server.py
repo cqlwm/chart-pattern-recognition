@@ -17,6 +17,7 @@ from httpx import Client, MockTransport, Request, Response
 
 import chart_pattern_recognition.server.app as api_module
 from chart_pattern_recognition.alpha_trend_indicator import alpha_trend_indicator
+from chart_pattern_recognition.analysis.labels import PivotLabel
 from chart_pattern_recognition.patterns import (
     GuideRole,
     PatternDirection,
@@ -433,6 +434,23 @@ def test_build_chart_response_maps_bars_alpha_and_pivots() -> None:
     assert all(
         a.kind != b.kind for a, b in itertools.pairwise(result.pivots)
     ), "折点方向必须交替"
+
+    seen_kinds: set[str] = set()
+    for pivot in result.pivots:
+        if not pivot.confirmed:
+            assert pivot.label is PivotLabel.NA, "未确认折点不应有结构标签"
+        elif pivot.kind not in seen_kinds:
+            assert pivot.label is PivotLabel.NA, "首个同类折点没有可比基准"
+            seen_kinds.add(pivot.kind)
+        else:
+            assert pivot.label in {
+                PivotLabel.HH,
+                PivotLabel.HL,
+                PivotLabel.LH,
+                PivotLabel.LL,
+                PivotLabel.EQH,
+                PivotLabel.EQL,
+            }, f"确认折点标签异常：{pivot.label}"
 
 
 def test_pattern_payload_maps_indices_to_bar_times(

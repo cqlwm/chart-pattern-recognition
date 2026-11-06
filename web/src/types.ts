@@ -19,6 +19,7 @@ export interface Pivot {
   value: number;
   kind: PivotKind;
   confirmed: boolean;
+  label: PivotLabel;
 }
 
 export type PatternKind =

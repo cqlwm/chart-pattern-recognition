@@ -64,6 +64,7 @@ class Pivot(BaseModel):
     value: float
     kind: Literal["high", "low"]
     confirmed: bool
+    label: PivotLabel = PivotLabel.NA
 
 
 class PatternPoint(BaseModel):

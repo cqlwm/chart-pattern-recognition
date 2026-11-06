@@ -54,7 +54,9 @@
 不变式：
 
 1. `index` 严格递增。
-2. `kind` 严格交替，相邻折点构成一涨一跌的腿。
+2. `kind` 严格交替，相邻折点构成一涨一跌的腿。API 载荷的 `Pivot` 额外携带
+   `label`（HH/HL/LH/LL/EQH/EQL/NA），由前一个同类**已确认**折点按 ATR(8) +
+   0.1 ATR 容差计算；该字段只用于展示/导出，不改变 `ZigzagPivot` 领域对象。
 3. 最后一个折点必然 `confirmed=False`；只有它可能变化。
 4. `confirmed=True` 的折点一经产出不再改变（无重绘）。
 5. `confirmed=False` 当且仅当 `confirm_index is None`；已确认时 `index < confirm_index`。

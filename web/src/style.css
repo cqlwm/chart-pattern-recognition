@@ -1993,10 +1993,44 @@ button {
 
 .timeframe-hint {
   margin: 0;
-  padding: 0 14px 12px;
+  padding: 0 14px 10px;
   color: var(--faint);
   font-size: 9px;
   line-height: 1.6;
+}
+
+.timeframe-copy {
+  display: block;
+  width: calc(100% - 24px);
+  margin: 0 12px 12px;
+  padding: 9px 10px;
+  border: 1px solid rgba(56, 189, 248, 0.32);
+  border-radius: 6px;
+  background: rgba(56, 189, 248, 0.08);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.timeframe-copy:hover {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.55);
+}
+
+.timeframe-copy:disabled {
+  color: var(--faint);
+  cursor: wait;
+}
+
+.timeframe-copy.copied {
+  border-color: rgba(63, 185, 80, 0.55);
+  color: #8ee6a0;
 }
 
 .floating-chart {
