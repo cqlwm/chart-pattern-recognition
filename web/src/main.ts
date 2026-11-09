@@ -17,7 +17,10 @@ import {
 import {
   createChartViewStateStore,
   loadPrefs,
+  loadWatchlist,
+  MAX_WATCHLIST,
   savePrefs,
+  saveWatchlist,
 } from "./prefs";
 import {
   RangeSelectionController,
@@ -195,10 +198,18 @@ const patternList = requireElement<HTMLUListElement>("#pattern-list");
 const patternCount = requireElement<HTMLSpanElement>("#pattern-count");
 const patternEmpty = requireElement<HTMLParagraphElement>("#pattern-empty");
 const side = requireElement<HTMLElement>("#side");
+const panelWatchlist = requireElement<HTMLElement>("#panel-watchlist");
 const panelAnalysis = requireElement<HTMLElement>("#panel-analysis");
 const panelPatterns = requireElement<HTMLElement>("#panel-patterns");
+const railWatchlist = requireElement<HTMLButtonElement>("#rail-watchlist");
 const railAnalysis = requireElement<HTMLButtonElement>("#rail-analysis");
 const railPatterns = requireElement<HTMLButtonElement>("#rail-patterns");
+const watchlistCount = requireElement<HTMLElement>("#watchlist-count");
+const watchlistHead = requireElement<HTMLElement>("#watchlist-head");
+const watchlistList = requireElement<HTMLUListElement>("#watchlist-list");
+const watchlistEmpty = requireElement<HTMLElement>("#watchlist-empty");
+const watchlistAdd = requireElement<HTMLButtonElement>("#watchlist-add");
+const watchlistRefresh = requireElement<HTMLButtonElement>("#watchlist-refresh");
 const addIndicatorButton = requireElement<HTMLButtonElement>("#add-indicator");
 const addStrategyButton = requireElement<HTMLButtonElement>("#add-strategy");
 const rangeToolButton = requireElement<HTMLButtonElement>("#range-tool");
@@ -484,9 +495,28 @@ const floatingChart = new FloatingChartWindow({
   },
 });
 
-let sidePanel: "analysis" | "patterns" | "none" = "none";
+let sidePanel: "analysis" | "patterns" | "watchlist" | "none" = "none";
 let patterns: Pattern[] = [];
 let activePatternId: string | null = null;
+
+/** 自选列表行情：价格与 24h 涨跌幅，单位均为小数。 */
+interface WatchQuote {
+  price: number;
+  change: number;
+}
+
+const WATCH_QUOTE_TTL_MS = 60_000;
+const WATCH_QUOTE_INTERVAL = "1h";
+const WATCH_QUOTE_BARS = 50;
+const WATCH_QUOTE_CONCURRENCY = 4;
+
+const watchlist = loadWatchlist();
+let watchQuoteSeq = 0;
+const watchQuoteCache = new Map<string, { quote: WatchQuote; at: number }>();
+const watchQuoteCells = new Map<
+  string,
+  { price: HTMLElement; change: HTMLElement }
+>();
 
 function setLoading(loading: boolean): void {
   submitButton.disabled = loading;
@@ -767,22 +797,241 @@ function formatRange(seconds: number): string {
   return `${iso.slice(0, 10)} ${iso.slice(11, 16)}`;
 }
 
-function setSidePanel(next: "analysis" | "patterns" | "none"): void {
+function setSidePanel(next: "analysis" | "patterns" | "watchlist" | "none"): void {
   sidePanel = next;
   side.hidden = next === "none";
+  panelWatchlist.hidden = next !== "watchlist";
   panelAnalysis.hidden = next !== "analysis";
   panelPatterns.hidden = next !== "patterns";
+  railWatchlist.classList.toggle("active", next === "watchlist");
   railAnalysis.classList.toggle("active", next === "analysis");
   railPatterns.classList.toggle("active", next === "patterns");
+  railWatchlist.setAttribute("aria-expanded", String(next === "watchlist"));
   railAnalysis.setAttribute("aria-expanded", String(next === "analysis"));
   railPatterns.setAttribute("aria-expanded", String(next === "patterns"));
+  if (next === "watchlist") {
+    renderWatchlist();
+    void refreshWatchlistQuotes();
+  }
   if (next === "patterns") {
     applyFilter();
   }
 }
 
-function toggleSidePanel(target: "analysis" | "patterns"): void {
+function toggleSidePanel(target: "analysis" | "patterns" | "watchlist"): void {
   setSidePanel(sidePanel === target ? "none" : target);
+}
+
+function renderWatchlist(): void {
+  watchQuoteCells.clear();
+  watchlistList.replaceChildren();
+  watchlistCount.textContent =
+    watchlist.length === 0 ? "" : `${watchlist.length} 个品种`;
+  watchlistHead.hidden = watchlist.length === 0;
+  watchlistEmpty.hidden = watchlist.length !== 0;
+  const inList = currentSymbol !== "" && watchlist.includes(currentSymbol);
+  watchlistAdd.disabled = currentSymbol === "" || inList;
+  watchlistAdd.textContent = inList ? "已添加" : "+ 当前";
+
+  const fragment = document.createDocumentFragment();
+  for (const symbol of watchlist) {
+    fragment.append(watchlistRow(symbol));
+  }
+  watchlistList.append(fragment);
+}
+
+function watchlistRow(symbol: string): HTMLLIElement {
+  const item = document.createElement("li");
+  item.className = "watchlist-item";
+  item.dataset["symbol"] = symbol;
+  if (symbol === currentSymbol) {
+    item.classList.add("active");
+  }
+
+  const row = document.createElement("button");
+  row.type = "button";
+  row.className = "watchlist-row";
+  row.title = `切换到 ${symbol}`;
+  row.addEventListener("click", () => {
+    if (symbol === currentSymbol) {
+      return;
+    }
+    symbolInput.value = symbol;
+    void load();
+  });
+
+  const name = document.createElement("span");
+  name.className = "watchlist-symbol";
+  name.textContent = symbol;
+
+  const price = document.createElement("span");
+  price.className = "watchlist-price";
+  price.textContent = "—";
+
+  const change = document.createElement("span");
+  change.className = "watchlist-change";
+  change.textContent = "—";
+
+  watchQuoteCells.set(symbol, { price, change });
+  row.append(name, price, change);
+
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "watchlist-remove";
+  remove.title = `从自选移除 ${symbol}`;
+  remove.setAttribute("aria-label", `从自选移除 ${symbol}`);
+  remove.textContent = "×";
+  remove.addEventListener("click", () => {
+    removeFromWatchlist(symbol);
+  });
+
+  item.append(row, remove);
+
+  const cached = watchQuoteCache.get(symbol);
+  if (cached !== undefined) {
+    applyWatchQuote(symbol, cached.quote);
+  }
+  return item;
+}
+
+function updateWatchlistActive(): void {
+  for (const item of watchlistList.querySelectorAll<HTMLElement>(
+    ".watchlist-item",
+  )) {
+    item.classList.toggle("active", item.dataset["symbol"] === currentSymbol);
+  }
+  const inList = currentSymbol !== "" && watchlist.includes(currentSymbol);
+  watchlistAdd.disabled = currentSymbol === "" || inList;
+  watchlistAdd.textContent = inList ? "已添加" : "+ 当前";
+}
+
+function addCurrentToWatchlist(): void {
+  if (currentSymbol === "") {
+    showToast("请先加载一个交易对");
+    return;
+  }
+  if (watchlist.includes(currentSymbol)) {
+    showToast(`${currentSymbol} 已在自选列表`);
+    return;
+  }
+  if (watchlist.length >= MAX_WATCHLIST) {
+    showToast(`自选列表最多 ${MAX_WATCHLIST} 个品种`);
+    return;
+  }
+  watchlist.push(currentSymbol);
+  saveWatchlist(watchlist);
+  renderWatchlist();
+  void refreshWatchlistQuotes();
+}
+
+function removeFromWatchlist(symbol: string): void {
+  const index = watchlist.indexOf(symbol);
+  if (index < 0) {
+    return;
+  }
+  watchlist.splice(index, 1);
+  saveWatchlist(watchlist);
+  renderWatchlist();
+}
+
+function applyWatchQuote(symbol: string, quote: WatchQuote | null): void {
+  const cells = watchQuoteCells.get(symbol);
+  if (cells === undefined) {
+    return;
+  }
+  if (quote === null) {
+    cells.price.textContent = "—";
+    cells.price.classList.remove("positive", "negative");
+    cells.change.textContent = "—";
+    cells.change.classList.remove("positive", "negative");
+    return;
+  }
+  cells.price.textContent = formatQuotePrice(quote.price);
+  cells.change.textContent = `${quote.change >= 0 ? "+" : ""}${(quote.change * 100).toFixed(2)}%`;
+  cells.change.classList.toggle("positive", quote.change > 0);
+  cells.change.classList.toggle("negative", quote.change < 0);
+}
+
+function formatQuotePrice(value: number): string {
+  const digits = value >= 1000 ? 2 : value >= 1 ? 3 : value >= 0.01 ? 4 : 6;
+  return value.toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: digits,
+  });
+}
+
+function quoteFromChart(data: ChartResponse): WatchQuote | null {
+  const bars = data.bars;
+  const last = bars.at(-1);
+  if (last === undefined) {
+    return null;
+  }
+  const reference = bars.at(-25) ?? bars[0];
+  const base = reference?.close ?? last.close;
+  if (base <= 0) {
+    return null;
+  }
+  return { price: last.close, change: last.close / base - 1 };
+}
+
+async function refreshWatchlistQuotes(force = false): Promise<void> {
+  const seq = ++watchQuoteSeq;
+  const symbols = [...watchlist];
+  if (symbols.length === 0) {
+    watchlistCount.textContent = "";
+    return;
+  }
+  watchlistRefresh.disabled = true;
+  watchlistCount.textContent = "行情刷新中…";
+  try {
+    for (
+      let index = 0;
+      index < symbols.length;
+      index += WATCH_QUOTE_CONCURRENCY
+    ) {
+      const chunk = symbols.slice(index, index + WATCH_QUOTE_CONCURRENCY);
+      await Promise.all(
+        chunk.map(async (symbol) => {
+          if (seq !== watchQuoteSeq || !watchlist.includes(symbol)) {
+            return;
+          }
+          const cached = watchQuoteCache.get(symbol);
+          if (
+            !force &&
+            cached !== undefined &&
+            Date.now() - cached.at < WATCH_QUOTE_TTL_MS
+          ) {
+            applyWatchQuote(symbol, cached.quote);
+            return;
+          }
+          try {
+            const data = await fetchChart({
+              symbol,
+              interval: WATCH_QUOTE_INTERVAL,
+              limit: WATCH_QUOTE_BARS,
+            });
+            const quote = quoteFromChart(data);
+            if (quote !== null) {
+              watchQuoteCache.set(symbol, { quote, at: Date.now() });
+            }
+            if (seq === watchQuoteSeq && watchlist.includes(symbol)) {
+              applyWatchQuote(symbol, quote);
+            }
+          } catch {
+            if (seq === watchQuoteSeq && watchlist.includes(symbol)) {
+              applyWatchQuote(symbol, null);
+            }
+          }
+        }),
+      );
+    }
+  } finally {
+    if (seq === watchQuoteSeq) {
+      watchlistRefresh.disabled = false;
+      watchlistCount.textContent =
+        watchlist.length === 0 ? "" : `${watchlist.length} 个品种`;
+    }
+  }
 }
 
 /** 清空选区、周期菜单和框选状态，不主动关闭浮窗。 */
@@ -951,6 +1200,7 @@ function applyChart(data: ChartResponse, rerun: boolean): void {
   chartSymbol.textContent = data.symbol;
   chartInterval.textContent = data.interval;
   chartMarket.textContent = MARKET_LABELS[data.market];
+  updateWatchlistActive();
   setStatus(
     `${data.bars.length} 根 · ${data.pivots.length} 折点 · ${data.patterns.length} 形态`,
   );
@@ -1506,8 +1756,13 @@ document.addEventListener("pointerdown", (event) => {
   addMenu.close();
 });
 
+railWatchlist.addEventListener("click", () => toggleSidePanel("watchlist"));
 railAnalysis.addEventListener("click", () => toggleSidePanel("analysis"));
 railPatterns.addEventListener("click", () => toggleSidePanel("patterns"));
+watchlistAdd.addEventListener("click", addCurrentToWatchlist);
+watchlistRefresh.addEventListener("click", () => {
+  void refreshWatchlistQuotes(true);
+});
 for (const button of document.querySelectorAll<HTMLButtonElement>(".side-close")) {
   button.addEventListener("click", () => setSidePanel("none"));
 }

@@ -456,14 +456,16 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
   和前一个同类确认折点计算。选择周期后打开可拖动/缩放浮窗，
   显示目标周期 K 线 + Zigzag，并叠加主图周期已确认折点；浮窗先取 120 根 warmup
   计算指标，再用 `setVisibleRange` 锁定选区；选区过短时至少展示 6 根目标周期 K 线
-- 右侧图标栏只保留「决策 / 形态」两个抽屉，默认收起；研究页、审计页已退役。
+- 右侧图标栏提供「自选 / 决策 / 形态」三个抽屉，默认收起；研究页、审计页已退役。
+  自选列表只读 `/api/chart`（1h 窗口）提取最新价与 24h 涨跌幅，点击行切换 symbol，
+  列表持久化在 localStorage，默认 8 个主流 USDT 交易对、上限 20 个。
   策略结果抽屉的「研究记录」页签读取 `/api/research/trials` 并按 family 过滤；
   `/api/audit/*` 保留为只读 API，但前端不再提供独立审计入口
 - 数据：`/api/chart` 与 `/api/analysis` 并行请求；图表失败才整体报错，分析失败只把
   决策面置为错误态，不影响图表与形态列表
-- 本地缓存（localStorage，`web/src/prefs.ts`）：上次的 symbol/interval；按
-  `symbol:interval` 分别保存时间轴视图（barSpacing + rightOffset），刷新、点加载、
-  切换周期后都回到各自的缩放与横向位置。缓存不可用时静默降级
+- 本地缓存（localStorage，`web/src/prefs.ts`）：上次的 symbol/interval；自选列表
+  `cpr.watchlist.v1`；按 `symbol:interval` 分别保存时间轴视图（barSpacing + rightOffset），
+  刷新、点加载、切换周期后都回到各自的缩放与横向位置。缓存不可用时静默降级
 - API 通过 Vite `server.proxy` / `preview.proxy` 转发到 `127.0.0.1:8000`，不引入 CORS
 
 ### cli/（L5.1）

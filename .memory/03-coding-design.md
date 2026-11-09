@@ -1029,7 +1029,9 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
 - **研究页是策略研究台**：表格列 = 策略 / 状态 / Tier / n / 均值R / 胜率 / 尝试 / 数据窗口；
   状态标签由后端推导，前端只渲染；选中后右侧详情可内联跑 `POST /api/backtest`（segment=full，不写台账）。
   已删除逐笔样本浏览器与 `researchApi.ts` / `sampleChart.ts`。
-- **侧栏为右侧图标栏驱动的三面板**：`策略回测 / 决策 / 形态` 互斥切换，默认「决策」；
+- **侧栏为右侧图标栏驱动的三面板**：`自选 / 决策 / 形态` 互斥切换，默认收起；
+  策略回测结果仍在图下方抽屉展示。自选列表点击行切换 symbol、不关闭面板；
+  行内 `×` 移除并写回 localStorage；行情按 60 秒 TTL 缓存，4 路并发拉取。
   图表页不再展示「信号（Setup / 假设）」列表，也不再画信号 marker（2026-11-02 移除，
   `analysis/signal_scan.py` 一并删除）。
   决策面只展示事实、`NO_TRADE` 理由、关键位与情景，不展示“胜率/置信度”。

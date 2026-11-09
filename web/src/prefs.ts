@@ -23,6 +23,7 @@ export interface ChartViewStateStore {
 
 const PREFS_KEY = "cpr.prefs.v1";
 const VIEW_KEY_PREFIX = "cpr.view.v1:";
+const WATCHLIST_KEY = "cpr.watchlist.v1";
 
 function readJson(key: string): unknown {
   try {
@@ -60,6 +61,50 @@ export function loadPrefs(): ChartPrefs | null {
 
 export function savePrefs(prefs: ChartPrefs): void {
   writeJson(PREFS_KEY, prefs);
+}
+
+/** 自选列表的默认品种：只放主流 USDT 交易对，用户可自行增删。 */
+export const DEFAULT_WATCHLIST: readonly string[] = [
+  "BTCUSDT",
+  "ETHUSDT",
+  "SOLUSDT",
+  "BNBUSDT",
+  "XRPUSDT",
+  "DOGEUSDT",
+  "ADAUSDT",
+  "AVAXUSDT",
+];
+
+/** 自选列表上限：避免一次打开面板就发起过多行情请求。 */
+export const MAX_WATCHLIST = 20;
+
+const SYMBOL_PATTERN = /^[A-Z0-9]{5,20}$/;
+
+/** 读取自选列表；从未保存过时返回默认列表，用户主动清空则保留空列表。 */
+export function loadWatchlist(): string[] {
+  const value = readJson(WATCHLIST_KEY);
+  if (!Array.isArray(value)) {
+    return [...DEFAULT_WATCHLIST];
+  }
+  const symbols: string[] = [];
+  for (const item of value) {
+    if (typeof item !== "string") {
+      continue;
+    }
+    const symbol = item.trim().toUpperCase();
+    if (!SYMBOL_PATTERN.test(symbol) || symbols.includes(symbol)) {
+      continue;
+    }
+    symbols.push(symbol);
+    if (symbols.length >= MAX_WATCHLIST) {
+      break;
+    }
+  }
+  return symbols;
+}
+
+export function saveWatchlist(symbols: readonly string[]): void {
+  writeJson(WATCHLIST_KEY, symbols.slice(0, MAX_WATCHLIST));
 }
 
 /** 时间轴视图按 symbol+interval 分开缓存：切换周期后各自回到自己的缩放与位置。 */

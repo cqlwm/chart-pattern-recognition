@@ -294,6 +294,57 @@
 
         <aside id="side" class="side-drawer" aria-label="侧边栏" hidden>
           <section
+            id="panel-watchlist"
+            class="side-panel watchlist-panel"
+            role="tabpanel"
+            aria-labelledby="rail-watchlist"
+            hidden
+          >
+            <header class="drawer-head">
+              <div>
+                <span class="drawer-eyebrow">自选行情</span>
+                <h2>自选列表</h2>
+              </div>
+              <button class="ghost-icon side-close" type="button" aria-label="关闭自选列表">
+                ×
+              </button>
+            </header>
+
+            <div class="watchlist-toolbar">
+              <span id="watchlist-count" class="watchlist-count"></span>
+              <div class="watchlist-actions">
+                <button
+                  id="watchlist-refresh"
+                  class="ghost-btn watchlist-btn"
+                  type="button"
+                  title="刷新自选行情"
+                >
+                  刷新
+                </button>
+                <button
+                  id="watchlist-add"
+                  class="ghost-btn watchlist-btn"
+                  type="button"
+                  title="把当前交易对加入自选"
+                >
+                  + 当前
+                </button>
+              </div>
+            </div>
+
+            <div id="watchlist-head" class="watchlist-head">
+              <span>商品</span>
+              <span class="num">最新价</span>
+              <span class="num">24h%</span>
+              <span></span>
+            </div>
+            <ul id="watchlist-list" class="watchlist-list"></ul>
+            <p id="watchlist-empty" class="pattern-empty" hidden>
+              自选列表为空，点击「+ 当前」添加
+            </p>
+          </section>
+
+          <section
             id="panel-analysis"
             class="side-panel"
             role="tabpanel"
@@ -375,6 +426,20 @@
         </aside>
 
         <nav class="side-rail" aria-label="侧栏开关">
+          <button
+            id="rail-watchlist"
+            class="rail-btn"
+            type="button"
+            title="自选列表"
+            aria-label="自选列表"
+            aria-expanded="false"
+            aria-controls="panel-watchlist"
+          >
+            <svg viewBox="0 0 18 18" aria-hidden="true">
+              <path d="M4 2.8h10v12.4l-5-3.2-5 3.2z" />
+              <path d="M6.5 6h5M6.5 9h5" />
+            </svg>
+          </button>
           <button
             id="rail-analysis"
             class="rail-btn"
