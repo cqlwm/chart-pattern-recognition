@@ -156,12 +156,12 @@ export class PatternLayer {
       return;
     }
     const visibleBars = width / barSpacing;
-    const centered = center + visibleBars / 2 - (barCount - 1);
-    // 居中不能把视口推到最新 K 线之外，否则右侧会出现大片空白。
-    timeScale.scrollToPosition(
-      Math.min(centered, timeScale.options().rightOffset),
-      false,
+    // rightOffset = 目标位置 - 最后一根索引 + 半屏；上限半屏，正好把最新 K 线居中。
+    const rightOffset = Math.min(
+      center - (barCount - 1) + visibleBars / 2,
+      visibleBars / 2,
     );
+    timeScale.scrollToPosition(rightOffset, false);
   }
 
   clear(): void {
