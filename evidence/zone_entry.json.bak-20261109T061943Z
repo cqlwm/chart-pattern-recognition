@@ -1,0 +1,109 @@
+{
+  "config": {
+    "exploratory": false,
+    "spec": {
+      "depth_max": 0.618,
+      "depth_min": 0.382,
+      "leg_max_atr": 12.0,
+      "leg_min_atr": 2.0,
+      "stop_atr": 1.5,
+      "swing_min_atr": 1.0,
+      "target_leg_mult": 1.0,
+      "version": "zone-entry-v1"
+    },
+    "stats": {
+      "block_size": 1,
+      "min_samples": 30,
+      "n_boot": 2000,
+      "n_perm": 2000,
+      "seed": 0
+    }
+  },
+  "data_end": "2026-10-24T00:00:00+00:00",
+  "data_start": "2018-01-01T00:00:00+00:00",
+  "generated_at": "2026-10-31T07:32:56.206452+00:00",
+  "records": [
+    {
+      "baseline_mean": null,
+      "baseline_n": null,
+      "ci_high": 0.2563356758544259,
+      "ci_low": -0.34653955661274477,
+      "data_end": "2026-10-24T00:00:00+00:00",
+      "data_start": "2018-01-01T00:00:00+00:00",
+      "direction_hit": null,
+      "extras": {
+        "by_symbol": [
+          {
+            "mean": -1.042087948050813,
+            "n": 5,
+            "symbol": "ADAUSDT",
+            "win_rate": 0.0
+          },
+          {
+            "mean": 0.625102649280437,
+            "n": 19,
+            "symbol": "BNBUSDT",
+            "win_rate": 0.42105263157894735
+          },
+          {
+            "mean": -0.48821695616331706,
+            "n": 27,
+            "symbol": "BTCUSDT",
+            "win_rate": 0.14814814814814814
+          },
+          {
+            "mean": -1.0170410317280685,
+            "n": 2,
+            "symbol": "DOGEUSDT",
+            "win_rate": 0.0
+          },
+          {
+            "mean": 0.013139597180922594,
+            "n": 17,
+            "symbol": "ETHUSDT",
+            "win_rate": 0.29411764705882354
+          },
+          {
+            "mean": 0.21943827669663263,
+            "n": 32,
+            "symbol": "LINKUSDT",
+            "win_rate": 0.3125
+          },
+          {
+            "mean": -0.1029409341193381,
+            "n": 17,
+            "symbol": "SOLUSDT",
+            "win_rate": 0.29411764705882354
+          },
+          {
+            "mean": -1.0339802349210498,
+            "n": 2,
+            "symbol": "XRPUSDT",
+            "win_rate": 0.0
+          }
+        ],
+        "mean_r_multiple": 3.0635174370009977,
+        "mean_risk_pct": 0.035333068221215
+      },
+      "family": "zone-entry-v1",
+      "holdout_mean": -0.23130602772240577,
+      "hypothesis_id": "H3_ZONE_ENTRY",
+      "lift": null,
+      "mean": -0.04233047625863119,
+      "median": -1.0356725849072037,
+      "n": 121,
+      "p_adjusted": null,
+      "p_value": null,
+      "positive_symbols": 3,
+      "reason": "均值 -0.042R <= 0",
+      "spec_hash": "10fdb4b3a3f48093",
+      "tier": "REJECTED",
+      "timeframe_consistent": null,
+      "total_symbols": 8,
+      "train_mean": 0.04090875474326952,
+      "version": "zone-entry-v1",
+      "win_rate": 0.2644628099173554
+    }
+  ],
+  "schema_version": 2
+}

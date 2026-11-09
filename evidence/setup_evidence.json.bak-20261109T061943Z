@@ -1,0 +1,115 @@
+{
+  "config": {
+    "episode": {
+      "fee": 0.0005,
+      "sl_atr": 1.0,
+      "slippage": 0.0002,
+      "tp_atr": 2.0,
+      "vol_window": 500
+    },
+    "setup_version": "setup-v1",
+    "stats": {
+      "block_size": 1,
+      "min_samples": 30,
+      "n_boot": 2000,
+      "n_perm": 2000,
+      "seed": 0
+    }
+  },
+  "data_end": "2026-10-24T00:00:00+00:00",
+  "data_start": "2018-01-01T00:00:00+00:00",
+  "generated_at": "2026-10-31T06:37:27.514607+00:00",
+  "records": [
+    {
+      "baseline_mean": -0.1371845009690046,
+      "baseline_n": 15459,
+      "ci_high": -0.08023080344212934,
+      "ci_low": -0.16309698169140022,
+      "data_end": "2026-10-24T00:00:00+00:00",
+      "data_start": "2018-01-01T00:00:00+00:00",
+      "direction_hit": 0.37003058103975534,
+      "extras": {
+        "setup_id": "S1_TREND_PULLBACK"
+      },
+      "family": "setup-v1",
+      "holdout_mean": -0.17953291140200683,
+      "hypothesis_id": "S1_TREND_PULLBACK",
+      "lift": 0.014411283945496609,
+      "mean": -0.122773217023508,
+      "median": -1.0698077623041176,
+      "n": 4255,
+      "p_adjusted": 0.5432283858070964,
+      "p_value": 0.5432283858070964,
+      "positive_symbols": 0,
+      "reason": "mean=-0.123 <= 0",
+      "spec_hash": "7be3def2af70ad8c",
+      "tier": "REJECTED",
+      "timeframe_consistent": true,
+      "total_symbols": 8,
+      "train_mean": -0.09843401966912824,
+      "version": "setup-v1",
+      "win_rate": 0.3341950646298472
+    },
+    {
+      "baseline_mean": -0.1371845009690046,
+      "baseline_n": 15459,
+      "ci_high": -0.16619063781827767,
+      "ci_low": -0.31902540814866936,
+      "data_end": "2026-10-24T00:00:00+00:00",
+      "data_start": "2018-01-01T00:00:00+00:00",
+      "direction_hit": 0.3271255060728745,
+      "extras": {
+        "setup_id": "S2_RANGE_REVERSAL"
+      },
+      "family": "setup-v1",
+      "holdout_mean": -0.10981609153553036,
+      "hypothesis_id": "S2_RANGE_REVERSAL",
+      "lift": -0.10658496984946136,
+      "mean": -0.24376947081846598,
+      "median": -1.0683592431795192,
+      "n": 1236,
+      "p_adjusted": 0.035982008995502246,
+      "p_value": 0.013493253373313344,
+      "positive_symbols": 0,
+      "reason": "mean=-0.244 <= 0",
+      "spec_hash": "32a7404768515495",
+      "tier": "REJECTED",
+      "timeframe_consistent": true,
+      "total_symbols": 8,
+      "train_mean": -0.30122230748201406,
+      "version": "setup-v1",
+      "win_rate": 0.28802588996763756
+    },
+    {
+      "baseline_mean": -0.16735203774832158,
+      "baseline_n": 11246,
+      "ci_high": 0.8755075946904965,
+      "ci_low": -0.06177560687898728,
+      "data_end": "2026-10-24T00:00:00+00:00",
+      "data_start": "2018-01-01T00:00:00+00:00",
+      "direction_hit": 0.5142857142857142,
+      "extras": {
+        "setup_id": "S3_RANGE_BREAKOUT"
+      },
+      "family": "setup-v1",
+      "holdout_mean": 0.5233487563360746,
+      "hypothesis_id": "S3_RANGE_BREAKOUT",
+      "lift": 0.550012370719709,
+      "mean": 0.3826603329713874,
+      "median": -0.6081011637713024,
+      "n": 35,
+      "p_adjusted": 0.035982008995502246,
+      "p_value": 0.0239880059970015,
+      "positive_symbols": 6,
+      "reason": "显著但广度/周期一致性不足",
+      "spec_hash": "0e200a5e6007fe16",
+      "tier": "B",
+      "timeframe_consistent": false,
+      "total_symbols": 8,
+      "train_mean": 0.31817813892923913,
+      "version": "setup-v1",
+      "win_rate": 0.4857142857142857
+    }
+  ],
+  "schema_version": 2
+}
