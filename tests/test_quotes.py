@@ -232,6 +232,38 @@ def test_head_gap_below_verified_floor_is_retried(
     assert ranges == [(0, 0)], "请求窗口早于已核实下界时必须重新尝试"
 
 
+def test_interior_hole_at_window_head_is_refetched(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """窗口起点落在缓存空洞内时，该头部缺口不是上市前空档，必须补拉。
+
+    复现：缓存早早停止更新、尾部又刚刷新，最新窗口的起点恰好落在空洞中间；
+    若把"起点等于窗口头部"的缺口一律当成已核实的上市前空档，响应只剩尾部零星
+    几根 K 线（limit=1000 却只返回 2 根）。
+    """
+    store = KlineStore(cache_dir=tmp_path, clock=lambda: 18_000.0)
+    monkeypatch.setattr(quotes, "_store", store)
+    quotes.clear_cache()
+    key = KlineKey(Market.SPOT, "BTCUSDT", "1h")
+    store.write(key, _frame([0]), earliest_verified=0)
+    ranges: list[tuple[int, int]] = []
+    _patch_ranges(monkeypatch, ranges, _rows([3600, 7200, 10_800]))
+    _patch_tail(monkeypatch, [], result=_tail(times=[14_400, 18_000]))
+
+    result = quotes.load_ohlcv("BTCUSDT", "1h", 4)
+
+    assert ranges == [(3600, 10_800)], "窗口头部落在已有数据区间内时必须补拉空洞"
+    assert result.frame["time"].tolist() == [7200, 10_800, 14_400, 18_000], (
+        "补齐后应返回 limit 根，而不是只剩尾部几根"
+    )
+    stored = store.read(key)
+    assert stored.frame["time"].tolist() == [0, 3600, 7200, 10_800, 14_400]
+    assert stored.earliest_verified == 0, (
+        "补拉内部空洞不得把已核实下界推进到窗口起点"
+    )
+
+
 def test_unfillable_head_is_marked_and_not_retried(
     monkeypatch: pytest.MonkeyPatch,
     store: KlineStore,

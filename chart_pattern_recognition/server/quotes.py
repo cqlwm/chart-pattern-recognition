@@ -105,7 +105,9 @@ def load_ohlcv_range(
         gaps = _pending_gaps(merged, start, end, step, stored.earliest_verified)
         earliest_verified = stored.earliest_verified
         if gaps:
-            head_pending = gaps[0][0] == start
+            head_pending = (
+                gaps[0][0] == start and _is_listing_head(merged, start)
+            )
             merged = merge_frames(
                 merged,
                 _fetch_gaps(symbol, interval, resolved, gaps, step, now),
@@ -154,7 +156,9 @@ def _load(
         gaps = _pending_gaps(merged, start, end, step, stored.earliest_verified)
         earliest_verified = stored.earliest_verified
         if gaps:
-            head_pending = gaps[0][0] == start
+            head_pending = (
+                gaps[0][0] == start and _is_listing_head(merged, start)
+            )
             merged = merge_frames(
                 merged,
                 _fetch_gaps(symbol, interval, resolved, gaps, step, now),
@@ -222,14 +226,20 @@ def _pending_gaps(
         else np.array([], dtype=np.int64)
     )
     gaps = missing_ranges(times, start, end, step)
-    if (
-        earliest_verified is not None
-        and gaps
-        and gaps[0][0] == start
-        and start >= earliest_verified
-    ):
+    if not gaps or gaps[0][0] != start or not _is_listing_head(frame, start):
+        return gaps
+    if earliest_verified is not None and start >= earliest_verified:
         return gaps[1:]
     return gaps
+
+
+def _is_listing_head(frame: DataFrame, start: int) -> bool:
+    """窗口起点是否早于已知最早 K 线。
+
+    只有这种头部缺口才可能是上市前本来就没有数据；窗口起点落在已有数据区间内时，
+    起点处的缺口是缓存漏拉的真实空洞，跳过它会返回残缺窗口。
+    """
+    return frame.empty or start < int(frame["time"].iloc[0])
 
 
 def _fetch_gaps(
