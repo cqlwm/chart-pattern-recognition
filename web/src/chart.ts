@@ -32,6 +32,7 @@ import type {
 import type { IndicatorDatum } from "./indicators";
 import { PatternLayer } from "./patternLayer";
 import { chartViewKey, type ChartViewStateStore } from "./prefs";
+import { SmcLayer } from "./smcLayer";
 
 /** 滚轮缩放会连续触发事件，等手势停下来再写 localStorage。 */
 const VIEW_PERSIST_DELAY_MS = 250;
@@ -205,6 +206,7 @@ export class ChartView {
   private readonly zigzag: ISeriesApi<"Line">;
   private readonly markers: ISeriesMarkersPluginApi<Time>;
   private readonly patternLayer: PatternLayer;
+  private readonly smcLayer: SmcLayer;
   private readonly readout: HTMLElement;
   private readonly jumpLatest: HTMLButtonElement;
   private readonly viewStore: ChartViewStateStore;
@@ -219,6 +221,7 @@ export class ChartView {
   private selectedTrade: BacktestTrade | null = null;
   private alphaVisible = true;
   private zigzagVisible = true;
+  private smcVisible = true;
   private viewKey: string | null = null;
   private persistTimer: number | null = null;
 
@@ -289,6 +292,7 @@ export class ChartView {
     });
     this.markers = createSeriesMarkers(this.candles, []);
     this.patternLayer = new PatternLayer(this.chart, this.candles);
+    this.smcLayer = new SmcLayer(this.candles);
 
     // 只跟随用户手势记录视图：setData / fitContent 是程序行为，不能覆盖用户的选择。
     const onGesture = (): void => {
@@ -380,6 +384,11 @@ export class ChartView {
     this.strategyOverlays = [];
     this.selectedTrade = null;
     this.patternLayer.clear();
+    this.smcLayer.setData(
+      data.smc ?? null,
+      data.bars.at(-1)?.time ?? null,
+    );
+    this.smcLayer.setVisible(this.smcVisible);
     this.refreshMarkers();
 
     const saved = this.viewStore.load(this.viewKey);
@@ -416,6 +425,12 @@ export class ChartView {
 
   setZigzagLineWidth(width: number): void {
     this.zigzag.applyOptions({ lineWidth: toLineWidth(width) });
+  }
+
+  setSmcVisible(visible: boolean): void {
+    this.smcVisible = visible;
+    this.smcLayer.setVisible(visible);
+    this.renderSummary();
   }
 
   /** 新增或更新一条主图叠加线；同一 id 重复调用只替换数据。 */

@@ -2,9 +2,14 @@
 
 import type { Bar } from "./types";
 
-export type IndicatorId = "alpha_trend" | "zigzag" | "ema" | "volume";
+export type IndicatorId =
+  | "alpha_trend"
+  | "zigzag"
+  | "smc"
+  | "ema"
+  | "volume";
 
-export type IndicatorKind = "line" | "histogram";
+export type IndicatorKind = "line" | "histogram" | "overlay";
 
 export type IndicatorParamKind = "int" | "float";
 
@@ -72,6 +77,16 @@ export const INDICATORS: readonly IndicatorDef[] = [
         step: 1,
       },
     ],
+  },
+  {
+    id: "smc",
+    name: "SMC 结构",
+    description:
+      "BOS/CHoCH 结构事件、溢价/折价区间与未扫流动性池；只做结构标注，不产生交易信号。",
+    kind: "overlay",
+    color: "#c297ff",
+    defaultVisible: true,
+    params: [],
   },
   {
     id: "ema",
@@ -186,6 +201,10 @@ export function computeIndicator(
   params: Record<string, number>,
   bars: Bar[],
 ): IndicatorDatum[] {
+  if (id === "smc") {
+    // SMC 标注由服务端算好，经 ChartView 的 SmcLayer 绘制，不走叠加线。
+    return [];
+  }
   if (id === "ema") {
     const period = Math.max(1, Math.round(params.period ?? 200));
     const closes = bars.map((bar) => bar.close);

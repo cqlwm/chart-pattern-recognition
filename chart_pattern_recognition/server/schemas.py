@@ -6,12 +6,14 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from ..analysis.dealing_range import DealingZone
 from ..analysis.guidance import (
     Guidance,
     GuidanceAction,
     GuidanceReasonCode,
     ScenarioDirection,
 )
+from ..analysis.liquidity import LiquidityKind
 from ..analysis.range import RangeContext, RangeLocation, RangeShape
 from ..analysis.snapshot import (
     DataQuality,
@@ -27,6 +29,7 @@ from ..analysis.snapshot import (
     TrendSide,
     VolBand,
 )
+from ..analysis.structure_events import StructureEventKind, TrendBias
 from ..patterns import (
     FormingReason,
     GuideRole,
@@ -103,6 +106,58 @@ class Pattern(BaseModel):
     lines: list[PatternLine]
 
 
+class SmcStructureEventDTO(BaseModel):
+    """图表上的 BOS / CHoCH 标注。"""
+
+    kind: StructureEventKind
+    direction: TrendBias
+    time: int
+    level_time: int
+    level_price: float
+    level_kind: Literal["high", "low"]
+    break_price: float
+    trend_before: TrendBias
+    trend_after: TrendBias
+
+
+class SmcDealingRangeDTO(BaseModel):
+    """图表上的 premium / discount 区间。"""
+
+    high: float
+    low: float
+    equilibrium: float
+    premium_low: float
+    discount_high: float
+    zone: DealingZone
+    start_time: int
+    confirm_time: int
+    end_time: int
+    width_atr: float | None
+
+
+class SmcLiquidityPoolDTO(BaseModel):
+    """图表上的流动性池虚线。"""
+
+    kind: LiquidityKind
+    price: float
+    price_low: float
+    price_high: float
+    time: int
+    confirm_time: int
+    swept_time: int | None
+    member_count: int
+
+
+class SmcDTO(BaseModel):
+    """SMC 结构标注的完整载荷；只做展示，不进入决策/证据链。"""
+
+    version: str
+    as_of_time: int
+    structure: list[SmcStructureEventDTO]
+    dealing_range: SmcDealingRangeDTO | None
+    liquidity: list[SmcLiquidityPoolDTO]
+
+
 class ChartResponse(BaseModel):
     """一次请求返回绘图所需的全部数据。"""
 
@@ -113,6 +168,7 @@ class ChartResponse(BaseModel):
     alpha_trend: list[AlphaPoint]
     pivots: list[Pivot]
     patterns: list[Pattern]
+    smc: SmcDTO
 
 
 class RegimeSnapshotDTO(BaseModel):

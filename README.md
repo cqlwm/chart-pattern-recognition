@@ -136,6 +136,47 @@ GET /api/chart?symbol=BTCUSDT&interval=1h&limit=500
       ]
     }
   ],
+  "smc": {
+    "version": "smc-chart-v1",
+    "as_of_time": 1791828000,
+    "structure": [
+      {
+        "kind": "bos",
+        "direction": "bullish",
+        "time": 1791820800,
+        "level_time": 1791792000,
+        "level_price": 83991.52,
+        "level_kind": "high",
+        "break_price": 84120.0,
+        "trend_before": "neutral",
+        "trend_after": "bullish"
+      }
+    ],
+    "dealing_range": {
+      "high": 83991.52,
+      "low": 83120.0,
+      "equilibrium": 83555.76,
+      "premium_low": 83599.34,
+      "discount_high": 83512.18,
+      "zone": "premium",
+      "start_time": 1791792000,
+      "confirm_time": 1791820800,
+      "end_time": 1791828000,
+      "width_atr": 1.8
+    },
+    "liquidity": [
+      {
+        "kind": "swing_high",
+        "price": 83991.52,
+        "price_low": 83991.52,
+        "price_high": 83991.52,
+        "time": 1791792000,
+        "confirm_time": 1791799200,
+        "swept_time": null,
+        "member_count": 1
+      }
+    ]
+  },
   "signals": [
     {
       "id": "S1_TREND_PULLBACK",
@@ -170,6 +211,9 @@ GET /api/chart?symbol=BTCUSDT&interval=1h&limit=500
 - `pivots` 按时间升序，`kind` 交替；最后一个折点的 `confirmed` 为 `false` 时表示该段尚未闭合。
 - `patterns` 为空数组表示当前区间未识别到形态；`status` 为 `forming` 时
   `forming_reason` 说明是末折点未确认还是等待突破。
+- `smc` 是分析/可视化层：`structure` 为 BOS/CHoCH，`dealing_range` 为延续最近确认高/低点的
+  溢价/折价区间，`liquidity` 为未扫摆动点/等高等低池。只做结构标注，不产生交易信号；
+  `as_of_time` 是最后一根已收盘 K 线的 UTC 秒。
 - 服务端以倒数第二根 K 线作为已收盘边界，突破只认收盘价。
 - `signals` 是图上标注用的触发点：`setup` 来自 S1/S2/S3，`hypothesis` 目前只有 H3。
   两者都带 `entry/stop/target`，但来源不同：`basis="rule"` 是预注册规则自带的价位，

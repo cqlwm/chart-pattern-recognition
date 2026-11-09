@@ -18,6 +18,10 @@ from httpx import Client, MockTransport, Request, Response
 import chart_pattern_recognition.server.app as api_module
 from chart_pattern_recognition.alpha_trend_indicator import alpha_trend_indicator
 from chart_pattern_recognition.analysis.labels import PivotLabel
+from chart_pattern_recognition.analysis.structure_events import (
+    StructureEventKind,
+    TrendBias,
+)
 from chart_pattern_recognition.patterns import (
     GuideRole,
     PatternDirection,
@@ -61,6 +65,37 @@ def _triangle_frame(n: int = 120) -> pd.DataFrame:
             "open": close,
             "high": close + 1.0,
             "low": close - 1.0,
+            "close": close,
+            "volume": np.full(n, 1000.0),
+        }
+    )
+
+
+def _smc_frame() -> pd.DataFrame:
+    """带一次明确 BOS 的合成行情：先形成摆动低/高点，再收盘突破高点。"""
+    n = 30
+    high = np.full(n, 10.5, dtype=np.float64)
+    low = np.full(n, 9.5, dtype=np.float64)
+    close = np.full(n, 10.0, dtype=np.float64)
+    high[3], low[3], close[3] = 9.0, 8.0, 8.5
+    for index in (4, 5):
+        high[index], low[index], close[index] = 9.5, 8.5, 9.0
+    high[6], low[6], close[6] = 12.0, 10.0, 10.5
+    for index in (7, 8, 9):
+        high[index], low[index], close[index] = 10.0, 9.5, 9.8
+    high[10], low[10], close[10] = 9.5, 9.0, 9.2
+    for index in (11, 12, 13, 14):
+        high[index], low[index], close[index] = 10.0, 9.5, 9.8
+    high[15], low[15], close[15] = 13.5, 9.0, 13.0
+    high[16:] = 13.5
+    low[16:] = 12.0
+    close[16:] = 13.0
+    return pd.DataFrame(
+        {
+            "time": np.arange(n, dtype=np.int64) * 3600 + 1_700_000_000,
+            "open": close,
+            "high": high,
+            "low": low,
             "close": close,
             "volume": np.full(n, 1000.0),
         }
@@ -451,6 +486,63 @@ def test_build_chart_response_maps_bars_alpha_and_pivots() -> None:
                 PivotLabel.EQH,
                 PivotLabel.EQL,
             }, f"确认折点标签异常：{pivot.label}"
+
+
+def test_build_chart_response_includes_smc() -> None:
+    frame = _smc_frame()
+    result = api_module.build_chart_response(frame, "BTCUSDT", "1h")
+
+    assert result.smc.version == "smc-chart-v1"
+    assert result.smc.as_of_time == int(frame["time"].iloc[-2])
+    assert len(result.smc.structure) == 1, f"应有一次 BOS，实际 {result.smc.structure}"
+    event = result.smc.structure[0]
+    assert event.kind is StructureEventKind.BOS
+    assert event.direction is TrendBias.BULLISH
+    assert event.level_price == 12.0
+    assert event.break_price == 13.0
+    assert result.smc.dealing_range is not None
+    assert result.smc.dealing_range.end_time == int(frame["time"].iloc[-2])
+    assert result.smc.liquidity, "应至少保留一个未扫流动性池"
+
+
+def test_smc_structure_event_times_map_to_bar_times() -> None:
+    frame = _smc_frame()
+    result = api_module.build_chart_response(frame, "BTCUSDT", "1h")
+
+    times = {int(value) for value in frame["time"]}
+    assert result.smc.structure
+    for event in result.smc.structure:
+        assert event.time in times
+        assert event.level_time in times
+        assert event.level_time < event.time, "level 极值必须早于突破根"
+        assert event.time == int(frame["time"].iloc[15])
+        assert event.level_time == int(frame["time"].iloc[6])
+
+
+def test_smc_dealing_range_uses_as_of_time() -> None:
+    frame = _smc_frame()
+    result = api_module.build_chart_response(frame, "BTCUSDT", "1h")
+
+    dealing_range = result.smc.dealing_range
+    assert dealing_range is not None
+    assert dealing_range.start_time <= dealing_range.confirm_time
+    assert dealing_range.confirm_time <= dealing_range.end_time
+    assert dealing_range.end_time == int(frame["time"].iloc[-2])
+    assert dealing_range.high > dealing_range.low
+
+
+def test_smc_liquidity_times_map_to_bar_times() -> None:
+    frame = _smc_frame()
+    result = api_module.build_chart_response(frame, "BTCUSDT", "1h")
+
+    times = {int(value) for value in frame["time"]}
+    assert result.smc.liquidity
+    for pool in result.smc.liquidity:
+        assert pool.time in times
+        assert pool.confirm_time in times
+        assert pool.confirm_time >= pool.time
+        if pool.swept_time is not None:
+            assert pool.swept_time in times
 
 
 def test_pattern_payload_maps_indices_to_bar_times(

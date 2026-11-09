@@ -1113,6 +1113,7 @@ function indicatorById(id: IndicatorId): ActiveIndicator | undefined {
 function applyIndicators(data: ChartResponse | null): void {
   const alpha = indicatorById("alpha_trend");
   const zigzag = indicatorById("zigzag");
+  const smc = indicatorById("smc");
   const ema = indicatorById("ema");
   const volume = indicatorById("volume");
 
@@ -1125,6 +1126,8 @@ function applyIndicators(data: ChartResponse | null): void {
   if (zigzag !== undefined) {
     view.setZigzagLineWidth(zigzag.params["lineWidth"] ?? 2);
   }
+
+  view.setSmcVisible(smc?.visible ?? false);
 
   if (ema !== undefined && data !== null) {
     view.setOverlayLine(

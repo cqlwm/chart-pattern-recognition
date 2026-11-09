@@ -15,9 +15,16 @@ from fastapi import FastAPI, HTTPException, Query
 from numpy.typing import NDArray
 from pandas import DataFrame
 
+from ..analysis.dealing_range import dealing_range
 from ..analysis.guidance import build_guidance
 from ..analysis.labels import PivotLabel, pivot_label
+from ..analysis.liquidity import build_liquidity_pools, untapped_pools
 from ..analysis.snapshot import DEFAULT_SNAPSHOT_SPEC, snapshot_from_frame
+from ..analysis.structure_events import (
+    detect_structure_events,
+    structure_events_visible_at,
+)
+from ..analysis.swings import detect_swings
 from ..atr import atr_series
 from ..evaluation.ledger import DEFAULT_FAMILY_BUDGET, LedgerBudgetExceeded
 from ..patterns import PATTERN_NAMES, PatternMatch, detect_patterns
@@ -69,6 +76,10 @@ from .schemas import (
     Pivot,
     ResearchOverviewResponse,
     ResearchTrialsResponse,
+    SmcDealingRangeDTO,
+    SmcDTO,
+    SmcLiquidityPoolDTO,
+    SmcStructureEventDTO,
     StrategyDeskResponse,
     StrategyDeskRowDTO,
     StrategyListResponse,
@@ -82,6 +93,8 @@ from .schemas import (
 _SYMBOL_PATTERN = re.compile(r"[A-Z0-9]{5,20}")
 _LEDGER_PATH = Path("evidence/trials.jsonl")
 _ATR_PERIOD = 8
+_SMC_CHART_VERSION = "smc-chart-v1"
+_MAX_SMC_LIQUIDITY = 30
 
 
 @asynccontextmanager
@@ -447,6 +460,12 @@ def build_chart_response(
         settled_index=len(enriched) - 2,
     )
     patterns = [_pattern_payload(match, times) for match in matches]
+    smc = _smc_payload(
+        enriched,
+        atr,
+        times,
+        as_of_index=max(len(enriched) - 2, 0),
+    )
 
     return ChartResponse(
         symbol=symbol,
@@ -456,6 +475,7 @@ def build_chart_response(
         alpha_trend=alpha_trend,
         pivots=pivots,
         patterns=patterns,
+        smc=smc,
     )
 
 
@@ -485,6 +505,99 @@ def build_analysis_response(
         market=market,
         snapshot=snapshot_dto(snapshot),
         guidance=guidance_dto(build_guidance(snapshot)),
+    )
+
+
+def _smc_payload(
+    df: DataFrame,
+    atr: NDArray[np.float64],
+    times: NDArray[np.int64],
+    *,
+    as_of_index: int,
+) -> SmcDTO:
+    """把 SMC 结构事实映射成图表 DTO；只做展示，不进入决策/证据链。"""
+    high = df["high"].to_numpy(dtype=np.float64)
+    low = df["low"].to_numpy(dtype=np.float64)
+    open_arr = df["open"].to_numpy(dtype=np.float64)
+    close_arr = df["close"].to_numpy(dtype=np.float64)
+    swings = detect_swings(df, atr)
+    events = structure_events_visible_at(
+        detect_structure_events(swings, open_arr, close_arr),
+        as_of_index,
+    )
+    range_fact = dealing_range(
+        swings,
+        as_of_index=as_of_index,
+        close=float(close_arr[as_of_index]),
+        atr_at=float(atr[as_of_index]),
+    )
+    pools = untapped_pools(
+        build_liquidity_pools(
+            swings,
+            high,
+            low,
+            atr,
+            as_of_index=as_of_index,
+        )
+    )
+    close_at = float(close_arr[as_of_index])
+    nearest = sorted(
+        pools,
+        key=lambda pool: abs(pool.price - close_at),
+    )[:_MAX_SMC_LIQUIDITY]
+
+    return SmcDTO(
+        version=_SMC_CHART_VERSION,
+        as_of_time=int(times[as_of_index]),
+        structure=[
+            SmcStructureEventDTO(
+                kind=event.kind,
+                direction=event.trend_after,
+                time=int(times[event.index]),
+                level_time=int(times[event.level_index]),
+                level_price=event.level_price,
+                level_kind=(
+                    "high" if event.level_kind is PivotKind.HIGH else "low"
+                ),
+                break_price=event.close,
+                trend_before=event.trend_before,
+                trend_after=event.trend_after,
+            )
+            for event in events
+        ],
+        dealing_range=(
+            None
+            if range_fact is None
+            else SmcDealingRangeDTO(
+                high=range_fact.high,
+                low=range_fact.low,
+                equilibrium=range_fact.equilibrium,
+                premium_low=range_fact.premium_low,
+                discount_high=range_fact.discount_high,
+                zone=range_fact.zone,
+                start_time=int(times[range_fact.start_index]),
+                confirm_time=int(times[range_fact.confirm_index]),
+                end_time=int(times[as_of_index]),
+                width_atr=range_fact.width_atr,
+            )
+        ),
+        liquidity=[
+            SmcLiquidityPoolDTO(
+                kind=pool.kind,
+                price=pool.price,
+                price_low=pool.price_low,
+                price_high=pool.price_high,
+                time=int(times[pool.index]),
+                confirm_time=int(times[pool.confirm_index]),
+                swept_time=(
+                    None
+                    if pool.swept_index is None
+                    else int(times[pool.swept_index])
+                ),
+                member_count=pool.member_count,
+            )
+            for pool in nearest
+        ],
     )
 
 

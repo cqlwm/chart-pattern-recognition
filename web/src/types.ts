@@ -83,6 +83,62 @@ export interface Pattern {
 
 export type Market = "spot" | "futures";
 
+export type TrendBias = "bullish" | "bearish" | "neutral";
+
+export type StructureEventKind = "bos" | "choch";
+
+export type DealingZone = "premium" | "equilibrium" | "discount";
+
+export type LiquidityKind =
+  | "swing_high"
+  | "swing_low"
+  | "equal_highs"
+  | "equal_lows";
+
+export interface SmcStructureEvent {
+  kind: StructureEventKind;
+  direction: TrendBias;
+  time: number;
+  level_time: number;
+  level_price: number;
+  level_kind: PivotKind;
+  break_price: number;
+  trend_before: TrendBias;
+  trend_after: TrendBias;
+}
+
+export interface SmcDealingRange {
+  high: number;
+  low: number;
+  equilibrium: number;
+  premium_low: number;
+  discount_high: number;
+  zone: DealingZone;
+  start_time: number;
+  confirm_time: number;
+  end_time: number;
+  width_atr: number | null;
+}
+
+export interface SmcLiquidityPool {
+  kind: LiquidityKind;
+  price: number;
+  price_low: number;
+  price_high: number;
+  time: number;
+  confirm_time: number;
+  swept_time: number | null;
+  member_count: number;
+}
+
+export interface SmcData {
+  version: string;
+  as_of_time: number;
+  structure: SmcStructureEvent[];
+  dealing_range: SmcDealingRange | null;
+  liquidity: SmcLiquidityPool[];
+}
+
 export interface ChartResponse {
   symbol: string;
   interval: string;
@@ -91,6 +147,7 @@ export interface ChartResponse {
   alpha_trend: AlphaPoint[];
   pivots: Pivot[];
   patterns: Pattern[];
+  smc: SmcData;
 }
 
 export type StructureState = "uptrend" | "downtrend" | "range" | "unknown";

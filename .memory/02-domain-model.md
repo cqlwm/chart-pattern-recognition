@@ -85,6 +85,80 @@ SMC 结构事实层：5 根分形（`left_bars=2`、`right_bars=2`）识别的�
 3. `confirmed=True` 的摆动点一经产出不再改变；不因后续出现更极端同类点而删除历史点。
 4. `amplitude_atr` 只与**已确认且 `index` 更早**的反向点比较；没有反向点时整点丢弃。
 
+## StructureEvent（SMC 结构事实，派生对象，不落库）
+
+BOS / CHoCH = 已确认摆动点被**收盘价**突破。只描述结构状态变化，不产生交易信号。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| kind | StructureEventKind | `bos` 顺势延续 / `choch` 逆势反转 |
+| index | int | 突破根下标 |
+| close | float | 突破根收盘价 |
+| level_price | float | 被破摆动点的价格 |
+| level_kind | PivotKind | `HIGH` / `LOW` |
+| level_index | int | 被破摆动点的极值根 |
+| level_confirm_index | int | 被破摆动点的可知时刻 |
+| trend_before | TrendBias | 突破前的结构方向 |
+| trend_after | TrendBias | 突破后的结构方向（即事件方向） |
+
+不变式：
+
+1. `level_confirm_index < index`；事件只使用 `<= index` 的数据。
+2. 第 `i` 根只吸收 `confirm_index < i` 的 Swing，与 `first_pierce_map` 同时点口径。
+3. 上破要求 `close > level_price`；下破要求 `close < level_price`。影线刺破不算。
+4. 趋势未确定（`NEUTRAL`）时首次突破记为 `BOS`；趋势已确定时顺势为 `BOS`、逆势为 `CHoCH`。
+5. 摆动点在确认时若已被收盘穿越（高点 `close[confirm_index] > price`，低点镜像），属于陈旧 level，直接丢弃，不参与后续突破。
+6. 同一根最多一个事件；被破一侧所有低于（高于）突破收盘的未消费 level 一并消费，避免陈旧 level 再次触发。收盘突破 + 因果确认下，同一根同时突破上下两个有效 level 不可能发生；代码保留防脏数据的双向分支，但不作为有效场景。
+
+## DealingRange（SMC 成交区间，派生对象，不落库）
+
+由最近一个已确认摆动高点与最近一个已确认摆动低点构成的区间，用于标注溢价/折价位置。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| high / low | float | 最近确认高点 / 低点价格 |
+| high_index / low_index | int | 两个摆动点的极值根 |
+| high_confirm_index / low_confirm_index | int | 两个摆动点的可知时刻 |
+| equilibrium | float | `(high + low) / 2` |
+| premium_low | float | `low + (0.5 + band) × width` |
+| discount_high | float | `low + (0.5 - band) × width` |
+| zone | DealingZone | `premium` / `equilibrium` / `discount` |
+| start_index | int | `min(high_index, low_index)`，绘制左端 |
+| confirm_index | int | `max(high_confirm_index, low_confirm_index)`，区间可知时刻 |
+| as_of_index | int | 判定 zone 的收盘下标 |
+| width_atr | float \| None | 区间宽度 / ATR；ATR 无效时为 None |
+
+不变式：
+
+1. 两个摆动点都必须 `confirm_index <= as_of_index`，否则返回 None。
+2. `high > low`；单边或反向区间返回 None。
+3. `zone` 边界含端点：`close >= premium_low` → premium；`close <= discount_high` → discount；其余 equilibrium。
+4. `start_index <= confirm_index <= as_of_index`。
+
+## LiquidityPool（SMC 流动性事实，派生对象，不落库）
+
+未扫的摆动点流动性，以及等高等低聚类。只用于图表标注；目标选择仍走 `analysis/pools.py`，两者不得混用。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| kind | LiquidityKind | `swing_high` / `swing_low` / `equal_highs` / `equal_lows` |
+| price | float | 代表价：单点为摆动点价格；高点簇取最大 high，低点簇取最小 low |
+| price_low / price_high | float | 簇的价格范围；单点时二者相等 |
+| index | int | 代表摆动点下标 |
+| confirm_index | int | 可知时刻；簇取成员最大 `confirm_index` |
+| member_count | int | 成员数；单点 = 1 |
+| member_indices | tuple[int, ...] | 簇成员下标；单点 = `(index,)` |
+| swept_index | int \| None | 首次被刺破的 K 线；None 表示未扫 |
+
+不变式：
+
+1. 只使用 `confirm_index <= as_of_index` 的摆动点。
+2. 单点池的 `swept_index` 来自 `first_pierce_map`；刺破判定要求 `confirm_index < index`。
+3. 等高等低聚类按同类 Swing 的 `(price, index)` 排序，以簇内首个成员价格为锚，价格差 `<= equal_tolerance_atr × ATR[anchor.confirm_index]`。
+4. 簇的 `swept_index` 从 `confirm_index + 1` 起逐根扫描；高点簇要求 `high > price`，低点簇要求 `low < price`。
+5. 已入簇的成员不再输出单点池；输出按 `(confirm_index, price, kind)` 排序。
+6. 该对象不参与 `nearest_pool` / `resolve_target`，不进入 `evaluation/`。
+
 ## LiquiditySweep（H4 的触发对象，派生对象，不落库）
 
 扫单 = 价格插针突破一个已确认摆动点后收盘收回。入场在收回根收盘，止损在扫针外侧，

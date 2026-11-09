@@ -22,6 +22,9 @@
 | L4.5a 快照 | 把折点/指标/形态折叠成 **as-of 市场状态快照** | `analysis/snapshot.py` |
 | L4.5b Setup | 在 as-of 折点上判定可证伪的交易假设（趋势回撤/区间反转/区间突破） | `analysis/setups.py` |
 | L4.5b 摆动点 | 5 根分形高低点，`confirm_index` 决定可知时刻；SMC 结构事实 | `analysis/swings.py` |
+| L4.5b 结构事件 | 已确认摆动点的收盘突破；BOS/CHoCH 状态机，`level_confirm_index < break_index` | `analysis/structure_events.py` |
+| L4.5b 成交区间 | 最近确认高/低点构成的 dealing range；premium / discount / equilibrium | `analysis/dealing_range.py` |
+| L4.5b 流动性池 | 未扫摆动点 + 等高等低聚类；只做标注，不参与目标选择 | `analysis/liquidity.py` |
 | L4.5b 流动性扫单 | 摆动点被插针突破后收盘收回；止损放扫针外侧，预注册假设 `SMC1` | `analysis/liquidity_sweep.py` |
 | L4.5b 订单块回踩 | 位移腿里最后一根反向 K 线，回踩区间入场；预注册假设 `SMC2` | `analysis/order_block.py` |
 | L4.5b 屏障模拟 | 入场/止损/目标 + 时间屏障的逐根成交模拟（R 按真实风险归一） | `analysis/barriers.py` |
@@ -79,7 +82,7 @@
 
 ### analysis/（L4.5a / L4.5e / L4.6）
 
-P0 只做**事实层**与**审计层**，不产生交易信号、不计算收益、不接前端。
+P0 只做**事实层**与**审计层**，不产生交易信号、不计算收益；除图表结构标注外不接前端。
 
 | 模块 | 职责 |
 | --- | --- |
@@ -90,6 +93,9 @@ P0 只做**事实层**与**审计层**，不产生交易信号、不计算收益
 | `analysis/hypotheses.py` | H1/H3 注册表：假设、版本、状态、证据引用；不做触发 |
 | `analysis/zone_entry.py` | `ZoneEntrySpec` / `detect_zone_setups` / `simulate_zone_trade`：4h 多头下的 1h 回调区间入场，纯函数、只看已收盘 |
 | `analysis/swings.py` | `SwingSpec` / `detect_swings` / `swings_visible_at`：5 根分形摆动点，`confirm_index = index + right_bars`，不重绘、不删除已确认点 |
+| `analysis/structure_events.py` | `StructureSpec` / `detect_structure_events` / `structure_events_visible_at`：已确认摆动点的收盘突破，BOS/CHoCH 状态机；`level_confirm_index < break_index` |
+| `analysis/dealing_range.py` | `DealingRangeSpec` / `dealing_range`：最近确认高/低点构成的 dealing range，输出 premium/discount/equilibrium 分区与宽度 |
+| `analysis/liquidity.py` | `LiquiditySpec` / `build_liquidity_pools` / `untapped_pools`：未扫摆动点 + 等高等低聚类；只是展示事实，不参与目标选择 |
 | `analysis/liquidity_sweep.py` | `LiquiditySweepSpec` / `detect_sweep_events`：首次刺破即消费、目标为未突破的对侧摆动点、附带同几何对照组 |
 | `analysis/order_block.py` | `OrderBlockSpec` / `detect_order_block_events`：位移腿最后一根反向 K 线成区，首次回踩收盘入场，附带同腿同色对照 |
 | `analysis/barriers.py` | `BarrierSpec` / `simulate_barrier`：目标/止损/超时/未决四态，同根双触按止损，R 以 `entry-stop` 归一 |
@@ -428,6 +434,9 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
 - 图例区：已添加指标/策略行，支持显隐、参数弹窗、移除；策略行显示运行状态与总损益
 - 指标：AlphaTrend、Zigzag、EMA、成交量。AlphaTrend/Zigzag 使用 `/api/chart` 的服务端序列；
   EMA/成交量由前端从已加载 K 线计算，仅用于图表展示，不参与策略/研究判定
+- SMC 结构标注：`/api/chart` 的 `smc` 字段提供 BOS/CHoCH、dealing range 与未扫流动性池；
+  `web/src/smcLayer.ts` 用 series primitive 绘制，作为「SMC 结构」指标可显隐；
+  只做结构标注，不产生交易信号
 - 策略：`/api/strategies` 读取注册表；添加后按当前 symbol/interval 调 `/api/backtest`，
   交易标记按策略颜色叠加；图下方结果抽屉展示指标、权益和交易清单；
   「研究记录」页签展示本次口径、本族 Holdout 尝试预算进度和本族历史记录；

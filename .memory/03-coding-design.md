@@ -457,6 +457,58 @@ def range_context(facts, atr_at, close, spec) -> RangeContext: ...
 | 趋势 | `state=uptrend/downtrend` → `range=None` |
 | 空值 | 缺一侧、无折点、ATR 不可用 → `shape=none`/`location=na` |
 
+## L4.5b SMC 结构标注设计（analysis-only）
+
+只做图表事实标注：不产生交易信号、不计算收益、不写证据、不改 Tier。三个模块均只依赖
+`zigzag.PivotKind` 与 `analysis/swings.py`，禁止 import `evaluation/` 或 `server/`。
+
+```python
+# analysis/structure_events.py
+def detect_structure_events(swings, open, close, *, spec) -> tuple[StructureEvent, ...]: ...
+def structure_events_visible_at(events, as_of_index) -> tuple[StructureEvent, ...]: ...
+
+# analysis/dealing_range.py
+def dealing_range(swings, *, as_of_index, close, atr_at, spec) -> DealingRange | None: ...
+
+# analysis/liquidity.py
+def build_liquidity_pools(swings, high, low, atr, *, as_of_index, spec) -> tuple[LiquidityPool, ...]: ...
+def untapped_pools(pools) -> tuple[LiquidityPool, ...]: ...
+```
+
+1. **因果口径**：结构事件在第 `i` 根只吸收 `confirm_index < i` 的 Swing；dealing range 只取
+   `confirm_index <= as_of_index` 的高低点；流动性池先截断到 `as_of_index` 再计算刺破。
+   三者都禁止读取未来 K 线。
+2. **陈旧 level**：摆动点在 `confirm_index` 当根若已被收盘穿越（高点 `close > price`，低点镜像），
+   直接丢弃；收盘等于 level 不算陈旧。这样避免“确认时价格已在 level 之外”产生假 BOS。
+   被破一侧所有低于/高于收盘的未消费 level 一并消费。收盘突破 + 因果确认下，同一根同时突破
+   上下两个有效 level 不可能发生；代码保留防脏数据的双向分支，但不作为有效场景。
+3. **BOS/CHoCH**：`NEUTRAL` 首次破 = BOS；顺势破 = BOS，逆势破 = CHoCH。使用独立
+   `TrendBias`，不复用 `PivotLabel` 或 snapshot 的 `StructureState`。
+4. **溢价/折价**：`zone` 边界含端点；`premium_low` / `discount_high` 由
+   `equilibrium_band` 决定；`width_atr` 在 ATR 无效时为 None。
+5. **等高等低聚类**：同类 Swing 按 `(price, index)` 排序，以簇内首个成员价格为锚，
+   价格差 `<= equal_tolerance_atr × ATR[anchor.confirm_index]`；代表价取极值
+   （高点 max、低点 min），簇的 `confirm_index` 取成员最大，`swept_index` 从
+   `confirm_index + 1` 起扫描。已入簇成员不再输出单点池。
+6. **展示边界**：事实层返回全部池；`/api/chart` 只保留距 as-of 收盘最近的 30 个未扫池，
+   避免图层过密。前端 `smcLayer.ts` 用单个 `ISeriesPrimitive` 分两个 pane view
+   （底部色带、顶部线与文字）；`barSpacing < 4` 时只画线不画文字。
+7. **开关**：SMC 作为 `IndicatorKind="overlay"` 注册进现有指标系统；移除/添加/隐藏
+   复用 `activeIndicators`，不新增独立状态机。
+
+### SMC 标注测试清单
+
+| 场景 | 用例 |
+| --- | --- |
+| 正常路径 | 首次突破 → BOS；趋势中顺势突破 → BOS；逆势突破 → CHoCH |
+| 状态机 | CHoCH 后反向突破 → BOS；trend_before/trend_after 正确 |
+| 同柱双破 | 实体方向优先；十字星按穿透幅度；完全相等不产生事件 |
+| 因果 | `confirm_index == break_index` 的 Swing 不使用；追加未来 K 线不改变历史事件 |
+| as-of | `structure_events_visible_at` 截断；dealing range 忽略 as-of 后确认的点；流动性池隐藏未来刺破 |
+| 边界 | 空 Swing、单边区间、`high <= low`、ATR NaN/0 |
+| 聚类 | 容差边界含端点；刚超出不聚类；成员不再单点输出；簇刺破从 confirm 后开始 |
+| 服务端 | index→time 映射、`smc` 不改变 pivots/patterns、单边区间返回 None |
+
 ## L4.5b / L4.5c Setup 与证据设计
 
 ```python
