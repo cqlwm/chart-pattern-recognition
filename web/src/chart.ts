@@ -36,6 +36,8 @@ import { SmcLayer } from "./smcLayer";
 
 /** 滚轮缩放会连续触发事件，等手势停下来再写 localStorage。 */
 const VIEW_PERSIST_DELAY_MS = 250;
+/** 回到最新时在右侧保留的空白占视口宽度的比例。 */
+const LATEST_RIGHT_MARGIN_RATIO = 1 / 3;
 
 const priceFormatter = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 4,
@@ -307,7 +309,13 @@ export class ChartView {
     this.jumpLatest.addEventListener("click", () => {
       // scrollToRealTime() 走动画，末帧不会精确落到目标位置，这里直接瞬时跳转。
       const timeScale = this.chart.timeScale();
-      timeScale.scrollToPosition(timeScale.options().rightOffset, false);
+      const barSpacing = timeScale.options().barSpacing;
+      const width = timeScale.width();
+      const rightOffset =
+        barSpacing > 0 && width > 0
+          ? (width / barSpacing) * LATEST_RIGHT_MARGIN_RATIO
+          : timeScale.options().rightOffset;
+      timeScale.scrollToPosition(rightOffset, false);
       this.syncJumpLatest();
       this.schedulePersist();
     });
@@ -399,7 +407,7 @@ export class ChartView {
       this.chart.timeScale().fitContent();
     } else {
       // 位置必须走 scrollToPosition：applyOptions({rightOffset}) 会把时间轴的
-      // 「配置项」rightOffset 一起改掉，之后 fitContent / 回到最新都会以它为基准。
+      // 「配置项」rightOffset 一起改掉，之后 fitContent 会以它为基准。
       this.chart.timeScale().applyOptions({ barSpacing: saved.barSpacing });
       this.chart.timeScale().scrollToPosition(saved.rightOffset, false);
     }
