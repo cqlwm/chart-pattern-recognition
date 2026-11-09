@@ -19,6 +19,7 @@ from pandas import DataFrame
 
 from ..evaluation.evidence import EvidenceFile, EvidenceRecord, save_evidence
 from ..evaluation.stats import StatsConfig
+from ..instruments import Instrument, Market
 from .contracts import Strategy, StrategyTrade
 from .engine import run_backtest
 from .registry import resolve_params
@@ -37,25 +38,30 @@ class SuiteResult:
     all_stats: BacktestStats
     train_stats: BacktestStats
     holdout_stats: BacktestStats
+    market: Market
     datasets: tuple[tuple[str, str], ...] = field(default_factory=tuple)
 
 
 def run_suite(
     strategy: Strategy,
-    datasets: Sequence[tuple[str, str, DataFrame]],
+    datasets: Sequence[tuple[Instrument, str, DataFrame]],
     params: Mapping[str, float],
 ) -> SuiteResult:
-    """在同一批 `(symbol, interval, frame)` 上跑策略，并按 70/30 汇总。"""
+    """在同一批 `(instrument, interval, frame)` 上跑策略，并按 70/30 汇总。"""
     resolved = resolve_params(strategy, params)
+    markets = {instrument.market for instrument, _, _ in datasets}
+    if len(markets) > 1:
+        raise ValueError(f"同一次 suite 不能混用市场：{sorted(item.value for item in markets)}")
+    market = next(iter(markets)) if markets else Market.SPOT
     all_trades: list[StrategyTrade] = []
     train_trades: list[StrategyTrade] = []
     holdout_trades: list[StrategyTrade] = []
     labels: list[tuple[str, str]] = []
 
-    for symbol, interval, frame in datasets:
-        labels.append((symbol, interval))
+    for instrument, interval, frame in datasets:
+        labels.append((instrument.key, interval))
         signals = strategy.signals(frame, resolved)
-        trades = run_backtest(frame, signals, symbol)
+        trades = run_backtest(frame, signals, instrument)
         all_trades.extend(trades)
 
         split = max(1, min(len(frame) - 1, int(len(frame) * _TRAIN_SHARE)))
@@ -67,6 +73,7 @@ def run_suite(
         all_stats=summarize_trades(tuple(all_trades)),
         train_stats=summarize_trades(tuple(train_trades)),
         holdout_stats=summarize_trades(tuple(holdout_trades)),
+        market=market,
         datasets=tuple(labels),
     )
 
@@ -89,6 +96,7 @@ def record_for(
         hypothesis_id=strategy.hypothesis_id,
         version=strategy.version,
         family=strategy.family,
+        market=result.market,
         tier=tier,
         reason=reason,
         spec_hash=spec_hash,

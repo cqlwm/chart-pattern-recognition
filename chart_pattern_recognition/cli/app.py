@@ -7,6 +7,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from ..instruments import Market
 from ..server.binance import SUPPORTED_INTERVALS
 from ..server.klines_store import DEFAULT_CACHE_DIR
 from .commands import (
@@ -113,7 +114,11 @@ def build_parser() -> argparse.ArgumentParser:
     study_sub = study.add_subparsers(dest="study_command", required=True)
     triangle = study_sub.add_parser("triangle", help="对称三角形首次/二次跌破统计")
     _add_global_options(triangle, suppress=True)
-    triangle.add_argument("symbols", nargs="+", help="一个或多个交易对")
+    triangle.add_argument(
+        "symbols",
+        nargs="+",
+        help="一个或多个交易对，支持 ETHUSDT / ETHUSDT.P 别名",
+    )
     triangle.add_argument("--interval", default="5m", choices=SUPPORTED_INTERVALS)
     triangle.add_argument("--last", type=int, default=5000, help="每个品种读取最近 N 根")
     triangle.add_argument("--start", help="起始时间（UTC）")
@@ -156,9 +161,9 @@ def _add_global_options(
     )
     parser.add_argument(
         "--market",
-        choices=["spot", "futures"],
+        choices=[market.value for market in Market],
         default=argparse.SUPPRESS if suppress else None,
-        help="指定市场；缺省自动解析",
+        help="指定市场：spot / usdm（coinm 暂不支持）；缺省按别名解析，裸 symbol 为现货",
     )
     parser.add_argument(
         "--tz",
@@ -198,7 +203,10 @@ def _add_global_options(
 
 
 def _add_symbol_interval(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("symbol", help="交易对，如 ETHUSDT")
+    parser.add_argument(
+        "symbol",
+        help="交易对：ETHUSDT（现货）或 ETHUSDT.P（U 本位永续）",
+    )
     parser.add_argument("interval", choices=SUPPORTED_INTERVALS, help="K 线周期")
 
 

@@ -1,6 +1,6 @@
 """H3_ZONE_ENTRY 证据报告。
 
-读 `.data/{symbol}_1h.parquet` 与 `{symbol}_4h.parquet`，按 `zone-entry-v1` 触发、
+读 `.data/klines/spot/{symbol}_1h.parquet` 与 `{symbol}_4h.parquet`，按 `zone-entry-v1` 触发、
 模拟屏障、做 70/30 时间切分，写 `evidence/zone_entry.json`（统一证据 schema）。
 
 状态由文件决定，不允许人工填；规则与判定口径见 `.memory/04-evaluation.md` 第二十节。
@@ -28,7 +28,9 @@ from ..analysis.zone_entry import (
     simulate_zone_trade,
 )
 from ..atr import atr_series
+from ..instruments import Market
 from ..zigzag import zigzag_indicator
+from .corpus import spot_files, spot_path
 from .evidence import (
     EvidenceFile,
     EvidenceRecord,
@@ -188,6 +190,7 @@ def build_evidence(
         hypothesis_id=_HYPOTHESIS_ID,
         version=spec.version,
         family=spec.version,
+        market=Market.SPOT,
         tier=tier,
         reason=reason,
         spec_hash=_spec_hash(spec, stats_config),
@@ -302,9 +305,9 @@ def _record(
 
 def main() -> None:
     """读缓存行情，生成 `evidence/zone_entry.json` 并写入台账。"""
-    files = sorted(_DATA_DIR.glob("*_1h.parquet"))
+    files = spot_files("1h")
     if not files:
-        print(f"没有找到缓存行情：{_DATA_DIR}/*_1h.parquet")
+        print(f"没有找到缓存行情：{_DATA_DIR}/klines/spot/*_1h.parquet")
         return
 
     records: list[ZoneRecord] = []
@@ -313,7 +316,7 @@ def main() -> None:
     used: list[str] = []
     for path in files:
         symbol = path.stem.rsplit("_", 1)[0]
-        high_path = _DATA_DIR / f"{symbol}_4h.parquet"
+        high_path = spot_path(symbol, "4h")
         if not high_path.exists():
             print(f"跳过 {symbol}：缺少 4h 缓存")
             continue

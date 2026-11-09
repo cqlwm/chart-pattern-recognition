@@ -9,7 +9,7 @@ import pytest
 from chart_pattern_recognition.cli.errors import CliError, ExitCode
 from chart_pattern_recognition.cli.loader import DataWindow
 from chart_pattern_recognition.cli.view import build_view, to_dict
-from chart_pattern_recognition.server.binance import Market
+from chart_pattern_recognition.instruments import Market
 
 
 def _frame(bars: int = 300) -> pd.DataFrame:

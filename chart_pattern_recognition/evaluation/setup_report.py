@@ -17,7 +17,9 @@ import pandas as pd
 
 from ..analysis.setups import SetupId
 from ..atr import atr_series, ema_series
+from ..instruments import Market
 from ..zigzag import zigzag_indicator
+from .corpus import spot_files
 from .episodes import DEFAULT_EPISODE_CONFIG, EpisodeConfig
 from .evidence import (
     EvidenceFile,
@@ -113,6 +115,7 @@ def build_setup_evidence(
                 hypothesis_id=setup_id.value,
                 version=setup_version,
                 family=setup_version,
+                market=Market.SPOT,
                 tier=EvidenceTier.C,
                 reason="pending",
                 spec_hash=spec_hash,
@@ -213,7 +216,7 @@ def load_setup_datasets(
     只收 `_EVIDENCE_INTERVALS` 里的周期，其余缓存（如 15m）不计入 P2 语料；
     否则往 `.data` 里多放一个文件就会静默改变历史证据。
     """
-    files = sorted(data_dir.glob("*.parquet"))
+    files = spot_files(data_dir=data_dir)
     if not files:
         return [], 0, 0
 
@@ -434,6 +437,7 @@ def _empty_evidence(
         hypothesis_id=setup_id.value,
         version=version,
         family=version,
+        market=Market.SPOT,
         tier=EvidenceTier.INSUFFICIENT,
         reason="无样本",
         spec_hash=spec_hash,

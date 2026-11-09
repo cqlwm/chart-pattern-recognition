@@ -33,6 +33,7 @@ from ..analysis.range import DEFAULT_RANGE_SPEC, range_context
 from ..analysis.snapshot import PivotFact
 from ..atr import atr_series
 from ..zigzag import PivotKind, ZigzagPivot, zigzag_indicator
+from .corpus import usdm_path
 from .smc_ob_v2 import (
     FundingSeries,
     block_bootstrap_ci,
@@ -422,7 +423,7 @@ def record_signals(
     """扫描缓存行情、更新账本；已存在的 key 只更新状态，不重复计入。"""
     records = load_ledger(ledger)
     for symbol in symbols:
-        path = data_dir / f"{symbol}_{spec.interval}.parquet"
+        path = usdm_path(symbol, spec.interval, data_dir=data_dir)
         if not path.exists():
             continue
         frame = pd.read_parquet(path).reset_index(drop=True)

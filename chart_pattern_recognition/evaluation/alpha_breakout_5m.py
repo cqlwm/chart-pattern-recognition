@@ -6,7 +6,7 @@
 - 入场：突破根收盘价成交；`trend > 0` 做多，`trend < 0` 做空。
 - 离场：下一次反向突破根收盘价平仓 —— 即「突破即反手」，单仓、永远在场。
 - 成本：taker 5bp + 滑点 2bp，单边；往返 14bp 直接从收益里扣。
-- 数据：Binance 现货 5m，缓存到 `.data/klines5m/`，只补缺失区间。
+- 数据：Binance 现货 5m，缓存到 `.data/klines/spot/`，只补缺失区间。
 
 输出
 ----
@@ -36,6 +36,7 @@ import pandas as pd
 from numpy.typing import NDArray
 
 from ..alpha_trend_indicator import alpha_trend_indicator
+from ..instruments import Instrument, Market, kline_cache_path
 from ..server.binance import (
     BinanceError,
     fetch_klines_range,
@@ -46,7 +47,7 @@ from .stats import StatsConfig, summarize
 
 _INTERVAL = "5m"
 _START = "2024-11-01"
-_CACHE_DIR = Path(".data/klines5m")
+_CACHE_DIR = Path(".data/klines")
 _OUTPUT_DIR = Path(".data/trade-review")
 
 SYMBOLS = (
@@ -114,7 +115,8 @@ def load_5m(
     cache_dir: Path = _CACHE_DIR,
 ) -> pd.DataFrame:
     """读取缓存并补齐 `[start, end]` 区间，返回升序去重的 OHLCV 表。"""
-    path = cache_dir / f"{symbol}_{_INTERVAL}.parquet"
+    instrument = Instrument(Market.SPOT, symbol)
+    path = kline_cache_path(cache_dir, instrument, _INTERVAL)
     existing = (
         pd.read_parquet(path).reset_index(drop=True)
         if path.exists()
@@ -128,7 +130,7 @@ def load_5m(
     fetched: list[pd.DataFrame] = []
     for low, high in gaps:
         try:
-            rows = fetch_klines_range(symbol, _INTERVAL, low, high)
+            rows = fetch_klines_range(instrument, _INTERVAL, low, high)
         except BinanceError as exc:  # 网络抖动不该让整轮回测失败，用已有缓存继续
             print(f"{symbol} 补齐行情失败，使用缓存继续：{exc}", file=sys.stderr)
             break
@@ -143,7 +145,7 @@ def load_5m(
         .reset_index(drop=True)
     )
     if fetched:
-        cache_dir.mkdir(parents=True, exist_ok=True)
+        path.parent.mkdir(parents=True, exist_ok=True)
         merged.to_parquet(path, index=False)
     in_window = (merged["time"] >= start_sec) & (merged["time"] <= end_sec)
     return merged[in_window].reset_index(drop=True)

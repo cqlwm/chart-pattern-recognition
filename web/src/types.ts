@@ -81,7 +81,7 @@ export interface Pattern {
   lines: PatternLine[];
 }
 
-export type Market = "spot" | "futures";
+export type Market = "spot" | "usdm" | "coinm";
 
 export type TrendBias = "bullish" | "bearish" | "neutral";
 
@@ -333,6 +333,7 @@ export type BacktestSegment = "full" | "train" | "holdout";
 
 export interface BacktestRequest {
   strategy_id: string;
+  market: Market;
   symbol: string;
   interval: string;
   params?: Record<string, number>;
@@ -448,6 +449,7 @@ export interface TrialsResponse {
 export interface BacktestResponse {
   strategy_id: string;
   strategy_name: string;
+  market: Market;
   symbol: string;
   interval: string;
   segment: BacktestSegment;

@@ -4,10 +4,7 @@
 **API 不走这里**：`POST /api/backtest` 用 `server/quotes` 的 `.data/klines/`
 缓存，和图表同一份数据，见 `.memory/03-coding-design.md`。
 
-路径约定：
-
-- 5m：`.data/klines5m/{symbol}_5m.parquet`
-- 其他周期：`.data/{symbol}_{interval}.parquet`
+路径约定：`.data/klines/{market}/{symbol}_{interval}.parquet`。
 """
 
 from __future__ import annotations
@@ -19,40 +16,43 @@ import numpy as np
 import pandas as pd
 from pandas import DataFrame
 
+from ..instruments import Instrument, kline_cache_path
 from .errors import CorpusNotFoundError
 
-_DATA_DIR = Path(".data")
-_INTRADAY_5M_DIR = Path(".data/klines5m")
+_CACHE_DIR = Path(".data/klines")
 _COLUMNS = ("time", "open", "high", "low", "close", "volume")
 _TRAIN_SHARE = 0.7
 
 
-def corpus_path(symbol: str, interval: str, *, data_dir: Path = _DATA_DIR) -> Path:
+def corpus_path(
+    instrument: Instrument,
+    interval: str,
+    *,
+    data_dir: Path = _CACHE_DIR,
+) -> Path:
     """定位本地语料文件（不判断是否存在）。"""
-    if interval == "5m":
-        return data_dir / "klines5m" / f"{symbol}_5m.parquet"
-    return data_dir / f"{symbol}_{interval}.parquet"
+    return kline_cache_path(data_dir, instrument, interval)
 
 
 def load_corpus(
-    symbol: str,
+    instrument: Instrument,
     interval: str,
     *,
     start: datetime | None = None,
     end: datetime | None = None,
-    data_dir: Path = _DATA_DIR,
+    data_dir: Path = _CACHE_DIR,
 ) -> DataFrame:
     """读取语料并按 `[start, end]` 裁剪，返回升序去重的 OHLCV。
 
     Raises
     ------
     CorpusNotFoundError
-        本地没有该 (symbol, interval) 的语料。
+        本地没有该 instrument 的语料。
     """
-    path = corpus_path(symbol, interval, data_dir=data_dir)
+    path = corpus_path(instrument, interval, data_dir=data_dir)
     if not path.exists():
         raise CorpusNotFoundError(
-            f"本地没有 {symbol} {interval} 的行情语料，请先补齐：{path}"
+            f"本地没有 {instrument.key} {interval} 的行情语料，请先补齐：{path}"
         )
     frame = pd.read_parquet(path).reset_index(drop=True)
     missing = [name for name in _COLUMNS if name not in frame.columns]

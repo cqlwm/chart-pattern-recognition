@@ -26,6 +26,7 @@ import pandas as pd
 from numpy.typing import NDArray
 
 from ..atr import atr_series, ema_series
+from .corpus import spot_path
 from .smc_ob_v2 import (
     FundingSeries,
     block_bootstrap_ci,
@@ -154,7 +155,7 @@ class Report:
 
 
 def _load_frame(symbol: str, interval: str) -> pd.DataFrame | None:
-    path = _DATA_DIR / f"{symbol}_{interval}.parquet"
+    path = spot_path(symbol, interval)
     if not path.exists():
         return None
     frame = pd.read_parquet(path).reset_index(drop=True)

@@ -378,7 +378,7 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | `engine.py` | `run_backtest`：先出场后入场、反向信号同根平旧开新、单仓、收盘成交、固定 1 单位名义 |
 | `stats.py` | `BacktestStats`、`summarize_trades`（复用 `evaluation/stats.py`）、`equity_curve` |
 | `registry.py` | `STRATEGIES` 注册表、`resolve_params` 参数校验（中文报错） |
-| `data.py` | `load_corpus`：只读本地 parquet（5m 在 `.data/klines5m/`，其余在 `.data/`），缺语料抛 `CorpusNotFoundError` |
+| `data.py` | `load_corpus`：只读 `.data/klines/{market}/{symbol}_{interval}.parquet`，缺语料抛 `CorpusNotFoundError` |
 | `service.py` | 编排：加载 → 70/30 切分 → 跑引擎 → 统计 → 台账；不 import FastAPI |
 | `status.py` | 从证据行 + 台账推导研究台状态（draft/pending/failed/passed/retired） |
 | `report.py` | 把一次 suite 汇总成 `EvidenceRecord`（R 口径）并写 `evidence/strategies.json` |
@@ -391,15 +391,28 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 策略是**向量化布尔信号**而不是 `on_bar` 对象：可纯函数测试、与指标层同构、天然无前视；
 持仓状态机只在 `engine.py` 出现一次。
 
+### 行情身份（L0 叶子层）
+
+`chart_pattern_recognition/instruments.py` 是 `Market` 与 `Instrument` 的唯一来源，
+不依赖任何项目模块，供 `server` / `strategy` / `evaluation` / `cli` 共同导入：
+
+- `Market = SPOT | USDM | COINM`；本版本只支持 `SPOT`、`USDM`，`COINM` 仅保留枚举与解析入口。
+- `Instrument(market, symbol)`，`symbol` 必须是 Binance 官方 symbol；规范键为
+  `binance:{market}:{symbol}`。
+- `.P` 只是输入/展示别名：`BTCUSDT` → spot、`BTCUSDT.P` → usdm 永续、
+  `BTCUSD.P` → coinm 的 `BTCUSD_PERP`（暂不支持）。别名只在前后端/CLI 输入边界解析，
+  不得写入缓存、spec、台账或 API 参数。
+- 后端 API 必须显式传 `market` + 官方 `symbol`，不再自动“先现货后合约”。
+
 ### server/
 
 | 模块 | 职责 |
 | --- | --- |
-| `binance.py` | Binance 公共 REST 行情拉取与解析：显式指定 `Market`（现货 / U 本位合约），`fetch_ohlcv` 缺省自动先现货后合约，`fetch_klines_range` 按闭区间分页（单页 ≤1000），统一抛 `BinanceError` |
+| `binance.py` | Binance 公共 REST 行情拉取与解析：显式指定 `Instrument`（现货 / U 本位永续），不再自动回退；`fetch_klines_range` 按闭区间分页（单页 ≤1000），统一抛 `BinanceError` |
 | `cache.py` | 进程内 TTL 缓存 `TtlCache`：过期判断、容量上限、同 key 单飞（并发只允许一个调用者执行工厂），时钟可注入 |
 | `keepalive.py` | 连接保活 `ConnectionKeepalive`：活跃期内每 4 秒 ping，`idle_timeout` 后自动停；时钟与 ping 可注入 |
 | `klines_store.py` | 磁盘缓存 `KlineStore`：`.data/klines/{market}/{symbol}_{interval}.parquet`，只存已收盘 K 线，按相邻间距判定缺口，记录头部核实下界 |
-| `quotes.py` | 行情读取编排 `load_ohlcv`：内存 → 磁盘 → 缺口补拉，缓存键为 `(symbol, interval, limit, market)` |
+| `quotes.py` | 行情读取编排 `load_ohlcv`：内存 → 磁盘 → 缺口补拉，缓存键为 `(instrument, interval, limit)` |
 | `schemas.py` | API 层 Pydantic DTO（Bar / AlphaPoint / Pivot / Pattern / ChartResponse / AnalysisResponse / 研究面 DTO） |
 | `app.py` | FastAPI 应用，`GET /api/chart`（`start` 单独给出时覆盖到最新；`start`+`end` 按闭区间读取，上限 5000 根）、`GET /api/analysis`、`GET /api/strategies`、`POST /api/backtest`、`GET /api/research/strategies`、`/overview`、`/trials`，参数校验 + 上游异常转 502 |
 | `research.py` | 只读 `evidence/*.json`、`trials.jsonl` 与 `evidence/samples/*.jsonl`；整理看板/台账/样本，并按样本切行情窗口；不做统计 |
@@ -409,7 +422,7 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 
 **行情读取三层**（`quotes.load_ohlcv`）：
 
-1. 内存 `TtlCache`：键 `(symbol, interval, limit, market)`，10 秒；吸收突发与并行请求。
+1. 内存 `TtlCache`：键 `(instrument, interval, limit)`，10 秒；吸收突发与并行请求。
 2. 磁盘 `KlineStore`：只存已收盘 K 线（`open_time + step <= now`），未收盘的当前 bar
    只存在于内存与响应中，绝不落盘。
 3. Binance：只补缺口。覆盖不用 `min/max`，而是扫描相邻 `time` 的间距——`diff > step`
@@ -463,8 +476,9 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
   `/api/audit/*` 保留为只读 API，但前端不再提供独立审计入口
 - 数据：`/api/chart` 与 `/api/analysis` 并行请求；图表失败才整体报错，分析失败只把
   决策面置为错误态，不影响图表与形态列表
-- 本地缓存（localStorage，`web/src/prefs.ts`）：上次的 symbol/interval；自选列表
-  `cpr.watchlist.v1`；按 `symbol:interval` 分别保存时间轴视图（barSpacing + rightOffset），
+- 本地缓存（localStorage，`web/src/prefs.ts`）：上次的 `{market, symbol, interval}`；
+  旧裸 symbol 读取时按 spot 迁移；自选列表 `cpr.watchlist.v1` 存 `{market, symbol}`；
+  按 `market:symbol:interval` 分别保存时间轴视图（barSpacing + rightOffset），
   刷新、点加载、切换周期后都回到各自的缩放与横向位置。缓存不可用时静默降级
 - API 通过 Vite `server.proxy` / `preview.proxy` 转发到 `127.0.0.1:8000`，不引入 CORS
 
@@ -642,7 +656,7 @@ OHLCV + pivots + atr + ema
               └─ setup_r vs 同方向/同 pivot_kind 基线 → stats → setup_evidence.json
 
 offline 复盘：
-evidence/samples/*.jsonl + .data/{symbol}_{interval}.parquet
+evidence/samples/*.jsonl + .data/klines/{market}/{symbol}_{interval}.parquet
   └─ review_sample(as-of=trigger_index)
         ├─ 入场结构 / 区间 / 折点 / 突破几何 / 规则核对
         ├─ 低周期（15m）与高周期（4h）as-of 结构 + 触及顺序

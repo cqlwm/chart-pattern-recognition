@@ -1,6 +1,7 @@
-import type { AnalysisResponse, ChartResponse } from "./types";
+import type { AnalysisResponse, ChartResponse, Market } from "./types";
 
 export interface ChartQuery {
+  market: Market;
   symbol: string;
   interval: string;
   limit: number;
@@ -32,6 +33,7 @@ export async function fetchAnalysis(
 
 function queryString(query: ChartQuery): string {
   const params = new URLSearchParams({
+    market: query.market,
     symbol: query.symbol,
     interval: query.interval,
     limit: String(query.limit),

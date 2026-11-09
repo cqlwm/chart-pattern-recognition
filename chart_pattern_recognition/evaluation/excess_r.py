@@ -32,6 +32,7 @@ from numpy.typing import NDArray
 from ..analysis.setups import SetupId, detect_setups
 from ..atr import atr_series, ema_series
 from ..zigzag import zigzag_indicator
+from .corpus import spot_path
 from .smc_ob_v2 import block_bootstrap_ci
 
 _DATA_DIR = Path(".data")
@@ -159,7 +160,7 @@ def simulate_plan(
 
 
 def _load(symbol: str, interval: str) -> Frame | None:
-    path = _DATA_DIR / f"{symbol}_{interval}.parquet"
+    path = spot_path(symbol, interval)
     if not path.exists():
         return None
     frame = pd.read_parquet(path).reset_index(drop=True)
@@ -188,7 +189,7 @@ def _setups(interval: str) -> dict[SetupId, list[tuple[str, int, int, int]]]:
         frame = _load(symbol, interval)
         if frame is None:
             continue
-        path = _DATA_DIR / f"{symbol}_{interval}.parquet"
+        path = spot_path(symbol, interval)
         raw = pd.read_parquet(path).reset_index(drop=True)
         zig = zigzag_indicator(raw)
         df = zig.df

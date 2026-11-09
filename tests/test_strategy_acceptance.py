@@ -1,6 +1,6 @@
 """冻结窗口验收：引擎必须复现离线报告的口径。
 
-默认跳过（需要 `.data/klines5m/` 的两年语料，跑一次约 20 秒）：
+默认跳过（需要 `.data/klines/spot/` 的两年语料，跑一次约 20 秒）：
 
 ```bash
 CPR_ACCEPTANCE=1 uv run pytest tests/test_strategy_acceptance.py -q
@@ -19,6 +19,7 @@ from chart_pattern_recognition.evaluation.alpha_breakout_5m import (
     build_trades,
     load_5m,
 )
+from chart_pattern_recognition.instruments import Instrument, Market
 from chart_pattern_recognition.strategy import BacktestQuery, run_query
 
 _START = datetime(2024, 11, 1, tzinfo=UTC)
@@ -35,7 +36,7 @@ def test_full_window_matches_legacy_flip_report() -> None:
         run = run_query(
             BacktestQuery(
                 strategy_id="alpha_breakout_flip",
-                symbol=symbol,
+                instrument=Instrument(Market.SPOT, symbol),
                 interval="5m",
                 segment="full",
                 start=_START,

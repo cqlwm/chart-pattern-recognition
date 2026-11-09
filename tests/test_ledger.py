@@ -13,6 +13,7 @@ from chart_pattern_recognition.evaluation.ledger import (
     TrialLedger,
     TrialRecord,
 )
+from chart_pattern_recognition.instruments import Market
 
 
 def _trial(
@@ -29,6 +30,7 @@ def _trial(
         hypothesis_id="S1_TREND_PULLBACK",
         family=family,
         version="setup-v1",
+        market=Market.SPOT,
         tier=tier,
         n=40,
         mean=0.1,

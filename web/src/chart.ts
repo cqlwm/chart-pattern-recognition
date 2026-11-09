@@ -370,7 +370,10 @@ export class ChartView {
   render(data: ChartResponse): void {
     // 换标的/周期前先把上一份视图写回它自己的 key，避免被新数据覆盖。
     this.flushViewState();
-    this.viewKey = chartViewKey(data.symbol, data.interval);
+    this.viewKey = chartViewKey(
+      { market: data.market, symbol: data.symbol },
+      data.interval,
+    );
 
     this.data = data;
     this.pivotByTime = new Map(data.pivots.map((pivot) => [pivot.time, pivot]));

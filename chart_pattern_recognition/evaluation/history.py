@@ -2,8 +2,8 @@
 
 评估层唯一有 IO 的模块：网络交给注入的 `fetch_page`，磁盘只写 `cache_dir`。
 
-缓存按 `(symbol, interval)` 一个文件，`time` 为 UTC 秒，与全项目口径一致。
-缓存被当作"已覆盖区间" `[min_time, max_time]`；请求区间超出两端时只补缺口，
+缓存按 `.data/klines/{market}/{symbol}_{interval}.parquet` 一个文件，`time` 为 UTC 秒，
+与全项目口径一致。缓存被当作"已覆盖区间" `[min_time, max_time]`；请求区间超出两端时只补缺口，
 不重复拉取。交易所数据本身连续，因此区间模型成立。
 
 从 `server.binance` 引入行情客户端是本层唯一的跨层依赖例外（见 `01-system-architecture.md`）。
@@ -17,18 +17,34 @@ from pathlib import Path
 import pandas as pd
 from pandas import DataFrame
 
+from ..instruments import Instrument, kline_cache_path
 from ..server.binance import KlineRow, fetch_klines, interval_seconds
 
-DEFAULT_CACHE_DIR = Path(".data")
+DEFAULT_CACHE_DIR = Path(".data/klines")
 _MAX_PAGE_LIMIT = 1000
 
-PageFetcher = Callable[[str, str, int, int, int], list[KlineRow]]
+PageFetcher = Callable[[Instrument, str, int, int, int], list[KlineRow]]
 
 _COLUMNS = ("time", "open", "high", "low", "close", "volume")
 
 
+def load_cached_frame(
+    instrument: Instrument,
+    interval: str,
+    *,
+    cache_dir: Path = DEFAULT_CACHE_DIR,
+) -> DataFrame:
+    """读取已经落盘的语料；不触网、不补缺口。"""
+    path = kline_cache_path(cache_dir, instrument, interval)
+    if not path.exists():
+        raise FileNotFoundError(
+            f"本地没有 {instrument.key} {interval} 的行情缓存：{path}"
+        )
+    return pd.read_parquet(path).reset_index(drop=True)
+
+
 def load_history(
-    symbol: str,
+    instrument: Instrument,
     interval: str,
     start: pd.Timestamp,
     end: pd.Timestamp,
@@ -41,12 +57,14 @@ def load_history(
 
     Parameters
     ----------
-    symbol, interval : str
-        交易对与周期。
+    instrument : Instrument
+        市场 + 官方 symbol；市场不会被自动猜测。
+    interval : str
+        周期。
     start, end : pd.Timestamp
         闭区间；tz-naive 按 UTC 解释。
     cache_dir : Path, optional
-        缓存目录，按 `{symbol}_{interval}.parquet` 存一个文件。
+        缓存根目录，按 `{market}/{symbol}_{interval}.parquet` 存文件。
     fetch_page : PageFetcher, optional
         单页拉取函数，测试注入；默认走 Binance。
     page_limit : int, optional
@@ -72,21 +90,27 @@ def load_history(
         raise ValueError(f"start 不能晚于 end：{start_sec} > {end_sec}")
 
     fetcher = fetch_page or _default_fetch_page
-    cache_path = cache_dir / f"{symbol}_{interval}.parquet"
+    cache_path = kline_cache_path(cache_dir, instrument, interval)
     cached = _read_cache(cache_path)
 
     fetched: list[KlineRow] = []
     for range_start, range_end in _missing_ranges(cached, start_sec, end_sec, step):
         fetched.extend(
             _fetch_range(
-                fetcher, symbol, interval, range_start, range_end, page_limit, step
+                fetcher,
+                instrument,
+                interval,
+                range_start,
+                range_end,
+                page_limit,
+                step,
             )
         )
 
     combined = _merge(cached, fetched)
 
     if fetched and not combined.empty:
-        cache_dir.mkdir(parents=True, exist_ok=True)
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
         _write_cache(cache_path, combined)
 
     return _clip(combined, start_sec, end_sec)
@@ -148,7 +172,7 @@ def _missing_ranges(
 
 def _fetch_range(
     fetch_page: PageFetcher,
-    symbol: str,
+    instrument: Instrument,
     interval: str,
     start_sec: int,
     end_sec: int,
@@ -161,7 +185,7 @@ def _fetch_range(
     step_ms = step * 1000
 
     while cursor_ms <= end_ms:
-        page = fetch_page(symbol, interval, cursor_ms, end_ms, page_limit)
+        page = fetch_page(instrument, interval, cursor_ms, end_ms, page_limit)
         if not page:
             break
         rows.extend(page)
@@ -216,8 +240,12 @@ def _clip(frame: DataFrame, start_sec: int, end_sec: int) -> DataFrame:
 
 
 def _default_fetch_page(
-    symbol: str, interval: str, start_ms: int, end_ms: int, limit: int
+    instrument: Instrument,
+    interval: str,
+    start_ms: int,
+    end_ms: int,
+    limit: int,
 ) -> list[KlineRow]:
     return fetch_klines(
-        symbol, interval, limit, start_time=start_ms, end_time=end_ms
+        instrument, interval, limit, start_time=start_ms, end_time=end_ms
     )

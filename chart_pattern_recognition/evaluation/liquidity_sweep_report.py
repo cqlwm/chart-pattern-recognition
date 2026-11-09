@@ -32,6 +32,8 @@ from ..analysis.liquidity_sweep import (
 )
 from ..analysis.pools import TargetRule
 from ..atr import atr_series
+from ..instruments import Market
+from .corpus import spot_path
 from .evidence import (
     EvidenceFile,
     EvidenceRecord,
@@ -178,6 +180,7 @@ def build_evidence(
                 hypothesis_id=_hypothesis_id(rule),
                 version=rule_spec.version,
                 family=_FAMILY,
+                market=Market.SPOT,
                 tier=tier,
                 reason=reason,
                 spec_hash=_spec_hash(rule_spec, stats_config),
@@ -321,7 +324,7 @@ def main() -> None:
 
 
 def _load_frame(symbol: str, interval: str) -> pd.DataFrame | None:
-    path = _DATA_DIR / f"{symbol}_{interval}.parquet"
+    path = spot_path(symbol, interval)
     if not path.exists():
         return None
     frame = pd.read_parquet(path).reset_index(drop=True)

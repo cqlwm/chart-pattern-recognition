@@ -17,6 +17,8 @@ import numpy as np
 from numpy.typing import NDArray
 from pandas import DataFrame
 
+from ..instruments import Market
+
 ParamKind = Literal["int", "float", "bool"]
 
 
@@ -166,6 +168,7 @@ class StrategyTrade:
     """一笔已平仓交易；收益是固定 1 单位名义的小数收益。"""
 
     symbol: str
+    market: Market
     direction: int
     entry_index: int
     exit_index: int

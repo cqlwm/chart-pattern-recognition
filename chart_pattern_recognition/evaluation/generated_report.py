@@ -20,6 +20,8 @@ import numpy as np
 import pandas as pd
 
 from ..analysis.zone_entry import ZoneEntrySpec
+from ..instruments import Market
+from .corpus import spot_files, spot_path
 from .evidence import EvidenceFile, EvidenceRecord, EvidenceTier, save_evidence
 from .generator import apply_priors, enumerate_specs, plan_batch
 from .ledger import DEFAULT_FAMILY_BUDGET, TrialLedger, TrialRecord
@@ -164,6 +166,7 @@ def evaluate_specs(
                 hypothesis_id=spec.hypothesis_id,
                 version=spec.version,
                 family=spec.family,
+                market=Market.SPOT,
                 tier=tier,
                 reason=(
                     "discovery-only：只在前 70% 窗口排序，未进入 holdout，"
@@ -222,9 +225,9 @@ def rank_records(evidence: EvidenceFile) -> list[EvidenceRecord]:
 def load_frames(data_dir: Path = _DATA_DIR) -> list[SymbolFrames]:
     """读取 1h + 4h 缓存；缺 4h 的品种跳过。"""
     frames: list[SymbolFrames] = []
-    for path in sorted(data_dir.glob("*_1h.parquet")):
+    for path in spot_files("1h", data_dir=data_dir):
         symbol = path.stem.rsplit("_", 1)[0]
-        high_path = data_dir / f"{symbol}_4h.parquet"
+        high_path = spot_path(symbol, "4h", data_dir=data_dir)
         if not high_path.exists():
             continue
         frames.append(

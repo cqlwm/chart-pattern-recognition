@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 import time
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
@@ -27,6 +26,7 @@ from ..analysis.structure_events import (
 from ..analysis.swings import detect_swings
 from ..atr import atr_series
 from ..evaluation.ledger import DEFAULT_FAMILY_BUDGET, LedgerBudgetExceeded
+from ..instruments import Instrument, InstrumentError, Market, UnsupportedMarketError
 from ..patterns import PATTERN_NAMES, PatternMatch, detect_patterns
 from ..strategy import (
     BacktestQuery,
@@ -45,7 +45,6 @@ from .audit import router as audit_router
 from .binance import (
     SUPPORTED_INTERVALS,
     BinanceError,
-    Market,
     close_shared_client,
     interval_seconds,
     start_keepalive,
@@ -90,7 +89,6 @@ from .schemas import (
     snapshot_dto,
 )
 
-_SYMBOL_PATTERN = re.compile(r"[A-Z0-9]{5,20}")
 _LEDGER_PATH = Path("evidence/trials.jsonl")
 _ATR_PERIOD = 8
 _SMC_CHART_VERSION = "smc-chart-v1"
@@ -132,22 +130,23 @@ def _start_bars(start_ts: int, interval: str, *, now: int | None = None) -> int:
 
 @app.get("/api/chart", response_model=ChartResponse)
 def get_chart(
+    market: Annotated[Market, Query()],
     symbol: str = Query(default="BTCUSDT", min_length=5, max_length=20),
     interval: str = Query(default="1h"),
     limit: int = Query(default=500, ge=50, le=1000),
     start: int | None = Query(default=None),
     end: int | None = Query(default=None),
-    market: Annotated[Market | None, Query()] = None,
 ) -> ChartResponse:
     """返回指定交易对的 K 线、AlphaTrend 曲线与 zigzag 折点。
 
-    `market` 缺省时先取现货，交易对只在合约市场存在时自动回退到合约。
+    `market` 必填；`symbol` 必须是 Binance 官方 symbol，不接受 `.P` 别名。
     `start` 单独给出时忽略 `limit`，自动换算覆盖 `[start, 最新]` 的根数
     （上限 50000 根），供前端点击超出当前窗口的历史交易时补齐 K 线。
     `start` + `end` 一起给出时按闭区间读取，供跨周期浮窗取选区行情；
     `end` 必须大于 `start`，且目标区间不超过 `_MAX_RANGE_BARS` 根。
     """
-    normalized = _normalize_request(symbol, interval)
+    instrument = _instrument_from_request(symbol, market)
+    _validate_interval(interval)
 
     try:
         if end is not None:
@@ -170,43 +169,34 @@ def get_chart(
                     ),
                 )
             result = load_ohlcv_range(
-                normalized, interval, start, end, market=market
+                instrument, interval, start, end
             )
         else:
             requested = _start_bars(start, interval) if start is not None else limit
-            result = load_ohlcv(normalized, interval, requested, market=market)
+            result = load_ohlcv(instrument, interval, requested)
     except BinanceError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
-    return build_chart_response(
-        result.frame,
-        normalized,
-        interval,
-        market=result.market,
-    )
+    return build_chart_response(result.frame, instrument, interval)
 
 
 @app.get("/api/analysis", response_model=AnalysisResponse)
 def get_analysis(
+    market: Annotated[Market, Query()],
     symbol: str = Query(default="BTCUSDT", min_length=5, max_length=20),
     interval: str = Query(default="1h"),
     limit: int = Query(default=500, ge=50, le=1000),
-    market: Annotated[Market | None, Query()] = None,
 ) -> AnalysisResponse:
     """返回 as-of 快照与 P1 指导；指导恒为 no_trade。"""
-    normalized = _normalize_request(symbol, interval)
+    instrument = _instrument_from_request(symbol, market)
+    _validate_interval(interval)
 
     try:
-        result = load_ohlcv(normalized, interval, limit, market=market)
+        result = load_ohlcv(instrument, interval, limit)
     except BinanceError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
-    return build_analysis_response(
-        result.frame,
-        normalized,
-        interval,
-        market=result.market,
-    )
+    return build_analysis_response(result.frame, instrument, interval)
 
 
 @app.get("/api/strategies", response_model=StrategyListResponse)
@@ -220,10 +210,11 @@ def get_strategies() -> StrategyListResponse:
 @app.post("/api/backtest", response_model=BacktestResponse)
 def post_backtest(request: BacktestRequest) -> BacktestResponse:
     """跑一次回测；只有 holdout 会写台账。"""
-    normalized = _normalize_request(request.symbol, request.interval)
+    instrument = _instrument_from_request(request.symbol, request.market)
+    _validate_interval(request.interval)
     query = BacktestQuery(
         strategy_id=request.strategy_id,
-        symbol=normalized,
+        instrument=instrument,
         interval=request.interval,
         params=dict(request.params),
         segment=request.segment,
@@ -235,8 +226,8 @@ def post_backtest(request: BacktestRequest) -> BacktestResponse:
     )
     try:
         strategy = get_strategy(request.strategy_id)
-        frame = _load_backtest_frame(normalized, request)
-        htf = _load_htf_frame(normalized, request, strategy)
+        frame = _load_backtest_frame(instrument, request)
+        htf = _load_htf_frame(instrument, request, strategy)
         run = run_query(query, frame=frame, htf_frame=htf, ledger_path=_LEDGER_PATH)
     except UnknownStrategyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -252,7 +243,9 @@ def post_backtest(request: BacktestRequest) -> BacktestResponse:
     return _backtest_response(run)
 
 
-def _load_backtest_frame(symbol: str, request: BacktestRequest) -> DataFrame:
+def _load_backtest_frame(
+    instrument: Instrument, request: BacktestRequest
+) -> DataFrame:
     """回测行情统一走 `.data/klines/{market}/` 缓存（与图表同一份数据）。
 
     `start`/`end` 都给时按闭区间读取；否则取最近 `bars` 根（默认 5000）。
@@ -264,19 +257,19 @@ def _load_backtest_frame(symbol: str, request: BacktestRequest) -> DataFrame:
         end = _parse_day(request.end)
         assert start is not None and end is not None
         return load_ohlcv_range(
-            symbol,
+            instrument,
             request.interval,
             int(start.timestamp()),
             int(end.timestamp()),
         ).frame
-    return load_ohlcv(symbol, request.interval, request.bars).frame
+    return load_ohlcv(instrument, request.interval, request.bars).frame
 
 
 _HTF_INTERVALS = {"1h": "4h", "15m": "1h"}
 
 
 def _load_htf_frame(
-    symbol: str, request: BacktestRequest, strategy: Strategy
+    instrument: Instrument, request: BacktestRequest, strategy: Strategy
 ) -> DataFrame | None:
     """`requires_htf` 的策略需要上位周期；窗口按主周期根数折算。"""
     if not strategy.requires_htf:
@@ -291,11 +284,11 @@ def _load_htf_frame(
         end = _parse_day(request.end)
         assert start is not None and end is not None
         return load_ohlcv_range(
-            symbol, htf_interval, int(start.timestamp()), int(end.timestamp())
+            instrument, htf_interval, int(start.timestamp()), int(end.timestamp())
         ).frame
     ratio = max(1, interval_seconds(request.interval) // interval_seconds(htf_interval))
     limit = max(260, request.bars // ratio + 200)
-    return load_ohlcv(symbol, htf_interval, limit).frame
+    return load_ohlcv(instrument, htf_interval, limit).frame
 
 
 def _parse_day(value: str | None) -> datetime | None:
@@ -364,28 +357,30 @@ def get_research_trials() -> ResearchTrialsResponse:
     )
 
 
-def _normalize_request(symbol: str, interval: str) -> str:
-    """校验并规范化 symbol；interval 不在白名单时抛 422。"""
-    normalized = symbol.strip().upper()
-    if _SYMBOL_PATTERN.fullmatch(normalized) is None:
-        raise HTTPException(
-            status_code=422,
-            detail="symbol 只能包含字母和数字，长度 5-20（例如 BTCUSDT）",
-        )
+def _instrument_from_request(symbol: str, market: Market) -> Instrument:
+    """API 边界：只接受官方 symbol + 显式 market，不接受展示别名。"""
+    try:
+        instrument = Instrument(market, symbol.strip().upper())
+        instrument.require_supported()
+    except UnsupportedMarketError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except InstrumentError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return instrument
+
+
+def _validate_interval(interval: str) -> None:
     if interval not in SUPPORTED_INTERVALS:
         raise HTTPException(
             status_code=422,
             detail=f"interval 必须是 {', '.join(SUPPORTED_INTERVALS)} 之一",
         )
-    return normalized
 
 
 def build_chart_response(
     df: DataFrame,
-    symbol: str,
+    instrument: Instrument,
     interval: str,
-    *,
-    market: Market = Market.SPOT,
 ) -> ChartResponse:
     """把 OHLCV DataFrame（含 time 列）转换为 API 载荷。
 
@@ -468,9 +463,9 @@ def build_chart_response(
     )
 
     return ChartResponse(
-        symbol=symbol,
+        symbol=instrument.symbol,
         interval=interval,
-        market=market,
+        market=instrument.market,
         bars=bars,
         alpha_trend=alpha_trend,
         pivots=pivots,
@@ -481,10 +476,8 @@ def build_chart_response(
 
 def build_analysis_response(
     df: DataFrame,
-    symbol: str,
+    instrument: Instrument,
     interval: str,
-    *,
-    market: Market = Market.SPOT,
 ) -> AnalysisResponse:
     """把 OHLCV 转换为 as-of 快照 + P1 指导。
 
@@ -494,15 +487,15 @@ def build_analysis_response(
     as_of_index = max(len(df) - 2, 0)
     snapshot = snapshot_from_frame(
         df,
-        symbol,
+        instrument.symbol,
         interval,
         as_of_index=as_of_index,
         period=_ATR_PERIOD,
     )
     return AnalysisResponse(
-        symbol=symbol,
+        symbol=instrument.symbol,
         interval=interval,
-        market=market,
+        market=instrument.market,
         snapshot=snapshot_dto(snapshot),
         guidance=guidance_dto(build_guidance(snapshot)),
     )
@@ -649,8 +642,9 @@ def _backtest_response(run: BacktestRun) -> BacktestResponse:
     return BacktestResponse(
         strategy_id=run.strategy.id,
         strategy_name=run.strategy.name,
-        symbol=run.query.symbol,
+        symbol=run.query.instrument.symbol,
         interval=run.query.interval,
+        market=run.query.instrument.market,
         segment=run.query.segment,
         params={name: float(value) for name, value in run.params.items()},
         window=BacktestWindowDTO(

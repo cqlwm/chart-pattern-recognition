@@ -130,7 +130,8 @@
       "total_symbols": 8,
       "train_mean": -0.25675195218127905,
       "version": "smc-ob-v1",
-      "win_rate": 0.2469466287435168
+      "win_rate": 0.2469466287435168,
+      "market": "spot"
     },
     {
       "baseline_mean": -0.2717184134012633,
@@ -229,8 +230,9 @@
       "total_symbols": 8,
       "train_mean": -0.20722794839554298,
       "version": "smc-ob-v1",
-      "win_rate": 0.3275616896695943
+      "win_rate": 0.3275616896695943,
+      "market": "spot"
     }
   ],
-  "schema_version": 2
+  "schema_version": 3
 }

@@ -141,7 +141,9 @@ def test_load_trend_bars_resamples_daily(tmp_path: Path) -> None:
             99.0 + index,
             100.5 + index,
         ]
-    bars.to_parquet(tmp_path / "BTCUSDT_1h.parquet", index=False)
+    spot_dir = tmp_path / "klines" / "spot"
+    spot_dir.mkdir(parents=True)
+    bars.to_parquet(spot_dir / "BTCUSDT_1h.parquet", index=False)
 
     daily = load_trend_bars(tmp_path, "BTCUSDT", "1d")
 

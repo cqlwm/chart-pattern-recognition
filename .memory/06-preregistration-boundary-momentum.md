@@ -72,19 +72,14 @@
 
 ```bash
 # 1) 更新行情缓存（缺 K 线时执行；已覆盖则跳过）
-# 注意：规则表口径是 USDT 永续，必须注入 futures fetch_page；
-# load_history 默认走现货，直接调用会违反品种口径（2026-11-03 修正此复现片段）。
+# 注意：规则表口径是 USDT 永续，必须显式使用 Market.USDM；
+# 规范化后 load_history 接收 Instrument，不再有“默认现货”。
 uv run python - <<'PY'
 from chart_pattern_recognition.evaluation.history import load_history
-from chart_pattern_recognition.server.binance import Market, fetch_klines
+from chart_pattern_recognition.instruments import Instrument, Market
 
-def futures_page(symbol, interval, start_ms, end_ms, limit):
-    return fetch_klines(symbol, interval, limit,
-                        start_time=start_ms, end_time=end_ms,
-                        market=Market.FUTURES)
-
-for s in ("BTCUSDT","ETHUSDT","SOLUSDT","BNBUSDT","XRPUSDT","DOGEUSDT","ADAUSDT","LINKUSDT"):
-    load_history(s, "1h", "2026-10-01", "2026-12-31", fetch_page=futures_page)
+for symbol in ("BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "DOGEUSDT", "ADAUSDT", "LINKUSDT"):
+    load_history(Instrument(Market.USDM, symbol), "1h", "2026-10-01", "2026-12-31")
 PY
 
 # 2) 扫描并更新账本（幂等，可重复执行）

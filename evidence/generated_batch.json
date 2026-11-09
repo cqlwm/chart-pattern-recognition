@@ -96,7 +96,8 @@
       "total_symbols": null,
       "train_mean": null,
       "version": "generated-v1",
-      "win_rate": 0.20754716981132076
+      "win_rate": 0.20754716981132076,
+      "market": "spot"
     },
     {
       "baseline_mean": null,
@@ -179,7 +180,8 @@
       "total_symbols": null,
       "train_mean": null,
       "version": "generated-v1",
-      "win_rate": 0.16981132075471697
+      "win_rate": 0.16981132075471697,
+      "market": "spot"
     },
     {
       "baseline_mean": null,
@@ -262,7 +264,8 @@
       "total_symbols": null,
       "train_mean": null,
       "version": "generated-v1",
-      "win_rate": 0.3018867924528302
+      "win_rate": 0.3018867924528302,
+      "market": "spot"
     },
     {
       "baseline_mean": null,
@@ -345,7 +348,8 @@
       "total_symbols": null,
       "train_mean": null,
       "version": "generated-v1",
-      "win_rate": 0.2641509433962264
+      "win_rate": 0.2641509433962264,
+      "market": "spot"
     },
     {
       "baseline_mean": null,
@@ -434,7 +438,8 @@
       "total_symbols": null,
       "train_mean": null,
       "version": "generated-v1",
-      "win_rate": 0.23809523809523808
+      "win_rate": 0.23809523809523808,
+      "market": "spot"
     },
     {
       "baseline_mean": null,
@@ -523,7 +528,8 @@
       "total_symbols": null,
       "train_mean": null,
       "version": "generated-v1",
-      "win_rate": 0.19047619047619047
+      "win_rate": 0.19047619047619047,
+      "market": "spot"
     },
     {
       "baseline_mean": null,
@@ -612,7 +618,8 @@
       "total_symbols": null,
       "train_mean": null,
       "version": "generated-v1",
-      "win_rate": 0.3047619047619048
+      "win_rate": 0.3047619047619048,
+      "market": "spot"
     },
     {
       "baseline_mean": null,
@@ -701,7 +708,8 @@
       "total_symbols": null,
       "train_mean": null,
       "version": "generated-v1",
-      "win_rate": 0.2571428571428571
+      "win_rate": 0.2571428571428571,
+      "market": "spot"
     },
     {
       "baseline_mean": null,
@@ -790,7 +798,8 @@
       "total_symbols": null,
       "train_mean": null,
       "version": "generated-v1",
-      "win_rate": 0.2647058823529412
+      "win_rate": 0.2647058823529412,
+      "market": "spot"
     },
     {
       "baseline_mean": null,
@@ -879,7 +888,8 @@
       "total_symbols": null,
       "train_mean": null,
       "version": "generated-v1",
-      "win_rate": 0.22058823529411764
+      "win_rate": 0.22058823529411764,
+      "market": "spot"
     },
     {
       "baseline_mean": null,
@@ -968,7 +978,8 @@
       "total_symbols": null,
       "train_mean": null,
       "version": "generated-v1",
-      "win_rate": 0.3235294117647059
+      "win_rate": 0.3235294117647059,
+      "market": "spot"
     },
     {
       "baseline_mean": null,
@@ -1057,8 +1068,9 @@
       "total_symbols": null,
       "train_mean": null,
       "version": "generated-v1",
-      "win_rate": 0.27941176470588236
+      "win_rate": 0.27941176470588236,
+      "market": "spot"
     }
   ],
-  "schema_version": 2
+  "schema_version": 3
 }

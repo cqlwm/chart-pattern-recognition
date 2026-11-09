@@ -11,10 +11,15 @@ from pathlib import Path
 
 from pandas import DataFrame
 
+from ..instruments import (
+    Instrument,
+    InstrumentError,
+    Market,
+    parse_alias,
+)
 from ..server.binance import (
     SUPPORTED_INTERVALS,
     BinanceError,
-    Market,
     OhlcvResult,
     interval_seconds,
 )
@@ -32,12 +37,11 @@ _COLUMNS = ("time", "open", "high", "low", "close", "volume")
 
 @dataclass(frozen=True, slots=True)
 class DataRequest:
-    """一次行情读取请求。"""
+    """一次行情读取请求；instrument 已在 CLI 输入边界解析完成。"""
 
-    symbol: str
+    instrument: Instrument
     interval: str
     window: TimeRange
-    market: Market | None = None
     offline: bool = False
     cache_dir: Path = DEFAULT_CACHE_DIR
 
@@ -72,12 +76,26 @@ class CacheEntry:
     path: Path
 
 
-def normalize_symbol(symbol: str) -> str:
-    """交易对规范化为大写字母数字。"""
-    text = symbol.strip().upper()
-    if not text or not text.isalnum():
-        raise CliError(f"非法交易对：{symbol!r}", ExitCode.USAGE)
-    return text
+def resolve_instrument(symbol: str, market: Market | None) -> Instrument:
+    """CLI 输入边界：别名 → Instrument。
+
+    `--market` 显式给出时，别名中的市场必须与之一致；裸 symbol 默认现货。
+    """
+    try:
+        parsed = parse_alias(symbol)
+        if market is None:
+            parsed.require_supported()
+            return parsed
+        if parsed.market is not market and parsed.market is not Market.SPOT:
+            raise CliError(
+                f"symbol {symbol!r} 暗示 {parsed.market.value}，与 --market {market.value} 冲突",
+                ExitCode.USAGE,
+            )
+        instrument = Instrument(market, parsed.symbol)
+        instrument.require_supported()
+        return instrument
+    except InstrumentError as exc:
+        raise CliError(str(exc), ExitCode.USAGE) from exc
 
 
 def validate_interval(interval: str) -> str:
@@ -99,23 +117,26 @@ def load_window(request: DataRequest) -> DataWindow:
     CliError
         数据不可用、区间为空或网络失败。
     """
-    symbol = normalize_symbol(request.symbol)
+    instrument = request.instrument
+    try:
+        instrument.require_supported()
+    except InstrumentError as exc:
+        raise CliError(str(exc), ExitCode.USAGE) from exc
     interval = validate_interval(request.interval)
     if request.window.start > request.window.end:
         raise CliError("行情区间为空：起始时间晚于结束时间", ExitCode.USAGE)
 
     if request.offline:
-        market, frame = _read_cache(
-            symbol,
+        frame = _read_cache(
+            instrument,
             interval,
             request.window,
-            request.market,
             request.cache_dir,
         )
         return DataWindow(
-            symbol=symbol,
+            symbol=instrument.symbol,
             interval=interval,
-            market=market,
+            market=instrument.market,
             frame=frame,
             requested_start=request.window.start,
             requested_end=request.window.end,
@@ -124,10 +145,9 @@ def load_window(request: DataRequest) -> DataWindow:
 
     try:
         result = _load_online(
-            symbol,
+            instrument,
             interval,
             request.window,
-            request.market,
             request.cache_dir,
         )
     except BinanceError as exc:
@@ -135,13 +155,13 @@ def load_window(request: DataRequest) -> DataWindow:
     frame = _clean_window(result.frame)
     if frame.empty:
         raise CliError(
-            f"{symbol} {interval} 在所选区间内没有已收盘 K 线",
+            f"{instrument.key} {interval} 在所选区间内没有已收盘 K 线",
             ExitCode.DATA,
         )
     return DataWindow(
-        symbol=symbol,
+        symbol=instrument.symbol,
         interval=interval,
-        market=result.market,
+        market=instrument.market,
         frame=frame,
         requested_start=request.window.start,
         requested_end=request.window.end,
@@ -150,50 +170,41 @@ def load_window(request: DataRequest) -> DataWindow:
 
 
 def _load_online(
-    symbol: str,
+    instrument: Instrument,
     interval: str,
     window: TimeRange,
-    market: Market | None,
     cache_dir: Path,
 ) -> OhlcvResult:
     from ..server.quotes import load_ohlcv_range
 
     return load_ohlcv_range(
-        symbol,
+        instrument,
         interval,
         window.start,
         window.end,
-        market=market,
         cache_dir=cache_dir,
     )
 
 
 def _read_cache(
-    symbol: str,
+    instrument: Instrument,
     interval: str,
     window: TimeRange,
-    market: Market | None,
     cache_dir: Path,
-) -> tuple[Market, DataFrame]:
-    """按市场顺序读缓存；显式 market 只读该市场。"""
-    markets = [market] if market is not None else [Market.SPOT, Market.FUTURES]
+) -> DataFrame:
+    """只读显式市场的缓存，不做跨市场回退。"""
     store = KlineStore(cache_dir=cache_dir)
-    for candidate in markets:
-        stored = store.read(KlineKey(candidate, symbol, interval))
-        frame = _clean_window(stored.frame)
-        if frame.empty:
-            continue
+    stored = store.read(KlineKey.from_instrument(instrument, interval))
+    frame = _clean_window(stored.frame)
+    if not frame.empty:
         clipped = frame.loc[
             frame["time"].between(window.start, window.end)
         ].reset_index(drop=True)
         if not clipped.empty:
-            return candidate, clipped
-    locations = "、".join(
-        str(cache_dir / candidate.value / f"{symbol}_{interval}.parquet")
-        for candidate in markets
-    )
+            return clipped
+    path = cache_dir / instrument.market.value / f"{instrument.symbol}_{interval}.parquet"
     raise CliError(
-        f"缓存中没有 {symbol} {interval} 的可用 K 线：{locations}；"
+        f"缓存中没有 {instrument.key} {interval} 的可用 K 线：{path}；"
         "去掉 --offline 可在线补齐",
         ExitCode.DATA,
     )
@@ -202,16 +213,16 @@ def _read_cache(
 def cache_inventory(
     *,
     cache_dir: Path = DEFAULT_CACHE_DIR,
-    symbol: str | None = None,
+    instrument: Instrument | None = None,
     interval: str | None = None,
 ) -> list[CacheEntry]:
     """扫描缓存目录，返回每个文件的覆盖摘要。
 
     只读；不触发任何网络请求。损坏文件按 0 根处理并被跳过。
+    `instrument` 同时过滤 market 与 symbol，避免同名交易对混在一起。
     """
     if not cache_dir.exists():
         return []
-    wanted_symbol = normalize_symbol(symbol) if symbol else None
     wanted_interval = validate_interval(interval) if interval else None
     store = KlineStore(cache_dir=cache_dir)
     entries: list[CacheEntry] = []
@@ -226,7 +237,9 @@ def cache_inventory(
         file_symbol, file_interval = parts
         if not file_symbol.isalnum() or file_interval not in SUPPORTED_INTERVALS:
             continue
-        if wanted_symbol is not None and file_symbol != wanted_symbol:
+        if instrument is not None and (
+            market is not instrument.market or file_symbol != instrument.symbol
+        ):
             continue
         if wanted_interval is not None and file_interval != wanted_interval:
             continue

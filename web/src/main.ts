@@ -15,6 +15,14 @@ import {
   type IndicatorId,
 } from "./indicators";
 import {
+  displayAlias,
+  instrumentKey,
+  marketLabel,
+  parseAlias,
+  sameInstrument,
+  type Instrument,
+} from "./instrument";
+import {
   createChartViewStateStore,
   loadPrefs,
   loadWatchlist,
@@ -43,7 +51,6 @@ import type {
   GuidanceAction,
   LevelKind,
   LevelSource,
-  Market,
   Pattern,
   RangeLocation,
   RangeShape,
@@ -58,11 +65,6 @@ const LIMIT = 1000;
 /** 点击窗口外交易时，向其入场前多加载的上下文根数。 */
 const CONTEXT_BARS = 300;
 const DEFAULT_STRATEGY_BARS = 5000;
-
-const MARKET_LABELS: Record<Market, string> = {
-  spot: "现货",
-  futures: "合约",
-};
 
 const DIRECTION_LABELS: Record<Pattern["direction"], string> = {
   bullish: "看涨",
@@ -383,7 +385,7 @@ let selectedStrategyId: string | null = null;
 let trialRecords: TrialRow[] = [];
 let trialsError: string | null = null;
 
-let currentSymbol = "";
+let currentInstrument: Instrument | null = null;
 let currentInterval = "1h";
 let currentData: ChartResponse | null = null;
 let pendingSelection: RangeSelection | null = null;
@@ -822,6 +824,14 @@ function toggleSidePanel(target: "analysis" | "patterns" | "watchlist"): void {
   setSidePanel(sidePanel === target ? "none" : target);
 }
 
+function currentKey(): string | null {
+  return currentInstrument === null ? null : instrumentKey(currentInstrument);
+}
+
+function isWatched(instrument: Instrument): boolean {
+  return watchlist.some((item) => sameInstrument(item, instrument));
+}
+
 function renderWatchlist(): void {
   watchQuoteCells.clear();
   watchlistList.replaceChildren();
@@ -829,40 +839,48 @@ function renderWatchlist(): void {
     watchlist.length === 0 ? "" : `${watchlist.length} 个品种`;
   watchlistHead.hidden = watchlist.length === 0;
   watchlistEmpty.hidden = watchlist.length !== 0;
-  const inList = currentSymbol !== "" && watchlist.includes(currentSymbol);
-  watchlistAdd.disabled = currentSymbol === "" || inList;
+  const inList = currentInstrument !== null && isWatched(currentInstrument);
+  watchlistAdd.disabled = currentInstrument === null || inList;
   watchlistAdd.textContent = inList ? "已添加" : "+ 当前";
 
   const fragment = document.createDocumentFragment();
-  for (const symbol of watchlist) {
-    fragment.append(watchlistRow(symbol));
+  for (const item of watchlist) {
+    fragment.append(watchlistRow(item));
   }
   watchlistList.append(fragment);
 }
 
-function watchlistRow(symbol: string): HTMLLIElement {
+function watchlistRow(instrument: Instrument): HTMLLIElement {
+  const key = instrumentKey(instrument);
+  const alias = displayAlias(instrument);
   const item = document.createElement("li");
   item.className = "watchlist-item";
-  item.dataset["symbol"] = symbol;
-  if (symbol === currentSymbol) {
+  item.dataset["instrument"] = key;
+  if (currentInstrument !== null && sameInstrument(instrument, currentInstrument)) {
     item.classList.add("active");
   }
 
   const row = document.createElement("button");
   row.type = "button";
   row.className = "watchlist-row";
-  row.title = `切换到 ${symbol}`;
+  row.title = `切换到 ${alias}（${marketLabel(instrument.market)}）`;
   row.addEventListener("click", () => {
-    if (symbol === currentSymbol) {
+    if (currentInstrument !== null && sameInstrument(instrument, currentInstrument)) {
       return;
     }
-    symbolInput.value = symbol;
+    symbolInput.value = alias;
     void load();
   });
 
   const name = document.createElement("span");
-  name.className = "watchlist-symbol";
-  name.textContent = symbol;
+  name.className = "watchlist-name";
+  const symbol = document.createElement("span");
+  symbol.className = "watchlist-symbol";
+  symbol.textContent = alias;
+  const tag = document.createElement("span");
+  tag.className = `watchlist-market ${instrument.market}`;
+  tag.textContent = instrument.market === "spot" ? "现货" : "永续";
+  name.append(symbol, tag);
 
   const price = document.createElement("span");
   price.className = "watchlist-price";
@@ -872,60 +890,65 @@ function watchlistRow(symbol: string): HTMLLIElement {
   change.className = "watchlist-change";
   change.textContent = "—";
 
-  watchQuoteCells.set(symbol, { price, change });
+  watchQuoteCells.set(key, { price, change });
   row.append(name, price, change);
 
   const remove = document.createElement("button");
   remove.type = "button";
   remove.className = "watchlist-remove";
-  remove.title = `从自选移除 ${symbol}`;
-  remove.setAttribute("aria-label", `从自选移除 ${symbol}`);
+  remove.title = `从自选移除 ${alias}`;
+  remove.setAttribute("aria-label", `从自选移除 ${alias}`);
   remove.textContent = "×";
   remove.addEventListener("click", () => {
-    removeFromWatchlist(symbol);
+    removeFromWatchlist(instrument);
   });
 
   item.append(row, remove);
 
-  const cached = watchQuoteCache.get(symbol);
+  const cached = watchQuoteCache.get(key);
   if (cached !== undefined) {
-    applyWatchQuote(symbol, cached.quote);
+    applyWatchQuote(key, cached.quote);
   }
   return item;
 }
 
 function updateWatchlistActive(): void {
+  const key = currentKey();
   for (const item of watchlistList.querySelectorAll<HTMLElement>(
     ".watchlist-item",
   )) {
-    item.classList.toggle("active", item.dataset["symbol"] === currentSymbol);
+    item.classList.toggle(
+      "active",
+      key !== null && item.dataset["instrument"] === key,
+    );
   }
-  const inList = currentSymbol !== "" && watchlist.includes(currentSymbol);
-  watchlistAdd.disabled = currentSymbol === "" || inList;
+  const inList = currentInstrument !== null && isWatched(currentInstrument);
+  watchlistAdd.disabled = currentInstrument === null || inList;
   watchlistAdd.textContent = inList ? "已添加" : "+ 当前";
 }
 
 function addCurrentToWatchlist(): void {
-  if (currentSymbol === "") {
+  const instrument = currentInstrument;
+  if (instrument === null) {
     showToast("请先加载一个交易对");
     return;
   }
-  if (watchlist.includes(currentSymbol)) {
-    showToast(`${currentSymbol} 已在自选列表`);
+  if (isWatched(instrument)) {
+    showToast(`${displayAlias(instrument)} 已在自选列表`);
     return;
   }
   if (watchlist.length >= MAX_WATCHLIST) {
     showToast(`自选列表最多 ${MAX_WATCHLIST} 个品种`);
     return;
   }
-  watchlist.push(currentSymbol);
+  watchlist.push(instrument);
   saveWatchlist(watchlist);
   renderWatchlist();
   void refreshWatchlistQuotes();
 }
 
-function removeFromWatchlist(symbol: string): void {
-  const index = watchlist.indexOf(symbol);
+function removeFromWatchlist(instrument: Instrument): void {
+  const index = watchlist.findIndex((item) => sameInstrument(item, instrument));
   if (index < 0) {
     return;
   }
@@ -934,8 +957,8 @@ function removeFromWatchlist(symbol: string): void {
   renderWatchlist();
 }
 
-function applyWatchQuote(symbol: string, quote: WatchQuote | null): void {
-  const cells = watchQuoteCells.get(symbol);
+function applyWatchQuote(key: string, quote: WatchQuote | null): void {
+  const cells = watchQuoteCells.get(key);
   if (cells === undefined) {
     return;
   }
@@ -976,8 +999,8 @@ function quoteFromChart(data: ChartResponse): WatchQuote | null {
 
 async function refreshWatchlistQuotes(force = false): Promise<void> {
   const seq = ++watchQuoteSeq;
-  const symbols = [...watchlist];
-  if (symbols.length === 0) {
+  const items = [...watchlist];
+  if (items.length === 0) {
     watchlistCount.textContent = "";
     return;
   }
@@ -986,40 +1009,50 @@ async function refreshWatchlistQuotes(force = false): Promise<void> {
   try {
     for (
       let index = 0;
-      index < symbols.length;
+      index < items.length;
       index += WATCH_QUOTE_CONCURRENCY
     ) {
-      const chunk = symbols.slice(index, index + WATCH_QUOTE_CONCURRENCY);
+      const chunk = items.slice(index, index + WATCH_QUOTE_CONCURRENCY);
       await Promise.all(
-        chunk.map(async (symbol) => {
-          if (seq !== watchQuoteSeq || !watchlist.includes(symbol)) {
+        chunk.map(async (instrument) => {
+          const key = instrumentKey(instrument);
+          if (seq !== watchQuoteSeq || !isWatched(instrument)) {
             return;
           }
-          const cached = watchQuoteCache.get(symbol);
+          const cached = watchQuoteCache.get(key);
           if (
             !force &&
             cached !== undefined &&
             Date.now() - cached.at < WATCH_QUOTE_TTL_MS
           ) {
-            applyWatchQuote(symbol, cached.quote);
+            applyWatchQuote(key, cached.quote);
             return;
           }
           try {
             const data = await fetchChart({
-              symbol,
+              market: instrument.market,
+              symbol: instrument.symbol,
               interval: WATCH_QUOTE_INTERVAL,
               limit: WATCH_QUOTE_BARS,
             });
+            if (
+              data.market !== instrument.market ||
+              data.symbol !== instrument.symbol
+            ) {
+              throw new Error(
+                `行情身份不一致：请求 ${instrument.market}:${instrument.symbol}，返回 ${data.market}:${data.symbol}`,
+              );
+            }
             const quote = quoteFromChart(data);
             if (quote !== null) {
-              watchQuoteCache.set(symbol, { quote, at: Date.now() });
+              watchQuoteCache.set(key, { quote, at: Date.now() });
             }
-            if (seq === watchQuoteSeq && watchlist.includes(symbol)) {
-              applyWatchQuote(symbol, quote);
+            if (seq === watchQuoteSeq && isWatched(instrument)) {
+              applyWatchQuote(key, quote);
             }
           } catch {
-            if (seq === watchQuoteSeq && watchlist.includes(symbol)) {
-              applyWatchQuote(symbol, null);
+            if (seq === watchQuoteSeq && isWatched(instrument)) {
+              applyWatchQuote(key, null);
             }
           }
         }),
@@ -1085,6 +1118,7 @@ function openFloatingChart(interval: string): void {
   const anchor = chartContainer.getBoundingClientRect();
   const endX = view.coordinateAtTime(selection.endTime) ?? anchor.width - 80;
   floatingChart.open({
+    market: data.market,
     symbol: data.symbol,
     selection,
     mainInterval: data.interval,
@@ -1108,7 +1142,7 @@ function restorePrefs(): void {
   if (prefs === null) {
     return;
   }
-  symbolInput.value = prefs.symbol;
+  symbolInput.value = displayAlias(prefs);
   const available = Array.from(
     intervalSwitch.querySelectorAll<HTMLButtonElement>("button"),
   ).map((button) => button.dataset["interval"] ?? "");
@@ -1117,29 +1151,30 @@ function restorePrefs(): void {
   }
 }
 
-function handleSymbol(): string | null {
-  const symbol = symbolInput.value.trim().toUpperCase();
-  symbolInput.value = symbol;
-  if (!/^[A-Z0-9]{5,20}$/.test(symbol)) {
-    showError("交易对只能包含字母和数字，长度 5-20，例如 BTCUSDT");
+function handleSymbol(): Instrument | null {
+  const parsed = parseAlias(symbolInput.value);
+  if (!parsed.ok) {
+    showError(parsed.message);
     return null;
   }
-  return symbol;
+  symbolInput.value = parsed.value.alias;
+  return { market: parsed.value.market, symbol: parsed.value.symbol };
 }
 
 async function load(): Promise<void> {
-  const symbol = handleSymbol();
-  if (symbol === null) {
+  const instrument = handleSymbol();
+  if (instrument === null) {
     return;
   }
 
   clearAllSelection();
-  savePrefs({ symbol, interval: currentInterval });
+  savePrefs({ ...instrument, interval: currentInterval });
   focusSeq += 1;
   setLoading(true);
   hideError();
   const query = {
-    symbol,
+    market: instrument.market,
+    symbol: instrument.symbol,
     interval: currentInterval,
     limit: LIMIT,
   };
@@ -1158,6 +1193,16 @@ async function load(): Promise<void> {
 
     if (chartResult.status === "rejected") {
       throw chartResult.reason;
+    }
+
+    if (
+      chartResult.value.market !== instrument.market ||
+      chartResult.value.symbol !== instrument.symbol
+    ) {
+      throw new Error(
+        `行情身份不一致：请求 ${instrument.market}:${instrument.symbol}，` +
+          `返回 ${chartResult.value.market}:${chartResult.value.symbol}`,
+      );
     }
 
     applyChart(chartResult.value, true);
@@ -1195,11 +1240,11 @@ function applyChart(data: ChartResponse, rerun: boolean): void {
     }
   }
   currentData = data;
-  currentSymbol = data.symbol;
+  currentInstrument = { market: data.market, symbol: data.symbol };
   currentInterval = data.interval;
-  chartSymbol.textContent = data.symbol;
+  chartSymbol.textContent = displayAlias(data);
   chartInterval.textContent = data.interval;
-  chartMarket.textContent = MARKET_LABELS[data.market];
+  chartMarket.textContent = marketLabel(data.market);
   updateWatchlistActive();
   setStatus(
     `${data.bars.length} 根 · ${data.pivots.length} 折点 · ${data.patterns.length} 形态`,
@@ -1247,6 +1292,7 @@ async function runStrategy(strategy: ActiveStrategy): Promise<void> {
 
   const body: BacktestRequest = {
     strategy_id: strategy.row.id,
+    market: data.market,
     symbol: data.symbol,
     interval: data.interval,
     params: strategy.params,
@@ -1647,13 +1693,27 @@ async function focusTrade(trade: BacktestTrade): Promise<void> {
     return;
   }
 
-  const symbol = currentSymbol;
+  const instrument = currentInstrument;
+  if (instrument === null) {
+    return;
+  }
   const interval = currentInterval;
   const start = target - CONTEXT_BARS * intervalSeconds(interval);
   const seq = ++focusSeq;
   try {
-    const data = await fetchChart({ symbol, interval, limit: LIMIT, start });
-    if (seq !== focusSeq || data.symbol !== symbol || data.interval !== interval) {
+    const data = await fetchChart({
+      market: instrument.market,
+      symbol: instrument.symbol,
+      interval,
+      limit: LIMIT,
+      start,
+    });
+    if (
+      seq !== focusSeq ||
+      data.market !== instrument.market ||
+      data.symbol !== instrument.symbol ||
+      data.interval !== interval
+    ) {
       return;
     }
     applyChart(data, false);

@@ -598,6 +598,22 @@ Binance `GET /api/v3/klines` 每行字段映射（只取前 6 个）：
 5. `trades` 只返回 marker 窗口内、且上限 2000 条；`truncated=True` 表示被截断，
    统计仍按全量计算。
 
+## 行情身份（Instrument）
+
+所有行情/回测/证据的规范身份是 `Instrument(market, symbol)`，定义在叶子模块
+`chart_pattern_recognition/instruments.py`：
+
+| 字段/枚举 | 取值 | 说明 |
+| --- | --- | --- |
+| `Market` | `spot` / `usdm` / `coinm` | 本版本只支持 spot、usdm；coinm 仅保留解析 |
+| `symbol` | Binance 官方 symbol | 现货/本位用 `BTCUSDT`；币本位用 `BTCUSD_PERP`，不是 `BTCUSD` |
+| canonical key | `binance:{market}:{symbol}` | 缓存、spec、台账、日志统一使用 |
+| 展示别名 | `BTCUSDT` / `BTCUSDT.P` / `BTCUSD.P` | 只在前端/CLI 输入边界解析，不进入后端 |
+
+`BTCUSD` 在 Binance 币本位 `exchangeInfo` 中是 `pair`，不是可交易 `symbol`；币本位永续
+的官方 symbol 是 `BTCUSD_PERP`。`.P` 是 TradingView 展示约定，不是 Binance 标识，
+也无法表达交割合约（`BTCUSDT_261225`）。本版本拒绝交割合约与 COIN-M。
+
 ## API 传输对象
 
 | DTO | 字段 | 说明 |
@@ -608,14 +624,14 @@ Binance `GET /api/v3/klines` 每行字段映射（只取前 6 个）：
 | PatternPoint | time, value, role, kind | 形态关键点；kind 为 `"high"` / `"low"`，供 marker 定位 |
 | PatternLine | role, start_time, start_value, end_time, end_value | 颈线/上轨/下轨，端点已延伸 |
 | Pattern | id, kind, name, direction, status, forming_reason, score, start_time, end_time, confirmed_at_time, points, lines | 一次形态命中 |
-| AnalysisResponse | symbol, interval, market, snapshot, guidance | `/api/analysis`；snapshot 为快照 DTO，guidance 为 P1 指导 |
-| ChartResponse | symbol, interval, market, bars, alpha_trend, pivots, patterns | 前端一次请求拿全量；market 为实际命中的现货/合约市场 |
+| AnalysisResponse | symbol, interval, market, snapshot, guidance | `/api/analysis`；`market` 必填且回显请求市场 |
+| ChartResponse | symbol, interval, market, bars, alpha_trend, pivots, patterns | 前端一次请求拿全量；`market` 为 `spot` / `usdm` |
 | StrategyParamDTO | name, label, kind, default, min, max, step | 策略参数元数据 |
 | StrategyRowDTO | id, name, description, version, family, intervals, params | `/api/strategies` 的一项 |
-| BacktestRequest | strategy_id, symbol, interval, params, bars, segment, start, end, marker_start, marker_end, acknowledge_holdout | `bars` 默认 5000；给出 `start/end` 时按闭区间读取并忽略 `bars`；`segment` 在所选窗口内再切 `full/train/holdout` |
+| BacktestRequest | strategy_id, symbol, interval, market, params, bars, segment, start, end, marker_start, marker_end, acknowledge_holdout | `market` 必填；`bars` 默认 5000；给出 `start/end` 时按闭区间读取并忽略 `bars` |
 | BacktestWindowDTO | stats_start, stats_end, bars, split, split_time, chart_start, chart_end | 统计窗口与图表窗口分离 |
 | BacktestTradeDTO | entry_time, exit_time, direction, entry, exit, bars, net, mfe, mae | 图上买卖点与交易清单用；MFE/MAE 为小数 |
-| BacktestResponse | strategy_id, symbol, interval, segment, window, metrics, equity, trades, trades_truncated, ledger | `metrics` 含总损益/回撤/盈亏比/毛利毛损/平均与最大单笔/手续费与滑点/多空分项；`trades` 取最近 2000 笔，图表标注由前端按已加载 K 线再筛 |
+| BacktestResponse | strategy_id, symbol, interval, market, segment, window, metrics, equity, trades, trades_truncated, ledger | `metrics` 含总损益/回撤/盈亏比/毛利毛损/平均与最大单笔/手续费与滑点/多空分项；`trades` 取最近 2000 笔 |
 
 - `pivots`、`patterns[].points`、`patterns[].lines` 的 `time` 都由 `index` 映射到对应
   K 线的 `time`，不使用 DataFrame 标签，避免索引类型差异。
@@ -1050,9 +1066,9 @@ P1 的最小指导对象。它不是交易卡：没有入场、止损、目标�
 
 | 字段 | 说明 |
 | --- | --- |
-| `market` | `spot` / `futures`；必须与证据生成时的口径一致 |
+| `market` | `spot` / `usdm`；必须与证据生成时的口径一致 |
 | `symbols / intervals` | 参与的数据集；按 `path_template` 展开 |
-| `path_template` | 例如 `.data/klines/spot/{symbol}_{interval}.parquet` |
+| `path_template` | `.data/klines/{market}/{symbol}_{interval}.parquet` |
 | `window.start / window.end` | ISO UTC；`end = "latest"` 时在冻结时解析为数据末端 |
 
 `OutputSpec`：`path`、`kind`（`json` / `jsonl` / `parquet`）、`append_only`。

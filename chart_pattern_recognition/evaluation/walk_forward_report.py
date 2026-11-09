@@ -11,6 +11,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from pathlib import Path
 
+from .corpus import spot_files
 from .entry_exit_matrix import EntryExitSample
 from .entry_exit_report import load_matrix
 from .stats import Distribution, summarize
@@ -25,9 +26,9 @@ _DATA_DIR = Path(".data")
 
 
 def main() -> None:
-    files = sorted(_DATA_DIR.glob("*.parquet"))
+    files = spot_files()
     if not files:
-        print(f"没有找到缓存行情：{_DATA_DIR}/*.parquet")
+        print(f"没有找到缓存行情：{_DATA_DIR}/klines/spot/*.parquet")
         return
 
     full = load_matrix(files)

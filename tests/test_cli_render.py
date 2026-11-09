@@ -16,7 +16,7 @@ from chart_pattern_recognition.cli.render import (
     render_chart,
     require_rows,
 )
-from chart_pattern_recognition.server.binance import Market
+from chart_pattern_recognition.instruments import Market
 from chart_pattern_recognition.zigzag import PivotKind, ZigzagPivot
 
 

@@ -85,21 +85,22 @@ npm run preview
 ## API
 
 ```http
-GET /api/chart?symbol=BTCUSDT&interval=1h&limit=500
+GET /api/chart?symbol=BTCUSDT&market=spot&interval=1h&limit=500
 ```
 
 | 参数 | 约束 | 默认 |
 | --- | --- | --- |
-| `symbol` | 5-20 位字母数字，自动转大写 | `BTCUSDT` |
+| `symbol` | Binance 官方 symbol（5-20 位字母数字，自动转大写） | `BTCUSDT` |
 | `interval` | `1m/3m/5m/15m/30m/1h/2h/4h/6h/8h/12h/1d/3d/1w` | `1h` |
 | `limit` | 50-1000 | `500` |
 | `start` | epoch 秒；单独给出时忽略 `limit`，覆盖 `[start, 最新]` | 无 |
 | `end` | epoch 秒；必须与 `start` 一起给出，按闭区间读取，最多 5000 根 | 无 |
-| `market` | `spot` / `futures` | 自动：先现货，不存在再切合约 |
+| `market` | **必填**：`spot` 现货 / `usdm` U 本位永续；`coinm` 暂不支持 | 无 |
 
-> `market` 缺省时先请求现货；交易对只在合约市场挂牌（如 `ZHIPUUSDT`）时自动回退到合约。
-> 显式指定 `market` 则不做回退，该市场没有此交易对时返回 502。响应里的 `market`
-> 是本次实际命中的市场。
+> 后端不接受 `BTCUSDT.P` 这类展示别名，也不做“先现货后合约”的自动回退；
+> 缺 `market`、`market=futures`、`market=coinm` 或交割合约 symbol 均返回 422。
+> `.P` 别名只在前端/CLI 输入边界解析：`BTCUSDT` → spot、`BTCUSDT.P` → usdm、
+> `BTCUSD.P` → coinm（提示暂不支持）。响应里的 `market` 是本次请求的市场。
 
 > 行情走三层：内存缓存（10 秒 TTL）→ 磁盘缓存（`.data/klines/{market}/`，只存已收盘 K 线）
 > → Binance 缺口补拉。磁盘按相邻 K 线间距判断覆盖，中间缺失同样补齐；磁盘已覆盖时

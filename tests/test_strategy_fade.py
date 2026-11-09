@@ -19,6 +19,7 @@ from chart_pattern_recognition.analysis.snapshot import (
     structure_state_series,
 )
 from chart_pattern_recognition.atr import atr_series
+from chart_pattern_recognition.instruments import Instrument, Market
 from chart_pattern_recognition.strategy.builtins.alpha_fade import (
     AlphaFadeFlip,
     select_fade_entries,
@@ -385,7 +386,7 @@ def test_backtest_trades_exit_at_reverse_flip_or_structure_stop() -> None:
     barriers = signals.barriers
     assert barriers is not None, "逆信号策略必须带止损屏障"
 
-    trades = run_backtest(frame, signals, "TESTUSDT")
+    trades = run_backtest(frame, signals, Instrument(Market.SPOT, "TESTUSDT"))
 
     assert trades, "夹具应产出成交"
     for trade in trades:

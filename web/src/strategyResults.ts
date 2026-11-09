@@ -1,5 +1,6 @@
 /** 图表下方的策略结果抽屉：概览指标、权益曲线与交易清单。 */
 
+import { displayAlias, marketLabel } from "./instrument";
 import type {
   BacktestMetrics,
   BacktestResponse,
@@ -140,7 +141,8 @@ export class StrategyResultsView {
     this.currentRun = run;
     this.options.name.textContent = tab.name;
     this.options.windowLabel.textContent =
-      `${run.symbol} · ${run.interval} · ${run.window.stats_start} → ${run.window.stats_end} · ${run.metrics.n} 笔`;
+      `${displayAlias(run)} · ${marketLabel(run.market)} · ${run.interval} · ` +
+      `${run.window.stats_start} → ${run.window.stats_end} · ${run.metrics.n} 笔`;
     this.options.status.hidden = true;
     this.options.status.textContent = "";
     this.options.status.className = "results-status";
@@ -483,7 +485,7 @@ export class StrategyResultsView {
     addResearchFact(
       this.options.researchRunFacts,
       "标的 / 周期",
-      `${run.symbol} · ${run.interval}`,
+      `${displayAlias(run)} · ${marketLabel(run.market)} · ${run.interval}`,
     );
     addResearchFact(
       this.options.researchRunFacts,

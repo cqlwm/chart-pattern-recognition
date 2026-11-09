@@ -29,6 +29,7 @@ import numpy as np
 import pandas as pd
 
 from ..atr import atr_series, ema_series
+from .corpus import spot_files
 from .trend_breakout_retest import load_trend_bars
 
 _DATA_DIR = Path(".data")
@@ -368,7 +369,7 @@ def build_study(
     events: list[ZoneEvent] = []
     zones = 0
     touched = 0
-    for path in sorted(data_dir.glob(f"*_{entry_interval}.parquet")):
+    for path in spot_files(entry_interval, data_dir=data_dir):
         symbol = path.stem.rsplit("_", 1)[0]
         bars = pd.read_parquet(path).reset_index(drop=True)
         trend_bars = load_trend_bars(data_dir, symbol, trend_interval)

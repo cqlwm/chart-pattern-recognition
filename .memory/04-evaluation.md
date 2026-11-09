@@ -1410,18 +1410,19 @@ risk_cap=39 / no_target_pool=571 / rr_below_min=37,654 / no_control=10,272`。
 
 ### 数据与切分
 
-1. 行情统一走 `.data/klines/{market}/{symbol}_{interval}.parquet`（与图表同一份缓存）。
+1. 行情统一走 `.data/klines/{market}/{symbol}_{interval}.parquet`（与图表同一份缓存）；
+   `market` 必须是 `spot` / `usdm`，不能留空或写 `futures`。
    窗口二选一：`bars`（最近 N 根已收盘 K 线，默认 5000）或 `start/end` 闭区间；
    区间结束时间晚于最后一根已收盘 K 线时自动裁剪。`data_end` 变化即视为新 spec。
-   `.data/{symbol}_{interval}.parquet` 只服务 `evaluation/` 的研究脚本与 CLI 回测。
 2. 时间切分沿用 70/30：前 70% 为 train，后 30% 为 holdout，切点随 `data_start/data_end` 固定。
 3. `segment` 三档：`train`（默认推荐）、`holdout`（需显式确认）、`full`（仅用于展示）。
 
 ### 台账
 
 1. `family = f"strategy-{strategy_id}"`，预算沿用 `DEFAULT_FAMILY_BUDGET = 50`。
-2. `spec_hash` 载荷：`kind + strategy_id + version + 排序 params + symbol + interval +
+2. `spec_hash` 载荷：`kind + strategy_id + version + 排序 params + market + symbol + interval +
    cost + sizing + data_start + data_end + segment + engine_version`。
+   增加 `market` 后所有新 spec 的 hash 都会变化；旧台账保留旧 hash，新旧结果不可直接比较。
 3. **普通回测不写台账**，只回显 `attempts / budget / holdout_consumed`；
    **holdout 写入一条 `TrialRecord`**，同一 spec 第二次直接拒绝（409）。
 4. Tier：无同几何对照组时最高只能到 `C`；`n < 30` → `INSUFFICIENT`；`mean <= 0` → `REJECTED`。

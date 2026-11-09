@@ -16,6 +16,7 @@ import pandas as pd
 from ..atr import atr_series
 from ..patterns import detect_patterns
 from ..zigzag import zigzag_indicator
+from .corpus import spot_files
 from .pattern_exits import (
     ExitSummary,
     PatternExitSample,
@@ -28,9 +29,9 @@ _DATA_DIR = Path(".data")
 
 
 def main() -> None:
-    files = sorted(_DATA_DIR.glob("*.parquet"))
+    files = spot_files()
     if not files:
-        print(f"没有找到缓存行情：{_DATA_DIR}/*.parquet")
+        print(f"没有找到缓存行情：{_DATA_DIR}/klines/spot/*.parquet")
         return
 
     samples: list[PatternExitSample] = []

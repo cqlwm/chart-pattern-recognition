@@ -26,6 +26,7 @@ import pandas as pd
 
 from ..analysis.zone_entry import htf_trend_mask
 from ..atr import atr_series, ema_series
+from .corpus import spot_path
 from .episodes import DEFAULT_EPISODE_CONFIG
 
 _DATA_DIR = Path(".data")
@@ -226,14 +227,14 @@ def load_trend_bars(
     interval: str,
 ) -> pd.DataFrame:
     """读取趋势周期；1d 用 1h（缺失时 4h）重采样为 UTC 日线。"""
-    path = data_dir / f"{symbol}_{interval}.parquet"
+    path = spot_path(symbol, interval, data_dir=data_dir)
     if path.exists():
         return pd.read_parquet(path).reset_index(drop=True)
     if interval != "1d":
         raise FileNotFoundError(f"缺少行情缓存：{path}")
-    source = data_dir / f"{symbol}_1h.parquet"
+    source = spot_path(symbol, "1h", data_dir=data_dir)
     if not source.exists():
-        source = data_dir / f"{symbol}_4h.parquet"
+        source = spot_path(symbol, "4h", data_dir=data_dir)
     if not source.exists():
         raise FileNotFoundError(f"缺少 {symbol} 的 1h/4h 缓存，无法重采样 1d")
     frame = pd.read_parquet(source).reset_index(drop=True)

@@ -216,7 +216,9 @@ def _trend_frames(count: int = 3200) -> pd.DataFrame:
 
 
 def test_build_study_finds_touches_and_controls(tmp_path: Path) -> None:
-    _trend_frames().to_parquet(tmp_path / "BTCUSDT_4h.parquet", index=False)
+    spot_dir = tmp_path / "klines" / "spot"
+    spot_dir.mkdir(parents=True)
+    _trend_frames().to_parquet(spot_dir / "BTCUSDT_4h.parquet", index=False)
 
     study = build_study(tmp_path)
 

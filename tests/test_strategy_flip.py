@@ -6,6 +6,7 @@ import pytest
 
 from chart_pattern_recognition.alpha_trend_indicator import alpha_trend_indicator
 from chart_pattern_recognition.evaluation.alpha_breakout_5m import flip_trades
+from chart_pattern_recognition.instruments import Instrument, Market
 from chart_pattern_recognition.strategy.contracts import CostModel
 from chart_pattern_recognition.strategy.engine import run_backtest
 from chart_pattern_recognition.strategy.registry import get_strategy, resolve_params
@@ -34,7 +35,12 @@ def test_engine_reproduces_flip_trades_exactly(invert: bool) -> None:
     params = resolve_params(strategy, {"invert": 1.0 if invert else 0.0})
 
     signals = strategy.signals(frame, params)
-    trades = run_backtest(frame, signals, "TESTUSDT", cost=CostModel())
+    trades = run_backtest(
+        frame,
+        signals,
+        Instrument(Market.SPOT, "TESTUSDT"),
+        cost=CostModel(),
+    )
 
     out = alpha_trend_indicator(frame)
     legacy = flip_trades(

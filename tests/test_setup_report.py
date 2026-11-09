@@ -27,6 +27,7 @@ from chart_pattern_recognition.evaluation.setup_samples import (
     SetupDataset,
     build_setup_dataset,
 )
+from chart_pattern_recognition.instruments import Market
 from chart_pattern_recognition.zigzag import PivotKind, ZigzagPivot
 
 
@@ -111,6 +112,7 @@ def _record() -> EvidenceRecord:
         hypothesis_id=SetupId.TREND_PULLBACK.value,
         version="setup-v1",
         family="setup-v1",
+        market=Market.SPOT,
         tier=EvidenceTier.A,
         reason="test",
         spec_hash="0123456789abcdef",
@@ -234,8 +236,10 @@ def test_load_setup_datasets_skips_intraday_files(tmp_path: Path) -> None:
             "volume": np.full(close.size, 1.0),
         }
     )
-    frame.to_parquet(tmp_path / "BTCUSDT_1h.parquet")
-    frame.to_parquet(tmp_path / "BTCUSDT_15m.parquet")
+    spot_dir = tmp_path / "klines" / "spot"
+    spot_dir.mkdir(parents=True)
+    frame.to_parquet(spot_dir / "BTCUSDT_1h.parquet")
+    frame.to_parquet(spot_dir / "BTCUSDT_15m.parquet")
 
     datasets, start, end = load_setup_datasets(tmp_path)
 

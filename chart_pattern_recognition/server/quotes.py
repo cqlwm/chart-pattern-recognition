@@ -3,6 +3,8 @@
 读取顺序：内存 TTL → 磁盘已收盘 K 线 → Binance 缺口补拉。
 磁盘只存已收盘 K 线；缺口按相邻 `time` 的间距定位，中间缺失同样补齐；
 头部缺口核实一次后记录下界，不再重复请求。稳态下每次请求只拉 2 根尾部 K 线。
+
+市场由 `Instrument` 显式指定，不做“先现货后合约”的自动回退。
 """
 
 from __future__ import annotations
@@ -12,10 +14,10 @@ from pathlib import Path
 import numpy as np
 from pandas import DataFrame
 
+from ..instruments import Instrument
 from .binance import (
     BinanceError,
     KlineRow,
-    Market,
     OhlcvResult,
     fetch_klines_range,
     fetch_ohlcv,
@@ -38,7 +40,7 @@ _OHLCV_CACHE_MAX_ENTRIES = 256
 # 最后一根已收盘 + 当前未收盘；足够刷新尾部，又不重复拉整窗历史。
 _TAIL_BARS = 2
 
-OhlcvKey = tuple[str, str, int, Market | None]
+OhlcvKey = tuple[Instrument, str, int]
 
 _cache: TtlCache[OhlcvKey, OhlcvResult] = TtlCache(
     ttl=OHLCV_CACHE_TTL_SECONDS,
@@ -48,30 +50,26 @@ _store = KlineStore(cache_dir=DEFAULT_CACHE_DIR)
 
 
 def load_ohlcv(
-    symbol: str,
+    instrument: Instrument,
     interval: str,
     limit: int,
-    *,
-    market: Market | None = None,
 ) -> OhlcvResult:
     """读取最近 `limit` 根 K 线，优先内存、其次磁盘，缺什么补什么。
 
-    `market` 为 None 时用一次 2 根的小请求解析市场（先现货后合约）。
     返回的 `frame` 可能来自缓存，调用方不得原地修改。
     """
     return _cache.get_or_create(
-        (symbol, interval, limit, market),
-        lambda: _load(symbol, interval, limit, market),
+        (instrument, interval, limit),
+        lambda: _load(instrument, interval, limit),
     )
 
 
 def load_ohlcv_range(
-    symbol: str,
+    instrument: Instrument,
     interval: str,
     start_ts: int,
     end_ts: int,
     *,
-    market: Market | None = None,
     cache_dir: Path | None = None,
 ) -> OhlcvResult:
     """读取 `[start_ts, end_ts]` 闭区间的已收盘 K 线，缺什么补什么。
@@ -89,12 +87,8 @@ def load_ohlcv_range(
     if start > end:
         raise BinanceError("回测区间为空：起始时间晚于结束时间")
 
-    tail = _fetch_tail(symbol, interval, market)
-    resolved = tail.market if tail is not None else market
-    if resolved is None:
-        raise BinanceError(f"无法确定 {symbol} 的行情市场")
-
-    key = KlineKey(resolved, symbol, interval)
+    tail = _fetch_tail(instrument, interval)
+    key = KlineKey.from_instrument(instrument, interval)
     with store.session(key):
         stored = store.read(key)
         merged = merge_frames(stored.frame, _closed_rows(tail, step, now))
@@ -110,22 +104,26 @@ def load_ohlcv_range(
             )
             merged = merge_frames(
                 merged,
-                _fetch_gaps(symbol, interval, resolved, gaps, step, now),
+                _fetch_gaps(instrument, interval, gaps, step, now),
             )
             if head_pending:
                 earliest_verified = start
 
         remaining = _pending_gaps(merged, start, end, step, earliest_verified)
         if remaining:
-            raise BinanceError(f"{symbol} {interval} 行情缺口无法补齐：{remaining}")
+            raise BinanceError(
+                f"{instrument.key} {interval} 行情缺口无法补齐：{remaining}"
+            )
 
         if len(merged) > len(stored.frame) or earliest_verified != stored.earliest_verified:
             store.write(key, merged, earliest_verified=earliest_verified)
 
         window = merged.loc[merged["time"].between(start, end)]
         if window.empty:
-            raise BinanceError(f"{symbol} {interval} 在所选区间内没有已收盘 K 线")
-        return OhlcvResult(resolved, window.reset_index(drop=True))
+            raise BinanceError(
+                f"{instrument.key} {interval} 在所选区间内没有已收盘 K 线"
+            )
+        return OhlcvResult(instrument, window.reset_index(drop=True))
 
 
 def clear_cache() -> None:
@@ -134,19 +132,15 @@ def clear_cache() -> None:
 
 
 def _load(
-    symbol: str,
+    instrument: Instrument,
     interval: str,
     limit: int,
-    market: Market | None,
 ) -> OhlcvResult:
     step = interval_seconds(interval)
     now = int(_store.now())
-    tail = _fetch_tail(symbol, interval, market)
-    resolved = tail.market if tail is not None else market
-    if resolved is None:
-        raise BinanceError(f"无法确定 {symbol} 的行情市场")
+    tail = _fetch_tail(instrument, interval)
 
-    key = KlineKey(resolved, symbol, interval)
+    key = KlineKey.from_instrument(instrument, interval)
     with _store.session(key):
         stored = _store.read(key)
         merged = merge_frames(stored.frame, _closed_rows(tail, step, now))
@@ -161,7 +155,7 @@ def _load(
             )
             merged = merge_frames(
                 merged,
-                _fetch_gaps(symbol, interval, resolved, gaps, step, now),
+                _fetch_gaps(instrument, interval, gaps, step, now),
             )
             if head_pending:
                 earliest_verified = start
@@ -169,25 +163,25 @@ def _load(
         remaining = _pending_gaps(merged, start, end, step, earliest_verified)
         if remaining:
             raise BinanceError(
-                f"{symbol} {interval} 行情缺口无法补齐：{remaining}"
+                f"{instrument.key} {interval} 行情缺口无法补齐：{remaining}"
             )
 
         if len(merged) > len(stored.frame) or earliest_verified != stored.earliest_verified:
             _store.write(key, merged, earliest_verified=earliest_verified)
 
-        return OhlcvResult(resolved, _assemble(merged, tail, start, limit))
+        return OhlcvResult(
+            instrument,
+            _assemble(merged, tail, start, limit),
+        )
 
 
 def _fetch_tail(
-    symbol: str,
+    instrument: Instrument,
     interval: str,
-    market: Market | None,
 ) -> OhlcvResult | None:
-    """拉取尾部 K 线；显式 market 失败时降级为纯磁盘读取，自动解析时必须成功。"""
-    if market is None:
-        return fetch_ohlcv(symbol, interval, _TAIL_BARS)
+    """拉取尾部 K 线；失败时降级为纯磁盘读取，市场不会被重新猜测。"""
     try:
-        return fetch_ohlcv(symbol, interval, _TAIL_BARS, market=market)
+        return fetch_ohlcv(instrument, interval, _TAIL_BARS)
     except BinanceError:
         return None
 
@@ -243,16 +237,17 @@ def _is_listing_head(frame: DataFrame, start: int) -> bool:
 
 
 def _fetch_gaps(
-    symbol: str,
+    instrument: Instrument,
     interval: str,
-    market: Market,
     gaps: list[tuple[int, int]],
     step: int,
     now: int,
 ) -> DataFrame:
     rows: list[KlineRow] = []
     for low, high in gaps:
-        rows.extend(fetch_klines_range(symbol, interval, low, high, market=market))
+        rows.extend(
+            fetch_klines_range(instrument, interval, low, high)
+        )
     if not rows:
         return empty_frame()
     return drop_forming(klines_to_frame(rows), step, now)

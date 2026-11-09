@@ -18,6 +18,9 @@ uv run cpr --help
 
 默认读取 `.data/klines/` 缓存；`--offline` 只读缓存，不触网。
 
+symbol 支持展示别名：`ETHUSDT` 为现货、`ETHUSDT.P` 为 U 本位永续、`ETHUSD.P` 为币本位
+（暂不支持）。也可以显式传 `--market spot|usdm`；后端不再自动猜测市场。
+
 终端图默认 `plain`（无色、AI/日志友好）。想要彩色蜡烛图，安装可选依赖：
 
 ```bash

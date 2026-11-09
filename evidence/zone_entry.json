@@ -102,8 +102,9 @@
       "total_symbols": 8,
       "train_mean": 0.04090875474326952,
       "version": "zone-entry-v1",
-      "win_rate": 0.2644628099173554
+      "win_rate": 0.2644628099173554,
+      "market": "spot"
     }
   ],
-  "schema_version": 2
+  "schema_version": 3
 }

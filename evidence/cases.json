@@ -5,7 +5,9 @@
       "hypothesis_id": "BOUNDARY_MOMENTUM",
       "version": "boundary-momentum-v1",
       "spec_path": "chart_pattern_recognition/evaluation/boundary_momentum.py",
-      "spec_hashes": ["d1edbb64b06b2035"],
+      "spec_hashes": [
+        "d1edbb64b06b2035"
+      ],
       "command": [
         "uv",
         "run",
@@ -14,8 +16,8 @@
         "chart_pattern_recognition.evaluation.boundary_momentum"
       ],
       "data": {
-        "market": "futures",
-        "path_template": ".data/{symbol}_{interval}.parquet",
+        "market": "usdm",
+        "path_template": ".data/klines/{market}/{symbol}_{interval}.parquet",
         "window": {
           "start": "2026-10-01T00:00:00+00:00",
           "end": "latest"
@@ -97,10 +99,22 @@
         ]
       },
       "outputs": [
-        {"path": "evidence/setup_evidence.json", "kind": "json"},
-        {"path": "evidence/samples/S1_TREND_PULLBACK.jsonl", "kind": "jsonl"},
-        {"path": "evidence/samples/S2_RANGE_REVERSAL.jsonl", "kind": "jsonl"},
-        {"path": "evidence/samples/S3_RANGE_BREAKOUT.jsonl", "kind": "jsonl"}
+        {
+          "path": "evidence/setup_evidence.json",
+          "kind": "json"
+        },
+        {
+          "path": "evidence/samples/S1_TREND_PULLBACK.jsonl",
+          "kind": "jsonl"
+        },
+        {
+          "path": "evidence/samples/S2_RANGE_REVERSAL.jsonl",
+          "kind": "jsonl"
+        },
+        {
+          "path": "evidence/samples/S3_RANGE_BREAKOUT.jsonl",
+          "kind": "jsonl"
+        }
       ],
       "blocked_reason": "原始 2018–2026 现货 1h/4h 缓存已被 2026-11-03 的永续前向数据覆盖；当前 .data/klines/spot 的 1h 只从 2019-12-30 起，无法复现 data_start=2018-01-01。重新冻结原始语料前不得声称可复现。"
     },
@@ -155,10 +169,22 @@
         ]
       },
       "outputs": [
-        {"path": "evidence/liquidity_sweep.json", "kind": "json"},
-        {"path": "evidence/samples/SMC1_LIQUIDITY_SWEEP_POOL.jsonl", "kind": "jsonl"},
-        {"path": "evidence/samples/SMC1_LIQUIDITY_SWEEP_2R.jsonl", "kind": "jsonl"},
-        {"path": "evidence/samples/SMC1_LIQUIDITY_SWEEP_3R.jsonl", "kind": "jsonl"}
+        {
+          "path": "evidence/liquidity_sweep.json",
+          "kind": "json"
+        },
+        {
+          "path": "evidence/samples/SMC1_LIQUIDITY_SWEEP_POOL.jsonl",
+          "kind": "jsonl"
+        },
+        {
+          "path": "evidence/samples/SMC1_LIQUIDITY_SWEEP_2R.jsonl",
+          "kind": "jsonl"
+        },
+        {
+          "path": "evidence/samples/SMC1_LIQUIDITY_SWEEP_3R.jsonl",
+          "kind": "jsonl"
+        }
       ],
       "blocked_reason": "SMC1 证据的原始 2018–2026 现货缓存已被覆盖，当前 .data/klines/spot 的 1h 不足以复现该窗口；重新冻结原始语料前不得声称可复现。"
     },
@@ -213,9 +239,18 @@
         ]
       },
       "outputs": [
-        {"path": "evidence/order_block.json", "kind": "json"},
-        {"path": "evidence/samples/SMC2_ORDER_BLOCK_RETEST_POOL.jsonl", "kind": "jsonl"},
-        {"path": "evidence/samples/SMC2_ORDER_BLOCK_RETEST_2R.jsonl", "kind": "jsonl"}
+        {
+          "path": "evidence/order_block.json",
+          "kind": "json"
+        },
+        {
+          "path": "evidence/samples/SMC2_ORDER_BLOCK_RETEST_POOL.jsonl",
+          "kind": "jsonl"
+        },
+        {
+          "path": "evidence/samples/SMC2_ORDER_BLOCK_RETEST_2R.jsonl",
+          "kind": "jsonl"
+        }
       ],
       "blocked_reason": "SMC2 证据的原始 2018–2026 现货缓存已被覆盖，当前 .data/klines/spot 的 1h 不足以复现该窗口；重新冻结原始语料前不得声称可复现。"
     }

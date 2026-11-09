@@ -248,7 +248,7 @@ R = 入场价到止损距离，train/holdout 按 70/30 入场根切分后池化�
 
 - 数据口径修正：`load_history` 默认 fetch_page 走**现货**，与规则表的
   USDT 永续口径矛盾（成本还含资金费，价格源必须同市场）。通过注入
-  futures fetch_page 写入 `.data/{symbol}_1h.parquet`（8 品种 × 808 根，
+  usdm fetch_page 写入 `.data/klines/usdm/{symbol}_1h.parquet`（8 品种 × 808 根，
   2026-10-01 → 2026-11-03 13:00 UTC）。仅数据准备修正，spec 指纹不变
   （`d1edbb64b06b2035` 与冻结值一致）；复现片段已同步修正；
 - 运行 `python -m chart_pattern_recognition.evaluation.boundary_momentum`
@@ -261,7 +261,7 @@ R = 入场价到止损距离，train/holdout 按 70/30 入场根切分后池化�
 探索段样本不计入，禁止任何参数调整（违者需新版本号）。
 
 **例行流程**（数据推进后重复执行）：
-1. 按预注册第六节片段更新永续 1h 缓存（注入 futures fetch_page）；
+1. 按预注册第六节片段更新永续 1h 缓存（注入 usdm fetch_page）；
 2. 重跑 `boundary_momentum` 模块更新账本与判定状态；
 3. n 达标或触发否决线时，把 `summarize()` 结果写入本日志。
 
@@ -313,8 +313,9 @@ append-only 人工审计记录。案件注册表见 `evidence/cases.json`，前�
 **首个发现**：注册的 4 个案件里只有 `boundary-momentum-v1` 可以冻结；
 `setup-v1`、`smc1-liquidity-sweep`、`smc2-order-block` 被标为**阻塞**：
 
-- 2026-11-03 为边界动量准备永续前向数据时，`.data/{symbol}_{interval}.parquet`
-  被覆盖为 2026-10-01 起的永续 1h 数据（每品种 808 根）；
+- 2026-11-03 为边界动量准备永续前向数据时，旧 `.data/{symbol}_{interval}.parquet`
+  被覆盖为 2026-10-01 起的永续 1h 数据（每品种 808 根）；2026-11 规范化迁移后
+  该批文件归入 `.data/klines/usdm/`；
 - 当前 `.data/klines/spot` 的 1h 只有 6 万根（多数品种从 2019-12-30 起），
   无法复现 `data_start=2018-01-01` 的 1h 证据；
 - 因此这三份 2018–2026 证据当前只能核对产物哈希，不能声称“可复现”。

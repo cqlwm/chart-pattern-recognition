@@ -30,6 +30,7 @@ from ..analysis.snapshot import (
     VolBand,
 )
 from ..analysis.structure_events import StructureEventKind, TrendBias
+from ..instruments import Market
 from ..patterns import (
     FormingReason,
     GuideRole,
@@ -39,7 +40,6 @@ from ..patterns import (
     VertexRole,
 )
 from ..zigzag import PivotKind
-from .binance import Market
 
 
 class Bar(BaseModel):
@@ -542,6 +542,7 @@ class BacktestRequest(BaseModel):
     strategy_id: str
     symbol: str
     interval: str
+    market: Market
     params: dict[str, float] = {}
     bars: int = 5000
     segment: Literal["full", "train", "holdout"] = "full"
@@ -634,6 +635,7 @@ class BacktestResponse(BaseModel):
     strategy_name: str
     symbol: str
     interval: str
+    market: Market
     segment: str
     params: dict[str, float]
     window: BacktestWindowDTO

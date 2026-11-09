@@ -18,6 +18,7 @@ from chart_pattern_recognition.evaluation.evidence import (
     save_evidence,
     spec_hash_of,
 )
+from chart_pattern_recognition.instruments import Market
 
 
 def _record(**overrides: object) -> EvidenceRecord:
@@ -25,6 +26,7 @@ def _record(**overrides: object) -> EvidenceRecord:
         "hypothesis_id": "S1_TREND_PULLBACK",
         "version": "setup-v1",
         "family": "setup-v1",
+        "market": Market.SPOT,
         "tier": EvidenceTier.REJECTED,
         "reason": "mean=-0.127 <= 0",
         "spec_hash": "0123456789abcdef",

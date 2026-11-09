@@ -10,12 +10,12 @@ from __future__ import annotations
 import threading
 from collections.abc import Sequence
 from dataclasses import dataclass
-from enum import StrEnum
 from typing import cast
 
 import httpx
 import pandas as pd
 
+from ..instruments import Instrument, Market
 from .keepalive import ConnectionKeepalive
 
 SUPPORTED_INTERVALS = (
@@ -62,24 +62,18 @@ _client: httpx.Client | None = None
 KlineRow = Sequence[str | int | float]
 
 
-class Market(StrEnum):
-    """行情市场。"""
-
-    SPOT = "spot"
-    FUTURES = "futures"
-
-
 _KLINES_URLS: dict[Market, str] = {
     Market.SPOT: "https://api.binance.com/api/v3/klines",
-    Market.FUTURES: "https://fapi.binance.com/fapi/v1/klines",
+    Market.USDM: "https://fapi.binance.com/fapi/v1/klines",
 }
 _PING_URLS: dict[Market, str] = {
     Market.SPOT: "https://api.binance.com/api/v3/ping",
-    Market.FUTURES: "https://fapi.binance.com/fapi/v1/ping",
+    Market.USDM: "https://fapi.binance.com/fapi/v1/ping",
 }
 _MARKET_LABELS: dict[Market, str] = {
     Market.SPOT: "现货",
-    Market.FUTURES: "合约",
+    Market.USDM: "U 本位",
+    Market.COINM: "币本位",
 }
 
 
@@ -147,68 +141,66 @@ def interval_seconds(interval: str) -> int:
 
 @dataclass(frozen=True, slots=True)
 class OhlcvResult:
-    """一次行情拉取的结果：实际命中的市场与 OHLCV 数据。"""
+    """一次行情拉取的结果：实际命中的 instrument 与 OHLCV 数据。"""
 
-    market: Market
+    instrument: Instrument
     frame: pd.DataFrame
 
 
 def fetch_ohlcv(
-    symbol: str,
+    instrument: Instrument,
     interval: str,
     limit: int,
     *,
-    market: Market | None = None,
     client: httpx.Client | None = None,
 ) -> OhlcvResult:
     """拉取 K 线并转换为内部 OHLCV DataFrame（time 为 UTC 秒）。
 
-    返回实际命中的市场与数据。`market` 为 None 时自动选择市场：先现货，
-    交易对不存在（-1121）再试合约；显式指定市场时不回退，直接抛 `UnknownSymbolError`。
+    市场由 `instrument.market` 显式指定，不做现货→合约回退。
     """
     if client is not None:
-        return _fetch_ohlcv(symbol, interval, limit, market, client)
+        return _fetch_ohlcv(instrument, interval, limit, client)
 
-    result = _fetch_ohlcv(
-        symbol, interval, limit, market, shared_client()
-    )
-    _keepalive.touch(result.market)
+    result = _fetch_ohlcv(instrument, interval, limit, shared_client())
+    _keepalive.touch(result.instrument.market)
     return result
 
 
 def fetch_klines(
-    symbol: str,
+    instrument: Instrument,
     interval: str,
     limit: int,
     *,
-    market: Market = Market.SPOT,
     client: httpx.Client | None = None,
     start_time: int | None = None,
     end_time: int | None = None,
 ) -> list[KlineRow]:
     """请求 Binance K 线接口并返回校验后的原始行。
 
-    `client` 仅用于测试注入；为 None 时自行创建并关闭连接。
+    `client` 仅用于测试注入；为 None 时复用进程级连接池。
     `start_time` / `end_time` 为毫秒时间戳，用于翻页拉取历史。
     """
-    params = {"symbol": symbol, "interval": interval, "limit": str(limit)}
+    params = {
+        "symbol": instrument.symbol,
+        "interval": interval,
+        "limit": str(limit),
+    }
     if start_time is not None:
         params["startTime"] = str(start_time)
     if end_time is not None:
         params["endTime"] = str(end_time)
     if client is not None:
-        return _request_klines(client, params, market)
-    _keepalive.touch(market)
-    return _request_klines(shared_client(), params, market)
+        return _request_klines(client, params, instrument)
+    _keepalive.touch(instrument.market)
+    return _request_klines(shared_client(), params, instrument)
 
 
 def fetch_klines_range(
-    symbol: str,
+    instrument: Instrument,
     interval: str,
     start_sec: int,
     end_sec: int,
     *,
-    market: Market = Market.SPOT,
     page_limit: int = _MAX_PAGE_LIMIT,
     client: httpx.Client | None = None,
 ) -> list[KlineRow]:
@@ -223,11 +215,11 @@ def fetch_klines_range(
 
     if client is not None:
         return _fetch_range_pages(
-            client, symbol, interval, start_sec, end_sec, market, page_limit
+            client, instrument, interval, start_sec, end_sec, page_limit
         )
-    _keepalive.touch(market)
+    _keepalive.touch(instrument.market)
     return _fetch_range_pages(
-        shared_client(), symbol, interval, start_sec, end_sec, market, page_limit
+        shared_client(), instrument, interval, start_sec, end_sec, page_limit
     )
 
 
@@ -252,11 +244,10 @@ def klines_to_frame(klines: Sequence[KlineRow]) -> pd.DataFrame:
 
 def _fetch_range_pages(
     client: httpx.Client,
-    symbol: str,
+    instrument: Instrument,
     interval: str,
     start_sec: int,
     end_sec: int,
-    market: Market,
     page_limit: int,
 ) -> list[KlineRow]:
     step_ms = interval_seconds(interval) * 1000
@@ -266,10 +257,9 @@ def _fetch_range_pages(
 
     while cursor_ms <= end_ms:
         page = fetch_klines(
-            symbol,
+            instrument,
             interval,
             page_limit,
-            market=market,
             client=client,
             start_time=cursor_ms,
             end_time=end_ms,
@@ -289,35 +279,30 @@ def _fetch_range_pages(
 
 
 def _fetch_ohlcv(
-    symbol: str,
+    instrument: Instrument,
     interval: str,
     limit: int,
-    market: Market | None,
     client: httpx.Client,
 ) -> OhlcvResult:
-    candidates = (Market.SPOT, Market.FUTURES) if market is None else (market,)
-    for candidate in candidates:
-        try:
-            rows = fetch_klines(symbol, interval, limit, market=candidate, client=client)
-        except UnknownSymbolError:
-            continue
-        return OhlcvResult(candidate, klines_to_frame(rows))
-    raise UnknownSymbolError(f"交易对 {symbol} 在现货与合约市场均不存在")
+    instrument.require_supported()
+    rows = fetch_klines(instrument, interval, limit, client=client)
+    return OhlcvResult(instrument, klines_to_frame(rows))
 
 
 def _request_klines(
     client: httpx.Client,
     params: dict[str, str],
-    market: Market,
+    instrument: Instrument,
 ) -> list[KlineRow]:
+    instrument.require_supported()
     try:
-        response = client.get(_KLINES_URLS[market], params=params)
+        response = client.get(_KLINES_URLS[instrument.market], params=params)
         response.raise_for_status()
         payload: object = response.json()
     except httpx.HTTPStatusError as exc:
         if _error_code(exc.response) == _INVALID_SYMBOL_CODE:
             raise UnknownSymbolError(
-                f"交易对 {params['symbol']} 在{_MARKET_LABELS[market]}市场不存在"
+                f"交易对 {instrument.symbol} 在{_MARKET_LABELS[instrument.market]}市场不存在"
             ) from exc
         raise BinanceError(
             f"Binance 返回 HTTP {exc.response.status_code}"

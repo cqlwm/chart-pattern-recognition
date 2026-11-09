@@ -5,6 +5,7 @@ from dataclasses import replace
 from chart_pattern_recognition.evaluation.evidence import EvidenceRecord
 from chart_pattern_recognition.evaluation.ledger import TrialRecord
 from chart_pattern_recognition.evidence_tier import EvidenceTier
+from chart_pattern_recognition.instruments import Market
 from chart_pattern_recognition.strategy.builtins.alpha_flip import AlphaBreakoutFlip
 from chart_pattern_recognition.strategy.contracts import Lifecycle
 from chart_pattern_recognition.strategy.registry import get_strategy
@@ -24,6 +25,7 @@ def _record(
         hypothesis_id=_STRATEGY.hypothesis_id,
         version=_STRATEGY.version,
         family=_STRATEGY.family,
+        market=Market.SPOT,
         tier=tier,
         reason=reason,
         spec_hash="deadbeefdeadbeef",
@@ -52,6 +54,7 @@ def _trial(
         hypothesis_id=_STRATEGY.hypothesis_id,
         family=_STRATEGY.family,
         version=_STRATEGY.version,
+        market=Market.SPOT,
         tier=EvidenceTier.C,
         n=n,
         mean=mean,

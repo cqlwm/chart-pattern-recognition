@@ -11,6 +11,12 @@
 4. **类型安全**：折点用 `@dataclass(frozen=True, slots=True)`；方向用 `IntEnum` 而非魔法数字；
    所有公共函数带完整类型注解，通过 `pyright` strict。
 5. **常量集中**：列名常量定义在各模块顶部，禁止在函数体内散落字符串字面量。
+6. **行情身份单一来源**：`instruments.py` 是 `Market` / `Instrument` 的唯一来源；
+   API、缓存、回测 spec、台账、证据一律使用 `Instrument(market, symbol)`，禁止只传裸
+   `symbol`。`market` 在 HTTP/CLI/前端输入边界之后必填，后端不得猜测市场；`.P` 等
+   展示别名只允许出现在输入边界，不得写入缓存路径、spec_hash 或证据。
+7. **同 symbol 不同市场严格隔离**：spot 与 usdm 的 `BTCUSDT` 必须命中不同缓存目录、
+   不同 spec_hash、不同成交记录；任何“先现货后合约”的自动回退都视为缺陷。
 
 ## 模块结构
 

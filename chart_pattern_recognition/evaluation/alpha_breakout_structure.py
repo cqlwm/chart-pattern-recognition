@@ -23,7 +23,7 @@
 ```bash
 uv run python -m chart_pattern_recognition.evaluation.alpha_breakout_structure
 ```
-只读 `.data/klines5m/` 缓存，写 `.data/trade-review/ALPHA_BREAKOUT_STRUCTURE.md/.json`。
+只读 `.data/klines/spot/` 缓存，写 `.data/trade-review/ALPHA_BREAKOUT_STRUCTURE.md/.json`。
 """
 
 from __future__ import annotations
@@ -47,7 +47,7 @@ from .stats import StatsConfig
 
 _START = "2024-11-01"
 _HOLDOUT_START = "2025-11-01"
-_CACHE_DIR = Path(".data/klines5m")
+_CACHE_DIR = Path(".data/klines")
 _OUTPUT_DIR = Path(".data/trade-review")
 _STATS = StatsConfig(min_samples=30)
 _TOUCH_TOLERANCE_ATR = 0.1

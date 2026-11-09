@@ -16,8 +16,9 @@ from pathlib import Path
 from typing import cast
 
 from ..evidence_tier import EvidenceTier
+from ..instruments import Market
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 __all__ = [
     "SCHEMA_VERSION",
@@ -57,6 +58,7 @@ class EvidenceRecord:
     hypothesis_id: str
     version: str
     family: str
+    market: Market
     tier: EvidenceTier
     reason: str
     spec_hash: str
@@ -112,6 +114,7 @@ def record_to_dict(record: EvidenceRecord) -> dict[str, object]:
         "hypothesis_id": record.hypothesis_id,
         "version": record.version,
         "family": record.family,
+        "market": record.market.value,
         "tier": record.tier.value,
         "reason": record.reason,
         "spec_hash": record.spec_hash,
@@ -144,6 +147,7 @@ def record_from_dict(payload: Mapping[str, object]) -> EvidenceRecord:
         hypothesis_id=_required_str(payload, "hypothesis_id"),
         version=_required_str(payload, "version"),
         family=_required_str(payload, "family"),
+        market=Market(_required_str(payload, "market")),
         tier=EvidenceTier(_required_str(payload, "tier")),
         reason=_required_str(payload, "reason"),
         spec_hash=_required_str(payload, "spec_hash"),

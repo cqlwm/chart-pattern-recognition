@@ -16,6 +16,7 @@ from pandas import DataFrame
 from ..evaluation.evidence import spec_hash_of
 from ..evaluation.ledger import DEFAULT_FAMILY_BUDGET, TrialLedger, TrialRecord
 from ..evidence_tier import EvidenceTier
+from ..instruments import Instrument
 from .contracts import DEFAULT_COST, CostModel, Strategy, StrategyTrade
 from .data import frame_bounds, load_corpus, split_index
 from .engine import run_backtest
@@ -43,7 +44,7 @@ class BacktestQuery:
     """一次回测请求（API 请求体一一对应）。"""
 
     strategy_id: str
-    symbol: str
+    instrument: Instrument
     interval: str
     params: Mapping[str, float] = field(default_factory=dict[str, float])
     segment: Segment = "full"
@@ -110,7 +111,8 @@ def spec_payload(
         "strategy_id": strategy.id,
         "version": strategy.version,
         "params": {name: float(params[name]) for name in sorted(params)},
-        "symbol": query.symbol,
+        "market": query.instrument.market.value,
+        "symbol": query.instrument.symbol,
         "interval": query.interval,
         "cost": {"fee": DEFAULT_COST.fee, "slippage": DEFAULT_COST.slippage},
         "sizing": _SIZING,
@@ -146,7 +148,7 @@ def run_query(
     query: BacktestQuery,
     *,
     frame: DataFrame | None = None,
-    data_dir: Path = Path(".data"),
+    data_dir: Path = Path(".data/klines"),
     ledger_path: Path = _LEDGER_PATH,
     cost: CostModel = DEFAULT_COST,
     htf_frame: DataFrame | None = None,
@@ -171,13 +173,17 @@ def run_query(
         frame
         if frame is not None
         else load_corpus(
-            query.symbol, query.interval, start=query.start, end=query.end, data_dir=data_dir
+            query.instrument,
+            query.interval,
+            start=query.start,
+            end=query.end,
+            data_dir=data_dir,
         )
     )
     frame = source
     if len(frame) < _MIN_BARS:
         raise ValueError(
-            f"{query.symbol} {query.interval} 的语料只有 {len(frame)} 根，至少需要 {_MIN_BARS} 根"
+            f"{query.instrument.key} {query.interval} 的语料只有 {len(frame)} 根，至少需要 {_MIN_BARS} 根"
         )
 
     full_start, full_end = frame_bounds(frame)
@@ -186,7 +192,7 @@ def run_query(
 
     segment_frame, split = _segment_frame(frame, query.segment)
     signals = strategy.signals(segment_frame, params, htf=htf_frame)
-    trades = run_backtest(segment_frame, signals, query.symbol, cost=cost)
+    trades = run_backtest(segment_frame, signals, query.instrument, cost=cost)
     stats = summarize_trades(trades, cost=cost)
     equity = equity_curve(trades)
 
@@ -210,6 +216,7 @@ def run_query(
             hypothesis_id=f"{strategy.family}:{strategy.id}:{spec_hash[:8]}",
             family=strategy.family,
             version=strategy.version,
+            market=query.instrument.market,
             tier=classify_strategy(stats)[0],
             n=stats.n,
             mean=_headline_mean(stats),
@@ -220,7 +227,7 @@ def run_query(
             data_end=_day(seg_end),
             recorded_at=datetime.now(tz=UTC).isoformat(timespec="seconds"),
             params=dict(params),
-            note=f"holdout/{query.symbol}/{query.interval}",
+            note=f"holdout/{query.instrument.market.value}/{query.instrument.symbol}/{query.interval}",
         )
         recorded = ledger.append([record]) > 0
         trial_id = record.trial_id

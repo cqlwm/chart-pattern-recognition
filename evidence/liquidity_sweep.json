@@ -124,7 +124,8 @@
       "total_symbols": 8,
       "train_mean": -0.1954761235181232,
       "version": "smc-sweep-v1",
-      "win_rate": 0.22916317758052812
+      "win_rate": 0.22916317758052812,
+      "market": "spot"
     },
     {
       "baseline_mean": -0.21965078187855935,
@@ -218,7 +219,8 @@
       "total_symbols": 8,
       "train_mean": -0.18412873054804504,
       "version": "smc-sweep-v1",
-      "win_rate": 0.3216902441919437
+      "win_rate": 0.3216902441919437,
+      "market": "spot"
     },
     {
       "baseline_mean": -0.1909384831279316,
@@ -312,8 +314,9 @@
       "total_symbols": 8,
       "train_mean": -0.16828707077173444,
       "version": "smc-sweep-v1",
-      "win_rate": 0.24632285495375916
+      "win_rate": 0.24632285495375916,
+      "market": "spot"
     }
   ],
-  "schema_version": 2
+  "schema_version": 3
 }

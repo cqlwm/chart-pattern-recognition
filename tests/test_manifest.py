@@ -29,6 +29,7 @@ from chart_pattern_recognition.evaluation.manifest import (
     semantic_json_hash,
     verify_manifest,
 )
+from chart_pattern_recognition.instruments import Market
 
 _BASE = 1_577_836_800  # 2020-01-01T00:00:00+00:00
 _CREATED = "2026-01-01T00:00:00+00:00"
@@ -44,7 +45,7 @@ def _write_parquet(
     times: list[int] | None = None,
     closes: list[float] | None = None,
 ) -> Path:
-    path = root / "data" / f"{symbol}_{interval}.parquet"
+    path = root / "data" / "spot" / f"{symbol}_{interval}.parquet"
     path.parent.mkdir(parents=True, exist_ok=True)
     bars = times if times is not None else [_BASE, _BASE + 3600, _BASE + 7200]
     prices = closes if closes is not None else [100.0, 101.0, 102.0]
@@ -75,8 +76,8 @@ def _case(
         spec_path="rules.py",
         command=("uv", "run", "python", "-m", "rules"),
         data=DataSpec(
-            market="spot",
-            path_template="data/{symbol}_{interval}.parquet",
+            market=Market.SPOT,
+            path_template="data/{market}/{symbol}_{interval}.parquet",
             window_start="2020-01-01T00:00:00+00:00",
             window_end=window_end,
             series=(
@@ -240,7 +241,7 @@ def test_build_manifest_rejects_blocked_case(tmp_path: Path) -> None:
 
 def test_build_manifest_raises_on_missing_data_file(tmp_path: Path) -> None:
     case = _prepare(tmp_path)
-    (tmp_path / "data" / "BTCUSDT_1h.parquet").unlink()
+    (tmp_path / "data" / "spot" / "BTCUSDT_1h.parquet").unlink()
 
     with pytest.raises(FileNotFoundError, match="BTCUSDT_1h.parquet"):
         _build(tmp_path, case)

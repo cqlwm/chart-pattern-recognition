@@ -5,8 +5,13 @@
  * 不能影响页面主流程。
  */
 
-export interface ChartPrefs {
-  symbol: string;
+import {
+  instrumentKey,
+  isSupportedMarket,
+  type Instrument,
+} from "./instrument";
+
+export interface ChartPrefs extends Instrument {
   interval: string;
 }
 
@@ -24,6 +29,8 @@ export interface ChartViewStateStore {
 const PREFS_KEY = "cpr.prefs.v1";
 const VIEW_KEY_PREFIX = "cpr.view.v1:";
 const WATCHLIST_KEY = "cpr.watchlist.v1";
+
+const SYMBOL_PATTERN = /^[A-Z0-9]{5,20}$/;
 
 function readJson(key: string): unknown {
   try {
@@ -46,70 +53,141 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
+/**
+ * 兼容旧值：`futures` 是旧前端的 U 本位叫法；缺省 market 的旧缓存按现货处理。
+ */
+function normalizeStoredMarket(value: unknown): "spot" | "usdm" | null {
+  if (value === undefined || value === null || value === "spot") {
+    return "spot";
+  }
+  if (value === "futures" || value === "usdm") {
+    return "usdm";
+  }
+  return null;
+}
+
+function normalizeStoredSymbol(value: unknown): string | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const symbol = value.trim().toUpperCase();
+  return SYMBOL_PATTERN.test(symbol) ? symbol : null;
+}
+
+function storedInstrument(value: unknown): Instrument | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const market = normalizeStoredMarket(value["market"]);
+  const symbol = normalizeStoredSymbol(value["symbol"]);
+  if (market === null || symbol === null) {
+    return null;
+  }
+  return { market, symbol };
+}
+
 /** 读取上次使用的交易对与周期；内容缺失或损坏时返回 null。 */
 export function loadPrefs(): ChartPrefs | null {
   const value = readJson(PREFS_KEY);
   if (!isRecord(value)) {
     return null;
   }
-  const { symbol, interval } = value;
-  if (typeof symbol !== "string" || typeof interval !== "string") {
+  const { interval } = value;
+  if (typeof interval !== "string") {
     return null;
   }
-  return { symbol, interval };
+  const instrument = storedInstrument(value);
+  if (instrument === null || !isSupportedMarket(instrument.market)) {
+    return null;
+  }
+  const normalized: ChartPrefs = { ...instrument, interval };
+  if (
+    value["market"] !== normalized.market ||
+    value["symbol"] !== normalized.symbol
+  ) {
+    writeJson(PREFS_KEY, normalized);
+  }
+  return normalized;
 }
 
 export function savePrefs(prefs: ChartPrefs): void {
   writeJson(PREFS_KEY, prefs);
 }
 
-/** 自选列表的默认品种：只放主流 USDT 交易对，用户可自行增删。 */
-export const DEFAULT_WATCHLIST: readonly string[] = [
-  "BTCUSDT",
-  "ETHUSDT",
-  "SOLUSDT",
-  "BNBUSDT",
-  "XRPUSDT",
-  "DOGEUSDT",
-  "ADAUSDT",
-  "AVAXUSDT",
+/** 自选列表的默认品种：只放主流 USDT 现货交易对，用户可自行增删。 */
+export const DEFAULT_WATCHLIST: readonly Instrument[] = [
+  { market: "spot", symbol: "BTCUSDT" },
+  { market: "spot", symbol: "ETHUSDT" },
+  { market: "spot", symbol: "SOLUSDT" },
+  { market: "spot", symbol: "BNBUSDT" },
+  { market: "spot", symbol: "XRPUSDT" },
+  { market: "spot", symbol: "DOGEUSDT" },
+  { market: "spot", symbol: "ADAUSDT" },
+  { market: "spot", symbol: "AVAXUSDT" },
 ];
 
 /** 自选列表上限：避免一次打开面板就发起过多行情请求。 */
 export const MAX_WATCHLIST = 20;
 
-const SYMBOL_PATTERN = /^[A-Z0-9]{5,20}$/;
-
-/** 读取自选列表；从未保存过时返回默认列表，用户主动清空则保留空列表。 */
-export function loadWatchlist(): string[] {
+/**
+ * 读取自选列表；从未保存过时返回默认列表，用户主动清空则保留空列表。
+ *
+ * 旧版本存的是裸 symbol 数组，读取时按现货迁移并写回新结构。
+ */
+export function loadWatchlist(): Instrument[] {
   const value = readJson(WATCHLIST_KEY);
   if (!Array.isArray(value)) {
     return [...DEFAULT_WATCHLIST];
   }
-  const symbols: string[] = [];
+  const items: Instrument[] = [];
+  const seen = new Set<string>();
+  let migrated = false;
   for (const item of value) {
-    if (typeof item !== "string") {
+    const instrument =
+      typeof item === "string"
+        ? stringInstrument(item)
+        : storedInstrument(item);
+    if (instrument === null || !isSupportedMarket(instrument.market)) {
       continue;
     }
-    const symbol = item.trim().toUpperCase();
-    if (!SYMBOL_PATTERN.test(symbol) || symbols.includes(symbol)) {
+    if (
+      typeof item === "string" ||
+      !isRecord(item) ||
+      item["market"] !== instrument.market
+    ) {
+      migrated = true;
+    }
+    const key = instrumentKey(instrument);
+    if (seen.has(key)) {
       continue;
     }
-    symbols.push(symbol);
-    if (symbols.length >= MAX_WATCHLIST) {
+    seen.add(key);
+    items.push(instrument);
+    if (items.length >= MAX_WATCHLIST) {
       break;
     }
   }
-  return symbols;
+  if (migrated) {
+    writeJson(WATCHLIST_KEY, items);
+  }
+  return items;
 }
 
-export function saveWatchlist(symbols: readonly string[]): void {
-  writeJson(WATCHLIST_KEY, symbols.slice(0, MAX_WATCHLIST));
+function stringInstrument(value: string): Instrument | null {
+  const symbol = normalizeStoredSymbol(value);
+  return symbol === null ? null : { market: "spot", symbol };
 }
 
-/** 时间轴视图按 symbol+interval 分开缓存：切换周期后各自回到自己的缩放与位置。 */
-export function chartViewKey(symbol: string, interval: string): string {
-  return `${symbol}:${interval}`;
+export function saveWatchlist(items: readonly Instrument[]): void {
+  writeJson(WATCHLIST_KEY, items.slice(0, MAX_WATCHLIST));
+}
+
+/** 时间轴视图按 market+symbol+interval 分开缓存：切换周期后各自回到自己的缩放与位置。 */
+export function chartViewKey(
+  instrument: Instrument,
+  interval: string,
+): string {
+  return `${instrument.market}:${instrument.symbol}:${interval}`;
 }
 
 export function createChartViewStateStore(): ChartViewStateStore {

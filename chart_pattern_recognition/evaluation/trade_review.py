@@ -50,6 +50,7 @@ from ..analysis.snapshot import (
 )
 from ..atr import atr_series, ema_series
 from ..zigzag import PivotKind, ZigzagPivot, zigzag_indicator
+from .corpus import spot_path
 from .episodes import DEFAULT_EPISODE_CONFIG
 from .samples import SampleOutcome, SampleRecord, load_samples, sample_path
 
@@ -2267,7 +2268,7 @@ def _atomic_write(path: Path, content: str) -> None:
 
 
 def _read_frame(data_dir: Path, symbol: str, interval: str) -> ReviewFrame:
-    path = data_dir / f"{symbol}_{interval}.parquet"
+    path = spot_path(symbol, interval, data_dir=data_dir)
     if not path.exists():
         raise FileNotFoundError(f"缺少行情缓存：{path}")
     raw = pd.read_parquet(path).reset_index(drop=True)
@@ -2279,7 +2280,7 @@ def _read_optional_frame(
     symbol: str,
     interval: str,
 ) -> ReviewFrame | None:
-    path = data_dir / f"{symbol}_{interval}.parquet"
+    path = spot_path(symbol, interval, data_dir=data_dir)
     if not path.exists():
         return None
     raw = pd.read_parquet(path).reset_index(drop=True)

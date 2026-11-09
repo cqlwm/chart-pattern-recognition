@@ -16,8 +16,8 @@ import pandas as pd
 from numpy.typing import NDArray
 
 from ..analysis.labels import PivotLabel
+from ..instruments import Market
 from ..patterns import PATTERN_NAMES, PatternMatch
-from ..server.binance import Market
 from ..zigzag import PivotKind, ZigzagPivot
 from .errors import CliError, ExitCode
 from .loader import CacheEntry
@@ -639,9 +639,16 @@ def _label(value: PivotLabel | None) -> str:
     return "NA" if value is None else value.value
 
 
+_MARKET_LABELS: dict[Market, str] = {
+    Market.SPOT: "现货",
+    Market.USDM: "U 本位永续",
+    Market.COINM: "币本位永续（暂不支持）",
+}
+
+
 def market_label(market: Market) -> str:
     """展示用市场名称。"""
-    return "现货" if market is Market.SPOT else "合约"
+    return _MARKET_LABELS[market]
 
 
 def require_rows(frame: pd.DataFrame, minimum: int = 20) -> None:

@@ -10,11 +10,12 @@ from chart_pattern_recognition.cli.loader import (
     DataRequest,
     cache_inventory,
     load_window,
-    normalize_symbol,
+    resolve_instrument,
     validate_interval,
 )
 from chart_pattern_recognition.cli.timeparse import TimeRange
-from chart_pattern_recognition.server.binance import Market, OhlcvResult
+from chart_pattern_recognition.instruments import Instrument, Market
+from chart_pattern_recognition.server.binance import OhlcvResult
 from chart_pattern_recognition.server.klines_store import KlineKey, KlineStore
 
 
@@ -56,9 +57,37 @@ def test_cache_inventory_filters_symbol_and_interval(tmp_path: Path) -> None:
     store.write(KlineKey(Market.SPOT, "ETHUSDT", "5m"), _frame(), earliest_verified=None)
     store.write(KlineKey(Market.SPOT, "BTCUSDT", "5m"), _frame(), earliest_verified=None)
 
-    assert len(cache_inventory(cache_dir=tmp_path, symbol="ETHUSDT")) == 1
+    assert (
+        len(
+            cache_inventory(
+                cache_dir=tmp_path, instrument=Instrument.spot("ETHUSDT")
+            )
+        )
+        == 1
+    )
     assert len(cache_inventory(cache_dir=tmp_path, interval="5m")) == 2
-    assert cache_inventory(cache_dir=tmp_path, symbol="SOLUSDT") == []
+    assert (
+        cache_inventory(
+            cache_dir=tmp_path, instrument=Instrument.spot("SOLUSDT")
+        )
+        == []
+    )
+
+
+def test_cache_inventory_isolates_same_symbol_across_markets(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    store.write(KlineKey(Market.SPOT, "ETHUSDT", "5m"), _frame(), earliest_verified=None)
+    store.write(KlineKey(Market.USDM, "ETHUSDT", "5m"), _frame(), earliest_verified=None)
+
+    spot = cache_inventory(
+        cache_dir=tmp_path, instrument=Instrument.spot("ETHUSDT")
+    )
+    usdm = cache_inventory(
+        cache_dir=tmp_path, instrument=Instrument.usdm("ETHUSDT")
+    )
+
+    assert [entry.market for entry in spot] == [Market.SPOT]
+    assert [entry.market for entry in usdm] == [Market.USDM]
 
 
 def test_offline_load_window_reads_cache(tmp_path: Path) -> None:
@@ -67,7 +96,7 @@ def test_offline_load_window_reads_cache(tmp_path: Path) -> None:
 
     result = load_window(
         DataRequest(
-            symbol="ETHUSDT",
+            instrument=Instrument.spot("ETHUSDT"),
             interval="5m",
             window=TimeRange(0, 900, 300),
             offline=True,
@@ -84,7 +113,7 @@ def test_offline_missing_cache_raises_data_error(tmp_path: Path) -> None:
     with pytest.raises(CliError) as error:
         load_window(
             DataRequest(
-                symbol="ETHUSDT",
+                instrument=Instrument.spot("ETHUSDT"),
                 interval="5m",
                 window=TimeRange(0, 900, 300),
                 offline=True,
@@ -96,19 +125,18 @@ def test_offline_missing_cache_raises_data_error(tmp_path: Path) -> None:
 
 def test_offline_respects_explicit_market(tmp_path: Path) -> None:
     store = _store(tmp_path)
-    store.write(KlineKey(Market.FUTURES, "ETHUSDT", "5m"), _frame(), earliest_verified=None)
+    store.write(KlineKey(Market.USDM, "ETHUSDT", "5m"), _frame(), earliest_verified=None)
 
     result = load_window(
         DataRequest(
-            symbol="ETHUSDT",
+            instrument=Instrument.usdm("ETHUSDT"),
             interval="5m",
             window=TimeRange(0, 900, 300),
-            market=Market.FUTURES,
             offline=True,
             cache_dir=tmp_path,
         )
     )
-    assert result.market is Market.FUTURES
+    assert result.market is Market.USDM
 
 
 def test_online_load_window_calls_range_loader(
@@ -118,16 +146,15 @@ def test_online_load_window_calls_range_loader(
     calls: list[tuple[str, str, int, int, object]] = []
 
     def fake_range(
-        symbol: str,
+        instrument: Instrument,
         interval: str,
         start: int,
         end: int,
         *,
-        market: object = None,
         cache_dir: object = None,
     ) -> OhlcvResult:
-        calls.append((symbol, interval, start, end, cache_dir))
-        return OhlcvResult(Market.SPOT, _frame())
+        calls.append((instrument.key, interval, start, end, cache_dir))
+        return OhlcvResult(instrument, _frame())
 
     monkeypatch.setattr(
         "chart_pattern_recognition.server.quotes.load_ohlcv_range",
@@ -135,7 +162,7 @@ def test_online_load_window_calls_range_loader(
     )
     result = load_window(
         DataRequest(
-            symbol="ETHUSDT",
+            instrument=Instrument.spot("ETHUSDT"),
             interval="5m",
             window=TimeRange(0, 900, 300),
             offline=False,
@@ -147,12 +174,28 @@ def test_online_load_window_calls_range_loader(
     assert calls and calls[0][4] == tmp_path
 
 
-def test_normalize_symbol_and_interval() -> None:
-    assert normalize_symbol(" ethusdt ") == "ETHUSDT"
-    assert validate_interval("5m") == "5m"
-    with pytest.raises(CliError) as error:
-        normalize_symbol("ETH/USDT")
+def test_resolve_instrument_parses_aliases() -> None:
+    assert resolve_instrument(" ethusdt ", None) == Instrument.spot("ETHUSDT")
+    assert resolve_instrument("ETHUSDT.P", None) == Instrument.usdm("ETHUSDT")
+    assert resolve_instrument("ETHUSDT", Market.USDM) == Instrument.usdm("ETHUSDT")
+
+    with pytest.raises(CliError, match="币本位") as error:
+        resolve_instrument("BTCUSD.P", None)
     assert error.value.code is ExitCode.USAGE
+
+    with pytest.raises(CliError, match="交割") as error:
+        resolve_instrument("BTCUSDT_261225", None)
+    assert error.value.code is ExitCode.USAGE
+
+
+def test_resolve_instrument_rejects_conflicting_market() -> None:
+    with pytest.raises(CliError, match="冲突") as error:
+        resolve_instrument("ETHUSDT.P", Market.SPOT)
+    assert error.value.code is ExitCode.USAGE
+
+
+def test_validate_interval() -> None:
+    assert validate_interval("5m") == "5m"
     with pytest.raises(CliError) as error:
         validate_interval("7m")
     assert error.value.code is ExitCode.USAGE

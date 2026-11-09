@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from chart_pattern_recognition.instruments import Instrument, Market
 from chart_pattern_recognition.strategy.data import (
     corpus_path,
     frame_bounds,
@@ -14,6 +15,10 @@ from chart_pattern_recognition.strategy.data import (
     split_index,
 )
 from chart_pattern_recognition.strategy.errors import CorpusNotFoundError
+
+_SPOT = Instrument(Market.SPOT, "BTCUSDT")
+_ETH = Instrument(Market.SPOT, "ETHUSDT")
+_SOL = Instrument(Market.SPOT, "SOLUSDT")
 
 
 def _write(path: Path, times: list[int]) -> None:
@@ -31,32 +36,36 @@ def _write(path: Path, times: list[int]) -> None:
     ).to_parquet(path, index=False)
 
 
-def test_corpus_path_uses_dedicated_5m_dir(tmp_path: Path) -> None:
-    assert corpus_path("BTCUSDT", "5m", data_dir=tmp_path) == tmp_path / "klines5m" / "BTCUSDT_5m.parquet"
-    assert corpus_path("BTCUSDT", "1h", data_dir=tmp_path) == tmp_path / "BTCUSDT_1h.parquet"
+def test_corpus_path_includes_market(tmp_path: Path) -> None:
+    assert corpus_path(_SPOT, "5m", data_dir=tmp_path) == (
+        tmp_path / "spot" / "BTCUSDT_5m.parquet"
+    )
+    assert corpus_path(_SPOT, "1h", data_dir=tmp_path) == (
+        tmp_path / "spot" / "BTCUSDT_1h.parquet"
+    )
 
 
 def test_load_corpus_clips_window_and_sorts(tmp_path: Path) -> None:
-    _write(tmp_path / "BTCUSDT_1h.parquet", [300, 100, 200, 200, 400])
+    _write(tmp_path / "spot" / "BTCUSDT_1h.parquet", [300, 100, 200, 200, 400])
     start = datetime.fromtimestamp(200, tz=UTC)
     end = datetime.fromtimestamp(300, tz=UTC)
 
-    frame = load_corpus("BTCUSDT", "1h", start=start, end=end, data_dir=tmp_path)
+    frame = load_corpus(_SPOT, "1h", start=start, end=end, data_dir=tmp_path)
 
     assert frame["time"].tolist() == [200, 300], "去重 + 排序 + 裁剪"
 
 
-def test_load_corpus_reads_5m_from_subdirectory(tmp_path: Path) -> None:
-    _write(tmp_path / "klines5m" / "ETHUSDT_5m.parquet", [100, 200])
+def test_load_corpus_reads_nested_market_directory(tmp_path: Path) -> None:
+    _write(tmp_path / "spot" / "ETHUSDT_5m.parquet", [100, 200])
 
-    frame = load_corpus("ETHUSDT", "5m", data_dir=tmp_path)
+    frame = load_corpus(_ETH, "5m", data_dir=tmp_path)
 
     assert len(frame) == 2
 
 
 def test_missing_corpus_raises_with_expected_path(tmp_path: Path) -> None:
-    with pytest.raises(CorpusNotFoundError, match="没有 SOLUSDT 5m"):
-        load_corpus("SOLUSDT", "5m", data_dir=tmp_path)
+    with pytest.raises(CorpusNotFoundError, match="binance:spot:SOLUSDT 5m"):
+        load_corpus(_SOL, "5m", data_dir=tmp_path)
 
 
 def test_split_index_is_70_30_and_never_empty() -> None:

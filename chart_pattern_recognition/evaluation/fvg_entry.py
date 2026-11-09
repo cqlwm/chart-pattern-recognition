@@ -28,6 +28,7 @@ import numpy as np
 import pandas as pd
 
 from ..atr import atr_series
+from .corpus import spot_files
 from .trend_breakout_retest import (
     BreakoutEvent,
     load_trend_bars,
@@ -580,7 +581,7 @@ def build_events(
     """趋势 + 入场周期的突破事件；返回事件与入场周期行情。"""
     events: list[BreakoutEvent] = []
     frames: dict[str, pd.DataFrame] = {}
-    for path in sorted(data_dir.glob(f"*_{entry_interval}.parquet")):
+    for path in spot_files(entry_interval, data_dir=data_dir):
         symbol = path.stem.rsplit("_", 1)[0]
         bars = pd.read_parquet(path).reset_index(drop=True)
         trend = load_trend_bars(data_dir, symbol, trend_interval)

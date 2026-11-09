@@ -16,8 +16,8 @@ import numpy as np
 from pandas import DataFrame
 
 from ..atr import atr_series
+from ..instruments import Instrument, Market
 from ..patterns import DEFAULT_PATTERN_SPEC, detect_patterns
-from ..server.binance import Market
 from ..zigzag import zigzag_indicator
 from .errors import CliError, ExitCode
 from .loader import (
@@ -25,7 +25,7 @@ from .loader import (
     DataWindow,
     cache_inventory,
     load_window,
-    normalize_symbol,
+    resolve_instrument,
     validate_interval,
 )
 from .render import (
@@ -109,13 +109,19 @@ def run_study_triangle(args: Any, context: CommandContext) -> int:
         min_rr=float(args.min_rr),
         max_hold_bars=int(args.hold_bars),
     )
-    symbols = [normalize_symbol(symbol) for symbol in args.symbols]
+    instruments = [
+        resolve_instrument(symbol, context.market) for symbol in args.symbols
+    ]
     interval = validate_interval(args.interval)
     warnings: list[str] = []
-    per_symbol: list[tuple[str, TriangleSummary | None, list[TriangleTrade]]] = []
+    per_symbol: list[
+        tuple[Instrument, TriangleSummary | None, list[TriangleTrade]]
+    ] = []
     all_trades: list[TriangleTrade] = []
 
-    for symbol in symbols:
+    for instrument in instruments:
+        symbol = instrument.symbol
+        label = instrument.display_alias
         try:
             if args.start is not None or args.end is not None:
                 window = resolve_range(
@@ -135,17 +141,16 @@ def run_study_triangle(args: Any, context: CommandContext) -> int:
                 )
             data = load_window(
                 DataRequest(
-                    symbol=symbol,
+                    instrument=instrument,
                     interval=interval,
                     window=window,
-                    market=context.market,
                     offline=context.offline,
                     cache_dir=context.cache_dir,
                 )
             )
             if len(data.frame) < 30:
                 raise CliError(
-                    f"{symbol} 行情仅 {len(data.frame)} 根，至少 30 根",
+                    f"{label} 行情仅 {len(data.frame)} 根，至少 30 根",
                     ExitCode.WARMUP,
                 )
             result = zigzag_indicator(data.frame)
@@ -169,10 +174,10 @@ def run_study_triangle(args: Any, context: CommandContext) -> int:
                 [simulate(signal, data.frame, spec) for signal in signals]
             )
             summary = summarize(trades, spec) if trades else None
-            per_symbol.append((symbol, summary, trades))
+            per_symbol.append((instrument, summary, trades))
             all_trades.extend(trades)
         except CliError as exc:
-            warnings.append(f"{symbol}: {exc.message}")
+            warnings.append(f"{label}: {exc.message}")
 
     overall = summarize(all_trades, spec) if all_trades else None
     if context.json:
@@ -191,11 +196,13 @@ def run_study_triangle(args: Any, context: CommandContext) -> int:
                 },
                 "symbols": [
                     {
-                        "symbol": symbol,
+                        "market": instrument.market.value,
+                        "symbol": instrument.symbol,
+                        "alias": instrument.display_alias,
                         "n": 0 if summary is None else summary.n,
                         "summary": None if summary is None else summary_to_dict(summary),
                     }
-                    for symbol, summary, _ in per_symbol
+                    for instrument, summary, _ in per_symbol
                 ],
                 "overall": None if overall is None else summary_to_dict(overall),
             },
@@ -208,7 +215,14 @@ def run_study_triangle(args: Any, context: CommandContext) -> int:
         f"fill={spec.fill.value} · min_rr={spec.min_rr:g} · "
         f"cost={spec.round_trip_cost:.2%}"
     )
-    print(_triangle_table([(symbol, summary) for symbol, summary, _ in per_symbol]))
+    print(
+        _triangle_table(
+            [
+                (instrument.display_alias, summary)
+                for instrument, summary, _ in per_symbol
+            ]
+        )
+    )
     if overall is not None:
         print()
         print("overall")
@@ -255,9 +269,12 @@ def _triangle_table(rows: list[tuple[str, TriangleSummary | None]]) -> str:
 
 
 def run_data_status(args: Any, context: CommandContext) -> int:
+    instrument = (
+        None if args.symbol is None else resolve_instrument(args.symbol, context.market)
+    )
     entries = cache_inventory(
         cache_dir=context.cache_dir,
-        symbol=args.symbol,
+        instrument=instrument,
         interval=args.interval,
     )
     if context.json:
@@ -299,15 +316,14 @@ def run_data_status(args: Any, context: CommandContext) -> int:
 
 
 def run_data_fetch(args: Any, context: CommandContext) -> int:
-    symbol = normalize_symbol(args.symbol)
+    instrument = _instrument(args, context)
     interval = validate_interval(args.interval)
     window = _resolve_range(args, context, interval)
     result = load_window(
         DataRequest(
-            symbol=symbol,
+            instrument=instrument,
             interval=interval,
             window=window,
-            market=context.market,
             offline=False,
             cache_dir=context.cache_dir,
         )
@@ -317,15 +333,14 @@ def run_data_fetch(args: Any, context: CommandContext) -> int:
 
 
 def run_data_show(args: Any, context: CommandContext) -> int:
-    symbol = normalize_symbol(args.symbol)
+    instrument = _instrument(args, context)
     interval = validate_interval(args.interval)
     window = _resolve_range(args, context, interval)
     result = load_window(
         DataRequest(
-            symbol=symbol,
+            instrument=instrument,
             interval=interval,
             window=window,
-            market=context.market,
             offline=context.offline,
             cache_dir=context.cache_dir,
         )
@@ -379,7 +394,6 @@ def run_analyze(args: Any, context: CommandContext) -> int:
 
 
 def run_chart(args: Any, context: CommandContext) -> int:
-    symbol = normalize_symbol(args.symbol)
     interval = validate_interval(args.interval)
     window, view, display = _build_analysis(args, context, interval)
     chart = CandleChart(
@@ -393,7 +407,7 @@ def run_chart(args: Any, context: CommandContext) -> int:
         _print_json(
             "chart",
             {
-                "symbol": symbol,
+                "symbol": window.symbol,
                 "interval": interval,
                 "market": window.market.value,
                 "bars": len(display),
@@ -411,7 +425,7 @@ def run_chart(args: Any, context: CommandContext) -> int:
         )
         return int(ExitCode.OK)
     print(
-        f"{symbol} {interval} · {format_time(int(display['time'].iloc[0]), context.tz)} → "
+        f"{window.symbol} {interval} · {format_time(int(display['time'].iloc[0]), context.tz)} → "
         f"{format_time(int(display['time'].iloc[-1]), context.tz)} {context.tz} · "
         f"{len(display)} bars"
     )
@@ -468,7 +482,7 @@ def run_patterns(args: Any, context: CommandContext) -> int:
 
 
 def run_episode(args: Any, context: CommandContext) -> int:
-    symbol = normalize_symbol(args.symbol)
+    instrument = _instrument(args, context)
     interval = validate_interval(args.interval)
     episode = resolve_episode(
         at=args.at,
@@ -478,10 +492,9 @@ def run_episode(args: Any, context: CommandContext) -> int:
     )
     window = load_window(
         DataRequest(
-            symbol=symbol,
+            instrument=instrument,
             interval=interval,
             window=TimeRange(episode.start, episode.end, episode.step),
-            market=context.market,
             offline=context.offline,
             cache_dir=context.cache_dir,
         )
@@ -564,10 +577,9 @@ def _build_analysis(
         requested = _resolve_range(args, context, interval)
     window = load_window(
         DataRequest(
-            symbol=args.symbol,
+            instrument=_instrument(args, context),
             interval=interval,
             window=requested,
-            market=context.market,
             offline=context.offline,
             cache_dir=context.cache_dir,
         )
@@ -575,6 +587,11 @@ def _build_analysis(
     as_index = len(window.frame) - 1
     view = build_view(window, as_of_index=as_index)
     return window, view, window.frame
+
+
+def _instrument(args: Any, context: CommandContext) -> Instrument:
+    """命令层统一的 symbol + `--market` 解析入口。"""
+    return resolve_instrument(str(args.symbol), context.market)
 
 
 def _resolve_range(

@@ -34,6 +34,7 @@ from ..analysis.order_block import (
 )
 from ..analysis.pools import TargetRule
 from ..atr import atr_series
+from .corpus import spot_path
 
 _DATA_DIR = Path(".data")
 _OUTPUT_DIR = Path(".data/trade-review")
@@ -213,7 +214,7 @@ def _entry(setup: OrderBlockSetup) -> Entry:
 
 
 def _load_frame(symbol: str, interval: str) -> pd.DataFrame | None:
-    path = _DATA_DIR / f"{symbol}_{interval}.parquet"
+    path = spot_path(symbol, interval)
     if not path.exists():
         return None
     frame = pd.read_parquet(path).reset_index(drop=True)

@@ -19,6 +19,7 @@ from chart_pattern_recognition.evaluation.generator import (
 )
 from chart_pattern_recognition.evaluation.ledger import TrialLedger, TrialRecord
 from chart_pattern_recognition.evaluation.spec import HypothesisSpec, SpecRule
+from chart_pattern_recognition.instruments import Market
 
 _GRID = {
     "depth_min": [0.382, 0.5],
@@ -106,6 +107,7 @@ def test_plan_skips_specs_already_in_ledger(tmp_path: Path) -> None:
                 hypothesis_id=spec.hypothesis_id,
                 family=spec.family,
                 version=spec.version,
+                market=Market.SPOT,
                 tier=EvidenceTier.INSUFFICIENT,
                 n=10,
                 mean=0.0,
@@ -136,6 +138,7 @@ def test_plan_skips_near_duplicates(tmp_path: Path) -> None:
                 hypothesis_id=tried.hypothesis_id,
                 family=tried.family,
                 version=tried.version,
+                market=Market.SPOT,
                 tier=EvidenceTier.INSUFFICIENT,
                 n=10,
                 mean=0.0,

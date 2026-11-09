@@ -27,6 +27,7 @@ import numpy as np
 from numpy.typing import NDArray
 from pandas import DataFrame
 
+from ..instruments import Instrument
 from .contracts import (
     DEFAULT_COST,
     Barriers,
@@ -74,7 +75,7 @@ _Finish = Callable[[_Open, int, float, ExitKind], None]
 def run_backtest(
     frame: DataFrame,
     signals: SignalFrame,
-    symbol: str,
+    instrument: Instrument,
     *,
     cost: CostModel = DEFAULT_COST,
 ) -> tuple[StrategyTrade, ...]:
@@ -102,7 +103,7 @@ def run_backtest(
     def finish(position: _Open, exit_index: int, exit_price: float, kind: ExitKind) -> None:
         trades.append(
             _make_trade(
-                symbol,
+                instrument,
                 position,
                 exit_index,
                 exit_price,
@@ -234,7 +235,7 @@ def _validate_barriers(
 
 
 def _make_trade(
-    symbol: str,
+    instrument: Instrument,
     position: _Open,
     exit_index: int,
     exit_price: float,
@@ -269,7 +270,8 @@ def _make_trade(
             risk = None
 
     return StrategyTrade(
-        symbol=symbol,
+        symbol=instrument.symbol,
+        market=instrument.market,
         direction=direction,
         entry_index=position.entry_index,
         exit_index=exit_index,

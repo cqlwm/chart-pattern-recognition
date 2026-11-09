@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import cast
 
+from ..instruments import Market
 from .evidence import EvidenceRecord, EvidenceTier
 
 DEFAULT_FAMILY_BUDGET = 50
@@ -34,6 +35,7 @@ class TrialRecord:
     hypothesis_id: str
     family: str
     version: str
+    market: Market
     tier: EvidenceTier
     n: int
     mean: float
@@ -68,6 +70,7 @@ class TrialRecord:
             hypothesis_id=record.hypothesis_id,
             family=record.family,
             version=record.version,
+            market=record.market,
             tier=record.tier,
             n=record.n,
             mean=record.mean,
@@ -199,6 +202,7 @@ def _trial_to_dict(record: TrialRecord) -> dict[str, object]:
         "hypothesis_id": record.hypothesis_id,
         "family": record.family,
         "version": record.version,
+        "market": record.market.value,
         "tier": record.tier.value,
         "n": record.n,
         "mean": record.mean,
@@ -224,6 +228,7 @@ def _trial_from_dict(payload: object) -> TrialRecord:
         hypothesis_id=_required_str(mapping, "hypothesis_id"),
         family=_required_str(mapping, "family"),
         version=_required_str(mapping, "version"),
+        market=Market(_required_str(mapping, "market")),
         tier=EvidenceTier(_required_str(mapping, "tier")),
         n=_required_int(mapping, "n"),
         mean=_required_float(mapping, "mean"),

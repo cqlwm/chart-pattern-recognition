@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 
 from chart_pattern_recognition.evidence_tier import EvidenceTier
+from chart_pattern_recognition.instruments import Instrument, Market
 from chart_pattern_recognition.strategy.contracts import (
     CostModel,
     ExitKind,
@@ -18,6 +19,8 @@ from chart_pattern_recognition.strategy.stats import (
     max_drawdown,
     summarize_trades,
 )
+
+_SPOT = Instrument(Market.SPOT, "BTCUSDT")
 
 
 def _frame(closes: list[float]) -> pd.DataFrame:
@@ -56,7 +59,7 @@ def test_long_round_trip_uses_signal_bar_close() -> None:
         exit_long=[False, False, False, True, False],
     )
 
-    trades = run_backtest(frame, signals, "BTCUSDT", cost=CostModel(fee=0.0, slippage=0.0))
+    trades = run_backtest(frame, signals, _SPOT, cost=CostModel(fee=0.0, slippage=0.0))
 
     assert len(trades) == 1
     trade = trades[0]
@@ -74,7 +77,7 @@ def test_short_round_trip_profits_when_price_falls() -> None:
         exit_short=[False, False, False, True],
     )
 
-    trades = run_backtest(frame, signals, "BTCUSDT", cost=CostModel(fee=0.0, slippage=0.0))
+    trades = run_backtest(frame, signals, _SPOT, cost=CostModel(fee=0.0, slippage=0.0))
 
     assert trades[0].direction == -1
     assert trades[0].gross == pytest.approx(0.2)
@@ -88,7 +91,7 @@ def test_opposite_entry_closes_and_reverses_on_the_same_bar() -> None:
         exit_short=[False, False, False, True],
     )
 
-    trades = run_backtest(frame, signals, "BTCUSDT", cost=CostModel(fee=0.0, slippage=0.0))
+    trades = run_backtest(frame, signals, _SPOT, cost=CostModel(fee=0.0, slippage=0.0))
 
     assert len(trades) == 2, "反手必须在同一根收盘先平后开"
     assert trades[0].direction == 1 and trades[0].exit_index == 2
@@ -102,7 +105,7 @@ def test_same_direction_entry_is_ignored_while_holding() -> None:
         exit_long=[False, False, False, True],
     )
 
-    trades = run_backtest(frame, signals, "BTCUSDT")
+    trades = run_backtest(frame, signals, _SPOT)
 
     assert len(trades) == 1
     assert trades[0].entry_index == 1, "持仓期间的同向信号不得加仓"
@@ -112,7 +115,7 @@ def test_exit_without_position_is_ignored() -> None:
     frame = _frame([100.0, 101.0, 102.0])
     signals = _signals(exit_long=[True, True, True])
 
-    assert run_backtest(frame, signals, "BTCUSDT") == ()
+    assert run_backtest(frame, signals, _SPOT) == ()
 
 
 def test_both_entries_on_one_bar_raise() -> None:
@@ -120,14 +123,14 @@ def test_both_entries_on_one_bar_raise() -> None:
     signals = _signals(entry_long=[False, True], entry_short=[False, True])
 
     with pytest.raises(ValueError, match="同时触发多空"):
-        run_backtest(frame, signals, "BTCUSDT")
+        run_backtest(frame, signals, _SPOT)
 
 
 def test_open_position_at_frame_end_is_dropped() -> None:
     frame = _frame([100.0, 101.0, 102.0])
     signals = _signals(entry_long=[False, True, False])
 
-    assert run_backtest(frame, signals, "BTCUSDT") == ()
+    assert run_backtest(frame, signals, _SPOT) == ()
 
 
 def test_signal_length_must_match_frame() -> None:
@@ -135,7 +138,7 @@ def test_signal_length_must_match_frame() -> None:
     signals = _signals(entry_long=[False, True])
 
     with pytest.raises(ValueError, match="不一致"):
-        run_backtest(frame, signals, "BTCUSDT")
+        run_backtest(frame, signals, _SPOT)
 
 
 def test_round_trip_cost_is_deducted_from_net() -> None:
@@ -143,7 +146,7 @@ def test_round_trip_cost_is_deducted_from_net() -> None:
     cost = CostModel(fee=0.0005, slippage=0.0002)
     signals = _signals(entry_long=[False, True, False], exit_long=[False, False, True])
 
-    trade = run_backtest(frame, signals, "BTCUSDT", cost=cost)[0]
+    trade = run_backtest(frame, signals, _SPOT, cost=cost)[0]
 
     assert trade.gross == pytest.approx(0.0)
     assert trade.net == pytest.approx(-0.0014)
@@ -154,7 +157,7 @@ def test_trade_records_favorable_and_adverse_excursion() -> None:
     signals = _signals(entry_long=[False, True, False, False, False],
                        exit_long=[False, False, False, False, True])
 
-    trade = run_backtest(frame, signals, "BTCUSDT", cost=CostModel(fee=0.0, slippage=0.0))[0]
+    trade = run_backtest(frame, signals, _SPOT, cost=CostModel(fee=0.0, slippage=0.0))[0]
 
     assert trade.mfe == pytest.approx(0.06), "持仓期内最高 106（收盘 105 + 1）相对入场 100"
     assert trade.mae == pytest.approx(-0.05), "最低 95（收盘 96 - 1）相对入场 100"
@@ -165,7 +168,7 @@ def test_short_trade_excursions_are_mirrored() -> None:
     signals = _signals(entry_short=[False, True, False, False, False],
                        exit_short=[False, False, False, False, True])
 
-    trade = run_backtest(frame, signals, "BTCUSDT", cost=CostModel(fee=0.0, slippage=0.0))[0]
+    trade = run_backtest(frame, signals, _SPOT, cost=CostModel(fee=0.0, slippage=0.0))[0]
 
     assert trade.mfe == pytest.approx(0.07), "空头的有利波动是最低 93 相对入场 100"
     assert trade.mae == pytest.approx(-0.06), "不利波动是最高 106 相对入场 100"
@@ -249,6 +252,7 @@ def test_classify_strategy_caps_at_c_without_control() -> None:
 def _trade(direction: int, net: float, *, exit_time: int = 0) -> StrategyTrade:
     return StrategyTrade(
         symbol="BTCUSDT",
+        market=Market.SPOT,
         direction=direction,
         entry_index=0,
         exit_index=1,

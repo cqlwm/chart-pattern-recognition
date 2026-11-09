@@ -10,6 +10,7 @@ import pytest
 
 from chart_pattern_recognition.evaluation.evidence import load_evidence
 from chart_pattern_recognition.evidence_tier import EvidenceTier
+from chart_pattern_recognition.instruments import Instrument, Market
 from chart_pattern_recognition.strategy.contracts import (
     Barriers,
     Lifecycle,
@@ -22,6 +23,8 @@ from chart_pattern_recognition.strategy.report import (
     run_suite,
     write_strategy_evidence,
 )
+
+_SPOT = Instrument(Market.SPOT, "BTCUSDT")
 
 
 class _StopStrategy:
@@ -82,7 +85,7 @@ def _frame(length: int = 240) -> pd.DataFrame:
 
 def test_r_based_strategy_writes_r_mean_and_no_baseline() -> None:
     strategy = _StopStrategy()
-    result = run_suite(strategy, [("BTCUSDT", "1h", _frame())], {})
+    result = run_suite(strategy, [(_SPOT, "1h", _frame())], {})
 
     record = record_for(
         strategy,
@@ -98,14 +101,14 @@ def test_r_based_strategy_writes_r_mean_and_no_baseline() -> None:
     assert record.baseline_n is None and record.baseline_mean is None
     assert record.lift is None and record.p_value is None and record.p_adjusted is None
     assert record.extras["r_based"] is True
-    assert record.extras["corpus"] == ["BTCUSDT:1h"]
+    assert record.extras["corpus"] == ["binance:spot:BTCUSDT:1h"]
     counts = cast("dict[str, int]", record.extras["exit_counts"])
     assert counts["stop"] + counts["target"] > 0
 
 
 def test_percent_only_strategy_falls_back_and_marks_it() -> None:
     strategy = get_strategy("alpha_breakout_flip")
-    result = run_suite(strategy, [("BTCUSDT", "1h", _frame())], {})
+    result = run_suite(strategy, [(_SPOT, "1h", _frame())], {})
     record = record_for(
         strategy,
         result,
@@ -121,7 +124,7 @@ def test_percent_only_strategy_falls_back_and_marks_it() -> None:
 
 def test_write_strategy_evidence_roundtrips(tmp_path: Path) -> None:
     strategy = _StopStrategy()
-    result = run_suite(strategy, [("BTCUSDT", "1h", _frame())], {})
+    result = run_suite(strategy, [(_SPOT, "1h", _frame())], {})
     record = record_for(
         strategy,
         result,
@@ -143,7 +146,7 @@ def test_write_strategy_evidence_roundtrips(tmp_path: Path) -> None:
     loaded = load_evidence(path)
     assert len(loaded.records) == 1
     assert loaded.records[0].hypothesis_id == "STOP_STUB"
-    assert loaded.schema_version == 2
+    assert loaded.schema_version == 3
 
 
 def test_empty_suite_produces_insufficient_tier() -> None:
@@ -160,7 +163,7 @@ def test_empty_suite_produces_insufficient_tier() -> None:
             del htf
             return SignalFrame.empty(len(frame))
 
-    result = run_suite(_NoTrade(), [("BTCUSDT", "1h", _frame())], {})
+    result = run_suite(_NoTrade(), [(_SPOT, "1h", _frame())], {})
     record = record_for(
         strategy,
         result,

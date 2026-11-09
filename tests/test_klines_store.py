@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from chart_pattern_recognition.server.binance import Market
+from chart_pattern_recognition.instruments import Market
 from chart_pattern_recognition.server.klines_store import (
     KlineKey,
     KlineStore,
@@ -204,7 +204,7 @@ def test_write_keeps_only_newest_bars(tmp_path: Path, key: KlineKey) -> None:
 
 def test_markets_use_separate_files(store: KlineStore) -> None:
     spot = KlineKey(Market.SPOT, "BTCUSDT", "1h")
-    futures = KlineKey(Market.FUTURES, "BTCUSDT", "1h")
+    futures = KlineKey(Market.USDM, "BTCUSDT", "1h")
 
     store.write(spot, _frame([0]), earliest_verified=None)
     store.write(futures, _frame([0], [2.0]), earliest_verified=None)

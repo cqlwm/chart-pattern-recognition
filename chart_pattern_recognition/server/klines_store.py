@@ -24,7 +24,8 @@ import pandas as pd
 from numpy.typing import NDArray
 from pandas import DataFrame
 
-from .binance import Market, interval_seconds
+from ..instruments import Instrument, Market
+from .binance import interval_seconds
 
 DEFAULT_CACHE_DIR = Path(".data/klines")
 _DEFAULT_MAX_BARS = 200_000
@@ -38,6 +39,10 @@ class KlineKey:
     market: Market
     symbol: str
     interval: str
+
+    @classmethod
+    def from_instrument(cls, instrument: Instrument, interval: str) -> KlineKey:
+        return cls(instrument.market, instrument.symbol, interval)
 
 
 @dataclass(frozen=True, slots=True)

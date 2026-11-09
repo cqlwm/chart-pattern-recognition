@@ -27,6 +27,7 @@ import numpy as np
 import pandas as pd
 from numpy.typing import NDArray
 
+from ..instruments import Market
 from .evidence import spec_hash_of
 
 _VOLATILE_JSON_KEYS = frozenset({"generated_at", "recorded_at", "as_of"})
@@ -91,7 +92,7 @@ class DataSeriesSpec:
 class DataSpec:
     """冻结数据源；窗口外的 K 线不参与指纹。"""
 
-    market: str
+    market: Market
     path_template: str
     window_start: str
     window_end: str
@@ -142,7 +143,7 @@ class DataFileFingerprint:
 class DataFingerprint:
     """一组数据文件的聚合指纹。"""
 
-    market: str
+    market: Market
     window_start: str
     window_end: str
     files: tuple[DataFileFingerprint, ...]
@@ -500,7 +501,11 @@ def _fingerprint_data(spec: DataSpec, root: Path) -> DataFingerprint:
     loaded: list[tuple[str, str, str, int, pd.DataFrame, NDArray[np.int64]]] = []
     for series in spec.series:
         for symbol in series.symbols:
-            relative = spec.path_template.format(symbol=symbol, interval=series.interval)
+            relative = spec.path_template.format(
+                market=spec.market.value,
+                symbol=symbol,
+                interval=series.interval,
+            )
             path = root / relative
             if not path.exists():
                 raise FileNotFoundError(f"数据文件不存在：{relative}")
@@ -819,7 +824,7 @@ def _data_spec_from_dict(payload: Mapping[str, object]) -> DataSpec:
     if not isinstance(series_raw, list):
         raise TypeError("data.series 必须是数组")
     return DataSpec(
-        market=_required_str(raw, "market"),
+        market=Market(_required_str(raw, "market")),
         path_template=_required_str(raw, "path_template"),
         window_start=_required_str(window, "start"),
         window_end=_required_str(window, "end"),
@@ -857,7 +862,7 @@ def _data_from_dict(payload: Mapping[str, object]) -> DataFingerprint:
     if not isinstance(files_raw, list):
         raise TypeError("data.files 必须是数组")
     return DataFingerprint(
-        market=_required_str(raw, "market"),
+        market=Market(_required_str(raw, "market")),
         window_start=_required_str(raw, "window_start"),
         window_end=_required_str(raw, "window_end"),
         files=tuple(

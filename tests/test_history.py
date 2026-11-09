@@ -15,9 +15,13 @@ from chart_pattern_recognition.evaluation.history import (
     interval_seconds,
     load_history,
 )
+from chart_pattern_recognition.instruments import Instrument, Market
 
 KlineRow = Sequence[str | int | float]
-PageFetcher = Callable[[str, str, int, int, int], list[KlineRow]]
+PageFetcher = Callable[[Instrument, str, int, int, int], list[KlineRow]]
+
+_SPOT = Instrument(Market.SPOT, "BTCUSDT")
+_ETH = Instrument(Market.SPOT, "ETHUSDT")
 
 _BASE_MS = 1_700_000_000_000
 _HOUR_MS = 3_600_000
@@ -32,7 +36,7 @@ def _rows(count: int, step_ms: int = _HOUR_MS) -> list[KlineRow]:
 
 def _feed(rows: list[KlineRow], calls: list[tuple[int, int, int]]) -> PageFetcher:
     def fetch_page(
-        symbol: str, interval: str, start_ms: int, end_ms: int, limit: int
+        instrument: Instrument, interval: str, start_ms: int, end_ms: int, limit: int
     ) -> list[KlineRow]:
         calls.append((start_ms, end_ms, limit))
         window: list[KlineRow] = [
@@ -62,7 +66,7 @@ def test_pagination_walks_forward_until_range_is_covered(tmp_path: Path) -> None
     feed = _feed(_rows(5), calls)
 
     frame = load_history(
-        "BTCUSDT",
+        _SPOT,
         "1h",
         _ts(0),
         _ts(4),
@@ -83,9 +87,9 @@ def test_second_call_hits_cache_and_skips_network(tmp_path: Path) -> None:
     calls: list[tuple[int, int, int]] = []
     feed = _feed(_rows(5), calls)
 
-    load_history("BTCUSDT", "1h", _ts(0), _ts(4), cache_dir=tmp_path, fetch_page=feed)
+    load_history(_SPOT, "1h", _ts(0), _ts(4), cache_dir=tmp_path, fetch_page=feed)
     first_count = len(calls)
-    load_history("BTCUSDT", "1h", _ts(0), _ts(4), cache_dir=tmp_path, fetch_page=feed)
+    load_history(_SPOT, "1h", _ts(0), _ts(4), cache_dir=tmp_path, fetch_page=feed)
 
     assert len(calls) == first_count, "缓存命中时不得再请求"
 
@@ -94,10 +98,10 @@ def test_extension_fetches_only_the_missing_tail(tmp_path: Path) -> None:
     calls: list[tuple[int, int, int]] = []
     feed = _feed(_rows(8), calls)
 
-    load_history("BTCUSDT", "1h", _ts(0), _ts(2), cache_dir=tmp_path, fetch_page=feed)
+    load_history(_SPOT, "1h", _ts(0), _ts(2), cache_dir=tmp_path, fetch_page=feed)
     calls.clear()
     frame = load_history(
-        "BTCUSDT", "1h", _ts(0), _ts(5), cache_dir=tmp_path, fetch_page=feed
+        _SPOT, "1h", _ts(0), _ts(5), cache_dir=tmp_path, fetch_page=feed
     )
 
     assert len(frame) == 6
@@ -108,10 +112,10 @@ def test_extension_fetches_only_the_missing_head(tmp_path: Path) -> None:
     calls: list[tuple[int, int, int]] = []
     feed = _feed(_rows(8), calls)
 
-    load_history("BTCUSDT", "1h", _ts(3), _ts(5), cache_dir=tmp_path, fetch_page=feed)
+    load_history(_SPOT, "1h", _ts(3), _ts(5), cache_dir=tmp_path, fetch_page=feed)
     calls.clear()
     frame = load_history(
-        "BTCUSDT", "1h", _ts(0), _ts(5), cache_dir=tmp_path, fetch_page=feed
+        _SPOT, "1h", _ts(0), _ts(5), cache_dir=tmp_path, fetch_page=feed
     )
 
     assert len(frame) == 6
@@ -123,10 +127,10 @@ def test_result_is_clipped_to_requested_window(tmp_path: Path) -> None:
     calls: list[tuple[int, int, int]] = []
     feed = _feed(_rows(10), calls)
 
-    load_history("BTCUSDT", "1h", _ts(0), _ts(9), cache_dir=tmp_path, fetch_page=feed)
+    load_history(_SPOT, "1h", _ts(0), _ts(9), cache_dir=tmp_path, fetch_page=feed)
     calls.clear()
     frame = load_history(
-        "BTCUSDT", "1h", _ts(3), _ts(5), cache_dir=tmp_path, fetch_page=feed
+        _SPOT, "1h", _ts(3), _ts(5), cache_dir=tmp_path, fetch_page=feed
     )
 
     assert frame["time"].tolist() == [
@@ -142,7 +146,7 @@ def test_duplicate_timestamps_are_collapsed(tmp_path: Path) -> None:
     calls: list[tuple[int, int, int]] = []
 
     frame = load_history(
-        "BTCUSDT",
+        _SPOT,
         "1h",
         _ts(0),
         _ts(2),
@@ -158,7 +162,7 @@ def test_empty_source_returns_empty_frame_without_raising(tmp_path: Path) -> Non
     calls: list[tuple[int, int, int]] = []
 
     frame = load_history(
-        "BTCUSDT",
+        _SPOT,
         "1h",
         _ts(0),
         _ts(2),
@@ -170,11 +174,11 @@ def test_empty_source_returns_empty_frame_without_raising(tmp_path: Path) -> Non
     assert list(frame.columns) == ["time", "open", "high", "low", "close", "volume"]
 
 
-def test_cache_file_is_written_per_symbol_and_interval(tmp_path: Path) -> None:
+def test_cache_file_is_written_per_instrument_and_interval(tmp_path: Path) -> None:
     calls: list[tuple[int, int, int]] = []
 
     load_history(
-        "ETHUSDT",
+        _ETH,
         "4h",
         _ts(0),
         _ts(1),
@@ -182,7 +186,7 @@ def test_cache_file_is_written_per_symbol_and_interval(tmp_path: Path) -> None:
         fetch_page=_feed(_rows(2, 4 * _HOUR_MS), calls),
     )
 
-    assert (tmp_path / "ETHUSDT_4h.parquet").exists()
+    assert (tmp_path / "spot" / "ETHUSDT_4h.parquet").exists()
 
 
 def test_start_after_end_raises(tmp_path: Path) -> None:
@@ -190,7 +194,7 @@ def test_start_after_end_raises(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="start"):
         load_history(
-            "BTCUSDT",
+            _SPOT,
             "1h",
             _ts(5),
             _ts(1),

@@ -19,6 +19,7 @@ import {
 } from "lightweight-charts";
 
 import { fetchChart } from "./api";
+import { displayAlias } from "./instrument";
 import type { RangeSelection } from "./rangeSelection";
 import { SelectionLayer } from "./selectionLayer";
 import {
@@ -28,7 +29,7 @@ import {
   intervalSeconds,
   type Interval,
 } from "./timeframes";
-import type { Bar, ChartResponse, Pivot } from "./types";
+import type { Bar, ChartResponse, Market, Pivot } from "./types";
 
 export interface FloatingChartOptions {
   root: HTMLElement;
@@ -47,6 +48,7 @@ export interface FloatingChartOptions {
 }
 
 export interface FloatingChartOpenOptions {
+  market: Market;
   symbol: string;
   selection: RangeSelection;
   mainInterval: string;
@@ -105,6 +107,7 @@ export class FloatingChartWindow {
   private parentMarkers: ISeriesMarkersPluginApi<Time> | null = null;
   private parentLines: Array<ISeriesApi<"Line">> = [];
   private openFlag = false;
+  private market: Market = "spot";
   private symbol = "";
   private selection: RangeSelection | null = null;
   private parentPivots: Pivot[] = [];
@@ -140,6 +143,7 @@ export class FloatingChartWindow {
       this.close();
     }
     this.openFlag = true;
+    this.market = config.market;
     this.symbol = config.symbol;
     this.selection = config.selection;
     this.parentPivots = config.parentPivots;
@@ -269,6 +273,7 @@ export class FloatingChartWindow {
     this.setStatus(`加载 ${target} 区间…`, "loading");
     try {
       const data = await fetchChart({
+        market: this.market,
         symbol: this.symbol,
         interval: target,
         limit: 1000,
@@ -276,6 +281,14 @@ export class FloatingChartWindow {
         end,
       });
       if (seq !== this.seq || !this.openFlag) {
+        return;
+      }
+      if (data.market !== this.market || data.symbol !== this.symbol) {
+        this.clearChartData();
+        this.setStatus(
+          `行情身份不一致：请求 ${this.market}:${this.symbol}，返回 ${data.market}:${data.symbol}`,
+          "error",
+        );
         return;
       }
       if (data.bars.length === 0) {
@@ -480,7 +493,10 @@ export class FloatingChartWindow {
   }
 
   private updateHeader(): void {
-    this.options.symbolEl.textContent = this.symbol;
+    this.options.symbolEl.textContent = displayAlias({
+      market: this.market,
+      symbol: this.symbol,
+    });
     this.options.intervalEl.textContent = this.targetInterval;
   }
 

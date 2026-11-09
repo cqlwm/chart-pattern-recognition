@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from httpx2 import Response
 
 import chart_pattern_recognition.server.app as api_module
+from chart_pattern_recognition.instruments import Instrument
 from chart_pattern_recognition.server.binance import BinanceError
 
 
@@ -31,7 +32,7 @@ def _frame() -> pd.DataFrame:
 @pytest.fixture()
 def corpus(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """把行情层换成固定 600 根合成 K 线，避免测试触网。"""
-    def fake_load(symbol: str, request: object) -> pd.DataFrame:
+    def fake_load(instrument: Instrument, request: object) -> pd.DataFrame:
         return _frame()
 
     monkeypatch.setattr(api_module, "_load_backtest_frame", fake_load)
@@ -40,7 +41,8 @@ def corpus(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def _post(payload: Mapping[str, object]) -> Response:
-    return TestClient(api_module.app).post("/api/backtest", json=payload)
+    body = {"market": "spot", **payload}
+    return TestClient(api_module.app).post("/api/backtest", json=body)
 
 
 def test_strategies_endpoint_lists_flip_strategy() -> None:
@@ -167,7 +169,7 @@ def test_unknown_strategy_returns_404(corpus: Path) -> None:
 def test_market_data_failure_returns_502(
     corpus: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def boom(symbol: str, request: object) -> pd.DataFrame:
+    def boom(instrument: Instrument, request: object) -> pd.DataFrame:
         raise BinanceError("行情源不可用")
 
     monkeypatch.setattr(api_module, "_load_backtest_frame", boom)
