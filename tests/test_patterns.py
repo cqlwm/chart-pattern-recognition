@@ -328,40 +328,70 @@ def test_head_shoulders_rejects_head_without_enough_clearance() -> None:
     assert all(m.kind is not PatternKind.HEAD_SHOULDERS_TOP for m in matches)
 
 
-def test_head_shoulders_rejects_unequal_shoulders() -> None:
+def test_head_shoulders_scores_unequal_shoulders_instead_of_rejecting() -> None:
+    """肩差超过评分参考值只降低评分，不再让形态直接消失。"""
     pivots, atr, close = _hs_top()
     pivots[4] = _pivot(30, 111.5, HIGH)
 
-    matches = detect_patterns(pivots, atr, close, settled_index=40)
+    loose = detect_patterns(
+        pivots, atr, close, settled_index=40, spec=PatternSpec(min_score=0.0)
+    )
+    match = _only(loose, PatternKind.HEAD_SHOULDERS_TOP)
+    assert 0.0 < match.score < 1.0, f"肩差 1.5 ATR 应得到中间评分，实际 {match.score}"
 
-    assert all(m.kind is not PatternKind.HEAD_SHOULDERS_TOP for m in matches)
+    strict = detect_patterns(
+        pivots, atr, close, settled_index=40, spec=PatternSpec(min_score=0.95)
+    )
+    assert all(m.kind is not PatternKind.HEAD_SHOULDERS_TOP for m in strict)
 
 
-def test_head_shoulders_rejects_tilted_neckline() -> None:
+def test_head_shoulders_scores_tilted_neckline_instead_of_rejecting() -> None:
+    """颈线倾斜 1.5 ATR 在旧规则下被硬拒，软评分下应保留为候选。"""
     pivots, atr, close = _hs_top()
     pivots[3] = _pivot(26, 101.5, LOW)
 
-    matches = detect_patterns(pivots, atr, close, settled_index=40)
+    loose = detect_patterns(
+        pivots, atr, close, settled_index=40, spec=PatternSpec(min_score=0.0)
+    )
+    match = _only(loose, PatternKind.HEAD_SHOULDERS_TOP)
+    assert 0.0 < match.score < 1.0
 
-    assert all(m.kind is not PatternKind.HEAD_SHOULDERS_TOP for m in matches)
+    strict = detect_patterns(
+        pivots, atr, close, settled_index=40, spec=PatternSpec(min_score=0.95)
+    )
+    assert all(m.kind is not PatternKind.HEAD_SHOULDERS_TOP for m in strict)
 
 
-def test_double_top_rejects_unequal_peaks() -> None:
+def test_double_top_scores_unequal_peaks_instead_of_rejecting() -> None:
     pivots, atr, close = _double_top()
     pivots[3] = _pivot(20, 111.0, HIGH)
 
-    matches = detect_patterns(pivots, atr, close, settled_index=40)
+    loose = detect_patterns(
+        pivots, atr, close, settled_index=40, spec=PatternSpec(min_score=0.0)
+    )
+    match = _only(loose, PatternKind.DOUBLE_TOP)
+    assert 0.0 < match.score < 1.0
 
-    assert all(m.kind is not PatternKind.DOUBLE_TOP for m in matches)
+    strict = detect_patterns(
+        pivots, atr, close, settled_index=40, spec=PatternSpec(min_score=0.95)
+    )
+    assert all(m.kind is not PatternKind.DOUBLE_TOP for m in strict)
 
 
-def test_double_top_rejects_shallow_trough() -> None:
+def test_double_top_scores_shallow_trough_instead_of_rejecting() -> None:
     pivots, atr, close = _double_top()
     pivots[2] = _pivot(14, 109.5, LOW)
 
-    matches = detect_patterns(pivots, atr, close, settled_index=40)
+    loose = detect_patterns(
+        pivots, atr, close, settled_index=40, spec=PatternSpec(min_score=0.0)
+    )
+    match = _only(loose, PatternKind.DOUBLE_TOP)
+    assert 0.0 < match.score < 1.0
 
-    assert all(m.kind is not PatternKind.DOUBLE_TOP for m in matches)
+    strict = detect_patterns(
+        pivots, atr, close, settled_index=40, spec=PatternSpec(min_score=0.95)
+    )
+    assert all(m.kind is not PatternKind.DOUBLE_TOP for m in strict)
 
 
 def test_double_top_requires_prior_uptrend() -> None:
@@ -372,16 +402,23 @@ def test_double_top_requires_prior_uptrend() -> None:
     assert all(m.kind is not PatternKind.DOUBLE_TOP for m in matches)
 
 
-def test_double_top_rejects_weak_prior_leg() -> None:
+def test_double_top_scores_weak_prior_leg_instead_of_rejecting() -> None:
     pivots, atr, close = _double_top()
     pivots[0] = _pivot(4, 109.5, LOW)
 
-    matches = detect_patterns(pivots, atr, close, settled_index=40)
+    loose = detect_patterns(
+        pivots, atr, close, settled_index=40, spec=PatternSpec(min_score=0.0)
+    )
+    match = _only(loose, PatternKind.DOUBLE_TOP)
+    assert 0.0 < match.score < 1.0
 
-    assert all(m.kind is not PatternKind.DOUBLE_TOP for m in matches)
+    strict = detect_patterns(
+        pivots, atr, close, settled_index=40, spec=PatternSpec(min_score=0.95)
+    )
+    assert all(m.kind is not PatternKind.DOUBLE_TOP for m in strict)
 
 
-def test_triangle_rejects_insufficient_convergence() -> None:
+def test_triangle_scores_insufficient_convergence_instead_of_rejecting() -> None:
     pivots = [
         _pivot(5, 120.0, HIGH),
         _pivot(10, 100.0, LOW),
@@ -393,9 +430,16 @@ def test_triangle_rejects_insufficient_convergence() -> None:
     atr, close = _series()
     close[31] = 120.0
 
-    matches = detect_patterns(pivots, atr, close, settled_index=40)
+    loose = detect_patterns(
+        pivots, atr, close, settled_index=40, spec=PatternSpec(min_score=0.0)
+    )
+    match = _only(loose, PatternKind.SYMMETRIC_TRIANGLE)
+    assert 0.0 < match.score < 1.0
 
-    assert all(m.kind is not PatternKind.SYMMETRIC_TRIANGLE for m in matches)
+    strict = detect_patterns(
+        pivots, atr, close, settled_index=40, spec=PatternSpec(min_score=0.95)
+    )
+    assert all(m.kind is not PatternKind.SYMMETRIC_TRIANGLE for m in strict)
 
 
 def test_triangle_rejects_non_monotonic_highs() -> None:
@@ -425,7 +469,7 @@ def test_triangle_and_wedge_are_mutually_exclusive() -> None:
     )
 
 
-def test_wedge_rejects_insufficient_convergence() -> None:
+def test_wedge_scores_insufficient_convergence_instead_of_rejecting() -> None:
     pivots = [
         _pivot(5, 100.0, HIGH),
         _pivot(10, 90.0, LOW),
@@ -437,9 +481,16 @@ def test_wedge_rejects_insufficient_convergence() -> None:
     atr, close = _series()
     close[31] = 96.0
 
-    matches = detect_patterns(pivots, atr, close, settled_index=40)
+    loose = detect_patterns(
+        pivots, atr, close, settled_index=40, spec=PatternSpec(min_score=0.0)
+    )
+    match = _only(loose, PatternKind.RISING_WEDGE)
+    assert 0.0 < match.score < 1.0
 
-    assert all(m.kind is not PatternKind.RISING_WEDGE for m in matches)
+    strict = detect_patterns(
+        pivots, atr, close, settled_index=40, spec=PatternSpec(min_score=0.95)
+    )
+    assert all(m.kind is not PatternKind.RISING_WEDGE for m in strict)
 
 
 # ---------------------------------------------------------------------------
@@ -600,7 +651,8 @@ def _match(
     )
 
 
-def test_cross_kind_containment_keeps_significantly_better_small_pattern() -> None:
+def test_cross_kind_containment_keeps_larger_even_when_small_scores_higher() -> None:
+    """大结构包含小结构时保留大结构，避免头肩顶被内部双顶替代。"""
     large = _match(
         PatternKind.SYMMETRIC_TRIANGLE,
         [0, 2, 4, 6, 8, 10],
@@ -612,9 +664,9 @@ def test_cross_kind_containment_keeps_significantly_better_small_pattern() -> No
         score=0.8,
     )
 
-    kept = dedupe_patterns([large, small], PatternSpec())
+    kept = dedupe_patterns([large, small])
 
-    assert [match.id for match in kept] == [small.id]
+    assert [match.id for match in kept] == [large.id]
 
 
 def test_cross_kind_containment_keeps_larger_when_score_is_close() -> None:
@@ -629,7 +681,7 @@ def test_cross_kind_containment_keeps_larger_when_score_is_close() -> None:
         score=0.7,
     )
 
-    kept = dedupe_patterns([large, small], PatternSpec())
+    kept = dedupe_patterns([large, small])
 
     assert [match.id for match in kept] == [large.id]
 
@@ -647,7 +699,7 @@ def test_cross_kind_containment_prefers_confirmed_over_forming() -> None:
         score=0.5,
     )
 
-    kept = dedupe_patterns([large, small], PatternSpec())
+    kept = dedupe_patterns([large, small])
 
     assert [match.id for match in kept] == [small.id]
 
@@ -665,7 +717,7 @@ def test_cross_kind_containment_keeps_confirmed_over_forming_small() -> None:
         status=PatternStatus.FORMING,
     )
 
-    kept = dedupe_patterns([large, small], PatternSpec())
+    kept = dedupe_patterns([large, small])
 
     assert [match.id for match in kept] == [large.id]
 
@@ -682,7 +734,7 @@ def test_cross_kind_partial_overlap_is_kept() -> None:
         score=0.6,
     )
 
-    kept = dedupe_patterns([first, second], PatternSpec())
+    kept = dedupe_patterns([first, second])
 
     assert {match.id for match in kept} == {first.id, second.id}
 

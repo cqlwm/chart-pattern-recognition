@@ -466,6 +466,30 @@ def test_build_chart_response_maps_bars_alpha_and_pivots() -> None:
             }, f"确认折点标签异常：{pivot.label}"
 
 
+def test_build_chart_response_honors_pattern_min_score() -> None:
+    frame = _triangle_frame()
+
+    loose = api_module.build_chart_response(
+        frame, _SPOT, "1h", pattern_min_score=0.0
+    )
+    strict = api_module.build_chart_response(
+        frame, _SPOT, "1h", pattern_min_score=1.01
+    )
+
+    assert len(loose.patterns) >= 1, "0 分门槛应保留候选形态"
+    assert strict.patterns == [], "高于满分的门槛不应留下任何形态"
+
+
+def test_build_analysis_response_honors_pattern_min_score() -> None:
+    frame = _triangle_frame()
+
+    strict = api_module.build_analysis_response(
+        frame, _SPOT, "1h", pattern_min_score=1.01
+    )
+
+    assert strict.snapshot.patterns == []
+
+
 def test_build_chart_response_includes_smc() -> None:
     frame = _smc_frame()
     result = api_module.build_chart_response(frame, _SPOT, "1h")

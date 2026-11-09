@@ -24,9 +24,11 @@ import {
 } from "./instrument";
 import {
   createChartViewStateStore,
+  loadPatternMinScore,
   loadPrefs,
   loadWatchlist,
   MAX_WATCHLIST,
+  savePatternMinScore,
   savePrefs,
   saveWatchlist,
 } from "./prefs";
@@ -205,6 +207,10 @@ const patternSearch = requireElement<HTMLInputElement>("#pattern-search");
 const patternList = requireElement<HTMLUListElement>("#pattern-list");
 const patternCount = requireElement<HTMLSpanElement>("#pattern-count");
 const patternEmpty = requireElement<HTMLParagraphElement>("#pattern-empty");
+const patternStrictness = requireElement<HTMLInputElement>("#pattern-strictness");
+const patternStrictnessValue = requireElement<HTMLElement>(
+  "#pattern-strictness-value",
+);
 const side = requireElement<HTMLElement>("#side");
 const panelWatchlist = requireElement<HTMLElement>("#panel-watchlist");
 const panelAnalysis = requireElement<HTMLElement>("#panel-analysis");
@@ -506,6 +512,7 @@ const floatingChart = new FloatingChartWindow({
 let sidePanel: "analysis" | "patterns" | "watchlist" | "none" = "none";
 let patterns: Pattern[] = [];
 let activePatternId: string | null = null;
+let patternMinScore = loadPatternMinScore();
 
 /** 自选列表行情：价格与 24h 涨跌幅，单位均为小数。 */
 interface WatchQuote {
@@ -1183,6 +1190,7 @@ async function load(): Promise<void> {
     symbol: instrument.symbol,
     interval: currentInterval,
     limit: LIMIT,
+    patternMinScore,
   };
 
   try {
@@ -1217,6 +1225,26 @@ async function load(): Promise<void> {
     showError(errorMessage(error));
   } finally {
     setLoading(false);
+  }
+}
+
+/** 只刷新图表与形态清单，不重跑策略；用于调整形态严格度。 */
+async function reloadPatterns(): Promise<void> {
+  if (currentData === null) {
+    return;
+  }
+  const query = {
+    market: currentData.market,
+    symbol: currentData.symbol,
+    interval: currentData.interval,
+    limit: LIMIT,
+    start: currentData.bars[0]?.time,
+    patternMinScore,
+  };
+  try {
+    applyChart(await fetchChart(query), false);
+  } catch (error) {
+    showToast(errorMessage(error));
   }
 }
 
@@ -1850,6 +1878,16 @@ for (const button of document.querySelectorAll<HTMLButtonElement>(".side-close")
   button.addEventListener("click", () => setSidePanel("none"));
 }
 patternSearch.addEventListener("input", () => applyFilter());
+patternStrictness.value = String(Math.round(patternMinScore * 100));
+patternStrictnessValue.textContent = `${patternStrictness.value}%`;
+patternStrictness.addEventListener("input", () => {
+  patternStrictnessValue.textContent = `${patternStrictness.value}%`;
+});
+patternStrictness.addEventListener("change", () => {
+  patternMinScore = Number(patternStrictness.value) / 100;
+  savePatternMinScore(patternMinScore);
+  void reloadPatterns();
+});
 
 restorePrefs();
 setActiveInterval(currentInterval);

@@ -29,6 +29,9 @@ export interface ChartViewStateStore {
 const PREFS_KEY = "cpr.prefs.v1";
 const VIEW_KEY_PREFIX = "cpr.view.v1:";
 const WATCHLIST_KEY = "cpr.watchlist.v1";
+const PATTERN_STRICTNESS_KEY = "cpr.pattern-strictness.v1";
+
+export const DEFAULT_PATTERN_MIN_SCORE = 0.45;
 
 const SYMBOL_PATTERN = /^[A-Z0-9]{5,20}$/;
 
@@ -180,6 +183,19 @@ function stringInstrument(value: string): Instrument | null {
 
 export function saveWatchlist(items: readonly Instrument[]): void {
   writeJson(WATCHLIST_KEY, items.slice(0, MAX_WATCHLIST));
+}
+
+/** 形态最低评分；缺失或损坏时回到默认严格度。 */
+export function loadPatternMinScore(): number {
+  const value = readJson(PATTERN_STRICTNESS_KEY);
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return DEFAULT_PATTERN_MIN_SCORE;
+  }
+  return Math.min(1, Math.max(0, value));
+}
+
+export function savePatternMinScore(value: number): void {
+  writeJson(PATTERN_STRICTNESS_KEY, Math.min(1, Math.max(0, value)));
 }
 
 /** 时间轴视图按 market+symbol+interval 分开缓存：切换周期后各自回到自己的缩放与位置。 */

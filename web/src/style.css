@@ -969,6 +969,26 @@ button {
   box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.1);
 }
 
+.pattern-strictness {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: var(--faint);
+  font-size: 10px;
+}
+
+.pattern-strictness b {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-weight: 500;
+}
+
+.pattern-strictness input {
+  width: 100%;
+  accent-color: var(--accent-strong);
+  cursor: pointer;
+}
+
 .pattern-list {
   display: flex;
   flex: 1;

@@ -419,6 +419,17 @@
                 autocomplete="off"
                 spellcheck="false"
               />
+              <label class="pattern-strictness" for="pattern-strictness">
+                <span>严格度 <b id="pattern-strictness-value">45%</b></span>
+                <input
+                  id="pattern-strictness"
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="5"
+                  value="45"
+                />
+              </label>
             </header>
             <ul id="pattern-list" class="pattern-list"></ul>
             <p id="pattern-empty" class="pattern-empty">加载后显示当前行情的形态</p>

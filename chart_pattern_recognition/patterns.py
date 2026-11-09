@@ -101,10 +101,14 @@ class PatternSpec:
     max_breakout_bars: int = 60
     max_forming_age_bars: int = 60
     max_patterns: int = 100
+    min_score: float = 0.45
     hs_head_clearance_atr: float = 0.5
     hs_shoulder_equal_atr: float = 1.0
     hs_neck_tilt_atr: float = 1.0
+    hs_max_shoulder_diff_atr: float = 2.0
+    hs_max_neck_tilt_atr: float = 3.0
     double_peak_equal_atr: float = 0.5
+    double_max_peak_diff_atr: float = 2.0
     double_depth_atr: float = 1.0
     double_prior_leg_atr: float = 1.0
     triangle_step_atr: float = 0.25
@@ -112,7 +116,6 @@ class PatternSpec:
     wedge_step_atr: float = 0.2
     wedge_max_width_ratio: float = 0.75
     min_width_atr: float = 0.3
-    cross_kind_score_margin: float = 0.15
 
 
 DEFAULT_PATTERN_SPEC = PatternSpec()
@@ -218,6 +221,9 @@ _Matcher = Callable[
     _Candidate | None,
 ]
 
+# 趋势线/轨道的方向只要求严格单调，不做幅度门槛；幅度由 score 表达。
+_STRICT_STEP = 1e-9
+
 
 def detect_patterns(
     pivots: Sequence[ZigzagPivot],
@@ -285,8 +291,9 @@ def detect_patterns(
         for candidate in candidates
         if (final := _finalize(candidate, atr_arr, close_arr, settled, spec))
         is not None
+        and final.score >= spec.min_score
     ]
-    deduped = dedupe_patterns(matches, spec)
+    deduped = dedupe_patterns(matches)
     deduped.sort(key=lambda match: (match.end_index, match.id), reverse=True)
     return deduped[: spec.max_patterns]
 
@@ -388,10 +395,10 @@ def _match_head_shoulders_top(
     if clearance < spec.hs_head_clearance_atr:
         return None
     shoulder_diff = abs(left.price - right.price) / a
-    if shoulder_diff > spec.hs_shoulder_equal_atr:
+    if shoulder_diff > spec.hs_max_shoulder_diff_atr:
         return None
     neck_diff = abs(neck_left.price - neck_right.price) / a
-    if neck_diff > spec.hs_neck_tilt_atr:
+    if neck_diff > spec.hs_max_neck_tilt_atr:
         return None
 
     neckline = _Line(
@@ -443,10 +450,10 @@ def _match_head_shoulders_bottom(
     if clearance < spec.hs_head_clearance_atr:
         return None
     shoulder_diff = abs(left.price - right.price) / a
-    if shoulder_diff > spec.hs_shoulder_equal_atr:
+    if shoulder_diff > spec.hs_max_shoulder_diff_atr:
         return None
     neck_diff = abs(neck_left.price - neck_right.price) / a
-    if neck_diff > spec.hs_neck_tilt_atr:
+    if neck_diff > spec.hs_max_neck_tilt_atr:
         return None
 
     neckline = _Line(
@@ -499,13 +506,14 @@ def _match_double_top(
         return None
 
     first, trough, second = window
-    if abs(first.price - second.price) / a > spec.double_peak_equal_atr:
+    peak_diff = abs(first.price - second.price) / a
+    if peak_diff > spec.double_max_peak_diff_atr:
         return None
-    if (min(first.price, second.price) - trough.price) / a < spec.double_depth_atr:
+    if trough.price >= min(first.price, second.price):
+        return None
+    if prior.price >= first.price:
         return None
     prior_leg = (first.price - prior.price) / a
-    if prior_leg < spec.double_prior_leg_atr:
-        return None
 
     neckline = _Line(
         role=GuideRole.NECKLINE,
@@ -555,13 +563,14 @@ def _match_double_bottom(
         return None
 
     first, peak, second = window
-    if abs(first.price - second.price) / a > spec.double_peak_equal_atr:
+    peak_diff = abs(first.price - second.price) / a
+    if peak_diff > spec.double_max_peak_diff_atr:
         return None
-    if (peak.price - max(first.price, second.price)) / a < spec.double_depth_atr:
+    if peak.price <= max(first.price, second.price):
+        return None
+    if prior.price <= first.price:
         return None
     prior_leg = (prior.price - first.price) / a
-    if prior_leg < spec.double_prior_leg_atr:
-        return None
 
     neckline = _Line(
         role=GuideRole.NECKLINE,
@@ -627,9 +636,9 @@ def _match_symmetric_triangle(
     a = _atr_value(atr, window[-1].index)
     if a is None or not _window_ok(window, a, spec):
         return None
-    if not _descending(highs, spec.triangle_step_atr, a):
+    if not _descending(highs, _STRICT_STEP, a):
         return None
-    if not _ascending(lows, spec.triangle_step_atr, a):
+    if not _ascending(lows, _STRICT_STEP, a):
         return None
 
     width_start = highs[0].price - lows[0].price
@@ -638,7 +647,7 @@ def _match_symmetric_triangle(
         return None
     if width_end < spec.min_width_atr * a:
         return None
-    if width_end > spec.triangle_max_width_ratio * width_start:
+    if width_end >= width_start:
         return None
 
     upper = _Line(
@@ -722,18 +731,18 @@ def _match_wedge(
         return None
 
     if rising:
-        if not _ascending(highs, spec.wedge_step_atr, a):
+        if not _ascending(highs, _STRICT_STEP, a):
             return None
-        if not _ascending(lows, spec.wedge_step_atr, a):
+        if not _ascending(lows, _STRICT_STEP, a):
             return None
         direction = PatternDirection.BEARISH
         kind = PatternKind.RISING_WEDGE
         trigger_line_role = GuideRole.LOWER
         side: Literal["above", "below"] = "below"
     else:
-        if not _descending(highs, spec.wedge_step_atr, a):
+        if not _descending(highs, _STRICT_STEP, a):
             return None
-        if not _descending(lows, spec.wedge_step_atr, a):
+        if not _descending(lows, _STRICT_STEP, a):
             return None
         direction = PatternDirection.BULLISH
         kind = PatternKind.FALLING_WEDGE
@@ -746,13 +755,11 @@ def _match_wedge(
         return None
     if width_end < spec.min_width_atr * a:
         return None
-    if width_end > spec.wedge_max_width_ratio * width_start:
+    if width_end >= width_start:
         return None
 
     high_slope, low_slope = _wedge_slopes(highs, lows, a)
     gap = low_slope - high_slope
-    if gap < 0.02:
-        return None
 
     upper = _Line(
         role=GuideRole.UPPER,
@@ -932,9 +939,8 @@ def _finalize(
 
 def dedupe_patterns(
     matches: list[PatternMatch],
-    spec: PatternSpec,
 ) -> list[PatternMatch]:
-    """同类型按共享折点抑制；跨类型按包含关系保留主导结构。"""
+    """同类型按共享折点抑制；跨类型严格包含时保留较大的主导结构。"""
     ordered = sorted(
         matches,
         key=lambda match: (match.score, match.end_index),
@@ -974,7 +980,7 @@ def dedupe_patterns(
                 large, small = existing, candidate
             else:
                 large, small = candidate, existing
-            if _prefer_small(small, large, spec):
+            if _prefer_small(small, large):
                 if large is existing:
                     kept.pop(index)
                     continue
@@ -1004,11 +1010,12 @@ def _containment(a: PatternMatch, b: PatternMatch) -> int:
 def _prefer_small(
     small: PatternMatch,
     large: PatternMatch,
-    spec: PatternSpec,
 ) -> bool:
-    """包含关系下是否保留较小窗口：确认优先，或分数显著更高。"""
-    if small.status is PatternStatus.CONFIRMED and large.status is PatternStatus.FORMING:
-        return True
-    if small.status is PatternStatus.FORMING and large.status is PatternStatus.CONFIRMED:
-        return False
-    return small.score > large.score + spec.cross_kind_score_margin
+    """包含关系下仅在「小结构已确认、大结构仍在形成」时保留小结构。
+
+    同一状态时保留较大窗口：头肩顶不应被其内部的左半双顶或右半双顶替代。
+    """
+    return (
+        small.status is PatternStatus.CONFIRMED
+        and large.status is PatternStatus.FORMING
+    )

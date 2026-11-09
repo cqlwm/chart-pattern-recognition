@@ -247,12 +247,14 @@ def detect_patterns(
 3. **几何与状态分离**：每个 matcher 只返回几何候选（顶点、guide、几何分、触发线），
    由统一的 `_finalize` 计算突破、状态、`confirmed_at`、评分与 guide 延伸，避免 6 类形态
    各写一遍时点逻辑。
-4. **单一容差表**：所有阈值集中在 `PatternSpec`，禁止在 matcher 内写魔法数字。
+4. **结构硬条件与评分分离**：只保留折点序列、腿有效、头/谷的相对位置、轨道单调与收敛等
+   结构条件；肩差、颈线倾斜、峰差、步长、收敛度等进入连续评分。全部阈值集中在
+   `PatternSpec`，对外只暴露 `min_score` 一个严格度参数。
 5. **无未来数据**：只使用 `confirm_index` 与 `<= settled_index` 的收盘价；
    `confirmed_at_index = max(突破根, 窗口内最大 confirm_index)`。
 6. **去重**：同类型按 `score desc, end_index desc` 贪心，共享 `>=2` 个折点即抑制；
-   跨类型严格包含时保留主导结构——confirmed 优先，小窗口分数高出
-   `cross_kind_score_margin=0.15` 才保留小窗口；非包含的部分重叠允许共存。
+   跨类型严格包含时保留较大结构，仅 confirmed 小结构可替代 forming 大结构；
+   非包含的部分重叠允许共存。
 7. **输入校验在边界**：`atr`/`close` 等长、折点 index 严格递增且 kind 交替、
    index 不越界；违反抛 `ValueError`。`settled_index < 0` 或折点不足 3 返回 `[]`。
 
@@ -336,7 +338,7 @@ class SnapshotInputs:
     alpha_value: NDArray[np.float64]
     patterns: tuple[PatternMatch, ...]
 
-def prepare_inputs(df, *, settled_index, atr_multiple=1.0, period=8, ema_period=200) -> SnapshotInputs: ...
+def prepare_inputs(df, *, settled_index, atr_multiple=1.0, period=8, ema_period=200, pattern_min_score=0.45) -> SnapshotInputs: ...
 def build_snapshot(inputs, *, symbol, interval, as_of_index, spec) -> MarketSnapshot: ...
 def snapshot_from_frame(df, symbol, interval, *, as_of_index=None, ...) -> MarketSnapshot: ...
 def snapshot_to_dict(snapshot) -> dict[str, object]: ...

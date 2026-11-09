@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
@@ -27,7 +28,12 @@ from ..analysis.swings import detect_swings
 from ..atr import atr_series
 from ..evaluation.ledger import DEFAULT_FAMILY_BUDGET, LedgerBudgetExceeded
 from ..instruments import Instrument, InstrumentError, Market, UnsupportedMarketError
-from ..patterns import PATTERN_NAMES, PatternMatch, detect_patterns
+from ..patterns import (
+    DEFAULT_PATTERN_SPEC,
+    PATTERN_NAMES,
+    PatternMatch,
+    detect_patterns,
+)
 from ..strategy import (
     BacktestQuery,
     BacktestRun,
@@ -136,6 +142,9 @@ def get_chart(
     limit: int = Query(default=500, ge=50, le=1000),
     start: int | None = Query(default=None),
     end: int | None = Query(default=None),
+    pattern_min_score: float = Query(
+        default=DEFAULT_PATTERN_SPEC.min_score, ge=0.0, le=1.0
+    ),
 ) -> ChartResponse:
     """返回指定交易对的 K 线、AlphaTrend 曲线与 zigzag 折点。
 
@@ -144,6 +153,7 @@ def get_chart(
     （上限 50000 根），供前端点击超出当前窗口的历史交易时补齐 K 线。
     `start` + `end` 一起给出时按闭区间读取，供跨周期浮窗取选区行情；
     `end` 必须大于 `start`，且目标区间不超过 `_MAX_RANGE_BARS` 根。
+    `pattern_min_score` 是形态最低评分（0..1），越大越严格。
     """
     instrument = _instrument_from_request(symbol, market)
     _validate_interval(interval)
@@ -177,7 +187,12 @@ def get_chart(
     except BinanceError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
-    return build_chart_response(result.frame, instrument, interval)
+    return build_chart_response(
+        result.frame,
+        instrument,
+        interval,
+        pattern_min_score=pattern_min_score,
+    )
 
 
 @app.get("/api/analysis", response_model=AnalysisResponse)
@@ -186,6 +201,9 @@ def get_analysis(
     symbol: str = Query(default="BTCUSDT", min_length=5, max_length=20),
     interval: str = Query(default="1h"),
     limit: int = Query(default=500, ge=50, le=1000),
+    pattern_min_score: float = Query(
+        default=DEFAULT_PATTERN_SPEC.min_score, ge=0.0, le=1.0
+    ),
 ) -> AnalysisResponse:
     """返回 as-of 快照与 P1 指导；指导恒为 no_trade。"""
     instrument = _instrument_from_request(symbol, market)
@@ -196,7 +214,12 @@ def get_analysis(
     except BinanceError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
-    return build_analysis_response(result.frame, instrument, interval)
+    return build_analysis_response(
+        result.frame,
+        instrument,
+        interval,
+        pattern_min_score=pattern_min_score,
+    )
 
 
 @app.get("/api/strategies", response_model=StrategyListResponse)
@@ -383,6 +406,8 @@ def build_chart_response(
     df: DataFrame,
     instrument: Instrument,
     interval: str,
+    *,
+    pattern_min_score: float = DEFAULT_PATTERN_SPEC.min_score,
 ) -> ChartResponse:
     """把 OHLCV DataFrame（含 time 列）转换为 API 载荷。
 
@@ -455,6 +480,7 @@ def build_chart_response(
         atr,
         enriched["close"],
         settled_index=len(enriched) - 2,
+        spec=replace(DEFAULT_PATTERN_SPEC, min_score=pattern_min_score),
     )
     patterns = [_pattern_payload(match, times) for match in matches]
     smc = _smc_payload(
@@ -480,6 +506,8 @@ def build_analysis_response(
     df: DataFrame,
     instrument: Instrument,
     interval: str,
+    *,
+    pattern_min_score: float = DEFAULT_PATTERN_SPEC.min_score,
 ) -> AnalysisResponse:
     """把 OHLCV 转换为 as-of 快照 + P1 指导。
 
@@ -493,6 +521,7 @@ def build_analysis_response(
         interval,
         as_of_index=as_of_index,
         period=_ATR_PERIOD,
+        pattern_min_score=pattern_min_score,
     )
     return AnalysisResponse(
         symbol=instrument.symbol,

@@ -9,6 +9,8 @@ export interface ChartQuery {
   start?: number;
   /** 历史终点（epoch 秒）；与 start 一起给出时按闭区间读取，供跨周期浮窗使用。 */
   end?: number;
+  /** 形态最低评分（0..1）；越大越严格。 */
+  patternMinScore?: number;
 }
 
 /** 请求后端图表数据，失败时抛出可直接展示的中文错误。 */
@@ -43,6 +45,9 @@ function queryString(query: ChartQuery): string {
   }
   if (query.end !== undefined) {
     params.set("end", String(query.end));
+  }
+  if (query.patternMinScore !== undefined) {
+    params.set("pattern_min_score", String(query.patternMinScore));
   }
   return params.toString();
 }

@@ -18,7 +18,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from math import isfinite
 from typing import Any, cast
@@ -30,6 +30,7 @@ from pandas import DataFrame
 
 from ..atr import atr_series, ema_series
 from ..patterns import (
+    DEFAULT_PATTERN_SPEC,
     FormingReason,
     PatternDirection,
     PatternKind,
@@ -270,6 +271,7 @@ def prepare_inputs(
     atr_multiple: float = 1.0,
     period: int = 8,
     ema_period: int = 200,
+    pattern_min_score: float = DEFAULT_PATTERN_SPEC.min_score,
 ) -> SnapshotInputs:
     """从 OHLCV 计算指标、折点与形态，组装成快照输入。
 
@@ -310,6 +312,7 @@ def prepare_inputs(
             atr,
             close,
             settled_index=settled_index,
+            spec=replace(DEFAULT_PATTERN_SPEC, min_score=pattern_min_score),
         )
     )
 
@@ -445,6 +448,7 @@ def snapshot_from_frame(
     atr_multiple: float = 1.0,
     period: int = 8,
     ema_period: int = 200,
+    pattern_min_score: float = DEFAULT_PATTERN_SPEC.min_score,
     spec: SnapshotSpec = DEFAULT_SNAPSHOT_SPEC,
 ) -> MarketSnapshot:
     """从行情直接生成快照。
@@ -467,6 +471,7 @@ def snapshot_from_frame(
         atr_multiple=atr_multiple,
         period=period,
         ema_period=ema_period,
+        pattern_min_score=pattern_min_score,
     )
     return build_snapshot(
         inputs,
