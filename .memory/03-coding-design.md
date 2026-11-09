@@ -929,7 +929,9 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
    - 同根同时触发多空入场 → `ValueError`（策略 bug，不做二选一）；
    - 帧末仍持仓 → 丢弃，不按最后收盘强平。
 4. **成本口径统一**：`net = direction * (exit/entry - 1) - 2*(fee + slippage)`，
-   `fee=0.0005`、`slippage=0.0002`；与 `evaluation/` 各报告一致，禁止策略自定义成本。
+   默认 `fee=0.0005`、`slippage=0.0002`；允许回测请求按次覆盖（单边比例，填 0
+   即查看价格毛收益），策略本身不得自带成本。成本进入 `spec_hash`，不同成本
+   不复用同一台账身份。
 5. **仓位口径固定 1 单位名义**，统计用算术加总，不复利、不折算美元；面板与 CLI 报告可直接对账。
 6. **行情来源统一**：`POST /api/backtest` 用 `server/quotes` 的
    `.data/klines/{market}/{symbol}_{interval}.parquet`，与图表同一份缓存、同一套缺口补齐，

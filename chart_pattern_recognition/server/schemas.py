@@ -39,6 +39,7 @@ from ..patterns import (
     PatternStatus,
     VertexRole,
 )
+from ..strategy.contracts import DEFAULT_COST
 from ..zigzag import PivotKind
 
 
@@ -536,7 +537,9 @@ class BacktestRequest(BaseModel):
 
     - `bars`：行情窗口（最近 N 根已收盘 K 线，默认 5000）；
     - `start` / `end`：给出时按闭区间读取，忽略 `bars`；
-    - `segment`：在所选窗口内再按 70/30 切训练段 / holdout。
+    - `segment`：在所选窗口内再按 70/30 切训练段 / holdout；
+    - `fee` / `slippage`：单边比例（0.0005 = 5bp = 0.05%），填 0
+      可查看未扣成本的价格毛收益。
     """
 
     strategy_id: str
@@ -551,6 +554,8 @@ class BacktestRequest(BaseModel):
     marker_start: int | None = None
     marker_end: int | None = None
     acknowledge_holdout: bool = False
+    fee: float = Field(default=DEFAULT_COST.fee, ge=0.0, le=0.1)
+    slippage: float = Field(default=DEFAULT_COST.slippage, ge=0.0, le=0.1)
 
 
 class BacktestWindowDTO(BaseModel):

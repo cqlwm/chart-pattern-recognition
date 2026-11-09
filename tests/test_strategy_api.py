@@ -67,6 +67,79 @@ def test_strategies_endpoint_lists_flip_strategy() -> None:
     ]
 
 
+def test_alpha_trend_strategies_advertise_1m_and_1d() -> None:
+    """前端按 intervals 白名单决定能否在 1m/1d 图上运行策略。"""
+    response = TestClient(api_module.app).get("/api/strategies")
+
+    assert response.status_code == 200
+    rows = {row["id"]: row for row in response.json()["strategies"]}
+    for strategy_id in ("alpha_breakout_flip", "alpha_fade_flip"):
+        intervals = set(rows[strategy_id]["intervals"])
+        assert {"1m", "1d"} <= intervals, (
+            f"{strategy_id} 应支持 1m 与 1d，实际 {sorted(intervals)}"
+        )
+
+
+def test_zero_cost_run_returns_price_gross_and_new_spec_hash(corpus: Path) -> None:
+    """fee/slippage 归零后 net 就是价格毛收益，且成本属于 spec 身份。"""
+    base = _post(
+        {"strategy_id": "alpha_breakout_flip", "symbol": "BTCUSDT", "interval": "5m"}
+    ).json()
+    free = _post(
+        {
+            "strategy_id": "alpha_breakout_flip",
+            "symbol": "BTCUSDT",
+            "interval": "5m",
+            "fee": 0.0,
+            "slippage": 0.0,
+        }
+    ).json()
+
+    n = base["metrics"]["n"]
+    assert n > 0
+    assert free["metrics"]["n"] == n, "成本不改变成交笔数"
+    assert free["metrics"]["fee_cost"] == 0.0
+    assert free["metrics"]["slippage_cost"] == 0.0
+    round_trip = 2 * (0.0005 + 0.0002)
+    assert base["metrics"]["total_net"] == pytest.approx(
+        free["metrics"]["total_net"] - n * round_trip
+    ), "默认成本应恰好是每笔 14bp"
+    assert base["ledger"]["spec_hash"] != free["ledger"]["spec_hash"], (
+        "自定义成本必须进入 spec hash，避免与默认成本结果混用台账"
+    )
+
+
+def test_fee_and_slippage_are_charged_per_side(corpus: Path) -> None:
+    payload = _post(
+        {
+            "strategy_id": "alpha_breakout_flip",
+            "symbol": "BTCUSDT",
+            "interval": "5m",
+            "fee": 0.001,
+            "slippage": 0.0003,
+        }
+    ).json()
+
+    n = payload["metrics"]["n"]
+    assert n > 0
+    assert payload["metrics"]["fee_cost"] == pytest.approx(n * 2 * 0.001)
+    assert payload["metrics"]["slippage_cost"] == pytest.approx(n * 2 * 0.0003)
+
+
+@pytest.mark.parametrize("field", ["fee", "slippage"])
+def test_negative_cost_is_rejected(field: str) -> None:
+    response = _post(
+        {
+            "strategy_id": "alpha_breakout_flip",
+            "symbol": "BTCUSDT",
+            "interval": "5m",
+            field: -0.001,
+        }
+    )
+
+    assert response.status_code == 422
+
+
 def test_train_run_returns_metrics_without_touching_ledger(corpus: Path) -> None:
     response = _post(
         {

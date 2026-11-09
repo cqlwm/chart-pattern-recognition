@@ -112,7 +112,7 @@ class AlphaFadeFlip:
     family: str = "strategy-alpha-fade-flip"
     hypothesis_id: str = "ALPHA_FADE_FLIP"
     lifecycle: Lifecycle = Lifecycle.ACTIVE
-    intervals: tuple[str, ...] = ("5m", "15m", "1h", "4h")
+    intervals: tuple[str, ...] = ("1m", "5m", "15m", "1h", "4h", "1d")
     requires_htf: bool = False
     params: tuple[ParamSpec, ...] = (
         ParamSpec(

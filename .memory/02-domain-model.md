@@ -628,7 +628,7 @@ Binance `GET /api/v3/klines` 每行字段映射（只取前 6 个）：
 | ChartResponse | symbol, interval, market, bars, alpha_trend, pivots, patterns | 前端一次请求拿全量；`market` 为 `spot` / `usdm` |
 | StrategyParamDTO | name, label, kind, default, min, max, step | 策略参数元数据 |
 | StrategyRowDTO | id, name, description, version, family, intervals, params | `/api/strategies` 的一项 |
-| BacktestRequest | strategy_id, symbol, interval, market, params, bars, segment, start, end, marker_start, marker_end, acknowledge_holdout | `market` 必填；`bars` 默认 5000；给出 `start/end` 时按闭区间读取并忽略 `bars` |
+| BacktestRequest | strategy_id, symbol, interval, market, params, bars, segment, start, end, marker_start, marker_end, acknowledge_holdout, fee, slippage | `market` 必填；`bars` 默认 5000；给出 `start/end` 时按闭区间读取并忽略 `bars`；`fee/slippage` 为单边比例，默认 0.0005/0.0002，填 0 即不计成本 |
 | BacktestWindowDTO | stats_start, stats_end, bars, split, split_time, chart_start, chart_end | 统计窗口与图表窗口分离 |
 | BacktestTradeDTO | entry_time, exit_time, direction, entry, exit, bars, net, mfe, mae | 图上买卖点与交易清单用；MFE/MAE 为小数 |
 | BacktestResponse | strategy_id, symbol, interval, market, segment, window, metrics, equity, trades, trades_truncated, ledger | `metrics` 含总损益/回撤/盈亏比/毛利毛损/平均与最大单笔/手续费与滑点/多空分项；`trades` 取最近 2000 笔 |

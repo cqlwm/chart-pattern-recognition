@@ -427,3 +427,11 @@ def test_fade_flip_is_registered_with_default_params() -> None:
     assert strategy.hypothesis_id == "ALPHA_FADE_FLIP"
     assert [spec.name for spec in strategy.params] == ["atr_period", "atr_multiple"]
     assert resolve_params(strategy, {}) == param_defaults(strategy)
+
+
+def test_fade_flip_supports_1m_and_1d_timeframes() -> None:
+    strategy = get_strategy("alpha_fade_flip")
+
+    assert {"1m", "1d"} <= set(strategy.intervals), (
+        f"{strategy.name} 应支持 1m 与 1d，实际 {strategy.intervals}"
+    )

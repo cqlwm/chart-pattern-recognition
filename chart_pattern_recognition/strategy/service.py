@@ -53,6 +53,13 @@ class BacktestQuery:
     marker_start: int | None = None
     marker_end: int | None = None
     acknowledge_holdout: bool = False
+    fee: float = DEFAULT_COST.fee
+    slippage: float = DEFAULT_COST.slippage
+
+    @property
+    def cost(self) -> CostModel:
+        """单边成本口径；往返成本由引擎按 `2 × (fee + slippage)` 计算。"""
+        return CostModel(fee=self.fee, slippage=self.slippage)
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,7 +121,7 @@ def spec_payload(
         "market": query.instrument.market.value,
         "symbol": query.instrument.symbol,
         "interval": query.interval,
-        "cost": {"fee": DEFAULT_COST.fee, "slippage": DEFAULT_COST.slippage},
+        "cost": {"fee": query.fee, "slippage": query.slippage},
         "sizing": _SIZING,
         "data_start": span[0],
         "data_end": span[1],
@@ -150,7 +157,6 @@ def run_query(
     frame: DataFrame | None = None,
     data_dir: Path = Path(".data/klines"),
     ledger_path: Path = _LEDGER_PATH,
-    cost: CostModel = DEFAULT_COST,
     htf_frame: DataFrame | None = None,
 ) -> BacktestRun:
     """执行一次回测；只有 holdout 会写台账。
@@ -192,8 +198,8 @@ def run_query(
 
     segment_frame, split = _segment_frame(frame, query.segment)
     signals = strategy.signals(segment_frame, params, htf=htf_frame)
-    trades = run_backtest(segment_frame, signals, query.instrument, cost=cost)
-    stats = summarize_trades(trades, cost=cost)
+    trades = run_backtest(segment_frame, signals, query.instrument, cost=query.cost)
+    stats = summarize_trades(trades, cost=query.cost)
     equity = equity_curve(trades)
 
     seg_start, seg_end = frame_bounds(segment_frame)

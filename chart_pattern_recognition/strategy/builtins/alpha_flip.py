@@ -28,7 +28,7 @@ class AlphaBreakoutFlip:
     family: str = "strategy-alpha-breakout-flip"
     hypothesis_id: str = "ALPHA_BREAKOUT_FLIP"
     lifecycle: Lifecycle = Lifecycle.ACTIVE
-    intervals: tuple[str, ...] = ("5m", "15m", "1h", "4h")
+    intervals: tuple[str, ...] = ("1m", "5m", "15m", "1h", "4h", "1d")
     requires_htf: bool = False
     params: tuple[ParamSpec, ...] = (
         ParamSpec(name="atr_period", label="ATR/MFI 周期", kind="int", default=8, min=2, max=50, step=1),

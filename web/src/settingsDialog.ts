@@ -12,9 +12,15 @@ export interface SettingParam {
   step: number;
 }
 
+export const DEFAULT_FEE_PERCENT = 0.05;
+export const DEFAULT_SLIPPAGE_PERCENT = 0.02;
+export const MAX_COST_PERCENT = 10;
+
 export interface SettingsExtra {
   bars?: number;
   segment?: BacktestSegment;
+  feePercent?: number;
+  slippagePercent?: number;
 }
 
 export interface SettingsConfig {
@@ -53,6 +59,8 @@ export class SettingsDialog {
   private fields = new Map<string, HTMLInputElement>();
   private barsSelect: HTMLSelectElement | null = null;
   private segmentSelect: HTMLSelectElement | null = null;
+  private feeInput: HTMLInputElement | null = null;
+  private slippageInput: HTMLInputElement | null = null;
 
   constructor(options: SettingsDialogOptions) {
     this.options = options;
@@ -94,6 +102,8 @@ export class SettingsDialog {
     this.fields.clear();
     this.barsSelect = null;
     this.segmentSelect = null;
+    this.feeInput = null;
+    this.slippageInput = null;
   }
 
   private renderBody(config: SettingsConfig): void {
@@ -117,9 +127,22 @@ export class SettingsDialog {
       );
       this.segmentSelect = segment.select;
       nodes.push(segment.label);
+      const fee = percentField(
+        "手续费（单边 %）",
+        config.extra?.feePercent ?? DEFAULT_FEE_PERCENT,
+      );
+      this.feeInput = fee.input;
+      nodes.push(fee.label);
+      const slippage = percentField(
+        "滑点（单边 %）",
+        config.extra?.slippagePercent ?? DEFAULT_SLIPPAGE_PERCENT,
+      );
+      this.slippageInput = slippage.input;
+      nodes.push(slippage.label);
       const hint = document.createElement("p");
       hint.className = "settings-hint";
-      hint.textContent = "Holdout 会写入试验台账，同一 spec 只能消费一次。";
+      hint.textContent =
+        "Holdout 会写入试验台账，同一 spec 只能消费一次。往返成本 = 2 × (手续费 + 滑点)，两者填 0 可查看未扣成本的价格毛收益。";
       nodes.push(hint);
     }
 
@@ -190,6 +213,14 @@ export class SettingsDialog {
     if (this.segmentSelect !== null) {
       this.segmentSelect.value = defaults?.segment ?? "full";
     }
+    if (this.feeInput !== null) {
+      this.feeInput.value = String(defaults?.feePercent ?? DEFAULT_FEE_PERCENT);
+    }
+    if (this.slippageInput !== null) {
+      this.slippageInput.value = String(
+        defaults?.slippagePercent ?? DEFAULT_SLIPPAGE_PERCENT,
+      );
+    }
   }
 
   private apply(): void {
@@ -226,6 +257,15 @@ export class SettingsDialog {
       extra.segment =
         segment === "train" || segment === "holdout" ? segment : "full";
     }
+    if (this.feeInput !== null) {
+      extra.feePercent = clampPercent(this.feeInput.value, DEFAULT_FEE_PERCENT);
+    }
+    if (this.slippageInput !== null) {
+      extra.slippagePercent = clampPercent(
+        this.slippageInput.value,
+        DEFAULT_SLIPPAGE_PERCENT,
+      );
+    }
     this.close();
     config.onSubmit(values, extra);
   }
@@ -251,6 +291,33 @@ function selectField(
   select.value = value;
   label.append(term, select);
   return { label, select };
+}
+
+function percentField(
+  labelText: string,
+  value: number,
+): { label: HTMLLabelElement; input: HTMLInputElement } {
+  const label = document.createElement("label");
+  label.className = "settings-field";
+  const term = document.createElement("span");
+  term.className = "settings-label";
+  term.textContent = labelText;
+  const input = document.createElement("input");
+  input.type = "number";
+  input.min = "0";
+  input.max = String(MAX_COST_PERCENT);
+  input.step = "0.01";
+  input.value = String(value);
+  label.append(term, input);
+  return { label, input };
+}
+
+function clampPercent(raw: string, fallback: number): number {
+  const value = Number(raw);
+  if (!Number.isFinite(value)) {
+    return fallback;
+  }
+  return Math.min(MAX_COST_PERCENT, Math.max(0, value));
 }
 
 function formatNumber(param: SettingParam, value: number): string {

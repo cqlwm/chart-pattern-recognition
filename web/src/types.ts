@@ -344,6 +344,10 @@ export interface BacktestRequest {
   marker_start?: number | null;
   marker_end?: number | null;
   acknowledge_holdout?: boolean;
+  /** 单边比例；0.0005 = 0.05%。 */
+  fee?: number;
+  /** 单边比例；0.0002 = 0.02%。 */
+  slippage?: number;
 }
 
 export interface BacktestWindow {

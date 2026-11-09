@@ -28,6 +28,14 @@ def _oscillating_frame(length: int = 400) -> pd.DataFrame:
     return frame
 
 
+def test_flip_strategy_supports_1m_and_1d_timeframes() -> None:
+    strategy = get_strategy("alpha_breakout_flip")
+
+    assert {"1m", "1d"} <= set(strategy.intervals), (
+        f"{strategy.name} 应支持 1m 与 1d，实际 {strategy.intervals}"
+    )
+
+
 @pytest.mark.parametrize("invert", [False, True])
 def test_engine_reproduces_flip_trades_exactly(invert: bool) -> None:
     frame = _oscillating_frame()

@@ -36,7 +36,11 @@ import {
 } from "./rangeSelection";
 import { fetchTrials } from "./researchApi";
 import { SelectionOverlay } from "./selectionOverlay";
-import { SettingsDialog } from "./settingsDialog";
+import {
+  DEFAULT_FEE_PERCENT,
+  DEFAULT_SLIPPAGE_PERCENT,
+  SettingsDialog,
+} from "./settingsDialog";
 import { StrategyResultsView, type StrategyResultTab } from "./strategyResults";
 import { TimeframeMenu } from "./timeframeMenu";
 import { MAX_RANGE_BARS, intervalSeconds } from "./timeframes";
@@ -165,6 +169,8 @@ interface ActiveStrategy {
   params: Record<string, number>;
   bars: number;
   segment: BacktestSegment;
+  feePercent: number;
+  slippagePercent: number;
   visible: boolean;
   running: boolean;
   error: string | null;
@@ -1301,6 +1307,8 @@ async function runStrategy(strategy: ActiveStrategy): Promise<void> {
     marker_start: data.bars[0]?.time ?? null,
     marker_end: data.bars.at(-1)?.time ?? null,
     acknowledge_holdout: strategy.segment === "holdout",
+    fee: strategy.feePercent / 100,
+    slippage: strategy.slippagePercent / 100,
   };
 
   try {
@@ -1351,6 +1359,8 @@ function addStrategy(row: StrategyRow): void {
     ),
     bars: DEFAULT_STRATEGY_BARS,
     segment: "full",
+    feePercent: DEFAULT_FEE_PERCENT,
+    slippagePercent: DEFAULT_SLIPPAGE_PERCENT,
     visible: true,
     running: false,
     error: null,
@@ -1614,8 +1624,18 @@ function openStrategySettings(strategy: ActiveStrategy): void {
     description: strategy.row.description,
     params: strategy.row.params,
     values: strategy.params,
-    extra: { bars: strategy.bars, segment: strategy.segment },
-    defaultExtra: { bars: DEFAULT_STRATEGY_BARS, segment: "full" },
+    extra: {
+      bars: strategy.bars,
+      segment: strategy.segment,
+      feePercent: strategy.feePercent,
+      slippagePercent: strategy.slippagePercent,
+    },
+    defaultExtra: {
+      bars: DEFAULT_STRATEGY_BARS,
+      segment: "full",
+      feePercent: DEFAULT_FEE_PERCENT,
+      slippagePercent: DEFAULT_SLIPPAGE_PERCENT,
+    },
     onSubmit: (values, extra) => {
       const segment = extra.segment ?? "full";
       if (
@@ -1627,6 +1647,9 @@ function openStrategySettings(strategy: ActiveStrategy): void {
       strategy.params = values;
       strategy.bars = extra.bars ?? DEFAULT_STRATEGY_BARS;
       strategy.segment = segment;
+      strategy.feePercent = extra.feePercent ?? DEFAULT_FEE_PERCENT;
+      strategy.slippagePercent =
+        extra.slippagePercent ?? DEFAULT_SLIPPAGE_PERCENT;
       void runStrategy(strategy);
     },
   });

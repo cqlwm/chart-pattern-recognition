@@ -223,6 +223,8 @@ def post_backtest(request: BacktestRequest) -> BacktestResponse:
         marker_start=request.marker_start,
         marker_end=request.marker_end,
         acknowledge_holdout=request.acknowledge_holdout,
+        fee=request.fee,
+        slippage=request.slippage,
     )
     try:
         strategy = get_strategy(request.strategy_id)
