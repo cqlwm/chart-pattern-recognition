@@ -175,18 +175,40 @@
             <div id="results-status" class="results-status" hidden></div>
 
             <div id="results-overview" class="results-pane">
-              <div class="results-body">
-                <dl id="backtest-metrics" class="results-metrics"></dl>
-                <div id="backtest-equity" class="results-equity"></div>
-              </div>
-              <div class="results-facts-row">
-                <section class="results-facts-block">
-                  <h3>表现分析</h3>
-                  <dl id="backtest-breakdown" class="results-facts"></dl>
+              <div id="backtest-metrics" class="results-metrics"></div>
+              <div class="overview-grid">
+                <section class="overview-card">
+                  <header class="overview-card-head">
+                    <h3>盈亏归因</h3>
+                    <span>价格毛收益 − 手续费 − 滑点 = 净损益</span>
+                  </header>
+                  <div id="backtest-waterfall" class="bar-list"></div>
+                  <p id="backtest-cost-note" class="overview-note"></p>
                 </section>
-                <section class="results-facts-block">
-                  <h3>多空对比</h3>
-                  <dl id="backtest-directions" class="results-facts"></dl>
+                <section class="overview-card">
+                  <header class="overview-card-head">
+                    <h3>权益曲线</h3>
+                    <span id="backtest-equity-note"></span>
+                  </header>
+                  <div id="backtest-equity" class="results-equity"></div>
+                </section>
+              </div>
+              <div class="overview-grid overview-grid-even">
+                <section class="overview-card">
+                  <header class="overview-card-head">
+                    <h3>胜负结构</h3>
+                    <span>单笔净额 · 已扣成本</span>
+                  </header>
+                  <div id="backtest-outcome" class="bar-list"></div>
+                  <p id="backtest-outcome-note" class="overview-note"></p>
+                </section>
+                <section class="overview-card">
+                  <header class="overview-card-head">
+                    <h3>多空对比</h3>
+                    <span>净损益贡献</span>
+                  </header>
+                  <div id="backtest-directions" class="bar-list"></div>
+                  <p id="backtest-directions-note" class="overview-note"></p>
                 </section>
               </div>
               <p id="backtest-note" class="results-note"></p>

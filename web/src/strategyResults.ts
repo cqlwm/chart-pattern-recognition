@@ -1,9 +1,25 @@
 /** 图表下方的策略结果抽屉：概览指标、权益曲线与交易清单。 */
 
-import type { BacktestResponse, BacktestTrade, TrialRow } from "./types";
+import type {
+  BacktestMetrics,
+  BacktestResponse,
+  BacktestTrade,
+  TrialRow,
+} from "./types";
 
 type Tone = "positive" | "negative" | null;
 type ResultsTab = "overview" | "trades" | "research";
+type BarFill = "gross" | "cost" | "positive" | "negative";
+
+interface BarSpec {
+  label: string;
+  hint: string;
+  value: number;
+  display: string;
+  fill: BarFill;
+  tone: Tone;
+  total?: boolean;
+}
 
 export interface StrategyResultTab {
   id: string;
@@ -40,9 +56,14 @@ export interface StrategyResultsOptions {
   researchHistoryCount: HTMLElement;
   expandButton: HTMLButtonElement;
   metricsHost: HTMLElement;
-  breakdownHost: HTMLElement;
+  waterfallHost: HTMLElement;
+  costNote: HTMLElement;
+  outcomeHost: HTMLElement;
+  outcomeNote: HTMLElement;
   directionsHost: HTMLElement;
+  directionsNote: HTMLElement;
   equityHost: HTMLElement;
+  equityNote: HTMLElement;
   tradesHost: HTMLTableSectionElement;
   tradesEmpty: HTMLElement;
   note: HTMLElement;
@@ -178,51 +199,48 @@ export class StrategyResultsView {
 
   private renderRun(run: BacktestResponse): void {
     const metrics = run.metrics;
-    const headline: Array<[string, string, Tone]> = [
-      ["总损益", percent(metrics.total_net), sign(metrics.total_net)],
-      ["最大回撤", percent(metrics.max_drawdown), sign(metrics.max_drawdown)],
+    const cost = metrics.fee_cost + metrics.slippage_cost;
+    // 引擎口径 net = gross - round_trip：净损益 + 全部成本 = 未扣成本的价格毛收益。
+    const priceGross = metrics.total_net + cost;
+    const perTradeCost = metrics.n > 0 ? cost / metrics.n : 0;
+
+    const headline: Array<[string, string, string, Tone]> = [
+      [
+        "净损益",
+        signedPercent(metrics.total_net),
+        `每笔 ${signedPercent(metrics.mean_net)} · ${metrics.n} 笔`,
+        sign(metrics.total_net),
+      ],
+      [
+        "最大回撤",
+        signedPercent(metrics.max_drawdown),
+        "权益峰值以来",
+        sign(metrics.max_drawdown),
+      ],
       [
         "盈利交易",
-        `${(metrics.win_rate * 100).toFixed(1)}% (${metrics.wins}/${metrics.n})`,
+        `${(metrics.win_rate * 100).toFixed(1)}%`,
+        `${metrics.wins} 胜 / ${metrics.losses} 负`,
         null,
       ],
       [
         "盈利因子",
         metrics.profit_factor === null ? "—" : metrics.profit_factor.toFixed(2),
+        metrics.gross_loss > 0 ? "盈利单净额 ÷ 亏损单净额" : "没有亏损交易",
         null,
       ],
     ];
     this.options.metricsHost.replaceChildren(
-      ...headline.map(([label, value, tone]) => fact(label, value, tone)),
+      ...headline.map(([label, value, hint, tone]) => kpi(label, value, hint, tone)),
     );
 
-    const breakdown: Array<[string, string, Tone]> = [
-      ["毛利润", percent(metrics.gross_profit), "positive"],
-      ["毛亏损", percent(metrics.gross_loss), "negative"],
-      ["平均盈利", percent(metrics.avg_win), sign(metrics.avg_win)],
-      ["平均亏损", percent(metrics.avg_loss), sign(metrics.avg_loss)],
-      ["最大单笔盈利", percent(metrics.largest_win), sign(metrics.largest_win)],
-      ["最大单笔亏损", percent(metrics.largest_loss), sign(metrics.largest_loss)],
-      ["每笔均值", percent(metrics.mean_net), sign(metrics.mean_net)],
-      ["平均持仓", `${metrics.avg_bars.toFixed(0)} 根`, null],
-      ["手续费成本", percent(metrics.fee_cost), "negative"],
-      ["滑点成本", percent(metrics.slippage_cost), "negative"],
-    ];
-    this.options.breakdownHost.replaceChildren(
-      ...breakdown.map(([label, value, tone]) => fact(label, value, tone)),
-    );
-
-    const directions: Array<[string, string, Tone]> = [
-      ["做多次数", String(metrics.n_long), null],
-      ["做多胜率", `${(metrics.win_rate_long * 100).toFixed(1)}%`, null],
-      ["做多净损益", percent(metrics.net_long), sign(metrics.net_long)],
-      ["做空次数", String(metrics.n_short), null],
-      ["做空胜率", `${(metrics.win_rate_short * 100).toFixed(1)}%`, null],
-      ["做空净损益", percent(metrics.net_short), sign(metrics.net_short)],
-    ];
-    this.options.directionsHost.replaceChildren(
-      ...directions.map(([label, value, tone]) => fact(label, value, tone)),
-    );
+    this.renderAttribution(metrics, priceGross, perTradeCost);
+    this.renderOutcome(metrics);
+    this.renderDirections(metrics);
+    this.options.equityNote.textContent =
+      metrics.n > 0
+        ? `${signedPercent(metrics.total_net)} · ${metrics.n} 笔 · 回撤 ${percent(metrics.max_drawdown)}`
+        : "";
 
     this.options.note.textContent = [
       run.trades_truncated ? "交易清单只显示最近 2000 笔" : "",
@@ -234,6 +252,124 @@ export class StrategyResultsView {
     this.drawEquity(run);
     this.renderTrades(run.trades);
     this.setTab(this.tab);
+  }
+
+  private renderAttribution(
+    metrics: BacktestMetrics,
+    priceGross: number,
+    perTradeCost: number,
+  ): void {
+    const n = metrics.n;
+    const rows: BarSpec[] = [
+      {
+        label: "价格毛收益",
+        hint: "未扣成本",
+        value: priceGross,
+        display: signedPercent(priceGross),
+        fill: "gross",
+        tone: sign(priceGross),
+      },
+      {
+        label: "− 手续费",
+        hint: n > 0 ? `往返 ${percent(metrics.fee_cost / n)}` : "—",
+        value: -metrics.fee_cost,
+        display: percent(metrics.fee_cost),
+        fill: "cost",
+        tone: "negative",
+      },
+      {
+        label: "− 滑点",
+        hint: n > 0 ? `往返 ${percent(metrics.slippage_cost / n)}` : "—",
+        value: -metrics.slippage_cost,
+        display: percent(metrics.slippage_cost),
+        fill: "cost",
+        tone: "negative",
+      },
+      {
+        label: "= 净损益",
+        hint: n > 0 ? `每笔 ${signedPercent(metrics.mean_net)}` : "—",
+        value: metrics.total_net,
+        display: signedPercent(metrics.total_net),
+        fill: metrics.total_net >= 0 ? "positive" : "negative",
+        tone: sign(metrics.total_net),
+        total: true,
+      },
+    ];
+    renderBars(this.options.waterfallHost, rows);
+
+    if (n === 0) {
+      this.options.costNote.textContent = "当前窗口没有成交，暂无成本归因。";
+      return;
+    }
+    const totalCost = metrics.fee_cost + metrics.slippage_cost;
+    const share = priceGross > 0 ? totalCost / priceGross : null;
+    const shareText =
+      share === null
+        ? "毛收益为负，成本进一步扩大亏损"
+        : share > 1
+          ? `成本是毛收益的 ${share.toFixed(1)} 倍`
+          : `吞噬毛收益的 ${(share * 100).toFixed(1)}%`;
+    this.options.costNote.textContent = [
+      `成本合计 ${percent(totalCost)}`,
+      `每笔往返 ${percent(perTradeCost)}`,
+      shareText,
+    ].join(" · ");
+  }
+
+  private renderOutcome(metrics: BacktestMetrics): void {
+    const rows: BarSpec[] = [
+      {
+        label: "盈利单净额",
+        hint: `${metrics.wins} 笔 · 均 ${signedPercent(metrics.avg_win)}`,
+        value: metrics.gross_profit,
+        display: signedPercent(metrics.gross_profit),
+        fill: "positive",
+        tone: "positive",
+      },
+      {
+        label: "亏损单净额",
+        hint: `${metrics.losses} 笔 · 均 ${signedPercent(-metrics.avg_loss)}`,
+        value: -metrics.gross_loss,
+        display: signedPercent(-metrics.gross_loss),
+        fill: "negative",
+        tone: "negative",
+      },
+    ];
+    renderBars(this.options.outcomeHost, rows);
+    this.options.outcomeNote.textContent =
+      metrics.n > 0
+        ? [
+            `净额相抵 ${signedPercent(metrics.gross_profit)} − ${percent(metrics.gross_loss)} = ${signedPercent(metrics.total_net)}`,
+            `单笔最大 ${signedPercent(metrics.largest_win)} / ${signedPercent(metrics.largest_loss)}`,
+            `均持仓 ${metrics.avg_bars.toFixed(0)} 根`,
+          ].join(" · ")
+        : "";
+  }
+
+  private renderDirections(metrics: BacktestMetrics): void {
+    const rows: BarSpec[] = [
+      {
+        label: "做多",
+        hint: `${metrics.n_long} 笔 · 胜率 ${(metrics.win_rate_long * 100).toFixed(1)}%`,
+        value: metrics.net_long,
+        display: signedPercent(metrics.net_long),
+        fill: metrics.net_long >= 0 ? "positive" : "negative",
+        tone: sign(metrics.net_long),
+      },
+      {
+        label: "做空",
+        hint: `${metrics.n_short} 笔 · 胜率 ${(metrics.win_rate_short * 100).toFixed(1)}%`,
+        value: metrics.net_short,
+        display: signedPercent(metrics.net_short),
+        fill: metrics.net_short >= 0 ? "positive" : "negative",
+        tone: sign(metrics.net_short),
+      },
+    ];
+    renderBars(this.options.directionsHost, rows);
+    this.options.directionsNote.textContent =
+      metrics.n > 0
+        ? sumEquation(metrics.net_long, metrics.net_short, metrics.total_net)
+        : "";
   }
 
   private renderTrades(trades: BacktestTrade[]): void {
@@ -520,9 +656,14 @@ export class StrategyResultsView {
 
   private clearMetrics(): void {
     this.options.metricsHost.replaceChildren();
-    this.options.breakdownHost.replaceChildren();
+    this.options.waterfallHost.replaceChildren();
+    this.options.costNote.textContent = "";
+    this.options.outcomeHost.replaceChildren();
+    this.options.outcomeNote.textContent = "";
     this.options.directionsHost.replaceChildren();
+    this.options.directionsNote.textContent = "";
     this.options.equityHost.replaceChildren();
+    this.options.equityNote.textContent = "";
     this.options.tradesHost.replaceChildren();
     this.options.tradesEmpty.hidden = true;
     this.options.note.textContent = "";
@@ -533,6 +674,10 @@ export class StrategyResultsView {
     host.replaceChildren();
     const points = run.equity;
     if (points.length < 2) {
+      const empty = document.createElement("div");
+      empty.className = "results-equity-empty";
+      empty.textContent = "样本不足，暂无权益曲线";
+      host.append(empty);
       return;
     }
     const values = points.map((point) => point.value);
@@ -540,49 +685,141 @@ export class StrategyResultsView {
     const max = Math.max(...values);
     const span = max - min || 1;
     const step = EQUITY_WIDTH / (points.length - 1);
-    const coords = values.map((value, index) => {
-      const x = index * step;
-      const y = EQUITY_HEIGHT - ((value - min) / span) * (EQUITY_HEIGHT - 8) - 4;
-      return `${x.toFixed(2)},${y.toFixed(2)}`;
-    });
+    const plot = (value: number): number =>
+      EQUITY_HEIGHT - ((value - min) / span) * (EQUITY_HEIGHT - 10) - 5;
+    const coords = values.map((value, index) => ({
+      x: index * step,
+      y: plot(value),
+    }));
+    const first = coords[0];
+    const last = coords[coords.length - 1];
+    if (first === undefined || last === undefined) {
+      return;
+    }
 
     const svg = document.createElementNS(SVG_NS, "svg");
     svg.setAttribute("viewBox", `0 0 ${EQUITY_WIDTH} ${EQUITY_HEIGHT}`);
     svg.setAttribute("preserveAspectRatio", "none");
 
+    const color = run.metrics.total_net >= 0 ? "#26a69a" : "#ef5350";
+    const defs = document.createElementNS(SVG_NS, "defs");
+    const gradient = document.createElementNS(SVG_NS, "linearGradient");
+    gradient.setAttribute("id", "equity-area");
+    gradient.setAttribute("x1", "0");
+    gradient.setAttribute("y1", "0");
+    gradient.setAttribute("x2", "0");
+    gradient.setAttribute("y2", "1");
+    const topStop = document.createElementNS(SVG_NS, "stop");
+    topStop.setAttribute("offset", "0%");
+    topStop.setAttribute("stop-color", color);
+    topStop.setAttribute("stop-opacity", "0.26");
+    const bottomStop = document.createElementNS(SVG_NS, "stop");
+    bottomStop.setAttribute("offset", "100%");
+    bottomStop.setAttribute("stop-color", color);
+    bottomStop.setAttribute("stop-opacity", "0");
+    gradient.append(topStop, bottomStop);
+    defs.append(gradient);
+
+    const pathData = coords
+      .map(
+        (point, index) =>
+          `${index === 0 ? "M" : "L"} ${point.x.toFixed(2)} ${point.y.toFixed(2)}`,
+      )
+      .join(" ");
+    const area = document.createElementNS(SVG_NS, "path");
+    area.setAttribute(
+      "d",
+      `${pathData} L ${last.x.toFixed(2)} ${EQUITY_HEIGHT} L ${first.x.toFixed(2)} ${EQUITY_HEIGHT} Z`,
+    );
+    area.setAttribute("fill", "url(#equity-area)");
+
     const zero = document.createElementNS(SVG_NS, "line");
-    const zeroY = EQUITY_HEIGHT - ((0 - min) / span) * (EQUITY_HEIGHT - 8) - 4;
+    const zeroY = plot(0);
     zero.setAttribute("x1", "0");
     zero.setAttribute("x2", String(EQUITY_WIDTH));
     zero.setAttribute("y1", zeroY.toFixed(2));
     zero.setAttribute("y2", zeroY.toFixed(2));
-    zero.setAttribute("stroke", "rgba(255, 255, 255, 0.12)");
+    zero.setAttribute("stroke", "rgba(255, 255, 255, 0.14)");
     zero.setAttribute("stroke-dasharray", "3 3");
 
     const line = document.createElementNS(SVG_NS, "polyline");
-    line.setAttribute("points", coords.join(" "));
-    line.setAttribute("fill", "none");
     line.setAttribute(
-      "stroke",
-      run.metrics.total_net >= 0 ? "#26a69a" : "#ef5350",
+      "points",
+      coords
+        .map((point) => `${point.x.toFixed(2)},${point.y.toFixed(2)}`)
+        .join(" "),
     );
+    line.setAttribute("fill", "none");
+    line.setAttribute("stroke", color);
     line.setAttribute("stroke-width", "1.8");
-    svg.append(zero, line);
+
+    const dot = document.createElementNS(SVG_NS, "circle");
+    dot.setAttribute("cx", last.x.toFixed(2));
+    dot.setAttribute("cy", last.y.toFixed(2));
+    dot.setAttribute("r", "2.4");
+    dot.setAttribute("fill", color);
+
+    svg.append(defs, area, zero, line, dot);
     host.append(svg);
   }
 }
 
-function fact(label: string, value: string, tone: Tone): HTMLElement {
+function kpi(label: string, value: string, hint: string, tone: Tone): HTMLElement {
   const wrapper = document.createElement("div");
   if (tone !== null) {
     wrapper.className = tone;
   }
-  const term = document.createElement("dt");
+  const term = document.createElement("span");
+  term.className = "kpi-label";
   term.textContent = label;
-  const detail = document.createElement("dd");
+  const detail = document.createElement("strong");
+  detail.className = "kpi-value";
   detail.textContent = value;
-  wrapper.append(term, detail);
+  const note = document.createElement("p");
+  note.className = "kpi-hint";
+  note.textContent = hint;
+  wrapper.append(term, detail, note);
   return wrapper;
+}
+
+function renderBars(host: HTMLElement, rows: BarSpec[]): void {
+  const scale = Math.max(...rows.map((row) => Math.abs(row.value)), 1e-9);
+  host.replaceChildren(...rows.map((row) => barRow(row, scale)));
+}
+
+function barRow(spec: BarSpec, scale: number): HTMLElement {
+  const row = document.createElement("div");
+  row.className = spec.total === true ? "bar-row is-total" : "bar-row";
+
+  const label = document.createElement("div");
+  label.className = "bar-label";
+  const name = document.createElement("strong");
+  name.textContent = spec.label;
+  const hint = document.createElement("small");
+  hint.textContent = spec.hint;
+  label.append(name, hint);
+
+  const track = document.createElement("div");
+  track.className = "bar-track";
+  const fill = document.createElement("span");
+  const width = Math.min(50, Math.max(0.8, (Math.abs(spec.value) / scale) * 50));
+  fill.className = `bar-fill ${spec.fill}`;
+  fill.style.width = `${width.toFixed(2)}%`;
+  fill.style.left =
+    spec.value >= 0 ? "50%" : `${(50 - width).toFixed(2)}%`;
+  track.append(fill);
+
+  const value = document.createElement("span");
+  value.className = "bar-value";
+  if (spec.fill === "cost") {
+    value.classList.add("cost");
+  } else if (spec.tone !== null) {
+    value.classList.add(spec.tone);
+  }
+  value.textContent = spec.display;
+
+  row.append(label, track, value);
+  return row;
 }
 
 function addResearchFact(host: HTMLElement, label: string, value: string): void {
@@ -636,6 +873,22 @@ function formatMetric(value: number): string {
 
 function percent(value: number): string {
   return `${(value * 100).toFixed(2)}%`;
+}
+
+function signedPercent(value: number): string {
+  const body = `${(Math.abs(value) * 100).toFixed(2)}%`;
+  if (value > 0) {
+    return `+${body}`;
+  }
+  if (value < 0) {
+    return `-${body}`;
+  }
+  return body;
+}
+
+function sumEquation(left: number, right: number, total: number): string {
+  const operator = right >= 0 ? "+" : "-";
+  return `${signedPercent(left)} ${operator} ${percent(Math.abs(right))} = ${signedPercent(total)}`;
 }
 
 function formatPrice(value: number): string {

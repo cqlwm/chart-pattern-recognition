@@ -251,9 +251,14 @@ const researchHistoryEmpty = requireElement<HTMLElement>("#research-history-empt
 const researchHistoryCount = requireElement<HTMLElement>("#research-history-count");
 const resultExpand = requireElement<HTMLButtonElement>("#results-expand");
 const backtestMetrics = requireElement<HTMLElement>("#backtest-metrics");
-const backtestBreakdown = requireElement<HTMLElement>("#backtest-breakdown");
+const backtestWaterfall = requireElement<HTMLElement>("#backtest-waterfall");
+const backtestCostNote = requireElement<HTMLElement>("#backtest-cost-note");
+const backtestOutcome = requireElement<HTMLElement>("#backtest-outcome");
+const backtestOutcomeNote = requireElement<HTMLElement>("#backtest-outcome-note");
 const backtestDirections = requireElement<HTMLElement>("#backtest-directions");
+const backtestDirectionsNote = requireElement<HTMLElement>("#backtest-directions-note");
 const backtestEquity = requireElement<HTMLElement>("#backtest-equity");
+const backtestEquityNote = requireElement<HTMLElement>("#backtest-equity-note");
 const backtestTrades = requireElement<HTMLTableSectionElement>("#backtest-trades");
 const backtestTradesEmpty = requireElement<HTMLElement>("#backtest-trades-empty");
 const backtestNote = requireElement<HTMLElement>("#backtest-note");
@@ -317,9 +322,14 @@ const results = new StrategyResultsView({
   researchHistoryCount,
   expandButton: resultExpand,
   metricsHost: backtestMetrics,
-  breakdownHost: backtestBreakdown,
+  waterfallHost: backtestWaterfall,
+  costNote: backtestCostNote,
+  outcomeHost: backtestOutcome,
+  outcomeNote: backtestOutcomeNote,
   directionsHost: backtestDirections,
+  directionsNote: backtestDirectionsNote,
   equityHost: backtestEquity,
+  equityNote: backtestEquityNote,
   tradesHost: backtestTrades,
   tradesEmpty: backtestTradesEmpty,
   note: backtestNote,
