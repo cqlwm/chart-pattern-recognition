@@ -33,6 +33,7 @@ import type { IndicatorDatum } from "./indicators";
 import { PatternLayer } from "./patternLayer";
 import { chartViewKey, type ChartViewStateStore } from "./prefs";
 import { SmcLayer } from "./smcLayer";
+import { intervalSeconds } from "./timeframes";
 
 /** 滚轮缩放会连续触发事件，等手势停下来再写 localStorage。 */
 const VIEW_PERSIST_DELAY_MS = 250;
@@ -63,6 +64,15 @@ interface OverlayLine {
   name: string;
   data: LineData<Time>[];
   visible: boolean;
+}
+
+/** 切周期时沿用的视野：缩放精度不变，右边缘时间优先。 */
+interface CarriedView {
+  barSpacing: number;
+  /** 右边缘落在 K 线范围内时的锚定时间；落在右侧留白区时为 null。 */
+  rightEdgeTime: number | null;
+  /** 右边缘落在留白区时保留的留白根数（barSpacing 不变，等价于保留相同像素留白）。 */
+  rightOffset: number;
 }
 
 function formatPrice(value: number): string {
@@ -378,6 +388,8 @@ export class ChartView {
   render(data: ChartResponse): void {
     // 换标的/周期前先把上一份视图写回它自己的 key，避免被新数据覆盖。
     this.flushViewState();
+    // 同一标的切周期：沿用当前视野，避免新周期 fitContent 后跳回最右侧。
+    const carried = this.carriedView(data);
     this.viewKey = chartViewKey(
       { market: data.market, symbol: data.symbol },
       data.interval,
@@ -403,7 +415,9 @@ export class ChartView {
     this.refreshMarkers();
 
     const saved = this.viewStore.load(this.viewKey);
-    if (saved === null) {
+    if (carried !== null) {
+      this.restoreCarriedView(carried, data);
+    } else if (saved === null) {
       this.chart.timeScale().fitContent();
     } else {
       // 位置必须走 scrollToPosition：applyOptions({rightOffset}) 会把时间轴的
@@ -415,6 +429,71 @@ export class ChartView {
     this.syncLayout();
     this.syncJumpLatest();
     this.renderSummary();
+  }
+
+  /**
+   * 抓取切周期前的视野：换标的、首次加载或同周期重载都返回 null，
+   * 继续走「按 key 恢复缓存 / fitContent」的原有逻辑。
+   */
+  private carriedView(next: ChartResponse): CarriedView | null {
+    const previous = this.data;
+    if (
+      previous === null ||
+      previous.market !== next.market ||
+      previous.symbol !== next.symbol ||
+      previous.interval === next.interval
+    ) {
+      return null;
+    }
+    const range = this.chart.timeScale().getVisibleLogicalRange();
+    const barSpacing = this.chart.timeScale().options().barSpacing;
+    if (range === null || !Number.isFinite(barSpacing) || barSpacing <= 0) {
+      return null;
+    }
+    const lastIndex = previous.bars.length - 1;
+    if (range.to > lastIndex) {
+      // 留白不是时间，按根数保留，避免切到更细周期后留白被换算成十几个小时。
+      return {
+        barSpacing,
+        rightEdgeTime: null,
+        rightOffset: range.to - lastIndex,
+      };
+    }
+    const rightEdgeTime = this.timeAtLogical(previous, Math.max(0, range.to));
+    if (rightEdgeTime === null) {
+      return null;
+    }
+    return { barSpacing, rightEdgeTime, rightOffset: 0 };
+  }
+
+  /** 逻辑索引对应的时间；索引可以是小数（视口边界通常落在两根 K 线之间）。 */
+  private timeAtLogical(data: ChartResponse, index: number): number | null {
+    const bar = data.bars[Math.floor(index)];
+    if (bar === undefined) {
+      return null;
+    }
+    return bar.time + (index - Math.floor(index)) * intervalSeconds(data.interval);
+  }
+
+  /**
+   * 保持缩放精度与右边缘位置：在 K 线范围内按时间锚定，原来左移 100 根 5m
+   * （约 8 小时），切到 1h 后就是左移约 8 根；落在留白区则保留相同根数。
+   * `scrollPosition` 为负表示向历史回看；锚点早于新窗口最早 K 线时由图表夹紧。
+   */
+  private restoreCarriedView(view: CarriedView, data: ChartResponse): void {
+    const last = data.bars.at(-1);
+    if (last === undefined) {
+      this.chart.timeScale().fitContent();
+      return;
+    }
+    const timeScale = this.chart.timeScale();
+    timeScale.applyOptions({ barSpacing: view.barSpacing });
+    timeScale.scrollToPosition(
+      view.rightEdgeTime === null
+        ? view.rightOffset
+        : (view.rightEdgeTime - last.time) / intervalSeconds(data.interval),
+      false,
+    );
   }
 
   setAlphaVisible(visible: boolean): void {

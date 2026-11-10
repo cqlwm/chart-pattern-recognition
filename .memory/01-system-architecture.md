@@ -479,7 +479,8 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
 - 本地缓存（localStorage，`web/src/prefs.ts`）：上次的 `{market, symbol, interval}`；
   旧裸 symbol 读取时按 spot 迁移；自选列表 `cpr.watchlist.v1` 存 `{market, symbol}`；
   按 `market:symbol:interval` 分别保存时间轴视图（barSpacing + rightOffset），
-  刷新、点加载、切换周期后都回到各自的缩放与横向位置。缓存不可用时静默降级
+  刷新、点加载后回到各自的缩放与横向位置；同标的切换周期则沿用当前视野
+  （保持缩放精度与右边缘时间），不跳回最新。缓存不可用时静默降级
 - API 通过 Vite `server.proxy` / `preview.proxy` 转发到 `127.0.0.1:8000`，不引入 CORS
 
 ### cli/（L5.1）

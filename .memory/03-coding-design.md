@@ -1016,6 +1016,13 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
   `pagehide` 时补写。`setData`、`fitContent` 是程序行为，不写缓存，避免中途状态覆盖用户选择。
 - 加载数据时：有缓存就 `applyOptions({barSpacing})` + `scrollToPosition(rightOffset, false)`
   恢复，没有才 `fitContent()`；换 symbol/interval 前先把旧 key 的待写视图落盘。
+- **同一标的切换周期沿用当前视野**，不读目标周期缓存、也不 `fitContent()`：
+  `barSpacing` 保持不变；右边缘落在 K 线范围内时按时间锚定，滚动位置 =
+  `(旧右边缘时间 − 新周期最后一根时间) / 新周期步长`；右边缘落在右侧留白区时按根数保留留白
+  （留白不是时间，按时间换算会在更细周期上放大成十几小时的空屏）。只有换 symbol、
+  首次加载、同周期重载才走「按 key 恢复缓存 / fitContent」。
+- **`scrollPosition()` 的符号容易搞反**：正值是最后一根 K 线右侧的留白，负值才是向历史回看。
+  从「离最新有多远」换算滚动位置时要取负号，否则切周期会跳到最新 K 线右侧。
 - **位置不能用 `applyOptions({rightOffset})` 恢复**：那会连带改写时间轴的配置项
   `rightOffset`（默认 4），此后 `fitContent()` 的留白计算和「回到最新」的目标都会被
   污染成历史位置，表现为切周期后点「回到最新」没反应。运行时位置只走 `scrollToPosition`。
