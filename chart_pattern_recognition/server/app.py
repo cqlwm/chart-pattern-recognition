@@ -25,6 +25,11 @@ from ..analysis.structure_events import (
     structure_events_visible_at,
 )
 from ..analysis.swings import detect_swings
+from ..analysis.trend_speed import (
+    DEFAULT_TREND_SPEED_SPEC,
+    TrendSpeed,
+    trend_speed,
+)
 from ..atr import atr_series
 from ..evaluation.ledger import DEFAULT_FAMILY_BUDGET, LedgerBudgetExceeded
 from ..instruments import Instrument, InstrumentError, Market, UnsupportedMarketError
@@ -90,6 +95,8 @@ from .schemas import (
     StrategyListResponse,
     StrategyParamDTO,
     StrategyRowDTO,
+    TrendSpeedDTO,
+    TrendSpeedLineDTO,
     TrialRowDTO,
     guidance_dto,
     snapshot_dto,
@@ -489,6 +496,10 @@ def build_chart_response(
         times,
         as_of_index=max(len(enriched) - 2, 0),
     )
+    speed = trend_speed(
+        result.pivots,
+        as_of_index=max(len(enriched) - 2, 0),
+    )
 
     return ChartResponse(
         symbol=instrument.symbol,
@@ -499,6 +510,7 @@ def build_chart_response(
         pivots=pivots,
         patterns=patterns,
         smc=smc,
+        trend_speed=_trend_speed_payload(speed, times),
     )
 
 
@@ -664,6 +676,50 @@ def _pattern_payload(
                 end_value=guide.end_price,
             )
             for guide in match.guides
+        ],
+    )
+
+
+def _trend_speed_payload(
+    speed: TrendSpeed | None,
+    times: NDArray[np.int64],
+) -> TrendSpeedDTO | None:
+    """把趋势速度的下标映射为 UTC 秒；无有效样本时返回 None。"""
+    if speed is None:
+        return None
+    start_time = int(times[speed.start_index])
+    end_time = int(times[speed.end_index])
+    return TrendSpeedDTO(
+        version=DEFAULT_TREND_SPEED_SPEC.version,
+        shape=speed.shape,
+        high_speed_pct=speed.high_speed_pct,
+        low_speed_pct=speed.low_speed_pct,
+        high_change_pct=speed.high_change_pct,
+        low_change_pct=speed.low_change_pct,
+        width_speed_pct=speed.width_speed_pct,
+        width_change_pct=speed.width_change_pct,
+        high_r2=speed.high_r2,
+        low_r2=speed.low_r2,
+        high_count=speed.high_count,
+        low_count=speed.low_count,
+        span_bars=speed.span_bars,
+        start_time=start_time,
+        end_time=end_time,
+        lines=[
+            TrendSpeedLineDTO(
+                role="high",
+                start_time=start_time,
+                start_value=speed.upper_start,
+                end_time=end_time,
+                end_value=speed.upper_end,
+            ),
+            TrendSpeedLineDTO(
+                role="low",
+                start_time=start_time,
+                start_value=speed.lower_start,
+                end_time=end_time,
+                end_value=speed.lower_end,
+            ),
         ],
     )
 

@@ -139,6 +139,40 @@ export interface SmcData {
   liquidity: SmcLiquidityPool[];
 }
 
+export type TrendShape =
+  | "uptrend"
+  | "downtrend"
+  | "converging"
+  | "expanding"
+  | "mixed";
+
+export interface TrendSpeedLine {
+  role: PivotKind;
+  start_time: number;
+  start_value: number;
+  end_time: number;
+  end_value: number;
+}
+
+export interface TrendSpeed {
+  version: string;
+  shape: TrendShape;
+  high_speed_pct: number;
+  low_speed_pct: number;
+  high_change_pct: number;
+  low_change_pct: number;
+  width_speed_pct: number | null;
+  width_change_pct: number | null;
+  high_r2: number | null;
+  low_r2: number | null;
+  high_count: number;
+  low_count: number;
+  span_bars: number;
+  start_time: number;
+  end_time: number;
+  lines: TrendSpeedLine[];
+}
+
 export interface ChartResponse {
   symbol: string;
   interval: string;
@@ -148,6 +182,7 @@ export interface ChartResponse {
   pivots: Pivot[];
   patterns: Pattern[];
   smc: SmcData;
+  trend_speed: TrendSpeed | null;
 }
 
 export type StructureState = "uptrend" | "downtrend" | "range" | "unknown";

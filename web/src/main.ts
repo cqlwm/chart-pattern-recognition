@@ -62,6 +62,8 @@ import type {
   RangeShape,
   StrategyRow,
   StructureState,
+  TrendShape,
+  TrendSpeed,
   TrialRow,
   TrendSide,
   VolBand,
@@ -123,6 +125,14 @@ const SHAPE_LABELS: Record<RangeShape, string> = {
   box: "箱体",
   mixed: "混合",
   none: "—",
+};
+
+const TREND_SHAPE_LABELS: Record<TrendShape, string> = {
+  uptrend: "上升趋势",
+  downtrend: "下降趋势",
+  converging: "收敛",
+  expanding: "扩散",
+  mixed: "混合 / 震荡",
 };
 
 const LOCATION_LABELS: Record<RangeLocation, string> = {
@@ -214,9 +224,11 @@ const patternStrictnessValue = requireElement<HTMLElement>(
 const side = requireElement<HTMLElement>("#side");
 const panelWatchlist = requireElement<HTMLElement>("#panel-watchlist");
 const panelAnalysis = requireElement<HTMLElement>("#panel-analysis");
+const panelSpeed = requireElement<HTMLElement>("#panel-speed");
 const panelPatterns = requireElement<HTMLElement>("#panel-patterns");
 const railWatchlist = requireElement<HTMLButtonElement>("#rail-watchlist");
 const railAnalysis = requireElement<HTMLButtonElement>("#rail-analysis");
+const railSpeed = requireElement<HTMLButtonElement>("#rail-speed");
 const railPatterns = requireElement<HTMLButtonElement>("#rail-patterns");
 const watchlistCount = requireElement<HTMLElement>("#watchlist-count");
 const watchlistHead = requireElement<HTMLElement>("#watchlist-head");
@@ -224,6 +236,10 @@ const watchlistList = requireElement<HTMLUListElement>("#watchlist-list");
 const watchlistEmpty = requireElement<HTMLElement>("#watchlist-empty");
 const watchlistAdd = requireElement<HTMLButtonElement>("#watchlist-add");
 const watchlistRefresh = requireElement<HTMLButtonElement>("#watchlist-refresh");
+const speedShape = requireElement<HTMLElement>("#speed-shape");
+const speedRange = requireElement<HTMLElement>("#speed-range");
+const speedFacts = requireElement<HTMLElement>("#speed-facts");
+const speedEmpty = requireElement<HTMLElement>("#speed-empty");
 const addIndicatorButton = requireElement<HTMLButtonElement>("#add-indicator");
 const addStrategyButton = requireElement<HTMLButtonElement>("#add-strategy");
 const rangeToolButton = requireElement<HTMLButtonElement>("#range-tool");
@@ -509,7 +525,9 @@ const floatingChart = new FloatingChartWindow({
   },
 });
 
-let sidePanel: "analysis" | "patterns" | "watchlist" | "none" = "none";
+type SidePanel = "analysis" | "patterns" | "watchlist" | "speed" | "none";
+
+let sidePanel: SidePanel = "none";
 let patterns: Pattern[] = [];
 let activePatternId: string | null = null;
 let patternMinScore = loadPatternMinScore();
@@ -807,23 +825,89 @@ function renderPatterns(next: Pattern[]): void {
   applyFilter();
 }
 
+function formatSignedPct(value: number, digits = 2): string {
+  const sign = value > 0 ? "+" : "";
+  return `${sign}${value.toFixed(digits)}%`;
+}
+
+function appendSpeedRow(label: string, value: string): void {
+  const term = document.createElement("dt");
+  term.textContent = label;
+  const detail = document.createElement("dd");
+  detail.textContent = value;
+  speedFacts.append(term, detail);
+}
+
+function renderTrendSpeed(speed: TrendSpeed | null): void {
+  speedFacts.replaceChildren();
+  if (speed === null) {
+    speedShape.textContent = "样本不足";
+    speedShape.className = "speed-shape";
+    speedRange.textContent = "";
+    speedEmpty.hidden = false;
+    speedEmpty.textContent = "至少需要 6 个已确认 zigzag 折点";
+    return;
+  }
+
+  speedEmpty.hidden = true;
+  speedShape.textContent = TREND_SHAPE_LABELS[speed.shape];
+  speedShape.className = `speed-shape ${speed.shape}`;
+  speedRange.textContent =
+    `${formatRange(speed.start_time)} → ${formatRange(speed.end_time)}` +
+    ` · ${speed.span_bars} 根`;
+
+  appendSpeedRow(
+    "高点速度",
+    `${formatSignedPct(speed.high_speed_pct, 3)}/根 · 累计 ${formatSignedPct(speed.high_change_pct)}`,
+  );
+  appendSpeedRow(
+    "低点速度",
+    `${formatSignedPct(speed.low_speed_pct, 3)}/根 · 累计 ${formatSignedPct(speed.low_change_pct)}`,
+  );
+  if (speed.width_speed_pct === null || speed.width_change_pct === null) {
+    appendSpeedRow("宽度变化", "—");
+  } else {
+    const direction =
+      speed.width_change_pct < 0
+        ? "收窄"
+        : speed.width_change_pct > 0
+          ? "扩张"
+          : "持平";
+    appendSpeedRow(
+      "宽度变化",
+      `${direction} ${Math.abs(speed.width_change_pct).toFixed(2)}%（首末） · ` +
+        `${formatSignedPct(speed.width_speed_pct, 3)}/根`,
+    );
+  }
+  appendSpeedRow("样本", `${speed.high_count} 高 · ${speed.low_count} 低`);
+  appendSpeedRow(
+    "拟合 R²",
+    `高 ${speed.high_r2 === null ? "—" : speed.high_r2.toFixed(2)}` +
+      ` · 低 ${speed.low_r2 === null ? "—" : speed.low_r2.toFixed(2)}`,
+  );
+}
+
 function formatRange(seconds: number): string {
   const iso = new Date(seconds * 1000).toISOString();
   return `${iso.slice(0, 10)} ${iso.slice(11, 16)}`;
 }
 
-function setSidePanel(next: "analysis" | "patterns" | "watchlist" | "none"): void {
+function setSidePanel(next: SidePanel): void {
   sidePanel = next;
   side.hidden = next === "none";
   panelWatchlist.hidden = next !== "watchlist";
   panelAnalysis.hidden = next !== "analysis";
+  panelSpeed.hidden = next !== "speed";
   panelPatterns.hidden = next !== "patterns";
   railWatchlist.classList.toggle("active", next === "watchlist");
   railAnalysis.classList.toggle("active", next === "analysis");
+  railSpeed.classList.toggle("active", next === "speed");
   railPatterns.classList.toggle("active", next === "patterns");
   railWatchlist.setAttribute("aria-expanded", String(next === "watchlist"));
   railAnalysis.setAttribute("aria-expanded", String(next === "analysis"));
+  railSpeed.setAttribute("aria-expanded", String(next === "speed"));
   railPatterns.setAttribute("aria-expanded", String(next === "patterns"));
+  view.setTrendSpeedVisible(next === "speed");
   if (next === "watchlist") {
     renderWatchlist();
     void refreshWatchlistQuotes();
@@ -833,7 +917,7 @@ function setSidePanel(next: "analysis" | "patterns" | "watchlist" | "none"): voi
   }
 }
 
-function toggleSidePanel(target: "analysis" | "patterns" | "watchlist"): void {
+function toggleSidePanel(target: Exclude<SidePanel, "none">): void {
   setSidePanel(sidePanel === target ? "none" : target);
 }
 
@@ -1285,6 +1369,7 @@ function applyChart(data: ChartResponse, rerun: boolean): void {
   );
   applyIndicators(data);
   renderPatterns(data.patterns);
+  renderTrendSpeed(data.trend_speed);
   updateWorkspace();
   if (rerun) {
     rerunStrategies();
@@ -1869,6 +1954,7 @@ document.addEventListener("pointerdown", (event) => {
 
 railWatchlist.addEventListener("click", () => toggleSidePanel("watchlist"));
 railAnalysis.addEventListener("click", () => toggleSidePanel("analysis"));
+railSpeed.addEventListener("click", () => toggleSidePanel("speed"));
 railPatterns.addEventListener("click", () => toggleSidePanel("patterns"));
 watchlistAdd.addEventListener("click", addCurrentToWatchlist);
 watchlistRefresh.addEventListener("click", () => {

@@ -927,6 +927,81 @@ button {
   line-height: 1.6;
 }
 
+/* ---------- 趋势速度面板 ---------- */
+
+.speed-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.speed-shape {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.speed-shape.uptrend {
+  color: var(--positive);
+}
+
+.speed-shape.downtrend {
+  color: var(--negative);
+}
+
+.speed-shape.converging {
+  color: var(--accent);
+}
+
+.speed-shape.expanding {
+  color: var(--warning);
+}
+
+.speed-shape.mixed {
+  color: var(--muted);
+}
+
+.speed-range {
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.speed-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  color: var(--faint);
+  font-size: 10px;
+}
+
+.speed-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.speed-legend .dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.speed-legend .dot.speed-high {
+  background: #ff7b72;
+}
+
+.speed-legend .dot.speed-low {
+  background: #3fb950;
+}
+
 /* ---------- 形态面板 ---------- */
 
 .patterns-head {

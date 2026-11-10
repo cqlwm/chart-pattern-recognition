@@ -22,6 +22,7 @@ from chart_pattern_recognition.analysis.structure_events import (
     StructureEventKind,
     TrendBias,
 )
+from chart_pattern_recognition.analysis.trend_speed import TrendShape
 from chart_pattern_recognition.instruments import Instrument, Market
 from chart_pattern_recognition.patterns import (
     GuideRole,
@@ -505,6 +506,29 @@ def test_build_chart_response_includes_smc() -> None:
     assert result.smc.dealing_range is not None
     assert result.smc.dealing_range.end_time == int(frame["time"].iloc[-2])
     assert result.smc.liquidity, "应至少保留一个未扫流动性池"
+
+
+def test_build_chart_response_includes_trend_speed() -> None:
+    frame = _triangle_frame()
+    result = api_module.build_chart_response(frame, _SPOT, "1h")
+
+    speed = result.trend_speed
+    assert speed is not None, "三角波行情应有足够折点计算趋势速度"
+    assert speed.version == "trend-speed-v1"
+    assert speed.shape is TrendShape.MIXED, "等高/等低折点的速度应归为混合"
+    assert speed.high_speed_pct == pytest.approx(0.0)
+    assert speed.low_speed_pct == pytest.approx(0.0)
+    assert speed.high_count >= 3
+    assert speed.low_count >= 3
+    assert speed.span_bars > 0
+    times = {int(value) for value in frame["time"]}
+    assert speed.start_time in times
+    assert speed.end_time in times
+    assert speed.start_time < speed.end_time
+    assert [line.role for line in speed.lines] == ["high", "low"]
+    for line in speed.lines:
+        assert line.start_time == speed.start_time
+        assert line.end_time == speed.end_time
 
 
 def test_smc_structure_event_times_map_to_bar_times() -> None:

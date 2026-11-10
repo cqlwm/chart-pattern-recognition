@@ -95,6 +95,7 @@ P0 只做**事实层**与**审计层**，不产生交易信号、不计算收益
 | `analysis/swings.py` | `SwingSpec` / `detect_swings` / `swings_visible_at`：5 根分形摆动点，`confirm_index = index + right_bars`，不重绘、不删除已确认点 |
 | `analysis/structure_events.py` | `StructureSpec` / `detect_structure_events` / `structure_events_visible_at`：已确认摆动点的收盘突破，BOS/CHoCH 状态机；`level_confirm_index < break_index` |
 | `analysis/dealing_range.py` | `DealingRangeSpec` / `dealing_range`：最近确认高/低点构成的 dealing range，输出 premium/discount/equilibrium 分区与宽度 |
+| `analysis/trend_speed.py` | `TrendSpeedSpec` / `trend_speed`：最近一段已确认 zigzag 高低点的对数回归速度、首末累计幅度与通道宽度变化；输出趋势/收敛/扩散/混合分类 |
 | `analysis/liquidity.py` | `LiquiditySpec` / `build_liquidity_pools` / `untapped_pools`：未扫摆动点 + 等高等低聚类；只是展示事实，不参与目标选择 |
 | `analysis/liquidity_sweep.py` | `LiquiditySweepSpec` / `detect_sweep_events`：首次刺破即消费、目标为未突破的对侧摆动点、附带同几何对照组 |
 | `analysis/order_block.py` | `OrderBlockSpec` / `detect_order_block_events`：位移腿最后一根反向 K 线成区，首次回踩收盘入场，附带同腿同色对照 |
@@ -413,7 +414,7 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | `keepalive.py` | 连接保活 `ConnectionKeepalive`：活跃期内每 4 秒 ping，`idle_timeout` 后自动停；时钟与 ping 可注入 |
 | `klines_store.py` | 磁盘缓存 `KlineStore`：`.data/klines/{market}/{symbol}_{interval}.parquet`，只存已收盘 K 线，按相邻间距判定缺口，记录头部核实下界 |
 | `quotes.py` | 行情读取编排 `load_ohlcv`：内存 → 磁盘 → 缺口补拉，缓存键为 `(instrument, interval, limit)` |
-| `schemas.py` | API 层 Pydantic DTO（Bar / AlphaPoint / Pivot / Pattern / ChartResponse / AnalysisResponse / 研究面 DTO） |
+| `schemas.py` | API 层 Pydantic DTO（Bar / AlphaPoint / Pivot / Pattern / SmcDTO / TrendSpeedDTO / ChartResponse / AnalysisResponse / 研究面 DTO） |
 | `app.py` | FastAPI 应用，`GET /api/chart`（`start` 单独给出时覆盖到最新；`start`+`end` 按闭区间读取，上限 5000 根）、`GET /api/analysis`、`GET /api/strategies`、`POST /api/backtest`、`GET /api/research/strategies`、`/overview`、`/trials`，参数校验 + 上游异常转 502 |
 | `research.py` | 只读 `evidence/*.json`、`trials.jsonl` 与 `evidence/samples/*.jsonl`；整理看板/台账/样本，并按样本切行情窗口；不做统计 |
 
@@ -452,6 +453,9 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
 - SMC 结构标注：`/api/chart` 的 `smc` 字段提供 BOS/CHoCH、dealing range 与未扫流动性池；
   `web/src/smcLayer.ts` 用 series primitive 绘制，作为「SMC 结构」指标可显隐；
   只做结构标注，不产生交易信号
+- 趋势速度：`/api/chart` 的 `trend_speed` 字段提供最近一段高低点的速度事实；
+  `web/src/trendSpeedLayer.ts` 绘制高点/低点两条拟合轨道线，右侧「趋势速度」抽屉
+  展示结构分类、速度、累计幅度、通道宽度与 R²。轨道线随抽屉开合显隐，不进入指标系统
 - 策略：`/api/strategies` 读取注册表；添加后按当前 symbol/interval 调 `/api/backtest`，
   交易标记按策略颜色叠加；图下方结果抽屉展示指标、权益和交易清单；
   「研究记录」页签展示本次口径、本族 Holdout 尝试预算进度和本族历史记录；
@@ -469,7 +473,7 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
   和前一个同类确认折点计算。选择周期后打开可拖动/缩放浮窗，
   显示目标周期 K 线 + Zigzag，并叠加主图周期已确认折点；浮窗先取 120 根 warmup
   计算指标，再用 `setVisibleRange` 锁定选区；选区过短时至少展示 6 根目标周期 K 线
-- 右侧图标栏提供「自选 / 决策 / 形态」三个抽屉，默认收起；研究页、审计页已退役。
+- 右侧图标栏提供「自选 / 决策 / 趋势速度 / 形态」四个抽屉，默认收起；研究页、审计页已退役。
   自选列表只读 `/api/chart`（1h 窗口）提取最新价与 24h 涨跌幅，点击行切换 symbol，
   列表持久化在 localStorage，默认 8 个主流 USDT 交易对、上限 20 个。
   策略结果抽屉的「研究记录」页签读取 `/api/research/trials` 并按 family 过滤；

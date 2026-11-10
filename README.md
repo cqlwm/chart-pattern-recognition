@@ -182,6 +182,27 @@ GET /api/chart?symbol=BTCUSDT&market=spot&interval=1h&limit=500
       }
     ]
   },
+  "trend_speed": {
+    "version": "trend-speed-v1",
+    "shape": "downtrend",
+    "high_speed_pct": -0.052,
+    "low_speed_pct": -0.071,
+    "high_change_pct": -4.2,
+    "low_change_pct": -6.1,
+    "width_speed_pct": 0.018,
+    "width_change_pct": 8.3,
+    "high_r2": 0.94,
+    "low_r2": 0.89,
+    "high_count": 3,
+    "low_count": 3,
+    "span_bars": 84,
+    "start_time": 1791792000,
+    "end_time": 1792094400,
+    "lines": [
+      { "role": "high", "start_time": 1791792000, "start_value": 83991.52, "end_time": 1792094400, "end_value": 83120.0 },
+      { "role": "low", "start_time": 1791792000, "start_value": 83120.0, "end_time": 1792094400, "end_value": 82400.0 }
+    ]
+  },
   "signals": [
     {
       "id": "S1_TREND_PULLBACK",
@@ -219,6 +240,11 @@ GET /api/chart?symbol=BTCUSDT&market=spot&interval=1h&limit=500
 - `smc` 是分析/可视化层：`structure` 为 BOS/CHoCH，`dealing_range` 为延续最近确认高/低点的
   溢价/折价区间，`liquidity` 为未扫摆动点/等高等低池。只做结构标注，不产生交易信号；
   `as_of_time` 是最后一根已收盘 K 线的 UTC 秒。
+- `trend_speed` 是最近一段已确认 zigzag 高低点的速度事实：`shape` 为
+  `uptrend/downtrend/converging/expanding/mixed`；`*_speed_pct` 为对数回归得到的 `%/根`
+  （正值抬升、负值下降），`*_change_pct` 为窗口内首末同类折点的累计幅度；
+  `width_speed_pct` / `width_change_pct` 为通道宽度的变化率，负值收敛、正值扩散；
+  `lines` 为高点/低点两条拟合轨道。样本不足时为 `null`，只做展示，不产生交易信号。
 - 服务端以倒数第二根 K 线作为已收盘边界，突破只认收盘价。
 - `signals` 是图上标注用的触发点：`setup` 来自 S1/S2/S3，`hypothesis` 目前只有 H3。
   两者都带 `entry/stop/target`，但来源不同：`basis="rule"` 是预注册规则自带的价位，

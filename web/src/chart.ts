@@ -34,6 +34,7 @@ import { PatternLayer } from "./patternLayer";
 import { chartViewKey, type ChartViewStateStore } from "./prefs";
 import { SmcLayer } from "./smcLayer";
 import { intervalSeconds } from "./timeframes";
+import { TrendSpeedLayer } from "./trendSpeedLayer";
 
 /** 滚轮缩放会连续触发事件，等手势停下来再写 localStorage。 */
 const VIEW_PERSIST_DELAY_MS = 250;
@@ -219,6 +220,7 @@ export class ChartView {
   private readonly markers: ISeriesMarkersPluginApi<Time>;
   private readonly patternLayer: PatternLayer;
   private readonly smcLayer: SmcLayer;
+  private readonly trendSpeedLayer: TrendSpeedLayer;
   private readonly readout: HTMLElement;
   private readonly jumpLatest: HTMLButtonElement;
   private readonly viewStore: ChartViewStateStore;
@@ -234,6 +236,7 @@ export class ChartView {
   private alphaVisible = true;
   private zigzagVisible = true;
   private smcVisible = true;
+  private trendSpeedVisible = false;
   private viewKey: string | null = null;
   private persistTimer: number | null = null;
 
@@ -305,6 +308,7 @@ export class ChartView {
     this.markers = createSeriesMarkers(this.candles, []);
     this.patternLayer = new PatternLayer(this.chart, this.candles);
     this.smcLayer = new SmcLayer(this.candles);
+    this.trendSpeedLayer = new TrendSpeedLayer(this.chart);
 
     // 只跟随用户手势记录视图：setData / fitContent 是程序行为，不能覆盖用户的选择。
     const onGesture = (): void => {
@@ -412,6 +416,8 @@ export class ChartView {
       data.bars.at(-1)?.time ?? null,
     );
     this.smcLayer.setVisible(this.smcVisible);
+    this.trendSpeedLayer.setData(data.trend_speed ?? null);
+    this.trendSpeedLayer.setVisible(this.trendSpeedVisible);
     this.refreshMarkers();
 
     const saved = this.viewStore.load(this.viewKey);
@@ -521,6 +527,11 @@ export class ChartView {
     this.smcVisible = visible;
     this.smcLayer.setVisible(visible);
     this.renderSummary();
+  }
+
+  setTrendSpeedVisible(visible: boolean): void {
+    this.trendSpeedVisible = visible;
+    this.trendSpeedLayer.setVisible(visible);
   }
 
   /** 新增或更新一条主图叠加线；同一 id 重复调用只替换数据。 */

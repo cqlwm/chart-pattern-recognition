@@ -30,6 +30,7 @@ from ..analysis.snapshot import (
     VolBand,
 )
 from ..analysis.structure_events import StructureEventKind, TrendBias
+from ..analysis.trend_speed import TrendShape
 from ..instruments import Market
 from ..patterns import (
     FormingReason,
@@ -159,6 +160,37 @@ class SmcDTO(BaseModel):
     liquidity: list[SmcLiquidityPoolDTO]
 
 
+class TrendSpeedLineDTO(BaseModel):
+    """高低点拟合轨道线；role 为 high / low。"""
+
+    role: Literal["high", "low"]
+    start_time: int
+    start_value: float
+    end_time: int
+    end_value: float
+
+
+class TrendSpeedDTO(BaseModel):
+    """最近一段高低点的速度事实；百分比字段以 100 表示 100%。"""
+
+    version: str
+    shape: TrendShape
+    high_speed_pct: float
+    low_speed_pct: float
+    high_change_pct: float
+    low_change_pct: float
+    width_speed_pct: float | None
+    width_change_pct: float | None
+    high_r2: float | None
+    low_r2: float | None
+    high_count: int
+    low_count: int
+    span_bars: int
+    start_time: int
+    end_time: int
+    lines: list[TrendSpeedLineDTO]
+
+
 class ChartResponse(BaseModel):
     """一次请求返回绘图所需的全部数据。"""
 
@@ -170,6 +202,7 @@ class ChartResponse(BaseModel):
     pivots: list[Pivot]
     patterns: list[Pattern]
     smc: SmcDTO
+    trend_speed: TrendSpeedDTO | None
 
 
 class RegimeSnapshotDTO(BaseModel):

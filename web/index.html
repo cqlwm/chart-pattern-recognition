@@ -392,6 +392,41 @@
           </section>
 
           <section
+            id="panel-speed"
+            class="side-panel speed-panel"
+            role="tabpanel"
+            aria-labelledby="rail-speed"
+            hidden
+          >
+            <header class="drawer-head">
+              <div>
+                <span class="drawer-eyebrow">结构量化</span>
+                <h2>趋势速度</h2>
+              </div>
+              <button class="ghost-icon side-close" type="button" aria-label="关闭趋势速度面板">
+                ×
+              </button>
+            </header>
+
+            <div class="speed-head">
+              <div id="speed-shape" class="speed-shape">—</div>
+              <div id="speed-range" class="speed-range"></div>
+            </div>
+
+            <div class="speed-legend">
+              <span><i class="dot speed-high"></i>高点轨道</span>
+              <span><i class="dot speed-low"></i>低点轨道</span>
+            </div>
+
+            <dl id="speed-facts" class="analysis-summary"></dl>
+            <p id="speed-empty" class="analysis-empty" hidden></p>
+            <p class="analysis-disclaimer">
+              速度按对数价格回归，单位为 %/根；正值代表抬升，负值代表下降。
+              通道宽度速度为负是收敛、为正扩散。
+            </p>
+          </section>
+
+          <section
             id="panel-patterns"
             class="side-panel patterns"
             role="tabpanel"
@@ -464,6 +499,20 @@
               <circle cx="9" cy="9" r="6.2" />
               <circle cx="9" cy="9" r="2.2" />
               <path d="M9 2.8v2M9 13.2v2M2.8 9h2M13.2 9h2" />
+            </svg>
+          </button>
+          <button
+            id="rail-speed"
+            class="rail-btn"
+            type="button"
+            title="趋势速度"
+            aria-label="趋势速度"
+            aria-expanded="false"
+            aria-controls="panel-speed"
+          >
+            <svg viewBox="0 0 18 18" aria-hidden="true">
+              <path d="M3 13.5 15 4.5" />
+              <path d="M3 15.5 15 10.5" />
             </svg>
           </button>
           <button

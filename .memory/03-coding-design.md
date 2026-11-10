@@ -465,6 +465,53 @@ def range_context(facts, atr_at, close, spec) -> RangeContext: ...
 | 趋势 | `state=uptrend/downtrend` → `range=None` |
 | 空值 | 缺一侧、无折点、ATR 不可用 → `shape=none`/`location=na` |
 
+## L4.5e 趋势速度设计（analysis-only）
+
+只做图表结构量化：不产生交易信号、不写证据、不改 Tier。模块只依赖
+`zigzag.PivotKind` / `ZigzagPivot` 与标准库，禁止 import `server/`、`evaluation/`。
+
+```python
+# analysis/trend_speed.py
+class TrendShape(StrEnum): UPTREND, DOWNTREND, CONVERGING, EXPANDING, MIXED
+
+@dataclass(frozen=True, slots=True)
+class TrendSpeedSpec:
+    version: str = "trend-speed-v1"
+    max_lookback: int = 12
+    min_pivots: int = 6
+    min_points_per_side: int = 2
+    flat_speed_pct: float = 0.001
+
+@dataclass(frozen=True, slots=True)
+class TrendSpeed: ...
+
+def trend_speed(pivots, *, as_of_index=None, spec=...) -> TrendSpeed | None: ...
+```
+
+1. **因果口径**：只取 `confirmed=True` 且 `confirm_index <= as_of_index` 的折点；
+   未确认与未来折点不进入统计。
+2. **窗口选择**：从最近 `min_pivots` 个折点开始测量；`shape=mixed` 时向历史扩展一个折点重试，
+   最多 `max_lookback` 个。优先回答“当前这一段是什么结构”，避免旧趋势污染。
+3. **速度口径**：高点/低点分别对 `log(price)` 与 K 线下标做 OLS；
+   `(exp(slope)-1)*100` 为 `%/根`，跨周期、跨品种可比。累计幅度用实际首末同类折点，
+   不用拟合值，避免把回归外推当成已发生行情。
+4. **结构分类**：只用高低点速度符号 + `flat_speed_pct` 走平阈值，不引入 R² 硬门槛；
+   R² 仅作为拟合质量展示，避免又回到“多阈值一票否决”。
+5. **通道宽度**：取两条拟合线之差；`width_change_pct` 与 `width_speed_pct` 在任一宽度非正时为 None。
+6. **展示边界**：`/api/chart` 的 `trend_speed` 为 null 表示样本不足；前端
+   `trendSpeedLayer.ts` 只画高点/低点两条虚线，右侧抽屉开合控制显隐，不写入指标系统。
+
+### 趋势速度测试清单
+
+| 场景 | 用例 |
+| --- | --- |
+| 正常路径 | 下降/上升/收敛/扩散四类的高低点速度符号与累计幅度 |
+| 公式 | 等比数列 doubling 速度 = `(2^(1/n)-1)*100`；R² = 1 |
+| 窗口 | 旧上升 + 新下降时截取最近下降段；最多使用 12 个折点 |
+| 因果 | 未确认折点、`confirm_index > as_of` 的折点不进入 |
+| 边界 | 少于 6 个折点返回 None；价格 ≤ 0 返回 None；全平 → mixed |
+| 宽度 | 收敛宽度变化为负、扩散为正；宽度非正时字段为 None |
+
 ## L4.5b SMC 结构标注设计（analysis-only）
 
 只做图表事实标注：不产生交易信号、不计算收益、不写证据、不改 Tier。三个模块均只依赖

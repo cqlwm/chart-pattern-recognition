@@ -626,8 +626,10 @@ Binance `GET /api/v3/klines` 每行字段映射（只取前 6 个）：
 | PatternPoint | time, value, role, kind | 形态关键点；kind 为 `"high"` / `"low"`，供 marker 定位 |
 | PatternLine | role, start_time, start_value, end_time, end_value | 颈线/上轨/下轨，端点已延伸 |
 | Pattern | id, kind, name, direction, status, forming_reason, score, start_time, end_time, confirmed_at_time, points, lines | 一次形态命中 |
+| TrendSpeedLine | role, start_time, start_value, end_time, end_value | 高点/低点的拟合轨道线；role 为 `"high"` / `"low"` |
+| TrendSpeedDTO | version, shape, high_speed_pct, low_speed_pct, high_change_pct, low_change_pct, width_speed_pct, width_change_pct, high_r2, low_r2, high_count, low_count, span_bars, start_time, end_time, lines | 最近一段高低点速度；百分比字段以 100 表示 100% |
 | AnalysisResponse | symbol, interval, market, snapshot, guidance | `/api/analysis`；`market` 必填且回显请求市场 |
-| ChartResponse | symbol, interval, market, bars, alpha_trend, pivots, patterns | 前端一次请求拿全量；`market` 为 `spot` / `usdm` |
+| ChartResponse | symbol, interval, market, bars, alpha_trend, pivots, patterns, smc, trend_speed | 前端一次请求拿全量；`market` 为 `spot` / `usdm`；`trend_speed` 可为 null |
 | StrategyParamDTO | name, label, kind, default, min, max, step | 策略参数元数据 |
 | StrategyRowDTO | id, name, description, version, family, intervals, params | `/api/strategies` 的一项 |
 | BacktestRequest | strategy_id, symbol, interval, market, params, bars, segment, start, end, marker_start, marker_end, acknowledge_holdout, fee, slippage | `market` 必填；`bars` 默认 5000；给出 `start/end` 时按闭区间读取并忽略 `bars`；`fee/slippage` 为单边比例，默认 0.0005/0.0002，填 0 即不计成本 |
@@ -706,6 +708,41 @@ P0 只收 **confirmed** 折点与 **confirmed** 形态：未确认折点的价�
    字段增删必须提升版本，禁止同版本改变语义。
 11. `snapshot_to_dict` 是稳定序列化，不得含 NaN；`snapshot_hash` 是对规范化 JSON
    （`sort_keys=True`、紧凑分隔符）取 SHA-256。
+
+## TrendSpeed（L4.5e，派生对象，不落库）
+
+最近一段已确认 zigzag 高低点的速度事实。只用于图表展示，不产生交易信号，
+不进入 setup / 证据 / 策略判定。
+
+### 枚举
+
+| 枚举 | 取值 |
+| --- | --- |
+| `TrendShape` | `uptrend / downtrend / converging / expanding / mixed` |
+
+### 字段
+
+| 对象 | 字段 | 说明 |
+| --- | --- | --- |
+| `TrendSpeed` | shape, high_speed_pct, low_speed_pct, high_change_pct, low_change_pct, width_speed_pct, width_change_pct, high_r2, low_r2, high_count, low_count, start_index, end_index, upper_start, upper_end, lower_start, lower_end | 一段高低点的速度事实；百分比字段以 100 表示 100% |
+| `TrendSpeedLine` | role, start_time, start_value, end_time, end_value | `role` 为 `high` / `low`，供前端画两条拟合轨道 |
+
+### 不变式
+
+1. 只使用 `confirmed=True` 且 `confirm_index <= as_of_index` 的折点；
+   未确认折点与 as-of 之后才可知的折点不得进入统计。
+2. 从最近 `min_pivots`（默认 6）个折点开始测量；若 `shape=mixed`，向历史扩展一个折点重试，
+   最多 `max_lookback`（默认 12）个。优先回答“当前这一段是什么结构”。
+3. 高点和低点分别对 `log(price)` 与 K 线下标做 OLS 回归；
+   `speed_pct = (exp(slope) - 1) * 100`，单位 `%/根`，正值为抬升、负值为下降。
+4. 累计幅度取窗口内首末同类折点的实际价格变化百分比，不取拟合值。
+5. 通道宽度 = 高点拟合线 − 低点拟合线；`width_change_pct = (width_end/width_start - 1) * 100`，
+   `width_speed_pct` 为按根的几何平均变化率；任一宽度非正时两者为 None。
+6. 分类使用 `flat_speed_pct`（默认 0.001%/根）作为走平阈值：
+   高低均 ≤ −阈值 → `downtrend`；均 ≥ 阈值 → `uptrend`；
+   高 ≤ −阈值且低 ≥ 阈值 → `converging`；高 ≥ 阈值且低 ≤ −阈值 → `expanding`；其余 → `mixed`。
+7. `high_r2` / `low_r2` 为对应 OLS 的拟合优度；所有同类价格完全相同时无定义，为 None。
+8. 有效折点不足 `min_pivots`、价格非正或无法拟合时，整体返回 None，API 字段为 null。
 
 ## SetupTrigger / SetupSample（L4.5b / L4.5c，派生对象，不落库）
 
