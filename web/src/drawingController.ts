@@ -23,6 +23,8 @@ export interface DrawingViewport {
   timeAtX(x: number): number | null;
   priceToY(price: number): number | null;
   priceAtY(y: number): number | null;
+  /** 磁吸到最近的 OHLC 关键点；不在容差内返回 null。 */
+  snapPoint(x: number, y: number): DrawingPoint | null;
   plotWidth(): number;
   plotHeight(): number;
   setInteractionEnabled(enabled: boolean): void;
@@ -42,9 +44,12 @@ export interface DrawingControllerOptions {
   onModeChange?: (active: boolean) => void;
   /** 清空前的确认；由页面提供，避免使用浏览器原生 confirm。 */
   confirm: (message: string) => Promise<boolean>;
+  /** 磁吸初始状态；用户切换后通过 onMagnetChange 回传。 */
+  initialMagnet: boolean;
+  onMagnetChange?: (enabled: boolean) => void;
 }
 
-type ToolbarKey = DrawingMode | "hide" | "clear";
+type ToolbarKey = DrawingMode | "magnet" | "hide" | "clear";
 
 interface DrawingHit {
   drawing: Drawing;
@@ -88,6 +93,8 @@ const HIDE_ICON =
   '<path d="M2 10s3-5 8-5 8 5 8 5-3 5-8 5-8-5-8-5z"/><circle cx="10" cy="10" r="2.2"/>';
 const CLEAR_ICON =
   '<path d="M4 6h12"/><path d="M8 6V4h4v2"/><path d="m6 6 1 10h6l1-10"/>';
+const MAGNET_ICON =
+  '<path d="M5 3.5v6a5 5 0 0 0 10 0v-6"/><path d="M5 6.5h3.5M15 6.5h-3.5"/><path d="M5 3.5h3.5M15 3.5h-3.5"/>';
 
 function isTypingTarget(target: EventTarget | null): boolean {
   return (
@@ -116,10 +123,12 @@ export class DrawingController {
   private mode: DrawingMode = "cursor";
   private enabled = false;
   private visible = true;
+  private magnet: boolean;
   private clearing = false;
 
   constructor(options: DrawingControllerOptions) {
     this.options = options;
+    this.magnet = options.initialMagnet;
     this.buildToolbar();
     this.options.chartHost.addEventListener(
       "pointerdown",
@@ -230,6 +239,7 @@ export class DrawingController {
     }
     elements.push(
       this.createSeparator(),
+      this.createButton("magnet", "OHLC 磁吸", MAGNET_ICON),
       this.createButton("hide", "隐藏 / 显示全部绘图", HIDE_ICON),
       this.createButton("clear", "清空当前周期全部绘图", CLEAR_ICON),
     );
@@ -264,6 +274,10 @@ export class DrawingController {
     if (!this.enabled) {
       return;
     }
+    if (key === "magnet") {
+      this.toggleMagnet();
+      return;
+    }
     if (key === "hide") {
       this.toggleVisible();
       return;
@@ -277,6 +291,15 @@ export class DrawingController {
 
   private updateToolbar(): void {
     for (const [key, button] of this.buttons) {
+      if (key === "magnet") {
+        const label = this.magnet ? "关闭 OHLC 磁吸" : "开启 OHLC 磁吸";
+        button.classList.toggle("active", this.magnet);
+        button.disabled = !this.enabled;
+        button.title = label;
+        button.setAttribute("aria-label", label);
+        button.setAttribute("aria-pressed", String(this.magnet));
+        continue;
+      }
       if (key === "hide") {
         button.classList.toggle("active", !this.visible);
         button.disabled = !this.enabled || this.drawings.length === 0;
@@ -292,6 +315,12 @@ export class DrawingController {
       button.disabled = !this.enabled;
       button.setAttribute("aria-pressed", String(active));
     }
+  }
+
+  private toggleMagnet(): void {
+    this.magnet = !this.magnet;
+    this.options.onMagnetChange?.(this.magnet);
+    this.updateToolbar();
   }
 
   private render(): void {
@@ -359,6 +388,12 @@ export class DrawingController {
   }
 
   private pointAt(x: number, y: number): DrawingPoint | null {
+    if (this.magnet) {
+      const snapped = this.options.viewport.snapPoint(x, y);
+      if (snapped !== null) {
+        return snapped;
+      }
+    }
     const time = this.options.viewport.timeAtX(x);
     const price = this.options.viewport.priceAtY(y);
     if (time === null || price === null) {

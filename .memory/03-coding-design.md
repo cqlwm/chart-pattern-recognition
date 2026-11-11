@@ -1127,6 +1127,11 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
   `open({title, message, confirmLabel})`；默认聚焦「取消」，Esc/遮罩取消，关闭后归还焦点。
   绘图控制器通过注入的 `confirm` 回调调用它，禁止在业务代码里直接使用原生 `confirm`；
   弹窗打开时控制器忽略 Delete/Esc 等快捷键。
+- **OHLC 磁吸**：默认开启，绘图栏磁吸按钮切换，偏好存 `cpr.drawing-magnet.v1`。
+  预览、落点、拖动都先经过 `ChartView.snapDrawingPoint`：把 x 换成逻辑索引并四舍五入到
+  最近 K 线，横向需在 K 线中心 `max(6, barSpacing/2)` 像素内；再在 O/H/L/C 中找与鼠标 y
+  最近且不超过 8px 的价位。命中返回 `{ time: bar.time, price: 关键价 }`，否则回退自由落点；
+  右侧留白区没有 K 线，不会误吸附到最后一根。
 - `web/src/patternLayer.ts` 封装形态叠加：区间高亮 primitive、颈线/轨道 LineSeries、
   跳转逻辑。`chart.ts` 只负责合并 markers 与转发 `focusPattern`。
 - `web/src/main.ts` 只做 DOM 事件与状态编排（加载中 / 错误 / 数据 / 搜索过滤 / 列表选中）。

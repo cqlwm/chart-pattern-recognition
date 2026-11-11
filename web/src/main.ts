@@ -28,10 +28,12 @@ import {
   chartViewKey,
   createChartViewStateStore,
   createDrawingStateStore,
+  loadDrawingMagnet,
   loadPatternMinScore,
   loadPrefs,
   loadWatchlist,
   MAX_WATCHLIST,
+  saveDrawingMagnet,
   savePatternMinScore,
   savePrefs,
   saveWatchlist,
@@ -558,6 +560,7 @@ const drawingController = new DrawingController({
     timeAtX: (x) => view.timeAtXExtrapolated(x),
     priceToY: (price) => view.priceToY(price),
     priceAtY: (y) => view.priceAtY(y),
+    snapPoint: (x, y) => view.snapDrawingPoint(x, y),
     plotWidth: () => view.plotWidth(),
     plotHeight: () => view.plotHeight(),
     setInteractionEnabled: (enabled) => view.setInteractionEnabled(enabled),
@@ -584,6 +587,8 @@ const drawingController = new DrawingController({
       message,
       confirmLabel: "清空",
     }),
+  initialMagnet: loadDrawingMagnet(),
+  onMagnetChange: saveDrawingMagnet,
 });
 
 type SidePanel = "analysis" | "patterns" | "watchlist" | "speed" | "none";

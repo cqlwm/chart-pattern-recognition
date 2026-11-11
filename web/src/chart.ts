@@ -32,6 +32,7 @@ import type {
 } from "./types";
 import type { IndicatorDatum } from "./indicators";
 import { DrawingLayer, type DrawingRenderState } from "./drawingLayer";
+import type { DrawingPoint } from "./drawings";
 import { PatternLayer } from "./patternLayer";
 import { PriceAxisCrosshairTip } from "./priceAxisTip";
 import { chartViewKey, type ChartViewStateStore } from "./prefs";
@@ -43,6 +44,8 @@ import { TrendSpeedLayer } from "./trendSpeedLayer";
 const VIEW_PERSIST_DELAY_MS = 250;
 /** 回到最新时在右侧保留的空白占视口宽度的比例。 */
 const LATEST_RIGHT_MARGIN_RATIO = 1 / 3;
+/** 磁吸时鼠标与 OHLC 价位的最大像素距离。 */
+const MAGNET_PRICE_TOLERANCE = 8;
 
 const priceFormatter = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 4,
@@ -804,6 +807,47 @@ export class ChartView {
   /** 像素纵坐标 → 价格；用于框选第二个角点。 */
   priceAtY(y: number): number | null {
     return this.candles.coordinateToPrice(y);
+  }
+
+  /**
+   * OHLC 磁吸：光标靠近某根 K 线的开/高/低/收时，返回该 K 线时间与对应价格。
+   * 横向也需落在该 K 线中心附近，避免在右侧留白区误吸附到最后一根。
+   */
+  snapDrawingPoint(x: number, y: number): DrawingPoint | null {
+    const data = this.data;
+    const logical = this.logicalAtX(x);
+    if (data === null || logical === null || data.bars.length === 0) {
+      return null;
+    }
+    const bar = data.bars[Math.round(logical)];
+    if (bar === undefined) {
+      return null;
+    }
+    const barX = this.timeToX(bar.time);
+    if (barX === null) {
+      return null;
+    }
+    if (Math.abs(x - barX) > Math.max(6, this.barSpacing() / 2)) {
+      return null;
+    }
+
+    let bestPrice: number | null = null;
+    let bestDistance = Number.POSITIVE_INFINITY;
+    for (const price of [bar.open, bar.high, bar.low, bar.close]) {
+      const priceY = this.priceToY(price);
+      if (priceY === null) {
+        continue;
+      }
+      const distance = Math.abs(y - priceY);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        bestPrice = price;
+      }
+    }
+    if (bestPrice === null || bestDistance > MAGNET_PRICE_TOLERANCE) {
+      return null;
+    }
+    return { time: bar.time, price: bestPrice };
   }
 
   /** UTC 秒 → 像素横坐标；用于二维选区叠加层。 */
