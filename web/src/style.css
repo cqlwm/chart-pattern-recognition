@@ -324,8 +324,9 @@ button {
   grid-template-rows: minmax(0, 1fr) auto;
   height: 100%;
   min-height: 0;
-  /* 给右侧图标列预留空间，避免价格轴刻度被图标列遮住 */
+  /* 给左右图标列预留空间，避免图表或价格轴被遮住 */
   padding-right: var(--rail-width);
+  padding-left: var(--rail-width);
 }
 
 .chart-canvas {
@@ -382,6 +383,92 @@ button {
   cursor: crosshair;
   background: transparent;
   touch-action: none;
+}
+
+/* 绘图工具模式下的透明捕获层 */
+.drawing-capture {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  cursor: crosshair;
+  background: transparent;
+  touch-action: none;
+}
+
+/* 左侧绘图栏：与右侧图标栏对称，占独立空间，避免遮挡图例 */
+.drawing-rail {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  width: var(--rail-width);
+  padding: 10px 0;
+  overflow-y: auto;
+  background: rgba(7, 9, 13, 0.9);
+  border-right: 1px solid var(--border);
+  backdrop-filter: blur(14px);
+  scrollbar-width: none;
+}
+
+.drawing-rail::-webkit-scrollbar {
+  display: none;
+}
+
+.drawing-tool {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  color: var(--faint);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+  transition:
+    color 150ms ease,
+    background 150ms ease,
+    border-color 150ms ease;
+}
+
+.drawing-tool svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.drawing-tool:hover:not(:disabled) {
+  color: var(--text);
+  border-color: var(--border);
+}
+
+.drawing-tool.active {
+  color: var(--accent);
+  background: var(--accent-dim);
+  border-color: rgba(56, 189, 248, 0.3);
+}
+
+.drawing-tool:disabled {
+  opacity: 0.32;
+  cursor: default;
+}
+
+.drawing-toolbar-sep {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 1px;
+  margin: 3px 0;
+  background: var(--border);
 }
 
 /* 主图二维选区矩形：由 SelectionOverlay 按逻辑索引/价格实时定位 */
@@ -2874,6 +2961,36 @@ button {
 .ghost-btn:hover {
   color: var(--text);
   border-color: var(--border-strong);
+}
+
+.confirm-card {
+  width: min(380px, calc(100vw - 32px));
+}
+
+.confirm-foot {
+  justify-content: flex-end;
+}
+
+.danger-btn {
+  height: 34px;
+  padding: 0 14px;
+  color: #ffd6d4;
+  background: rgba(239, 83, 80, 0.14);
+  border: 1px solid rgba(239, 83, 80, 0.42);
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    color 140ms ease,
+    background 140ms ease,
+    border-color 140ms ease;
+}
+
+.danger-btn:hover {
+  color: #ffe9e8;
+  background: rgba(239, 83, 80, 0.24);
+  border-color: rgba(239, 83, 80, 0.66);
 }
 
 /* ---------- 动效与响应式 ---------- */

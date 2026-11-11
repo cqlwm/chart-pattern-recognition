@@ -4,6 +4,8 @@ import { fetchAnalysis, fetchChart } from "./api";
 import { AddMenu } from "./addMenu";
 import { fetchStrategies, runBacktest } from "./backtestApi";
 import { ChartView, type StrategyOverlay } from "./chart";
+import { ConfirmDialog } from "./confirmDialog";
+import { DrawingController } from "./drawingController";
 import { FloatingChartWindow } from "./floatingChart";
 import {
   INDICATORS,
@@ -23,7 +25,9 @@ import {
   type Instrument,
 } from "./instrument";
 import {
+  chartViewKey,
   createChartViewStateStore,
+  createDrawingStateStore,
   loadPatternMinScore,
   loadPrefs,
   loadWatchlist,
@@ -246,6 +250,15 @@ const rangeToolButton = requireElement<HTMLButtonElement>("#range-tool");
 const rangeHint = requireElement<HTMLElement>("#range-hint");
 const rangeCapture = requireElement<HTMLElement>("#range-capture");
 const rangeSelectionEl = requireElement<HTMLElement>("#range-selection");
+const drawingToolbar = requireElement<HTMLElement>("#drawing-toolbar");
+const drawingCapture = requireElement<HTMLElement>("#drawing-capture");
+const drawingHint = requireElement<HTMLElement>("#drawing-hint");
+const confirmRoot = requireElement<HTMLElement>("#confirm-modal");
+const confirmTitle = requireElement<HTMLElement>("#confirm-title");
+const confirmDesc = requireElement<HTMLElement>("#confirm-desc");
+const confirmOk = requireElement<HTMLButtonElement>("#confirm-ok");
+const confirmCancel = requireElement<HTMLButtonElement>("#confirm-cancel");
+const confirmBackdrop = requireElement<HTMLElement>("#confirm-backdrop");
 const pickerRoot = requireElement<HTMLElement>("#picker");
 const timeframeMenuRoot = requireElement<HTMLElement>("#timeframe-menu");
 const timeframeSummary = requireElement<HTMLElement>("#timeframe-summary");
@@ -523,6 +536,54 @@ const floatingChart = new FloatingChartWindow({
   onClose: () => {
     clearSelectionVisuals();
   },
+});
+
+const drawingStore = createDrawingStateStore();
+const confirmDialog = new ConfirmDialog({
+  root: confirmRoot,
+  title: confirmTitle,
+  message: confirmDesc,
+  confirmButton: confirmOk,
+  cancelButton: confirmCancel,
+  backdrop: confirmBackdrop,
+});
+let drawingKey: string | null = null;
+const drawingController = new DrawingController({
+  chartHost: chartContainer,
+  capture: drawingCapture,
+  toolbar: drawingToolbar,
+  hint: drawingHint,
+  viewport: {
+    timeToX: (time) => view.timeToXExtrapolated(time),
+    timeAtX: (x) => view.timeAtXExtrapolated(x),
+    priceToY: (price) => view.priceToY(price),
+    priceAtY: (y) => view.priceAtY(y),
+    plotWidth: () => view.plotWidth(),
+    plotHeight: () => view.plotHeight(),
+    setInteractionEnabled: (enabled) => view.setInteractionEnabled(enabled),
+    setDrawings: (state) => view.setDrawings(state),
+    setDrawingsVisible: (visible) => view.setDrawingsVisible(visible),
+  },
+  onChange: (drawings) => {
+    if (drawingKey !== null) {
+      drawingStore.save(drawingKey, drawings);
+    }
+  },
+  onModeChange: (active) => {
+    if (!active) {
+      return;
+    }
+    addMenu.close();
+    if (rangeSelection.isActive) {
+      rangeSelection.cancel();
+    }
+  },
+  confirm: (message) =>
+    confirmDialog.open({
+      title: "清空绘图",
+      message,
+      confirmLabel: "清空",
+    }),
 });
 
 type SidePanel = "analysis" | "patterns" | "watchlist" | "speed" | "none";
@@ -1334,6 +1395,12 @@ async function reloadPatterns(): Promise<void> {
 
 /** 渲染图表与依赖它的形态清单、叠加指标；补齐历史时 `rerun=false`。 */
 function applyChart(data: ChartResponse, rerun: boolean): void {
+  const nextDrawingKey = chartViewKey(data, data.interval);
+  if (nextDrawingKey !== drawingKey) {
+    drawingKey = nextDrawingKey;
+    drawingController.setDrawings(drawingStore.load(nextDrawingKey));
+  }
+  drawingController.setEnabled(true);
   view.render(data);
   if (pendingSelection !== null) {
     if (pendingSelection.interval !== data.interval) {
@@ -1919,6 +1986,7 @@ rangeToolButton.addEventListener("click", () => {
   }
   clearAllSelection();
   addMenu.close();
+  drawingController.deactivate();
   rangeSelection.setActive(true);
 });
 

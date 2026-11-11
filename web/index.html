@@ -77,6 +77,13 @@
       </header>
 
       <main class="workspace">
+        <nav
+          id="drawing-toolbar"
+          class="drawing-rail"
+          role="toolbar"
+          aria-label="绘图工具"
+        ></nav>
+
         <div class="chart-wrap">
           <div class="chart-canvas">
             <div id="chart" class="chart"></div>
@@ -87,6 +94,8 @@
               <span class="range-handle br"></span>
             </div>
             <div id="range-capture" class="range-capture" hidden></div>
+            <div id="drawing-capture" class="drawing-capture" hidden></div>
+            <div id="drawing-hint" class="range-hint" hidden></div>
 
             <div id="chart-header" class="chart-header">
               <div id="chart-title" class="chart-title">
@@ -621,6 +630,31 @@
           <span id="floating-count" class="floating-count"></span>
         </footer>
       </section>
+
+      <div id="confirm-modal" class="modal" hidden>
+        <div id="confirm-backdrop" class="modal-backdrop"></div>
+        <div
+          class="modal-card confirm-card"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-title"
+          aria-describedby="confirm-desc"
+        >
+          <header class="modal-head">
+            <div>
+              <span class="eyebrow">确认操作</span>
+              <h2 id="confirm-title">确认</h2>
+            </div>
+          </header>
+          <p id="confirm-desc" class="modal-desc"></p>
+          <footer class="modal-foot confirm-foot">
+            <div class="modal-actions">
+              <button id="confirm-cancel" class="ghost-btn" type="button">取消</button>
+              <button id="confirm-ok" class="danger-btn" type="button">确定</button>
+            </div>
+          </footer>
+        </div>
+      </div>
 
       <div id="settings-modal" class="modal" hidden>
         <div class="modal-backdrop" data-settings-close></div>

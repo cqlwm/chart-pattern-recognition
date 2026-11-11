@@ -14,6 +14,7 @@ import {
   type ISeriesMarkersPluginApi,
   type LineData,
   type LineWidth,
+  type Logical,
   type SeriesMarker,
   type Time,
   type UTCTimestamp,
@@ -30,6 +31,7 @@ import type {
   VertexRole,
 } from "./types";
 import type { IndicatorDatum } from "./indicators";
+import { DrawingLayer, type DrawingRenderState } from "./drawingLayer";
 import { PatternLayer } from "./patternLayer";
 import { PriceAxisCrosshairTip } from "./priceAxisTip";
 import { chartViewKey, type ChartViewStateStore } from "./prefs";
@@ -245,6 +247,7 @@ export class ChartView {
   private readonly smcLayer: SmcLayer;
   private readonly trendSpeedLayer: TrendSpeedLayer;
   private readonly priceAxisTip: PriceAxisCrosshairTip;
+  private readonly drawingLayer: DrawingLayer;
   private readonly readout: HTMLElement;
   private readonly jumpLatest: HTMLButtonElement;
   private readonly viewStore: ChartViewStateStore;
@@ -335,6 +338,10 @@ export class ChartView {
     this.patternLayer = new PatternLayer(this.chart, this.candles);
     this.smcLayer = new SmcLayer(this.candles);
     this.trendSpeedLayer = new TrendSpeedLayer(this.chart);
+    this.drawingLayer = new DrawingLayer(this.candles, {
+      timeToX: (time) => this.timeToXExtrapolated(time),
+      priceToY: (price) => this.priceToY(price),
+    });
     this.priceAxisTip = new PriceAxisCrosshairTip({
       chart: this.chart,
       candles: this.candles,
@@ -725,6 +732,73 @@ export class ChartView {
   /** 某根 K 线是否已在当前加载窗口内。 */
   hasBarTime(time: number): boolean {
     return this.data?.bars.some((bar) => bar.time === time) ?? false;
+  }
+
+  /** 绘图状态直接交给主图最上层的 primitive；缩放/平移由图表重绘驱动。 */
+  setDrawings(state: DrawingRenderState): void {
+    this.drawingLayer.setState(state);
+  }
+
+  setDrawingsVisible(visible: boolean): void {
+    this.drawingLayer.setVisible(visible);
+  }
+
+  /** 主图绘图区宽度（不含右侧价格轴）。 */
+  plotWidth(): number {
+    return this.chart.timeScale().width();
+  }
+
+  /** 主图绘图区高度（第一副图，不含时间轴与成交量副图）。 */
+  plotHeight(): number {
+    return this.chart.panes()[0]?.getHeight() ?? 0;
+  }
+
+  /** UTC 秒 → 像素横坐标；数据范围外按 K 线步长外推，供右侧留白区的绘图锚点使用。 */
+  timeToXExtrapolated(time: number): number | null {
+    const direct = this.timeToX(time);
+    if (direct !== null) {
+      return direct;
+    }
+    const data = this.data;
+    const first = data?.bars[0];
+    const last = data?.bars.at(-1);
+    if (data === null || first === undefined || last === undefined) {
+      return null;
+    }
+    const step = intervalSeconds(data.interval);
+    if (step <= 0) {
+      return null;
+    }
+    const logical =
+      time >= last.time
+        ? data.bars.length - 1 + (time - last.time) / step
+        : (time - first.time) / step;
+    const x = this.chart.timeScale().logicalToCoordinate(logical as Logical);
+    return x === null ? null : Number(x);
+  }
+
+  /** 像素横坐标 → UTC 秒；左右留白区按 K 线步长外推。 */
+  timeAtXExtrapolated(x: number): number | null {
+    const data = this.data;
+    const logical = this.logicalAtX(x);
+    if (data === null || logical === null) {
+      return null;
+    }
+    const bars = data.bars;
+    const first = bars[0];
+    const last = bars.at(-1);
+    if (first === undefined || last === undefined) {
+      return null;
+    }
+    const step = intervalSeconds(data.interval);
+    const lastIndex = bars.length - 1;
+    if (logical < 0) {
+      return first.time + logical * step;
+    }
+    if (logical >= lastIndex) {
+      return last.time + (logical - lastIndex) * step;
+    }
+    return this.timeAtLogical(data, logical);
   }
 
   /** 像素纵坐标 → 价格；用于框选第二个角点。 */

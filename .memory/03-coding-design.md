@@ -1108,6 +1108,25 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
   K 线涨跌幅 `(C-O)/O` 与振幅 `(H-L)/O`（与 Binance K 线口径一致），均基于开盘价；
   百分比两位小数，涨跌幅带符号且舍入到 0 时省略正负号。悬停时按该根 K 线实时更新，
   移出图表后回到最新一根；窄屏截断时优先保留这两项。
+- **绘图子系统**：数据模型只有 `{ id, tool, points: [{ time, price }] }`，锚点存绝对时间
+  与价格，缩放/平移/价格轴缩放都由 primitive 重绘时实时换算；右侧留白区没有时间刻度，
+  `ChartView.timeToXExtrapolated` / `timeAtXExtrapolated` 用最后（或第一）根 K 线与周期
+  步长外推逻辑索引，保证画在空白区的点也能持久化并在刷新后落回同一时间。
+  `drawingLayer.ts` 用 Liang–Barsky 把无限线/射线裁剪到主图矩形，矩形按四条边绘制；
+  命中检测与渲染共用 `drawingSegments`，避免两套几何逻辑漂移。
+  `drawingController.ts` 的交互状态机：工具模式用透明捕获层（与区间框选一致）接管
+  点击和移动，两次单击完成两点工具；光标模式在 `#chart` 捕获阶段先做命中检测，
+  命中则 `stopPropagation` 阻止图表平移并进入拖动，未命中则放行给 lightweight-charts。
+  选中后显示锚点手柄，支持拖动锚点、整体平移、Delete/Backspace 删除；
+  绘图按 `chartViewKey`（market:symbol:interval）分 key 存在 `cpr.drawings.v1:` 下，
+  切换标的/周期时先取消当前工具再装载新 key 的绘图；与区间框选互斥。
+- **绘图栏布局**：工具栏放在 `.workspace` 左侧的独立 rail 中（与右侧图标栏同宽），
+  `.chart-wrap` 用 `padding-left: var(--rail-width)` 让出空间，因此不会与左上角图例/指标
+  行重叠；窄高度时 rail 内部滚动，不改变图表宽度。
+- **页面内确认框**：`web/src/confirmDialog.ts` 基于现有 `.modal` 设计，Promise 化暴露
+  `open({title, message, confirmLabel})`；默认聚焦「取消」，Esc/遮罩取消，关闭后归还焦点。
+  绘图控制器通过注入的 `confirm` 回调调用它，禁止在业务代码里直接使用原生 `confirm`；
+  弹窗打开时控制器忽略 Delete/Esc 等快捷键。
 - `web/src/patternLayer.ts` 封装形态叠加：区间高亮 primitive、颈线/轨道 LineSeries、
   跳转逻辑。`chart.ts` 只负责合并 markers 与转发 `focusPattern`。
 - `web/src/main.ts` 只做 DOM 事件与状态编排（加载中 / 错误 / 数据 / 搜索过滤 / 列表选中）。

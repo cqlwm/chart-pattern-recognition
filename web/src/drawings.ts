@@ -1,0 +1,393 @@
+/** 绘图工具定义、数据模型与屏幕几何计算。 */
+
+export type DrawingTool =
+  | "trend-line"
+  | "ray"
+  | "extended-line"
+  | "horizontal-ray"
+  | "horizontal-line"
+  | "vertical-line"
+  | "cross-line"
+  | "arrow"
+  | "rectangle";
+
+export type DrawingMode = DrawingTool | "cursor";
+
+export interface DrawingPoint {
+  /** UTC 秒；允许落在已加载数据之外，渲染时按周期外推。 */
+  time: number;
+  price: number;
+}
+
+export interface Drawing {
+  id: string;
+  tool: DrawingTool;
+  points: DrawingPoint[];
+}
+
+export interface DrawingToolSpec {
+  id: DrawingTool;
+  label: string;
+  /** 需要几个锚点：单点工具一次单击完成，两点工具两次单击完成。 */
+  points: 1 | 2;
+  hint: string;
+}
+
+const TWO_POINT_HINT = "单击起点，移动鼠标，再次单击完成 · Esc 取消";
+const ONE_POINT_HINT = "单击确定位置 · Esc 取消";
+
+export const DRAWING_TOOLS: readonly DrawingToolSpec[] = [
+  {
+    id: "trend-line",
+    label: "线段",
+    points: 2,
+    hint: TWO_POINT_HINT,
+  },
+  {
+    id: "ray",
+    label: "射线",
+    points: 2,
+    hint: TWO_POINT_HINT,
+  },
+  {
+    id: "extended-line",
+    label: "延长线",
+    points: 2,
+    hint: TWO_POINT_HINT,
+  },
+  {
+    id: "horizontal-ray",
+    label: "水平射线",
+    points: 1,
+    hint: ONE_POINT_HINT,
+  },
+  {
+    id: "horizontal-line",
+    label: "水平线",
+    points: 1,
+    hint: ONE_POINT_HINT,
+  },
+  {
+    id: "vertical-line",
+    label: "垂直线",
+    points: 1,
+    hint: ONE_POINT_HINT,
+  },
+  {
+    id: "cross-line",
+    label: "十字线",
+    points: 1,
+    hint: ONE_POINT_HINT,
+  },
+  {
+    id: "arrow",
+    label: "箭头",
+    points: 2,
+    hint: TWO_POINT_HINT,
+  },
+  {
+    id: "rectangle",
+    label: "矩形",
+    points: 2,
+    hint: TWO_POINT_HINT,
+  },
+];
+
+const TOOL_BY_ID = new Map<DrawingTool, DrawingToolSpec>(
+  DRAWING_TOOLS.map((spec) => [spec.id, spec]),
+);
+
+export function drawingToolSpec(tool: DrawingTool): DrawingToolSpec {
+  const spec = TOOL_BY_ID.get(tool);
+  if (spec === undefined) {
+    throw new Error(`未知绘图工具：${tool}`);
+  }
+  return spec;
+}
+
+export function isDrawingTool(value: unknown): value is DrawingTool {
+  return typeof value === "string" && TOOL_BY_ID.has(value as DrawingTool);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function isDrawingPoint(value: unknown): value is DrawingPoint {
+  return (
+    isRecord(value) &&
+    typeof value["time"] === "number" &&
+    Number.isFinite(value["time"]) &&
+    typeof value["price"] === "number" &&
+    Number.isFinite(value["price"])
+  );
+}
+
+/** 读取 localStorage 时逐条校验，损坏的绘图直接丢弃。 */
+export function isDrawing(value: unknown): value is Drawing {
+  if (!isRecord(value)) {
+    return false;
+  }
+  const { id, tool, points } = value;
+  if (typeof id !== "string" || id === "" || !isDrawingTool(tool)) {
+    return false;
+  }
+  if (!Array.isArray(points) || points.length !== drawingToolSpec(tool).points) {
+    return false;
+  }
+  return points.every(isDrawingPoint);
+}
+
+export interface ScreenPoint {
+  x: number;
+  y: number;
+}
+
+export interface ScreenSegment {
+  a: ScreenPoint;
+  b: ScreenPoint;
+}
+
+export interface ScreenBounds {
+  width: number;
+  height: number;
+}
+
+export interface DrawingProjection {
+  timeToX: (time: number) => number | null;
+  priceToY: (price: number) => number | null;
+}
+
+/** 把锚点换算成主图像素坐标；任一锚点无法换算时返回 null。 */
+export function projectDrawingPoints(
+  drawing: Drawing,
+  projection: DrawingProjection,
+): ScreenPoint[] | null {
+  const result: ScreenPoint[] = [];
+  for (const point of drawing.points) {
+    const x = projection.timeToX(point.time);
+    const y = projection.priceToY(point.price);
+    if (x === null || y === null) {
+      return null;
+    }
+    result.push({ x, y });
+  }
+  return result;
+}
+
+type LineSpan = "segment" | "ray" | "line";
+
+/**
+ * Liang–Barsky：把参数直线裁剪到主图矩形。
+ * `segment` 保留两点之间，`ray` 从起点单向延伸，`line` 双向无限延伸。
+ */
+function clipLine(
+  origin: ScreenPoint,
+  direction: ScreenPoint,
+  bounds: ScreenBounds,
+  span: LineSpan,
+): ScreenSegment | null {
+  if (direction.x === 0 && direction.y === 0) {
+    return null;
+  }
+  let enter = span === "line" ? Number.NEGATIVE_INFINITY : 0;
+  let exit = span === "segment" ? 1 : Number.POSITIVE_INFINITY;
+  const constraints: Array<[number, number]> = [
+    [-direction.x, origin.x],
+    [direction.x, bounds.width - origin.x],
+    [-direction.y, origin.y],
+    [direction.y, bounds.height - origin.y],
+  ];
+  for (const [p, q] of constraints) {
+    if (p === 0) {
+      if (q < 0) {
+        return null;
+      }
+      continue;
+    }
+    const ratio = q / p;
+    if (p < 0) {
+      if (ratio > exit) {
+        return null;
+      }
+      enter = Math.max(enter, ratio);
+    } else {
+      if (ratio < enter) {
+        return null;
+      }
+      exit = Math.min(exit, ratio);
+    }
+  }
+  if (enter > exit) {
+    return null;
+  }
+  const at = (t: number): ScreenPoint => ({
+    x: origin.x + direction.x * t,
+    y: origin.y + direction.y * t,
+  });
+  return { a: at(enter), b: at(exit) };
+}
+
+function throughPoints(
+  p0: ScreenPoint,
+  p1: ScreenPoint | undefined,
+  bounds: ScreenBounds,
+  span: LineSpan,
+): ScreenSegment | null {
+  if (p1 === undefined) {
+    return null;
+  }
+  return clipLine(
+    p0,
+    { x: p1.x - p0.x, y: p1.y - p0.y },
+    bounds,
+    span,
+  );
+}
+
+/** 绘图在屏幕上的线段集合；渲染与命中检测共用这一份几何。 */
+export function drawingSegments(
+  drawing: Drawing,
+  anchors: readonly ScreenPoint[],
+  bounds: ScreenBounds,
+): ScreenSegment[] {
+  const p0 = anchors[0];
+  if (p0 === undefined) {
+    return [];
+  }
+  const segments: ScreenSegment[] = [];
+  switch (drawing.tool) {
+    case "trend-line": {
+      const segment = throughPoints(p0, anchors[1], bounds, "segment");
+      if (segment !== null) {
+        segments.push(segment);
+      }
+      break;
+    }
+    case "ray": {
+      const segment = throughPoints(p0, anchors[1], bounds, "ray");
+      if (segment !== null) {
+        segments.push(segment);
+      }
+      break;
+    }
+    case "extended-line": {
+      const segment = throughPoints(p0, anchors[1], bounds, "line");
+      if (segment !== null) {
+        segments.push(segment);
+      }
+      break;
+    }
+    case "horizontal-ray": {
+      const segment = clipLine(p0, { x: 1, y: 0 }, bounds, "ray");
+      if (segment !== null) {
+        segments.push(segment);
+      }
+      break;
+    }
+    case "horizontal-line": {
+      const segment = clipLine(p0, { x: 1, y: 0 }, bounds, "line");
+      if (segment !== null) {
+        segments.push(segment);
+      }
+      break;
+    }
+    case "vertical-line": {
+      const segment = clipLine(p0, { x: 0, y: 1 }, bounds, "line");
+      if (segment !== null) {
+        segments.push(segment);
+      }
+      break;
+    }
+    case "cross-line": {
+      const horizontal = clipLine(p0, { x: 1, y: 0 }, bounds, "line");
+      if (horizontal !== null) {
+        segments.push(horizontal);
+      }
+      const vertical = clipLine(p0, { x: 0, y: 1 }, bounds, "line");
+      if (vertical !== null) {
+        segments.push(vertical);
+      }
+      break;
+    }
+    case "arrow": {
+      const segment = throughPoints(p0, anchors[1], bounds, "segment");
+      if (segment !== null) {
+        segments.push(segment);
+      }
+      break;
+    }
+    case "rectangle": {
+      const p1 = anchors[1];
+      if (p1 === undefined) {
+        break;
+      }
+      const left = Math.min(p0.x, p1.x);
+      const right = Math.max(p0.x, p1.x);
+      const top = Math.min(p0.y, p1.y);
+      const bottom = Math.max(p0.y, p1.y);
+      segments.push(
+        { a: { x: left, y: top }, b: { x: right, y: top } },
+        { a: { x: right, y: top }, b: { x: right, y: bottom } },
+        { a: { x: right, y: bottom }, b: { x: left, y: bottom } },
+        { a: { x: left, y: bottom }, b: { x: left, y: top } },
+      );
+      break;
+    }
+  }
+  return segments;
+}
+
+export function distanceToSegment(
+  x: number,
+  y: number,
+  segment: ScreenSegment,
+): number {
+  const dx = segment.b.x - segment.a.x;
+  const dy = segment.b.y - segment.a.y;
+  const lengthSquared = dx * dx + dy * dy;
+  if (lengthSquared === 0) {
+    return Math.hypot(x - segment.a.x, y - segment.a.y);
+  }
+  const t = Math.max(
+    0,
+    Math.min(
+      1,
+      ((x - segment.a.x) * dx + (y - segment.a.y) * dy) / lengthSquared,
+    ),
+  );
+  return Math.hypot(
+    x - (segment.a.x + t * dx),
+    y - (segment.a.y + t * dy),
+  );
+}
+
+/** 箭头两侧的翼尖坐标；起终点重合时返回 null。 */
+export function arrowHeadPoints(
+  anchors: readonly ScreenPoint[],
+): [ScreenPoint, ScreenPoint] | null {
+  const start = anchors[0];
+  const end = anchors[1];
+  if (start === undefined || end === undefined) {
+    return null;
+  }
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const length = Math.hypot(dx, dy);
+  if (length < 1) {
+    return null;
+  }
+  const angle = Math.atan2(dy, dx);
+  const size = 9;
+  const spread = Math.PI / 6;
+  return [
+    {
+      x: end.x - size * Math.cos(angle - spread),
+      y: end.y - size * Math.sin(angle - spread),
+    },
+    {
+      x: end.x - size * Math.cos(angle + spread),
+      y: end.y - size * Math.sin(angle + spread),
+    },
+  ];
+}

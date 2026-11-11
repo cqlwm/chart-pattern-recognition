@@ -10,6 +10,7 @@ import {
   isSupportedMarket,
   type Instrument,
 } from "./instrument";
+import { isDrawing, type Drawing } from "./drawings";
 
 export interface ChartPrefs extends Instrument {
   interval: string;
@@ -30,6 +31,7 @@ const PREFS_KEY = "cpr.prefs.v1";
 const VIEW_KEY_PREFIX = "cpr.view.v1:";
 const WATCHLIST_KEY = "cpr.watchlist.v1";
 const PATTERN_STRICTNESS_KEY = "cpr.pattern-strictness.v1";
+const DRAWINGS_KEY_PREFIX = "cpr.drawings.v1:";
 
 export const DEFAULT_PATTERN_MIN_SCORE = 0.45;
 
@@ -227,6 +229,35 @@ export function createChartViewStateStore(): ChartViewStateStore {
     },
     save(key, state) {
       writeJson(VIEW_KEY_PREFIX + key, state);
+    },
+  };
+}
+
+export interface DrawingStateStore {
+  load(key: string): Drawing[];
+  save(key: string, drawings: readonly Drawing[]): void;
+}
+
+/** 绘图与时间轴视图一样按 market+symbol+interval 分开；损坏条目逐条丢弃。 */
+export function createDrawingStateStore(): DrawingStateStore {
+  return {
+    load(key) {
+      const value = readJson(DRAWINGS_KEY_PREFIX + key);
+      if (!Array.isArray(value)) {
+        return [];
+      }
+      return value.filter(isDrawing);
+    },
+    save(key, drawings) {
+      if (drawings.length === 0) {
+        try {
+          window.localStorage.removeItem(DRAWINGS_KEY_PREFIX + key);
+        } catch {
+          // 隐私模式 / 配额不足：放弃清理，保留旧值不影响当前会话
+        }
+        return;
+      }
+      writeJson(DRAWINGS_KEY_PREFIX + key, drawings);
     },
   };
 }
