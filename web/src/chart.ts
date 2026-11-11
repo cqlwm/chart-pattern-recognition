@@ -94,6 +94,28 @@ function formatVolume(value: number): string {
   return value.toFixed(2);
 }
 
+/** 带符号的百分比；舍入到 0 的涨跌不显示正负号，避免出现 -0.00%。 */
+function formatSignedPct(value: number): string {
+  const pct = Math.abs(value) < 0.005 ? 0 : value;
+  return `${pct > 0 ? "+" : ""}${pct.toFixed(2)}%`;
+}
+
+/** 在 OHLC 后追加 K 线涨跌幅与振幅，均以开盘价为基准（与 Binance K 线口径一致）。 */
+function appendCandleStats(
+  parts: string[],
+  bar: Pick<Bar, "open" | "high" | "low" | "close">,
+): void {
+  if (bar.open <= 0) {
+    return;
+  }
+  const change = ((bar.close - bar.open) / bar.open) * 100;
+  const amplitude = ((bar.high - bar.low) / bar.open) * 100;
+  parts.push(
+    `涨跌幅 ${formatSignedPct(change)}`,
+    `振幅 ${amplitude.toFixed(2)}%`,
+  );
+}
+
 function formatTime(time: Time): string {
   if (typeof time === "number") {
     const iso = new Date(time * 1000).toISOString();
@@ -367,6 +389,7 @@ export class ChartView {
         `L ${formatPrice(bar.low)}`,
         `C ${formatPrice(bar.close)}`,
       ];
+      appendCandleStats(parts, bar);
 
       if (this.alphaVisible) {
         const alpha = param.seriesData.get(this.alpha);
@@ -879,6 +902,7 @@ export class ChartView {
       `L ${formatPrice(last.low)}`,
       `C ${formatPrice(last.close)}`,
     ];
+    appendCandleStats(parts, last);
     if (this.alphaVisible) {
       const alpha = data.alpha_trend.at(-1);
       if (alpha !== undefined) {

@@ -1104,6 +1104,10 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
 - `web/src/chart.ts` 封装 lightweight-charts：创建图表、设置数据、更新 markers、十字光标图例。
   买卖点由 `ChartView` 持有 `trades + selectedTrade`：点击交易清单行时重算策略 markers，
   选中笔放大并标「入 / 出」，其余笔降透明度；折点与形态 markers 不受影响。
+- **图例读数**：十字光标读数与默认摘要共用同一段 OHLC 文本，在 C 之后、指标之前追加
+  K 线涨跌幅 `(C-O)/O` 与振幅 `(H-L)/O`（与 Binance K 线口径一致），均基于开盘价；
+  百分比两位小数，涨跌幅带符号且舍入到 0 时省略正负号。悬停时按该根 K 线实时更新，
+  移出图表后回到最新一根；窄屏截断时优先保留这两项。
 - `web/src/patternLayer.ts` 封装形态叠加：区间高亮 primitive、颈线/轨道 LineSeries、
   跳转逻辑。`chart.ts` 只负责合并 markers 与转发 `focusPattern`。
 - `web/src/main.ts` 只做 DOM 事件与状态编排（加载中 / 错误 / 数据 / 搜索过滤 / 列表选中）。
