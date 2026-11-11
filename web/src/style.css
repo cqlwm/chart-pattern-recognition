@@ -345,6 +345,35 @@ button {
   inset: 0;
 }
 
+/* 价格轴十字光标提示：跟随鼠标，显示价格与相对最新价的涨跌幅 */
+.price-axis-tip {
+  position: absolute;
+  right: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 2px;
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+.price-axis-tip-price,
+.price-axis-tip-pct {
+  padding: 3px 6px;
+  overflow: hidden;
+  color: #f0f3f6;
+  background: #4a515c;
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* 框选模式下的透明捕获层：点击/移动不再经过 lightweight-charts 的指针处理 */
 .range-capture {
   position: absolute;

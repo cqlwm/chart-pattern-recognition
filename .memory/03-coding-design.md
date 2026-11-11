@@ -1141,6 +1141,12 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
   按钮位置按 `priceScale('right').width()` 与 `timeScale().height()` 动态计算，
   尺寸变化时重算；最新 K 线在视口内（`getVisibleLogicalRange().to >= 最后一根索引`）
   时隐藏，点击跳转后立即落盘。
+- **价格轴十字光标提示**：`web/src/priceAxisTip.ts` 用 DOM 叠加层跟随鼠标纵向位置，
+  显示鼠标所在行的价格与相对最新收盘价的涨跌幅（两位小数、带符号）。LWC 自带水平标签
+  只能显示价格，因此关闭 `crosshair.horzLine.labelVisible`，垂直时间标签保留；价格文本
+  复用 `series.priceFormatter()` 与轴刻度保持相同小数位；提示条宽度随
+  `priceScale('right').width()` 同步，鼠标移出图表或落在副图（`paneIndex !== 0`）时隐藏，
+  纵向位置夹在第一副图高度内避免溢出。
 - **研究页是策略研究台**：表格列 = 策略 / 状态 / Tier / n / 均值R / 胜率 / 尝试 / 数据窗口；
   状态标签由后端推导，前端只渲染；选中后右侧详情可内联跑 `POST /api/backtest`（segment=full，不写台账）。
   已删除逐笔样本浏览器与 `researchApi.ts` / `sampleChart.ts`。

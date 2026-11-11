@@ -470,6 +470,8 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
   （`/api/chart?start=`，上限 50000 根）
 - 折点：series markers，已确认/未确认用不同颜色；形态列表在右侧抽屉，支持搜索、跳转、
   区间高亮、颈线与轨道
+- 十字光标：价格轴提示由 `web/src/priceAxisTip.ts` 的 DOM 叠加层绘制，跟随鼠标纵向位置
+  显示所在行价格与相对最新收盘价的涨跌幅；关闭 LWC 自带的水平标签，保留垂直时间标签
 - 跨周期观察：`区间` 工具采用两次单击定矩形：第一次定角点，移动鼠标实时预览，
   第二次定对角。矩形包含时间与价格，但周期选择只取时间范围；框选时用透明捕获层
   接管 click/pointermove，避免与 chart 内部手势冲突。主图矩形由 DOM 叠加层按

@@ -31,6 +31,7 @@ import type {
 } from "./types";
 import type { IndicatorDatum } from "./indicators";
 import { PatternLayer } from "./patternLayer";
+import { PriceAxisCrosshairTip } from "./priceAxisTip";
 import { chartViewKey, type ChartViewStateStore } from "./prefs";
 import { SmcLayer } from "./smcLayer";
 import { intervalSeconds } from "./timeframes";
@@ -221,6 +222,7 @@ export class ChartView {
   private readonly patternLayer: PatternLayer;
   private readonly smcLayer: SmcLayer;
   private readonly trendSpeedLayer: TrendSpeedLayer;
+  private readonly priceAxisTip: PriceAxisCrosshairTip;
   private readonly readout: HTMLElement;
   private readonly jumpLatest: HTMLButtonElement;
   private readonly viewStore: ChartViewStateStore;
@@ -277,6 +279,8 @@ export class ChartView {
         },
         horzLine: {
           color: "rgba(125, 211, 252, 0.35)",
+          // 价格轴的横向标签由 PriceAxisCrosshairTip 绘制（价格 + 相对最新价涨跌幅）。
+          labelVisible: false,
           labelBackgroundColor: "#151b24",
         },
       },
@@ -309,6 +313,11 @@ export class ChartView {
     this.patternLayer = new PatternLayer(this.chart, this.candles);
     this.smcLayer = new SmcLayer(this.candles);
     this.trendSpeedLayer = new TrendSpeedLayer(this.chart);
+    this.priceAxisTip = new PriceAxisCrosshairTip({
+      chart: this.chart,
+      candles: this.candles,
+      container,
+    });
 
     // 只跟随用户手势记录视图：setData / fitContent 是程序行为，不能覆盖用户的选择。
     const onGesture = (): void => {
@@ -342,6 +351,7 @@ export class ChartView {
     this.syncLayout();
 
     this.chart.subscribeCrosshairMove((param) => {
+      this.priceAxisTip.update(param, this.data?.bars.at(-1)?.close ?? null);
       const bar = param.seriesData.get(this.candles);
       if (param.time === undefined || bar === undefined || !("open" in bar)) {
         this.renderSummary();
@@ -806,6 +816,7 @@ export class ChartView {
     const axisHeight = this.chart.timeScale().height();
     this.jumpLatest.style.right = `${Math.round(priceWidth) + 10}px`;
     this.jumpLatest.style.bottom = `${Math.round(axisHeight) + 10}px`;
+    this.priceAxisTip.syncWidth();
   }
 
   private syncJumpLatest(): void {
