@@ -1367,6 +1367,10 @@ function applyChart(data: ChartResponse, rerun: boolean): void {
   setStatus(
     `${data.bars.length} 根 · ${data.pivots.length} 折点 · ${data.patterns.length} 形态`,
   );
+  if (data.stale) {
+    setStatus("缓存数据", true);
+    showError(data.warning ?? "行情源不可用，当前显示缓存数据。");
+  }
   applyIndicators(data);
   renderPatterns(data.patterns);
   renderTrendSpeed(data.trend_speed);

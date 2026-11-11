@@ -183,6 +183,10 @@ export interface ChartResponse {
   patterns: Pattern[];
   smc: SmcData;
   trend_speed: TrendSpeed | null;
+  stale: boolean;
+  last_bar_time: number | null;
+  data_age_seconds: number | null;
+  warning: string | null;
 }
 
 export type StructureState = "uptrend" | "downtrend" | "range" | "unknown";

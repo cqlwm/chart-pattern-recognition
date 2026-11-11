@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
@@ -169,9 +170,18 @@ def _load(
         if len(merged) > len(stored.frame) or earliest_verified != stored.earliest_verified:
             _store.write(key, merged, earliest_verified=earliest_verified)
 
+        last_bar_time = int(merged["time"].max()) if not merged.empty else None
+        age_seconds = (
+            None if last_bar_time is None else max(now - last_bar_time, 0)
+        )
+        stale = age_seconds is not None and age_seconds > 2 * step
         return OhlcvResult(
             instrument,
             _assemble(merged, tail, start, limit),
+            stale=stale,
+            last_bar_time=last_bar_time,
+            age_seconds=age_seconds,
+            warning=_stale_warning(tail, last_bar_time, age_seconds, stale),
         )
 
 
@@ -190,6 +200,35 @@ def _closed_rows(tail: OhlcvResult | None, step: int, now: int) -> DataFrame:
     if tail is None:
         return empty_frame()
     return drop_forming(tail.frame, step, now)
+
+
+def _stale_warning(
+    tail: OhlcvResult | None,
+    last_bar_time: int | None,
+    age_seconds: int | None,
+    stale: bool,
+) -> str | None:
+    """缓存超出容忍窗口时给出可展示的告警。"""
+    if not stale or last_bar_time is None or age_seconds is None:
+        return None
+    stamp = datetime.fromtimestamp(last_bar_time, tz=UTC).strftime(
+        "%Y-%m-%d %H:%M UTC"
+    )
+    reason = "行情源不可用" if tail is None else "行情数据滞后"
+    return (
+        f"{reason}，当前显示缓存数据；最后一根已收盘 K 线 {stamp}，"
+        f"滞后 {_format_age(age_seconds)}。请检查网络或代理。"
+    )
+
+
+def _format_age(seconds: int) -> str:
+    if seconds >= 86_400:
+        days, remainder = divmod(seconds, 86_400)
+        return f"{days} 天 {remainder // 3_600} 小时"
+    if seconds >= 3_600:
+        hours, remainder = divmod(seconds, 3_600)
+        return f"{hours} 小时 {remainder // 60} 分钟"
+    return f"{max(seconds, 0) // 60} 分钟"
 
 
 def _window_end(

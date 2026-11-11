@@ -417,7 +417,7 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | `cache.py` | 进程内 TTL 缓存 `TtlCache`：过期判断、容量上限、同 key 单飞（并发只允许一个调用者执行工厂），时钟可注入 |
 | `keepalive.py` | 连接保活 `ConnectionKeepalive`：活跃期内每 4 秒 ping，`idle_timeout` 后自动停；时钟与 ping 可注入 |
 | `klines_store.py` | 磁盘缓存 `KlineStore`：`.data/klines/{market}/{symbol}_{interval}.parquet`，只存已收盘 K 线，按相邻间距判定缺口，记录头部核实下界 |
-| `quotes.py` | 行情读取编排 `load_ohlcv`：内存 → 磁盘 → 缺口补拉，缓存键为 `(instrument, interval, limit)` |
+| `quotes.py` | 行情读取编排 `load_ohlcv`：内存 → 磁盘 → 缺口补拉，缓存键为 `(instrument, interval, limit)`；尾部失败时返回 `stale/last_bar_time/age_seconds/warning` |
 | `schemas.py` | API 层 Pydantic DTO（Bar / AlphaPoint / Pivot / Pattern / SmcDTO / TrendSpeedDTO / ChartResponse / AnalysisResponse / 研究面 DTO） |
 | `app.py` | FastAPI 应用，`GET /api/chart`（`start` 单独给出时覆盖到最新；`start`+`end` 按闭区间读取，上限 5000 根）、`GET /api/analysis`、`GET /api/strategies`、`POST /api/backtest`、`GET /api/research/strategies`、`/overview`、`/trials`，参数校验 + 上游异常转 502 |
 | `research.py` | 只读 `evidence/*.json`、`trials.jsonl` 与 `evidence/samples/*.jsonl`；整理看板/台账/样本，并按样本切行情窗口；不做统计 |
@@ -438,7 +438,10 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 
 稳态成本：磁盘已覆盖窗口时，每次请求只拉 2 根（最后一根已收盘 + 当前未收盘），
 而不是每次 500/1000 根。补拉后二次校验仍缺 → 502，不返回带洞数据；显式 `market`
-时尾部请求失败且磁盘完整，降级为纯缓存响应。并发补拉按 `(market, symbol, interval)`
+时尾部请求失败且磁盘完整，降级为纯缓存响应，并在响应中返回
+`stale / last_bar_time / data_age_seconds / warning`。缓存最后一根已收盘 K 线
+滞后超过 2 个周期即标记 `stale=true`，前端在状态栏与错误框提示“缓存数据”，
+不再静默展示旧 K 线。并发补拉按 `(market, symbol, interval)`
 用 `KlineStore.session()` 串行化（单进程假设，多 worker 可能重复拉取但不会写坏文件）。
 
 连接保活：Binance 前置 nginx 空闲约 5 秒即断开 keep-alive，而内存 TTL 是 10 秒，

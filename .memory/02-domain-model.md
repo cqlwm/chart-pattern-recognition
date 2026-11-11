@@ -629,7 +629,7 @@ Binance `GET /api/v3/klines` 每行字段映射（只取前 6 个）：
 | TrendSpeedLine | role, start_time, start_value, end_time, end_value | 高点/低点的拟合轨道线；role 为 `"high"` / `"low"` |
 | TrendSpeedDTO | version, shape, high_speed_pct, low_speed_pct, high_change_pct, low_change_pct, width_speed_pct, width_change_pct, high_r2, low_r2, high_count, low_count, span_bars, start_time, end_time, lines | 最近一段高低点速度；百分比字段以 100 表示 100% |
 | AnalysisResponse | symbol, interval, market, snapshot, guidance | `/api/analysis`；`market` 必填且回显请求市场 |
-| ChartResponse | symbol, interval, market, bars, alpha_trend, pivots, patterns, smc, trend_speed | 前端一次请求拿全量；`market` 为 `spot` / `usdm`；`trend_speed` 可为 null |
+| ChartResponse | symbol, interval, market, bars, alpha_trend, pivots, patterns, smc, trend_speed, stale, last_bar_time, data_age_seconds, warning | 前端一次请求拿全量；`market` 为 `spot` / `usdm`；`trend_speed` 可为 null；尾部行情拉取失败且缓存滞后 >2 个周期时 `stale=true`，`warning` 给出最后一根已收盘 K 线与滞后时长 |
 | StrategyParamDTO | name, label, kind, default, min, max, step | 策略参数元数据 |
 | StrategyRowDTO | id, name, description, version, family, intervals, params | `/api/strategies` 的一项 |
 | BacktestRequest | strategy_id, symbol, interval, market, params, bars, segment, start, end, marker_start, marker_end, acknowledge_holdout, fee, slippage | `market` 必填；`bars` 默认 5000；给出 `start/end` 时按闭区间读取并忽略 `bars`；`fee/slippage` 为单边比例，默认 0.0005/0.0002，填 0 即不计成本 |

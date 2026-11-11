@@ -141,10 +141,18 @@ def interval_seconds(interval: str) -> int:
 
 @dataclass(frozen=True, slots=True)
 class OhlcvResult:
-    """一次行情拉取的结果：实际命中的 instrument 与 OHLCV 数据。"""
+    """一次行情拉取的结果：实际命中的 instrument 与 OHLCV 数据。
+
+    `stale` / `last_bar_time` / `age_seconds` / `warning` 由读取编排层填写；
+    网络层直接返回时保持默认值。
+    """
 
     instrument: Instrument
     frame: pd.DataFrame
+    stale: bool = False
+    last_bar_time: int | None = None
+    age_seconds: int | None = None
+    warning: str | None = None
 
 
 def fetch_ohlcv(

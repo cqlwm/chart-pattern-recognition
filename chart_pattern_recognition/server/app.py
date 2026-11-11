@@ -199,6 +199,10 @@ def get_chart(
         instrument,
         interval,
         pattern_min_score=pattern_min_score,
+        stale=result.stale,
+        last_bar_time=result.last_bar_time,
+        data_age_seconds=result.age_seconds,
+        warning=result.warning,
     )
 
 
@@ -415,6 +419,10 @@ def build_chart_response(
     interval: str,
     *,
     pattern_min_score: float = DEFAULT_PATTERN_SPEC.min_score,
+    stale: bool = False,
+    last_bar_time: int | None = None,
+    data_age_seconds: int | None = None,
+    warning: str | None = None,
 ) -> ChartResponse:
     """把 OHLCV DataFrame（含 time 列）转换为 API 载荷。
 
@@ -511,6 +519,10 @@ def build_chart_response(
         patterns=patterns,
         smc=smc,
         trend_speed=_trend_speed_payload(speed, times),
+        stale=stale,
+        last_bar_time=last_bar_time,
+        data_age_seconds=data_age_seconds,
+        warning=warning,
     )
 
 

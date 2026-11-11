@@ -429,3 +429,27 @@ append-only 人工审计记录。案件注册表见 `evidence/cases.json`，前�
 
 **复现**：在图表页「策略」中添加「趋势线突破（关键位止损）」，周期选 4h；
 或调用 `POST /api/backtest`，`strategy_id=trendline_break_keylevel`。
+
+---
+
+## 2026-11-11 · 修复：行情源失败时静默返回旧 K 线
+
+**现象**：`GET /api/chart?market=usdm&symbol=ZECUSDC&interval=5m&limit=1000`
+返回 200 和 1000 根 K 线，但最后一根停在 2026-11-10 13:55 UTC，不再更新。
+
+**定位**：
+- 缓存文件 `.data/klines/usdm/ZECUSDC_5m.parquet` 最后一根为 2026-11-10 13:55 UTC；
+- 直接请求 Binance 与 Google 均 SSL 失败，说明本机网络/代理不可用，不是 symbol 或 interval 问题；
+- `quotes._fetch_tail` 捕获 `BinanceError` 后静默降级为磁盘缓存，响应没有任何过期标记。
+
+**修复**：
+- `OhlcvResult` 与 `ChartResponse` 新增 `stale / last_bar_time / data_age_seconds / warning`；
+- `load_ohlcv` 以“最后一根已收盘 K 线滞后 > 2 个周期”判定过期；
+- 尾部失败且缓存过期时仍返回缓存，但 `stale=true`，`warning` 写明最后一根 K 线与滞后时长；
+- 前端状态栏显示「缓存数据」，错误框展示告警，不再静默展示旧 K 线。
+
+**实测**：同一请求现在返回
+`stale=true`、`last_bar_time=2026-11-10 13:55 UTC`、`data_age_seconds=46052`，
+告警为“行情源不可用，当前显示缓存数据……请检查网络或代理”。
+
+**注意**：这是可观测性修复，不修复上游网络。网络恢复后尾部自动刷新，`stale` 回到 false。

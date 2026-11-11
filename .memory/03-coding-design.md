@@ -1030,6 +1030,10 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
    `load_ohlcv_range` 负责闭区间补拉，结束时间落在未收盘根时自动裁到最后一根已收盘 K 线。
    `strategy/data.py` 只在 `run_query(frame=None)` 时使用（CLI / 验收测试），
    API 永远传已裁好的 frame，策略层仍然不知道数据从哪来。
+6b. **缓存过期显式化**：`load_ohlcv` 尾部拉取失败时仍可返回磁盘缓存，但必须计算
+   `stale`（最后一根已收盘 K 线滞后 > 2 个周期），并把
+   `last_bar_time / age_seconds / warning` 带进 `ChartResponse`；前端状态栏显示
+   「缓存数据」并给出滞后告警，禁止把旧 K 线伪装成最新行情。
 7. **统计复用 `evaluation/stats.py`**：均值/中位数/胜率/自助 CI 直接调用 `summarize`；
    只有回撤与权益曲线是新增（现有 `trend_baseline._streaks` 是私有 R 口径，不复用）。
 7b. **状态与证据**：`status.py` 只读证据+台账推导 `draft/pending/failed/passed/retired`；

@@ -203,6 +203,10 @@ class ChartResponse(BaseModel):
     patterns: list[Pattern]
     smc: SmcDTO
     trend_speed: TrendSpeedDTO | None
+    stale: bool = False
+    last_bar_time: int | None = None
+    data_age_seconds: int | None = None
+    warning: str | None = None
 
 
 class RegimeSnapshotDTO(BaseModel):

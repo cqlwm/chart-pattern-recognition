@@ -844,6 +844,39 @@ def test_chart_endpoint_requests_explicit_market(
     assert response.json()["market"] == "usdm"
 
 
+def test_chart_endpoint_exposes_stale_cache_status(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fake_fetch(
+        instrument: Instrument,
+        interval: str,
+        limit: int,
+    ) -> OhlcvResult:
+        del interval, limit
+        return OhlcvResult(
+            instrument,
+            _triangle_frame(),
+            stale=True,
+            last_bar_time=123,
+            age_seconds=7_200,
+            warning="行情源不可用，当前显示缓存数据。",
+        )
+
+    monkeypatch.setattr(api_module, "load_ohlcv", fake_fetch)
+
+    response = TestClient(api_module.app).get(
+        "/api/chart",
+        params={"symbol": "ZECUSDC", "market": "usdm", "interval": "5m", "limit": 500},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["stale"] is True
+    assert body["last_bar_time"] == 123
+    assert body["data_age_seconds"] == 7_200
+    assert "行情源不可用" in body["warning"]
+
+
 def test_chart_endpoint_rejects_unknown_market(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(api_module, "load_ohlcv", _stub_fetch)
 

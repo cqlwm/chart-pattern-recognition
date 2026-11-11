@@ -315,6 +315,36 @@ def test_tail_failure_degrades_to_disk_for_explicit_market(
     assert result.frame["time"].tolist() == [0, 3600, 7200], (
         "已收盘区间完整时应降级返回缓存，不因尾部震荡报错"
     )
+    assert result.stale is False, "最后一根已收盘 K 线只滞后 1 根，不应误报过期"
+    assert result.last_bar_time == 7200
+    assert result.age_seconds == _STEP
+    assert result.warning is None
+
+
+def test_tail_failure_marks_stale_when_cache_is_old(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    store = KlineStore(cache_dir=tmp_path, clock=lambda: 18_000.0)
+    monkeypatch.setattr(quotes, "_store", store)
+    quotes.clear_cache()
+    store.write(
+        KlineKey(Market.SPOT, "BTCUSDT", "1h"),
+        _frame([0, 3600, 7200]),
+        earliest_verified=None,
+    )
+    _patch_ranges(monkeypatch, [], [])
+    _patch_tail(monkeypatch, [], error=BinanceError("尾部不可用"))
+
+    result = quotes.load_ohlcv(_SPOT, "1h", 3)
+
+    assert result.frame["time"].tolist() == [0, 3600, 7200]
+    assert result.stale is True, "缓存滞后超过 2 根必须标记 stale"
+    assert result.last_bar_time == 7200
+    assert result.age_seconds == 10_800
+    assert result.warning is not None
+    assert "行情源不可用" in result.warning
+    assert "滞后 3 小时" in result.warning
 
 
 def test_tail_failure_with_empty_disk_raises(
