@@ -471,6 +471,71 @@ button {
   background: var(--border);
 }
 
+/* 选中绘图后的可见周期面板：全部 + 6 个周期多选 */
+.drawing-visibility {
+  position: absolute;
+  bottom: 48px;
+  left: 50%;
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  max-width: calc(100% - 16px);
+  padding: 5px 7px;
+  overflow-x: auto;
+  background: rgba(7, 9, 13, 0.92);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  transform: translateX(-50%);
+  backdrop-filter: blur(10px);
+  scrollbar-width: none;
+}
+
+.drawing-visibility::-webkit-scrollbar {
+  display: none;
+}
+
+.drawing-visibility-label {
+  padding: 0 5px 0 2px;
+  color: var(--muted);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.drawing-visibility-chip {
+  flex: 0 0 auto;
+  height: 24px;
+  padding: 0 8px;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  cursor: pointer;
+  transition:
+    color 140ms ease,
+    background 140ms ease,
+    border-color 140ms ease;
+}
+
+.drawing-visibility-chip:hover {
+  color: var(--text);
+  border-color: var(--border);
+}
+
+.drawing-visibility-chip.active {
+  color: var(--accent);
+  background: var(--accent-dim);
+  border-color: rgba(56, 189, 248, 0.3);
+}
+
+.drawing-visibility-chip.current {
+  outline: 1px dashed rgba(125, 211, 252, 0.5);
+  outline-offset: 1px;
+}
+
 /* 主图二维选区矩形：由 SelectionOverlay 按逻辑索引/价格实时定位 */
 .range-selection {
   position: absolute;

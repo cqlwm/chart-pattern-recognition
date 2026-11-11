@@ -10,6 +10,7 @@ import {
   distanceToSegment,
   drawingSegments,
   drawingToolSpec,
+  isDrawingVisibleOn,
   projectDrawingPoints,
   type Drawing,
   type DrawingMode,
@@ -17,6 +18,7 @@ import {
   type DrawingTool,
 } from "./drawings";
 import type { DrawingRenderState } from "./drawingLayer";
+import { INTERVALS, type Interval } from "./timeframes";
 
 export interface DrawingViewport {
   timeToX(time: number): number | null;
@@ -39,6 +41,8 @@ export interface DrawingControllerOptions {
   capture: HTMLElement;
   toolbar: HTMLElement;
   hint: HTMLElement;
+  /** 选中绘图时显示的「可见周期」面板。 */
+  visibilityPanel: HTMLElement;
   viewport: DrawingViewport;
   onChange: (drawings: readonly Drawing[]) => void;
   onModeChange?: (active: boolean) => void;
@@ -106,6 +110,10 @@ function isTypingTarget(target: EventTarget | null): boolean {
   );
 }
 
+function draftDrawing(tool: DrawingTool, points: DrawingPoint[]): Drawing {
+  return { id: "draft", tool, points, visibleIntervals: null };
+}
+
 function createId(): string {
   if (typeof crypto.randomUUID === "function") {
     return crypto.randomUUID();
@@ -116,6 +124,8 @@ function createId(): string {
 export class DrawingController {
   private readonly options: DrawingControllerOptions;
   private readonly buttons = new Map<ToolbarKey, HTMLButtonElement>();
+  private readonly intervalButtons = new Map<Interval, HTMLButtonElement>();
+  private readonly allVisibilityButton: HTMLButtonElement;
   private drawings: Drawing[] = [];
   private selectedId: string | null = null;
   private draft: Drawing | null = null;
@@ -125,10 +135,12 @@ export class DrawingController {
   private visible = true;
   private magnet: boolean;
   private clearing = false;
+  private interval = "";
 
   constructor(options: DrawingControllerOptions) {
     this.options = options;
     this.magnet = options.initialMagnet;
+    this.allVisibilityButton = this.buildVisibilityPanel();
     this.buildToolbar();
     this.options.chartHost.addEventListener(
       "pointerdown",
@@ -158,6 +170,10 @@ export class DrawingController {
       id: drawing.id,
       tool: drawing.tool,
       points: drawing.points.map((point) => ({ ...point })),
+      visibleIntervals:
+        drawing.visibleIntervals === null
+          ? null
+          : [...drawing.visibleIntervals],
     }));
     this.selectedId = null;
     this.draft = null;
@@ -166,13 +182,37 @@ export class DrawingController {
     } else {
       this.render();
     }
+    this.updateVisibilityPanel();
     this.updateToolbar();
   }
 
-  /** 外部（如「区间」按钮）要求退出当前绘图工具。 */
+  /** 当前周期只影响可见性过滤，不修改绘图数据。 */
+  setInterval(interval: string): void {
+    if (this.interval === interval) {
+      return;
+    }
+    this.interval = interval;
+    if (this.selectedId !== null) {
+      const selected = this.drawings.find(
+        (drawing) => drawing.id === this.selectedId,
+      );
+      if (selected === undefined || !isDrawingVisibleOn(selected, interval)) {
+        this.selectedId = null;
+      }
+    }
+    this.updateVisibilityPanel();
+    this.render();
+  }
+
+  /** 外部（如「区间」按钮）要求退出当前绘图工具并取消选中。 */
   deactivate(): void {
     if (this.mode !== "cursor") {
       this.setMode("cursor");
+    }
+    if (this.selectedId !== null) {
+      this.selectedId = null;
+      this.updateVisibilityPanel();
+      this.render();
     }
   }
 
@@ -187,6 +227,7 @@ export class DrawingController {
     this.selectedId = null;
     this.draft = null;
     this.detachCapture();
+    this.updateVisibilityPanel();
 
     if (next !== "cursor") {
       if (!this.visible) {
@@ -241,9 +282,100 @@ export class DrawingController {
       this.createSeparator(),
       this.createButton("magnet", "OHLC 磁吸", MAGNET_ICON),
       this.createButton("hide", "隐藏 / 显示全部绘图", HIDE_ICON),
-      this.createButton("clear", "清空当前周期全部绘图", CLEAR_ICON),
+      this.createButton("clear", "清空该标的全部绘图", CLEAR_ICON),
     );
     this.options.toolbar.replaceChildren(...elements);
+  }
+
+  private buildVisibilityPanel(): HTMLButtonElement {
+    const label = document.createElement("span");
+    label.className = "drawing-visibility-label";
+    label.textContent = "可见周期";
+
+    const allButton = document.createElement("button");
+    allButton.type = "button";
+    allButton.className = "drawing-visibility-chip";
+    allButton.textContent = "全部";
+    allButton.title = "全部周期可见";
+    allButton.addEventListener("click", () => {
+      this.setSelectedVisibleIntervals(null);
+    });
+
+    const chips: HTMLButtonElement[] = [];
+    for (const interval of INTERVALS) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "drawing-visibility-chip";
+      button.textContent = interval;
+      button.title = `仅在 ${interval} 周期显示`;
+      button.addEventListener("click", () => {
+        this.toggleVisibleInterval(interval);
+      });
+      this.intervalButtons.set(interval, button);
+      chips.push(button);
+    }
+
+    this.options.visibilityPanel.replaceChildren(label, allButton, ...chips);
+    this.options.visibilityPanel.hidden = true;
+    return allButton;
+  }
+
+  private updateVisibilityPanel(): void {
+    const drawing = this.drawings.find(
+      (item) => item.id === this.selectedId,
+    );
+    if (drawing === undefined) {
+      this.options.visibilityPanel.hidden = true;
+      return;
+    }
+    const all = drawing.visibleIntervals === null;
+    this.allVisibilityButton.classList.toggle("active", all);
+    this.allVisibilityButton.setAttribute("aria-pressed", String(all));
+    for (const [interval, button] of this.intervalButtons) {
+      const active =
+        all || drawing.visibleIntervals?.includes(interval) === true;
+      button.classList.toggle("active", active);
+      button.classList.toggle("current", interval === this.interval);
+      button.setAttribute("aria-pressed", String(active));
+    }
+    this.options.visibilityPanel.hidden = false;
+  }
+
+  private setSelectedVisibleIntervals(next: Interval[] | null): void {
+    const drawing = this.drawings.find(
+      (item) => item.id === this.selectedId,
+    );
+    if (drawing === undefined) {
+      return;
+    }
+    drawing.visibleIntervals = next === null ? null : [...next];
+    this.options.onChange(this.drawings);
+    this.render();
+    this.updateVisibilityPanel();
+  }
+
+  private toggleVisibleInterval(interval: Interval): void {
+    const drawing = this.drawings.find(
+      (item) => item.id === this.selectedId,
+    );
+    if (drawing === undefined) {
+      return;
+    }
+    const selected = new Set<Interval>(
+      drawing.visibleIntervals ?? INTERVALS,
+    );
+    if (selected.has(interval)) {
+      if (selected.size === 1) {
+        return;
+      }
+      selected.delete(interval);
+    } else {
+      selected.add(interval);
+    }
+    const next = INTERVALS.filter((item) => selected.has(item));
+    this.setSelectedVisibleIntervals(
+      next.length === INTERVALS.length ? null : next,
+    );
   }
 
   private createButton(
@@ -323,9 +455,16 @@ export class DrawingController {
     this.updateToolbar();
   }
 
+  private isVisibleOnCurrent(drawing: Drawing): boolean {
+    return this.interval === "" || isDrawingVisibleOn(drawing, this.interval);
+  }
+
   private render(): void {
+    const drawings = this.drawings.filter((drawing) =>
+      this.isVisibleOnCurrent(drawing),
+    );
     this.options.viewport.setDrawings({
-      drawings: this.drawings,
+      drawings,
       selectedId: this.selectedId,
       draft: this.draft,
     });
@@ -335,7 +474,12 @@ export class DrawingController {
     this.visible = !this.visible;
     this.options.viewport.setDrawingsVisible(this.visible);
     if (!this.visible) {
-      this.setMode("cursor");
+      if (this.mode !== "cursor") {
+        this.setMode("cursor");
+      }
+      this.selectedId = null;
+      this.updateVisibilityPanel();
+      this.render();
     }
     this.updateToolbar();
   }
@@ -347,7 +491,7 @@ export class DrawingController {
     this.clearing = true;
     try {
       const confirmed = await this.options.confirm(
-        "清空当前周期的全部绘图？该操作不可撤销。",
+        "清空该标的的全部绘图？该操作不可撤销。",
       );
       if (!confirmed) {
         return;
@@ -357,6 +501,7 @@ export class DrawingController {
       this.draft = null;
       this.setMode("cursor");
       this.render();
+      this.updateVisibilityPanel();
       this.updateToolbar();
       this.options.onChange(this.drawings);
     } finally {
@@ -372,18 +517,25 @@ export class DrawingController {
     this.drawings = next;
     this.selectedId = null;
     this.render();
+    this.updateVisibilityPanel();
     this.updateToolbar();
     this.options.onChange(this.drawings);
   }
 
   private commit(tool: DrawingTool, points: DrawingPoint[]): void {
-    const drawing: Drawing = { id: createId(), tool, points };
+    const drawing: Drawing = {
+      id: createId(),
+      tool,
+      points,
+      visibleIntervals: null,
+    };
     this.drawings = [...this.drawings, drawing];
     this.draft = null;
     this.options.onChange(this.drawings);
     this.setMode("cursor");
     this.selectedId = drawing.id;
     this.render();
+    this.updateVisibilityPanel();
     this.updateToolbar();
   }
 
@@ -445,7 +597,7 @@ export class DrawingController {
     }
     const draft = this.draft;
     if (draft === null) {
-      this.draft = { id: "draft", tool: mode, points: [point] };
+      this.draft = draftDrawing(mode, [point]);
       this.options.hint.textContent =
         "移动鼠标预览，再次单击完成 · Esc 取消";
       this.render();
@@ -476,13 +628,13 @@ export class DrawingController {
     }
     const spec = drawingToolSpec(mode);
     if (spec.points === 1) {
-      this.draft = { id: "draft", tool: mode, points: [point] };
+      this.draft = draftDrawing(mode, [point]);
     } else {
       const first = this.draft?.points[0];
       if (first === undefined) {
         return;
       }
-      this.draft = { id: "draft", tool: mode, points: [first, point] };
+      this.draft = draftDrawing(mode, [first, point]);
     }
     this.render();
   };
@@ -495,7 +647,7 @@ export class DrawingController {
     const first = this.draft.points[0];
     this.draft =
       drawingToolSpec(mode).points === 2 && first !== undefined
-        ? { id: "draft", tool: mode, points: [first] }
+        ? draftDrawing(mode, [first])
         : null;
     this.render();
   };
@@ -506,7 +658,8 @@ export class DrawingController {
       height: this.options.viewport.plotHeight(),
     };
     const selected = this.drawings.find(
-      (drawing) => drawing.id === this.selectedId,
+      (drawing) =>
+        drawing.id === this.selectedId && this.isVisibleOnCurrent(drawing),
     );
     if (selected !== undefined) {
       const anchors = projectDrawingPoints(selected, this.options.viewport);
@@ -524,7 +677,10 @@ export class DrawingController {
     }
     for (let index = this.drawings.length - 1; index >= 0; index -= 1) {
       const drawing = this.drawings[index];
-      if (drawing === undefined) {
+      if (
+        drawing === undefined ||
+        !this.isVisibleOnCurrent(drawing)
+      ) {
         continue;
       }
       const anchors = projectDrawingPoints(drawing, this.options.viewport);
@@ -555,6 +711,7 @@ export class DrawingController {
     if (hit === null) {
       if (this.selectedId !== null) {
         this.selectedId = null;
+        this.updateVisibilityPanel();
         this.render();
       }
       return;
@@ -566,6 +723,7 @@ export class DrawingController {
     event.preventDefault();
     event.stopPropagation();
     this.selectedId = hit.drawing.id;
+    this.updateVisibilityPanel();
     this.drag = {
       pointerId: event.pointerId,
       drawingId: hit.drawing.id,
@@ -663,6 +821,7 @@ export class DrawingController {
       if (this.selectedId !== null) {
         event.preventDefault();
         this.selectedId = null;
+        this.updateVisibilityPanel();
         this.render();
       }
       return;

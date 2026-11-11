@@ -478,7 +478,8 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
   `drawingController.ts` 管理工具模式、选择、锚点拖动与删除；清空全部走
   `web/src/confirmDialog.ts` 的页面内确认弹窗，不使用浏览器原生 confirm；
   OHLC 磁吸默认开启、可切换并持久化，落点/预览/拖动会吸附到最近 K 线的 O/H/L/C 与 K 线时间；
-  绘图按 `market:symbol:interval` 持久化在 localStorage，与「区间」框选模式互斥
+  绘图按 `market:symbol` 共享（v2），每张绘图可设置「全部周期」或 6 个周期多选；
+  读取时自动把 v1 的按周期绘图合并迁移为全部周期可见；与「区间」框选模式互斥
 - 跨周期观察：`区间` 工具采用两次单击定矩形：第一次定角点，移动鼠标实时预览，
   第二次定对角。矩形包含时间与价格，但周期选择只取时间范围；框选时用透明捕获层
   接管 click/pointermove，避免与 chart 内部手势冲突。主图矩形由 DOM 叠加层按

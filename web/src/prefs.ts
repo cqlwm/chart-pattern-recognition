@@ -10,7 +10,7 @@ import {
   isSupportedMarket,
   type Instrument,
 } from "./instrument";
-import { isDrawing, type Drawing } from "./drawings";
+import { parseDrawing, type Drawing } from "./drawings";
 
 export interface ChartPrefs extends Instrument {
   interval: string;
@@ -31,7 +31,8 @@ const PREFS_KEY = "cpr.prefs.v1";
 const VIEW_KEY_PREFIX = "cpr.view.v1:";
 const WATCHLIST_KEY = "cpr.watchlist.v1";
 const PATTERN_STRICTNESS_KEY = "cpr.pattern-strictness.v1";
-const DRAWINGS_KEY_PREFIX = "cpr.drawings.v1:";
+const DRAWINGS_KEY_PREFIX = "cpr.drawings.v2:";
+const LEGACY_DRAWINGS_KEY_PREFIX = "cpr.drawings.v1:";
 const DRAWING_MAGNET_KEY = "cpr.drawing-magnet.v1";
 
 export const DEFAULT_PATTERN_MIN_SCORE = 0.45;
@@ -47,11 +48,13 @@ function readJson(key: string): unknown {
   }
 }
 
-function writeJson(key: string, value: unknown): void {
+function writeJson(key: string, value: unknown): boolean {
   try {
     window.localStorage.setItem(key, JSON.stringify(value));
+    return true;
   } catch {
     // 隐私模式 / 配额不足：直接放弃写入
+    return false;
   }
 }
 
@@ -209,6 +212,11 @@ export function chartViewKey(
   return `${instrument.market}:${instrument.symbol}:${interval}`;
 }
 
+/** 绘图按 market+symbol 共享：同一标的的所有周期共用一份绘图。 */
+export function drawingScopeKey(instrument: Instrument): string {
+  return `${instrument.market}:${instrument.symbol}`;
+}
+
 export function createChartViewStateStore(): ChartViewStateStore {
   return {
     load(key) {
@@ -235,30 +243,93 @@ export function createChartViewStateStore(): ChartViewStateStore {
 }
 
 export interface DrawingStateStore {
-  load(key: string): Drawing[];
-  save(key: string, drawings: readonly Drawing[]): void;
+  load(scope: string): Drawing[];
+  save(scope: string, drawings: readonly Drawing[]): void;
 }
 
-/** 绘图与时间轴视图一样按 market+symbol+interval 分开；损坏条目逐条丢弃。 */
+function parseDrawings(value: unknown): Drawing[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const drawings: Drawing[] = [];
+  for (const item of value) {
+    const drawing = parseDrawing(item);
+    if (drawing !== null) {
+      drawings.push(drawing);
+    }
+  }
+  return drawings;
+}
+
+function removeStorageKeys(keys: readonly string[]): void {
+  for (const key of keys) {
+    try {
+      window.localStorage.removeItem(key);
+    } catch {
+      // 隐私模式 / 配额不足：忽略
+    }
+  }
+}
+
+/**
+ * v1 按 `market:symbol:interval` 分 key；第一次读取某标的时把各周期绘图合并，
+ * 统一按「全部周期可见」迁移到 v2，写入成功后再删除旧 key。
+ */
+function migrateLegacyDrawings(scope: string): Drawing[] {
+  const prefix = `${LEGACY_DRAWINGS_KEY_PREFIX}${scope}:`;
+  const keys: string[] = [];
+  try {
+    for (let index = 0; index < window.localStorage.length; index += 1) {
+      const key = window.localStorage.key(index);
+      if (key !== null && key.startsWith(prefix)) {
+        keys.push(key);
+      }
+    }
+  } catch {
+    return [];
+  }
+  if (keys.length === 0) {
+    return [];
+  }
+
+  const merged: Drawing[] = [];
+  const seen = new Set<string>();
+  for (const key of keys) {
+    for (const drawing of parseDrawings(readJson(key))) {
+      if (seen.has(drawing.id)) {
+        continue;
+      }
+      seen.add(drawing.id);
+      merged.push(drawing);
+    }
+  }
+  if (merged.length > 0 && !writeJson(DRAWINGS_KEY_PREFIX + scope, merged)) {
+    return merged;
+  }
+  removeStorageKeys(keys);
+  return merged;
+}
+
+/** 绘图按标的共享；读取时自动迁移 v1 的按周期数据。 */
 export function createDrawingStateStore(): DrawingStateStore {
   return {
-    load(key) {
-      const value = readJson(DRAWINGS_KEY_PREFIX + key);
-      if (!Array.isArray(value)) {
-        return [];
+    load(scope) {
+      const value = readJson(DRAWINGS_KEY_PREFIX + scope);
+      if (value !== null) {
+        return parseDrawings(value);
       }
-      return value.filter(isDrawing);
+      return migrateLegacyDrawings(scope);
     },
-    save(key, drawings) {
+    save(scope, drawings) {
       if (drawings.length === 0) {
         try {
-          window.localStorage.removeItem(DRAWINGS_KEY_PREFIX + key);
+          window.localStorage.removeItem(DRAWINGS_KEY_PREFIX + scope);
         } catch {
           // 隐私模式 / 配额不足：放弃清理，保留旧值不影响当前会话
         }
         return;
       }
-      writeJson(DRAWINGS_KEY_PREFIX + key, drawings);
+      writeJson(DRAWINGS_KEY_PREFIX + scope, drawings);
     },
   };
 }

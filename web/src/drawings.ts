@@ -1,5 +1,7 @@
 /** 绘图工具定义、数据模型与屏幕几何计算。 */
 
+import { INTERVALS, type Interval } from "./timeframes";
+
 export type DrawingTool =
   | "trend-line"
   | "ray"
@@ -23,6 +25,8 @@ export interface Drawing {
   id: string;
   tool: DrawingTool;
   points: DrawingPoint[];
+  /** null 表示全部周期可见；数组表示只在列出的周期显示。 */
+  visibleIntervals: Interval[] | null;
 }
 
 export interface DrawingToolSpec {
@@ -123,19 +127,67 @@ function isDrawingPoint(value: unknown): value is DrawingPoint {
   );
 }
 
+export function isInterval(value: unknown): value is Interval {
+  return (
+    typeof value === "string" &&
+    (INTERVALS as readonly string[]).includes(value)
+  );
+}
+
+/**
+ * 归一化可见周期：缺省 / 非法 / 空集合按「全部周期」处理；
+ * 全选也折叠成 null，后续新增周期时自动继承可见性。
+ */
+export function normalizeVisibleIntervals(
+  value: unknown,
+): Interval[] | null {
+  if (!Array.isArray(value)) {
+    return null;
+  }
+  const selected = new Set<Interval>();
+  for (const item of value) {
+    if (isInterval(item)) {
+      selected.add(item);
+    }
+  }
+  if (selected.size === 0 || selected.size === INTERVALS.length) {
+    return null;
+  }
+  return INTERVALS.filter((interval) => selected.has(interval));
+}
+
+export function isDrawingVisibleOn(drawing: Drawing, interval: string): boolean {
+  return (
+    drawing.visibleIntervals === null ||
+    drawing.visibleIntervals.some((item) => item === interval)
+  );
+}
+
 /** 读取 localStorage 时逐条校验，损坏的绘图直接丢弃。 */
-export function isDrawing(value: unknown): value is Drawing {
+export function parseDrawing(value: unknown): Drawing | null {
   if (!isRecord(value)) {
-    return false;
+    return null;
   }
   const { id, tool, points } = value;
   if (typeof id !== "string" || id === "" || !isDrawingTool(tool)) {
-    return false;
+    return null;
   }
   if (!Array.isArray(points) || points.length !== drawingToolSpec(tool).points) {
-    return false;
+    return null;
   }
-  return points.every(isDrawingPoint);
+  const parsedPoints: DrawingPoint[] = [];
+  for (const point of points) {
+    if (!isDrawingPoint(point)) {
+      return null;
+    }
+    parsedPoints.push({ time: point.time, price: point.price });
+  }
+  return {
+    id,
+    tool,
+    points: parsedPoints,
+    visibleIntervals: normalizeVisibleIntervals(value["visibleIntervals"]),
+  };
 }
 
 export interface ScreenPoint {

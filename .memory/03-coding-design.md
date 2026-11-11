@@ -1118,8 +1118,16 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
   点击和移动，两次单击完成两点工具；光标模式在 `#chart` 捕获阶段先做命中检测，
   命中则 `stopPropagation` 阻止图表平移并进入拖动，未命中则放行给 lightweight-charts。
   选中后显示锚点手柄，支持拖动锚点、整体平移、Delete/Backspace 删除；
-  绘图按 `chartViewKey`（market:symbol:interval）分 key 存在 `cpr.drawings.v1:` 下，
-  切换标的/周期时先取消当前工具再装载新 key 的绘图；与区间框选互斥。
+  绘图按 `drawingScopeKey`（market:symbol）分 key 存在 `cpr.drawings.v2:` 下，
+  同一标的全部周期共享；每张图带 `visibleIntervals: Interval[] | null`
+  （null = 全部），渲染与命中检测按当前周期过滤，切周期不再换绘图文档。
+  v1 的 `cpr.drawings.v1:market:symbol:interval` 在首次读取该标的时懒迁移：
+  合并各周期数据、按 id 去重、统一置为全部周期可见，写入 v2 成功后再删除旧 key；
+  写入失败时保留旧 key，下次重试。
+- **可见周期 UI**：选中绘图时在图表底部显示 `#drawing-visibility` 胶囊面板，
+  含「全部」与 1m/5m/15m/1h/4h/1d 多选芯片；当前周期用虚线描边标识。
+  取消当前周期时该绘图立即从画布隐藏但面板保留，便于重新勾选；切换周期时若选中绘图
+  在新周期不可见，则清除选中并隐藏面板。至少保留一个周期，六项全选折叠回 null。
 - **绘图栏布局**：工具栏放在 `.workspace` 左侧的独立 rail 中（与右侧图标栏同宽），
   `.chart-wrap` 用 `padding-left: var(--rail-width)` 让出空间，因此不会与左上角图例/指标
   行重叠；窄高度时 rail 内部滚动，不改变图表宽度。

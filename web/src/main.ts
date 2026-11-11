@@ -25,9 +25,9 @@ import {
   type Instrument,
 } from "./instrument";
 import {
-  chartViewKey,
   createChartViewStateStore,
   createDrawingStateStore,
+  drawingScopeKey,
   loadDrawingMagnet,
   loadPatternMinScore,
   loadPrefs,
@@ -255,6 +255,7 @@ const rangeSelectionEl = requireElement<HTMLElement>("#range-selection");
 const drawingToolbar = requireElement<HTMLElement>("#drawing-toolbar");
 const drawingCapture = requireElement<HTMLElement>("#drawing-capture");
 const drawingHint = requireElement<HTMLElement>("#drawing-hint");
+const drawingVisibility = requireElement<HTMLElement>("#drawing-visibility");
 const confirmRoot = requireElement<HTMLElement>("#confirm-modal");
 const confirmTitle = requireElement<HTMLElement>("#confirm-title");
 const confirmDesc = requireElement<HTMLElement>("#confirm-desc");
@@ -549,12 +550,13 @@ const confirmDialog = new ConfirmDialog({
   cancelButton: confirmCancel,
   backdrop: confirmBackdrop,
 });
-let drawingKey: string | null = null;
+let drawingScope: string | null = null;
 const drawingController = new DrawingController({
   chartHost: chartContainer,
   capture: drawingCapture,
   toolbar: drawingToolbar,
   hint: drawingHint,
+  visibilityPanel: drawingVisibility,
   viewport: {
     timeToX: (time) => view.timeToXExtrapolated(time),
     timeAtX: (x) => view.timeAtXExtrapolated(x),
@@ -568,8 +570,8 @@ const drawingController = new DrawingController({
     setDrawingsVisible: (visible) => view.setDrawingsVisible(visible),
   },
   onChange: (drawings) => {
-    if (drawingKey !== null) {
-      drawingStore.save(drawingKey, drawings);
+    if (drawingScope !== null) {
+      drawingStore.save(drawingScope, drawings);
     }
   },
   onModeChange: (active) => {
@@ -1400,10 +1402,11 @@ async function reloadPatterns(): Promise<void> {
 
 /** 渲染图表与依赖它的形态清单、叠加指标；补齐历史时 `rerun=false`。 */
 function applyChart(data: ChartResponse, rerun: boolean): void {
-  const nextDrawingKey = chartViewKey(data, data.interval);
-  if (nextDrawingKey !== drawingKey) {
-    drawingKey = nextDrawingKey;
-    drawingController.setDrawings(drawingStore.load(nextDrawingKey));
+  drawingController.setInterval(data.interval);
+  const nextDrawingScope = drawingScopeKey(data);
+  if (nextDrawingScope !== drawingScope) {
+    drawingScope = nextDrawingScope;
+    drawingController.setDrawings(drawingStore.load(nextDrawingScope));
   }
   drawingController.setEnabled(true);
   view.render(data);
