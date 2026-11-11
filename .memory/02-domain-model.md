@@ -744,6 +744,39 @@ P0 只收 **confirmed** 折点与 **confirmed** 形态：未确认折点的价�
 7. `high_r2` / `low_r2` 为对应 OLS 的拟合优度；所有同类价格完全相同时无定义，为 None。
 8. 有效折点不足 `min_pivots`、价格非正或无法拟合时，整体返回 None，API 字段为 null。
 
+## TrendLine / TrendEvent（L4.5f，研究对象，不落库）
+
+由已确认 zigzag 折点构造的两点趋势线及其回踩/突破事件。只用于研究诊断，
+不进入 `/api/chart`、不产生交易信号、不写证据。
+
+### 枚举
+
+| 枚举 | 取值 |
+| --- | --- |
+| `TrendLineRole` | `support / resistance` |
+| `TrendEventKind` | `retest / break` |
+
+### 字段
+
+| 对象 | 字段 | 说明 |
+| --- | --- | --- |
+| `TrendLine` | role, first_index, first_price, second_index, second_price, slope, intercept, valid_from, valid_until | 对数线性趋势线；`slope` 为 log 价格/根 |
+| `TrendEvent` | kind, role, direction, index, price, line_price, slope_pct, atr, first_index, second_index | 一次回踩或突破事件；`price` 为触发根收盘 |
+
+### 不变式
+
+1. 只使用 `confirmed=True` 且 `confirm_index is not None` 的折点；未确认折点不参与。
+2. 支撑线取最近两个已确认 LOW，压力线取最近两个已确认 HIGH；锚点跨度 5~300 根。
+3. 只保留顺势线：支撑斜率 > 0，压力斜率 < 0；其余丢弃。
+4. `valid_from = max(second.confirm_index, second.index + 1)`；
+   `valid_until = valid_from + max_line_age_bars`。事件只能发生在 `valid_from` 之后。
+5. 同一角色只保留最新一条线；新同类折点确认后替换旧线。线过期后不再触发事件。
+6. 回踩：前一根收盘在线内侧；当前根触及线 ±`touch_atr` ATR 且收盘回到内侧。
+7. 突破：前一根收盘在线内侧；当前根收盘越过线 `break_atr` ATR。突破优先于回踩。
+8. 同一条线的同类事件最多触发一次；突破后该线不再产生回踩。
+9. 事件方向：支撑回踩做多、压力回踩做空；支撑跌破做空、压力突破做多。
+10. 所有事件只使用触发根及之前的数据；不得用未来折点回填历史事件。
+
 ## SetupTrigger / SetupSample（L4.5b / L4.5c，派生对象，不落库）
 
 P2 的交易假设只使用**已确认折点**作为触发锚点，一个折点最多产生一个同方向样本。

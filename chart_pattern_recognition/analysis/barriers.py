@@ -16,6 +16,7 @@ from enum import StrEnum
 from math import isfinite
 
 import numpy as np
+from numpy.typing import ArrayLike
 from pandas import DataFrame
 
 __all__ = [
@@ -24,6 +25,7 @@ __all__ = [
     "BarrierOutcome",
     "BarrierSpec",
     "simulate_barrier",
+    "simulate_barrier_arrays",
 ]
 
 
@@ -84,10 +86,41 @@ def simulate_barrier(
     ValueError
         行情为空、方向非 ±1、风险非正或 `trigger_index` 越界。
     """
-    high = df["high"].to_numpy(dtype=np.float64)
-    low = df["low"].to_numpy(dtype=np.float64)
-    close = df["close"].to_numpy(dtype=np.float64)
-    n = int(close.shape[0])
+    return simulate_barrier_arrays(
+        df["high"],
+        df["low"],
+        df["close"],
+        trigger_index=trigger_index,
+        direction=direction,
+        entry=entry,
+        stop=stop,
+        target=target,
+        spec=spec,
+    )
+
+
+def simulate_barrier_arrays(
+    high: ArrayLike,
+    low: ArrayLike,
+    close: ArrayLike,
+    *,
+    trigger_index: int,
+    direction: int,
+    entry: float,
+    stop: float,
+    target: float,
+    spec: BarrierSpec = DEFAULT_BARRIER_SPEC,
+) -> BarrierOutcome:
+    """数组版屏障模拟；供批量评估复用，避免反复提取 DataFrame 列。"""
+    high_arr = np.asarray(high, dtype=np.float64)
+    low_arr = np.asarray(low, dtype=np.float64)
+    close_arr = np.asarray(close, dtype=np.float64)
+    if not (
+        high_arr.ndim == low_arr.ndim == close_arr.ndim == 1
+        and high_arr.shape == low_arr.shape == close_arr.shape
+    ):
+        raise ValueError("high/low/close 必须是一维且长度一致")
+    n = int(close_arr.shape[0])
     if n == 0:
         raise ValueError("行情不能为空")
     if direction not in (-1, 1):
@@ -104,21 +137,21 @@ def simulate_barrier(
     last = min(n - 1, trigger_index + spec.max_hold_bars)
     kind: BarrierKind | None = None
     exit_index = last
-    exit_price = float(close[last])
+    exit_price = float(close_arr[last])
 
     for index in range(trigger_index + 1, last + 1):
         if direction > 0:
-            if low[index] <= stop:
+            if low_arr[index] <= stop:
                 kind, exit_index, exit_price = BarrierKind.STOP, index, stop
                 break
-            if high[index] >= target:
+            if high_arr[index] >= target:
                 kind, exit_index, exit_price = BarrierKind.TARGET, index, target
                 break
         else:
-            if high[index] >= stop:
+            if high_arr[index] >= stop:
                 kind, exit_index, exit_price = BarrierKind.STOP, index, stop
                 break
-            if low[index] <= target:
+            if low_arr[index] <= target:
                 kind, exit_index, exit_price = BarrierKind.TARGET, index, target
                 break
 

@@ -96,6 +96,7 @@ P0 只做**事实层**与**审计层**，不产生交易信号、不计算收益
 | `analysis/structure_events.py` | `StructureSpec` / `detect_structure_events` / `structure_events_visible_at`：已确认摆动点的收盘突破，BOS/CHoCH 状态机；`level_confirm_index < break_index` |
 | `analysis/dealing_range.py` | `DealingRangeSpec` / `dealing_range`：最近确认高/低点构成的 dealing range，输出 premium/discount/equilibrium 分区与宽度 |
 | `analysis/trend_speed.py` | `TrendSpeedSpec` / `trend_speed`：最近一段已确认 zigzag 高低点的对数回归速度、首末累计幅度与通道宽度变化；输出趋势/收敛/扩散/混合分类 |
+| `analysis/trendline.py` | `TrendLineSpec` / `build_trendlines` / `detect_trend_events`：最近两个已确认同类折点的两点趋势线，回踩/突破事件；只做结构事实 |
 | `analysis/liquidity.py` | `LiquiditySpec` / `build_liquidity_pools` / `untapped_pools`：未扫摆动点 + 等高等低聚类；只是展示事实，不参与目标选择 |
 | `analysis/liquidity_sweep.py` | `LiquiditySweepSpec` / `detect_sweep_events`：首次刺破即消费、目标为未突破的对侧摆动点、附带同几何对照组 |
 | `analysis/order_block.py` | `OrderBlockSpec` / `detect_order_block_events`：位移腿最后一根反向 K 线成区，首次回踩收盘入场，附带同腿同色对照 |
@@ -139,6 +140,8 @@ P0 只做**事实层**与**审计层**，不产生交易信号、不计算收益
 | `pattern_confluence.py` | 形态共振：S3 触发根 + 同向已确认形态，输出 n / 均值 / 中位 / train-holdout / 形态分布；写 `.data/trade-review/{hypothesis}_pattern_confluence.md/.json`，n<30 标 INSUFFICIENT |
 | `mtf_pullback.py` | MTF 回抽：H3 1h 机会 × 15m CHoCH / HL 回抽入场，固定 2R/3R 与 15m 结构退出；写 `.data/trade-review/MTF_PULLBACK.md/.json`，仅诊断 |
 | `structure_scan.py` | 结构基率：同一 1 ATR 止损 + 2R/3R 目标比较 S1/S2/S3/H3 的命中率、超额、train/holdout；写 `.data/trade-review/STRUCTURE_SCAN.md/.json`，仅诊断 |
+| `trendline_report.py` | 趋势线回踩/突破诊断：8 品种 × 1h/4h，事件根收盘入场、1 ATR 止损、2R/3R、随机对照与预注册门槛；写 `.data/trade-review/TRENDLINE.md/.json`，仅诊断 |
+| `trendline_wide.py` | 趋势线宽括号消融：同一事件集比较 1 ATR / 10 ATR 止损与 2R/3R/5R 目标；写 `.data/trade-review/TRENDLINE_WIDE.md/.json`，仅探索性诊断 |
 | `trend_breakout_retest.py` | 趋势突破回抽：4h 趋势 + 1h 整理突破 + 回抽确认；固定/结构止损 × 2R/3R；写 `.data/trade-review/TREND_BREAKOUT_RETEST.md/.json`，仅诊断 |
 | `breakout_filters.py` | 突破回抽过滤器：宽度/趋势/斜率/回抽深度/根数/波动/方向/品种分箱；PASS 需 n≥100、train/hold 各≥30 且正、超额>0；写 `.data/trade-review/BREAKOUT_FILTERS.md/.json` |
 | `structural_exits.py` | 结构出场对照：同一批事件比较固定 3R / 前高前低 / 测量幅度 / AlphaValue 反向 / 4h 结构跟踪；R 以结构止损归一；写 `.data/trade-review/STRUCTURAL_EXITS.md/.json`，仅诊断 |
@@ -388,6 +391,7 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | `builtins/setups.py` | S1/S2/S3：复用 `analysis/setups`，1/2 ATR 屏障，下个折点到期 |
 | `builtins/zone.py` | H3：4h 趋势掩码 + 1h 回撤区间，无期限、帧末按收盘计入 |
 | `builtins/smc.py` | SMC1 扫单 / SMC2 订单块：结构止损，pool/固定 R，200 根超时 |
+| `builtins/trendline.py` | 趋势线突破关键位：确认 Zigzag 趋势线收盘突破；止损破线 ±0.5 ATR，目标最近对侧关键位，要求 min_rr；不固定 R |
 
 策略是**向量化布尔信号**而不是 `on_bar` 对象：可纯函数测试、与指标层同构、天然无前视；
 持仓状态机只在 `engine.py` 出现一次。
@@ -545,6 +549,7 @@ analysis/guidance.py ──→ analysis/snapshot.py
 analysis/hypotheses.py ──→ 无（纯注册表）
 analysis/zone_entry.py ──→ atr.py（纯核心；HTF 掩码由调用方传入）
 analysis/swings.py ──→ zigzag.py（仅取 PivotKind 值对象）
+analysis/trendline.py ──→ zigzag.py（仅取 PivotKind / ZigzagPivot）
 analysis/barriers.py ──→ 无（纯屏障模拟）
 analysis/event.py ──→ 无（纯枚举）
 analysis/pools.py ──→ analysis/swings.py + zigzag.py（PivotKind）
@@ -570,6 +575,8 @@ evaluation/exit_variants.py ──→ evaluation/trade_review.py + evaluation/sa
 evaluation/pattern_confluence.py ──→ evaluation/trade_review.py + evaluation/samples.py + patterns.py
 evaluation/mtf_pullback.py ──→ evaluation/zone_entry_report.py + evaluation/setup_samples.py + evaluation/trade_review.py
 evaluation/structure_scan.py ──→ evaluation/samples.py + evaluation/trade_review.py + evaluation/episodes.py
+evaluation/trendline_report.py ──→ analysis/trendline.py + analysis/barriers.py + atr.py + zigzag.py
+evaluation/trendline_wide.py ──→ evaluation/trendline_report.py + analysis/trendline.py + analysis/barriers.py
 evaluation/trend_breakout_retest.py ──→ analysis/zone_entry.py + atr.py + episodes.py
 evaluation/breakout_filters.py ──→ evaluation/trend_breakout_retest.py
 server/app.py ──→ analysis/snapshot.py + analysis/guidance.py

@@ -512,6 +512,48 @@ def trend_speed(pivots, *, as_of_index=None, spec=...) -> TrendSpeed | None: ...
 | 边界 | 少于 6 个折点返回 None；价格 ≤ 0 返回 None；全平 → mixed |
 | 宽度 | 收敛宽度变化为负、扩散为正；宽度非正时字段为 None |
 
+## L4.5f 趋势线回踩/突破诊断（analysis-only + evaluation）
+
+```python
+# analysis/trendline.py
+class TrendLineRole(StrEnum): SUPPORT, RESISTANCE
+class TrendEventKind(StrEnum): RETEST, BREAK
+
+@dataclass(frozen=True, slots=True)
+class TrendLineSpec:
+    version: str = "trendline-v1"
+    min_anchor_bars: int = 5
+    max_anchor_bars: int = 300
+    max_line_age_bars: int = 120
+    touch_atr: float = 0.25
+    break_atr: float = 0.25
+    min_slope_pct: float = 1e-9
+
+def build_trendlines(pivots, *, spec) -> tuple[TrendLine, ...]: ...
+def detect_trend_events(pivots, high, low, close, atr, *, spec) -> tuple[TrendEvent, ...]: ...
+```
+
+1. **因果**：只用已确认折点；`valid_from = second.confirm_index`，事件不得早于它。
+2. **线选择**：只保留顺势线（支撑升、压力降）；同角色只保留最新一条；过期即失效。
+3. **事件**：回踩要求前收在内侧、当前根触及且收回；突破要求前收在内侧、当前收盘越过
+   0.25 ATR；突破优先，同类事件每线一次。
+4. **研究层**：`evaluation/trendline_report.py` 只读缓存，事件根收盘入场、1 ATR 止损、
+   2R/3R、200 根屏障、14bp 成本、5 个同方向随机对照；写 `TRENDLINE.md/.json`。
+5. **预注册**：规则与门槛冻结在 `.memory/07-preregistration-trendline.md`；
+   `spec_hash` 包含线参数、样本范围、成本、对照与门槛，任何改动都需新版本。
+
+### 趋势线测试清单
+
+| 场景 | 用例 |
+| --- | --- |
+| 构造 | 上升支撑/下降压力；反向线丢弃；锚点过近/过远丢弃 |
+| 因果 | 第二锚点确认前不触发；未来折点不改变历史事件 |
+| 回踩 | 支撑回踩做多、压力回踩做空；前收在外侧不触发 |
+| 突破 | 收盘越过 0.25 ATR 才触发；缓冲不足不触发 |
+| 替换 | 新同类折点确认后旧线不再触发 |
+| 过期 | `valid_from + max_line_age_bars` 之后不触发 |
+| 报告 | 2R/3R、成本/R、随机对照、breadth 与 PASS/FAIL/INSUFFICIENT 门槛 |
+
 ## L4.5b SMC 结构标注设计（analysis-only）
 
 只做图表事实标注：不产生交易信号、不计算收益、不写证据、不改 Tier。三个模块均只依赖
@@ -1003,6 +1045,11 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
    只对落在图表窗口内的交易画 marker，并在面板注明「统计区间」与「图表仅显示 N 根」。
 10. **DTO 显式转换**：`strategy/` 只产出 dataclass，`server/schemas.py` 定义
    `BacktestResponse` 等 DTO，`app.py` 负责组装；`strategy/` 不 import FastAPI。
+11. **趋势线突破关键位策略**：`builtins/trendline.py` 复用 `analysis/trendline.detect_trend_events`，
+   只取 `BREAK` 事件；止损 = 破线价 ± `stop_buffer_atr` ATR，并保证至少 `min_risk_atr`；
+   止盈 = 最近 `key_level_lookback` 个已确认对侧折点中，满足 `min_rr` 的最近关键位；
+   风险超过 `max_risk_atr` 或没有满足 min_rr 的关键位时跳过。单仓、`MARK_OPEN`。
+   这是**策略实现**，不是预注册证据；默认参数的回测结果只能作为候选诊断，不能直接宣称有效。
 
 ### 策略层测试清单
 

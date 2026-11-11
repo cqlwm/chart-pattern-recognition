@@ -12,6 +12,7 @@ from .builtins.alpha_fade import AlphaFadeFlip
 from .builtins.alpha_flip import AlphaBreakoutFlip
 from .builtins.setups import RangeBreakout, RangeReversal, TrendPullback
 from .builtins.smc import LiquiditySweep, OrderBlockRetest
+from .builtins.trendline import TrendlineBreakKeylevel
 from .builtins.zone import ZoneEntry
 from .contracts import ParamSpec, Strategy
 from .errors import InvalidParamsError, UnknownStrategyError
@@ -25,6 +26,7 @@ _BUILTINS: tuple[Strategy, ...] = (
     ZoneEntry(),
     LiquiditySweep(),
     OrderBlockRetest(),
+    TrendlineBreakKeylevel(),
 )
 
 STRATEGIES: dict[str, Strategy] = {item.id: item for item in _BUILTINS}

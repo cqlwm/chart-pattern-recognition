@@ -12,6 +12,7 @@ from chart_pattern_recognition.analysis.barriers import (
     BarrierOutcome,
     BarrierSpec,
     simulate_barrier,
+    simulate_barrier_arrays,
 )
 
 
@@ -145,6 +146,38 @@ def test_invalid_inputs_raise() -> None:
         BarrierSpec(max_hold_bars=0)
     with pytest.raises(ValueError, match="fee"):
         BarrierSpec(fee=-0.1)
+
+
+def test_array_core_matches_dataframe_wrapper() -> None:
+    frame = _frame([100, 100, 111], [100, 100, 96], [100, 100, 108])
+
+    wrapper = _long(frame)
+    arrays = simulate_barrier_arrays(
+        frame["high"],
+        frame["low"],
+        frame["close"],
+        trigger_index=1,
+        direction=1,
+        entry=100.0,
+        stop=95.0,
+        target=110.0,
+    )
+
+    assert arrays == wrapper
+
+
+def test_array_core_rejects_mismatched_lengths() -> None:
+    with pytest.raises(ValueError, match="长度"):
+        simulate_barrier_arrays(
+            [1.0, 2.0],
+            [1.0],
+            [1.0, 2.0],
+            trigger_index=0,
+            direction=1,
+            entry=1.0,
+            stop=0.5,
+            target=2.0,
+        )
 
 
 def test_outcome_is_a_value_object() -> None:

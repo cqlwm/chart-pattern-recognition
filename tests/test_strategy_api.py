@@ -59,6 +59,7 @@ def test_strategies_endpoint_lists_flip_strategy() -> None:
         "h3_zone_entry",
         "smc1_liquidity_sweep",
         "smc2_order_block",
+        "trendline_break_keylevel",
     ]
     assert [param["name"] for param in rows[0]["params"]] == [
         "atr_period",
