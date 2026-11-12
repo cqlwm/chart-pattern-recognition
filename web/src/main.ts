@@ -564,6 +564,7 @@ const drawingController = new DrawingController({
     timeAtX: (x) => view.timeAtXExtrapolated(x),
     priceToY: (price) => view.priceToY(price),
     priceAtY: (y) => view.priceAtY(y),
+    pricePrecision: () => view.pricePrecision(),
     snapPoint: (x, y) => view.snapDrawingPoint(x, y),
     plotWidth: () => view.plotWidth(),
     plotHeight: () => view.plotHeight(),

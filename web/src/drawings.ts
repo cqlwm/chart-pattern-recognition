@@ -3,6 +3,7 @@
 import { INTERVALS, type Interval } from "./timeframes";
 
 export type DrawingTool =
+  | "measure"
   | "trend-line"
   | "ray"
   | "extended-line"
@@ -41,6 +42,12 @@ const TWO_POINT_HINT = "单击起点，移动鼠标，再次单击完成 · Esc 
 const ONE_POINT_HINT = "单击确定位置 · Esc 取消";
 
 export const DRAWING_TOOLS: readonly DrawingToolSpec[] = [
+  {
+    id: "measure",
+    label: "测量",
+    points: 2,
+    hint: TWO_POINT_HINT,
+  },
   {
     id: "trend-line",
     label: "线段",
@@ -369,6 +376,7 @@ export function drawingSegments(
       }
       break;
     }
+    case "measure":
     case "rectangle": {
       const p1 = anchors[1];
       if (p1 === undefined) {

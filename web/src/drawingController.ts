@@ -18,13 +18,15 @@ import {
   type DrawingTool,
 } from "./drawings";
 import type { DrawingRenderState } from "./drawingLayer";
-import { INTERVALS, type Interval } from "./timeframes";
+import { INTERVALS, intervalSeconds, type Interval } from "./timeframes";
 
 export interface DrawingViewport {
   timeToX(time: number): number | null;
   timeAtX(x: number): number | null;
   priceToY(price: number): number | null;
   priceAtY(y: number): number | null;
+  /** 当前标的价格轴小数位，测量标签与价格轴保持一致。 */
+  pricePrecision(): number;
   /** 磁吸到最近的 OHLC 关键点；不在容差内返回 null。 */
   snapPoint(x: number, y: number): DrawingPoint | null;
   plotWidth(): number;
@@ -78,6 +80,8 @@ const HANDLE_TOLERANCE = 9;
 
 const CURSOR_ICON = '<path d="m5 3 4.4 13 2.3-5.3L17 8.4z"/>';
 const ICONS: Record<DrawingTool, string> = {
+  measure:
+    '<path d="M3 12.5 12.5 3l4.5 4.5L7.5 17z"/><path d="m6 10 2 2M8.5 7.5l2 2M11 5l2 2"/>',
   "trend-line":
     '<path d="M4 16 16 4"/><circle cx="4" cy="16" r="1.3"/><circle cx="16" cy="4" r="1.3"/>',
   ray: '<path d="M4 16 17 3"/><circle cx="4" cy="16" r="1.3"/><path d="m12 3 5 0 0 5"/>',
@@ -467,6 +471,8 @@ export class DrawingController {
       drawings,
       selectedId: this.selectedId,
       draft: this.draft,
+      stepSeconds: intervalSeconds(this.interval),
+      priceDigits: this.options.viewport.pricePrecision(),
     });
   }
 
