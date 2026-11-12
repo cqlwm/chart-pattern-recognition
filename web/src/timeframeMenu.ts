@@ -1,5 +1,6 @@
 /** 选区后的周期选择菜单：按目标周期预估根数，超限则禁用。 */
 
+import { copyText } from "./clipboard";
 import {
   INTERVALS,
   estimateBars,
@@ -33,30 +34,6 @@ const priceFormat = new Intl.NumberFormat("en-US", {
 
 const COPY_LABEL = "复制 Zigzag 结构";
 const COPY_RESET_MS = 2600;
-
-async function copyText(text: string): Promise<void> {
-  if (navigator.clipboard !== undefined) {
-    try {
-      await navigator.clipboard.writeText(text);
-      return;
-    } catch {
-      // 浏览器拒绝 Clipboard API 时退回 execCommand。
-    }
-  }
-  const area = document.createElement("textarea");
-  area.value = text;
-  area.readOnly = true;
-  area.style.position = "fixed";
-  area.style.opacity = "0";
-  document.body.appendChild(area);
-  area.focus();
-  area.select();
-  const copied = document.execCommand("copy");
-  area.remove();
-  if (!copied) {
-    throw new Error("clipboard unavailable");
-  }
-}
 
 export class TimeframeMenu {
   private readonly options: TimeframeMenuOptions;

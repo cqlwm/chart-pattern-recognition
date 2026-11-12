@@ -375,6 +375,65 @@ button {
   white-space: nowrap;
 }
 
+/* ---------- 图表右键菜单 ---------- */
+
+.chart-context-menu {
+  position: fixed;
+  z-index: 65;
+  min-width: 196px;
+  padding: 4px;
+  background: rgba(10, 14, 20, 0.98);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(18px);
+  animation: rise 120ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.chart-context-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 7px 9px;
+  color: var(--text);
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.chart-context-menu-item:hover:not(:disabled) {
+  background: var(--accent-dim);
+}
+
+.chart-context-menu-item:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.chart-context-menu-item:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.chart-context-menu-label {
+  flex: none;
+  font-size: 11px;
+}
+
+.chart-context-menu-value {
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* 框选模式下的透明捕获层：点击/移动不再经过 lightweight-charts 的指针处理 */
 .range-capture {
   position: absolute;

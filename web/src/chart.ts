@@ -31,6 +31,7 @@ import type {
   VertexRole,
 } from "./types";
 import type { IndicatorDatum } from "./indicators";
+import { ChartContextMenu } from "./chartContextMenu";
 import { DrawingLayer, type DrawingRenderState } from "./drawingLayer";
 import type { DrawingPoint } from "./drawings";
 import { PatternLayer } from "./patternLayer";
@@ -237,6 +238,7 @@ export interface ChartViewOptions {
   readout: HTMLElement;
   jumpLatest: HTMLButtonElement;
   viewStore: ChartViewStateStore;
+  notify: (message: string) => void;
 }
 
 /** 封装 lightweight-charts 的创建、数据更新、叠加指标与「回到最新」按钮。 */
@@ -250,6 +252,7 @@ export class ChartView {
   private readonly smcLayer: SmcLayer;
   private readonly trendSpeedLayer: TrendSpeedLayer;
   private readonly priceAxisTip: PriceAxisCrosshairTip;
+  private readonly contextMenu: ChartContextMenu;
   private readonly drawingLayer: DrawingLayer;
   private readonly readout: HTMLElement;
   private readonly jumpLatest: HTMLButtonElement;
@@ -350,6 +353,12 @@ export class ChartView {
       candles: this.candles,
       container,
     });
+    this.contextMenu = new ChartContextMenu({
+      chart: this.chart,
+      candles: this.candles,
+      container,
+      notify: options.notify,
+    });
 
     // 只跟随用户手势记录视图：setData / fitContent 是程序行为，不能覆盖用户的选择。
     const onGesture = (): void => {
@@ -435,6 +444,7 @@ export class ChartView {
   render(data: ChartResponse): void {
     // 换标的/周期前先把上一份视图写回它自己的 key，避免被新数据覆盖。
     this.flushViewState();
+    this.contextMenu.close();
     // 同一标的切周期：沿用当前视野，避免新周期 fitContent 后跳回最右侧。
     const carried = this.carriedView(data);
     this.viewKey = chartViewKey(

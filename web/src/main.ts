@@ -351,6 +351,7 @@ const view = new ChartView({
   readout: chartReadout,
   jumpLatest,
   viewStore: createChartViewStateStore(),
+  notify: showToast,
 });
 
 const results = new StrategyResultsView({

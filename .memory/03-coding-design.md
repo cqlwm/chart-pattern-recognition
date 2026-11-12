@@ -1183,6 +1183,12 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
   复用 `series.priceFormatter()` 与轴刻度保持相同小数位；提示条宽度随
   `priceScale('right').width()` 同步，鼠标移出图表或落在副图（`paneIndex !== 0`）时隐藏，
   纵向位置夹在第一副图高度内避免溢出。
+- **图表右键菜单**：`web/src/chartContextMenu.ts` 在 `#chart` 的 `contextmenu` 事件上打开；
+  价格用 `series.coordinateToPrice` 且限定 pane 0 的高度，时间用
+  `timeScale().coordinateToTime` 且限定时间轴宽度，换算失败时对应项禁用并显示「—」；
+  菜单同时展示待复制值，点击后复制并关闭，点击空白、滚轮、Esc 或图表重新加载数据都会关闭，
+  靠近视口边缘时向左/上翻转。剪贴板统一走 `web/src/clipboard.ts`（Clipboard API 失败退回
+  `execCommand`），结果用 toast 提示；时间的复制格式与图例读数一致：`YYYY-MM-DD HH:MM UTC`。
 - **研究页是策略研究台**：表格列 = 策略 / 状态 / Tier / n / 均值R / 胜率 / 尝试 / 数据窗口；
   状态标签由后端推导，前端只渲染；选中后右侧详情可内联跑 `POST /api/backtest`（segment=full，不写台账）。
   已删除逐笔样本浏览器与 `researchApi.ts` / `sampleChart.ts`。
