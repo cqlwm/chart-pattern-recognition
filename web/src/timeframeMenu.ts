@@ -1,6 +1,7 @@
 /** 选区后的周期选择菜单：按目标周期预估根数，超限则禁用。 */
 
 import { copyText } from "./clipboard";
+import { formatPrice } from "./priceFormat";
 import {
   INTERVALS,
   estimateBars,
@@ -26,11 +27,8 @@ export interface TimeframeMenuOpenOptions {
   anchor: DOMRect;
   endX: number;
   maxBars: number;
+  priceDigits: number;
 }
-
-const priceFormat = new Intl.NumberFormat("en-US", {
-  maximumFractionDigits: 4,
-});
 
 const COPY_LABEL = "复制 Zigzag 结构";
 const COPY_RESET_MS = 2600;
@@ -63,8 +61,8 @@ export class TimeframeMenu {
       `${formatRangeTime(config.selection.startTime)} → ` +
       `${formatRangeTime(config.selection.coverEndTime)} · ` +
       `${config.selection.bars} 根 ${config.currentInterval}\n` +
-      `价格 ${priceFormat.format(config.selection.lowPrice)} → ` +
-      `${priceFormat.format(config.selection.highPrice)}`;
+      `价格 ${formatPrice(config.selection.lowPrice, config.priceDigits)} → ` +
+      `${formatPrice(config.selection.highPrice, config.priceDigits)}`;
     this.options.hint.textContent =
       `目标周期超过 ${config.maxBars} 根时不可选；浮窗会叠加主图周期折点。`;
 

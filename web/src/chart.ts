@@ -35,6 +35,7 @@ import { ChartContextMenu } from "./chartContextMenu";
 import { DrawingLayer, type DrawingRenderState } from "./drawingLayer";
 import type { DrawingPoint } from "./drawings";
 import { PatternLayer } from "./patternLayer";
+import { formatPrice, inferPricePrecision } from "./priceFormat";
 import { PriceAxisCrosshairTip } from "./priceAxisTip";
 import { chartViewKey, type ChartViewStateStore } from "./prefs";
 import { SmcLayer } from "./smcLayer";
@@ -47,10 +48,6 @@ const VIEW_PERSIST_DELAY_MS = 250;
 const LATEST_RIGHT_MARGIN_RATIO = 1 / 3;
 /** 磁吸时鼠标与 OHLC 价位的最大像素距离。 */
 const MAGNET_PRICE_TOLERANCE = 8;
-
-const priceFormatter = new Intl.NumberFormat("en-US", {
-  maximumFractionDigits: 4,
-});
 
 const TRADE_DIMMED_ALPHA = "55";
 
@@ -81,10 +78,6 @@ interface CarriedView {
   rightEdgeTime: number | null;
   /** 右边缘落在留白区时保留的留白根数（barSpacing 不变，等价于保留相同像素留白）。 */
   rightOffset: number;
-}
-
-function formatPrice(value: number): string {
-  return priceFormatter.format(value);
 }
 
 function formatVolume(value: number): string {
@@ -272,6 +265,8 @@ export class ChartView {
   private trendSpeedVisible = false;
   private viewKey: string | null = null;
   private persistTimer: number | null = null;
+  /** 价格轴/读数共用的小数位；默认与 lightweight-charts 一致为 2。 */
+  private priceDigits = 2;
 
   constructor(options: ChartViewOptions) {
     const { container, readout, jumpLatest, viewStore } = options;
@@ -403,17 +398,17 @@ export class ChartView {
       const pivot = this.pivotByTime.get(seconds);
       const parts = [
         formatTime(param.time),
-        `O ${formatPrice(bar.open)}`,
-        `H ${formatPrice(bar.high)}`,
-        `L ${formatPrice(bar.low)}`,
-        `C ${formatPrice(bar.close)}`,
+        `O ${formatPrice(bar.open, this.priceDigits)}`,
+        `H ${formatPrice(bar.high, this.priceDigits)}`,
+        `L ${formatPrice(bar.low, this.priceDigits)}`,
+        `C ${formatPrice(bar.close, this.priceDigits)}`,
       ];
       appendCandleStats(parts, bar);
 
       if (this.alphaVisible) {
         const alpha = param.seriesData.get(this.alpha);
         if (alpha !== undefined && "value" in alpha) {
-          parts.push(`Alpha ${formatPrice(alpha.value)}`);
+          parts.push(`Alpha ${formatPrice(alpha.value, this.priceDigits)}`);
         }
       }
       for (const line of this.overlaySeries.values()) {
@@ -422,7 +417,7 @@ export class ChartView {
         }
         const point = param.seriesData.get(line.series);
         if (point !== undefined && "value" in point) {
-          parts.push(`${line.name} ${formatPrice(point.value)}`);
+          parts.push(`${line.name} ${formatPrice(point.value, this.priceDigits)}`);
         }
       }
       if (this.volumeSeries !== null) {
@@ -432,8 +427,9 @@ export class ChartView {
         }
       }
       if (pivot !== undefined) {
+        const label = pivot.kind === "high" ? "高点" : "低点";
         parts.push(
-          `${pivot.kind === "high" ? "高点" : "低点"} ${formatPrice(pivot.value)}` +
+          `${label} ${formatPrice(pivot.value, this.priceDigits)}` +
             (pivot.confirmed ? "" : "（未确认）"),
         );
       }
@@ -454,6 +450,7 @@ export class ChartView {
 
     this.data = data;
     this.pivotByTime = new Map(data.pivots.map((pivot) => [pivot.time, pivot]));
+    this.applyPricePrecision(data.bars);
 
     this.candles.setData(data.bars.map(toCandle));
     this.alpha.setData(data.alpha_trend.map(toLine));
@@ -488,6 +485,23 @@ export class ChartView {
     this.syncLayout();
     this.syncJumpLatest();
     this.renderSummary();
+  }
+
+  /** 当前标的价格轴的小数位；未加载数据时为默认 2。 */
+  pricePrecision(): number {
+    return this.priceDigits;
+  }
+
+  /** 按 K 线 OHLC 推断精度并写入蜡烛系列，价格轴/轴提示/右键菜单随之更新。 */
+  private applyPricePrecision(bars: Bar[]): void {
+    const precision = inferPricePrecision(bars);
+    if (precision === null) {
+      return;
+    }
+    this.priceDigits = precision;
+    this.candles.applyOptions({
+      priceFormat: { type: "price", precision, minMove: 10 ** -precision },
+    });
   }
 
   /**
@@ -1025,22 +1039,22 @@ export class ChartView {
 
     const parts = [
       `${data.symbol} · ${data.interval}`,
-      `O ${formatPrice(last.open)}`,
-      `H ${formatPrice(last.high)}`,
-      `L ${formatPrice(last.low)}`,
-      `C ${formatPrice(last.close)}`,
+      `O ${formatPrice(last.open, this.priceDigits)}`,
+      `H ${formatPrice(last.high, this.priceDigits)}`,
+      `L ${formatPrice(last.low, this.priceDigits)}`,
+      `C ${formatPrice(last.close, this.priceDigits)}`,
     ];
     appendCandleStats(parts, last);
     if (this.alphaVisible) {
       const alpha = data.alpha_trend.at(-1);
       if (alpha !== undefined) {
-        parts.push(`Alpha ${formatPrice(alpha.value)}`);
+        parts.push(`Alpha ${formatPrice(alpha.value, this.priceDigits)}`);
       }
     }
     if (this.zigzagVisible) {
       const pivot = data.pivots.at(-1);
       if (pivot !== undefined) {
-        parts.push(`Zigzag ${formatPrice(pivot.value)}`);
+        parts.push(`Zigzag ${formatPrice(pivot.value, this.priceDigits)}`);
       }
     }
     for (const line of this.overlaySeries.values()) {
@@ -1049,7 +1063,7 @@ export class ChartView {
       }
       const point = line.data.at(-1);
       if (point !== undefined) {
-        parts.push(`${line.name} ${formatPrice(point.value)}`);
+        parts.push(`${line.name} ${formatPrice(point.value, this.priceDigits)}`);
       }
     }
     if (this.volumeSeries !== null) {

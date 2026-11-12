@@ -1189,6 +1189,12 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
   菜单同时展示待复制值，点击后复制并关闭，点击空白、滚轮、Esc 或图表重新加载数据都会关闭，
   靠近视口边缘时向左/上翻转。剪贴板统一走 `web/src/clipboard.ts`（Clipboard API 失败退回
   `execCommand`），结果用 toast 提示；时间的复制格式与图例读数一致：`YYYY-MM-DD HH:MM UTC`。
+- **价格精度动态化**：`web/src/priceFormat.ts` 的 `inferPricePrecision` 取最近 200 根
+  OHLC 的最大小数位（单根价格可能恰好以 0 结尾，不能只看最后一根），上限 8（LWC
+  `priceFormat.precision` 的上限）。`ChartView.render` 把它写入蜡烛系列的
+  `{ precision, minMove: 10^-precision }`；价格轴与 `priceFormatter()`（轴提示、右键菜单）
+  自动跟随，图例读数用 `formatPrice(value, digits)` 固定同样位数。跨周期选区摘要与
+  Zigzag 结构导出复用 `ChartView.pricePrecision()`，避免复制值被截断。
 - **研究页是策略研究台**：表格列 = 策略 / 状态 / Tier / n / 均值R / 胜率 / 尝试 / 数据窗口；
   状态标签由后端推导，前端只渲染；选中后右侧详情可内联跑 `POST /api/backtest`（segment=full，不写台账）。
   已删除逐笔样本浏览器与 `researchApi.ts` / `sampleChart.ts`。

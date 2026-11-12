@@ -1,6 +1,7 @@
 /** 将选区内的确认 zigzag 折点整理为可复制的线段表。 */
 
 import type { RangeSelection } from "./rangeSelection";
+import { formatPrice } from "./priceFormat";
 import { formatRangeTime } from "./timeframes";
 import type { Pivot, PivotLabel } from "./types";
 
@@ -14,10 +15,6 @@ export interface ZigzagSegment {
   high: number;
   low: number;
 }
-
-const priceFormat = new Intl.NumberFormat("en-US", {
-  maximumFractionDigits: 4,
-});
 
 export function buildZigzagSegments(
   pivots: readonly Pivot[],
@@ -56,6 +53,7 @@ export function formatZigzagStructure(
   interval: string,
   selection: RangeSelection,
   pivots: readonly Pivot[],
+  priceDigits: number,
 ): string {
   const segments = buildZigzagSegments(pivots, selection);
   if (segments.length === 0) {
@@ -64,7 +62,7 @@ export function formatZigzagStructure(
   const lines = [
     `${symbol} ${interval}`,
     `选区: ${formatRangeTime(selection.startTime)} → ${formatRangeTime(selection.coverEndTime)}`,
-    `价格: ${priceFormat.format(selection.lowPrice)} → ${priceFormat.format(selection.highPrice)}`,
+    `价格: ${formatPrice(selection.lowPrice, priceDigits)} → ${formatPrice(selection.highPrice, priceDigits)}`,
     `段数: ${segments.length}`,
     "说明: 与选区时间相交的已确认线段（含跨界）；标签按 ATR(8) 与前一个同类确认折点计算。",
     "",
@@ -72,13 +70,13 @@ export function formatZigzagStructure(
     ...segments.map(
       (segment) =>
         `${formatRangeTime(segment.startTime)}\t` +
-        `${priceFormat.format(segment.startPrice)}\t` +
+        `${formatPrice(segment.startPrice, priceDigits)}\t` +
         `${segment.startLabel}\t` +
         `${formatRangeTime(segment.endTime)}\t` +
-        `${priceFormat.format(segment.endPrice)}\t` +
+        `${formatPrice(segment.endPrice, priceDigits)}\t` +
         `${segment.endLabel}\t` +
-        `${priceFormat.format(segment.high)}\t` +
-        `${priceFormat.format(segment.low)}`,
+        `${formatPrice(segment.high, priceDigits)}\t` +
+        `${formatPrice(segment.low, priceDigits)}`,
     ),
   ];
   return lines.join("\n");

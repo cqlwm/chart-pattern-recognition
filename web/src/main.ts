@@ -514,6 +514,7 @@ const timeframeMenu = new TimeframeMenu({
       currentData.interval,
       pendingSelection,
       currentData.pivots,
+      view.pricePrecision(),
     );
   },
   onSelect: (interval) => {
@@ -1261,6 +1262,7 @@ function openTimeframeMenu(selection: RangeSelection): void {
     anchor,
     endX,
     maxBars: MAX_RANGE_BARS,
+    priceDigits: view.pricePrecision(),
   });
 }
 

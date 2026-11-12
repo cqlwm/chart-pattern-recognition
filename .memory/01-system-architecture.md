@@ -475,6 +475,9 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
 - 右键菜单：图表区右键打开 `web/src/chartContextMenu.ts` 的浮动菜单，只提供「复制价格」
   「复制时间」；价格按鼠标纵坐标经主图（pane 0）价格轴换算，时间按横坐标经时间轴换算，
   无法换算的项禁用；时间统一按 UTC 显示（与图例读数同格式），复制结果用 toast 提示
+- 价格精度：`web/src/priceFormat.ts` 从最近 200 根 K 线 OHLC 推断最大小数位（上限 8），
+  写入蜡烛系列 `priceFormat`，价格轴、价格轴提示、右键复制与图例读数共用；
+  切换标的/周期时随 `render` 重新计算
 - 绘图（P0）：左侧绘图栏（与右侧图标栏对称、占用独立宽度）提供线段、射线、延长线、
   水平射线、水平线、垂直线、十字线、箭头、矩形；两点工具两次单击定点，单点工具一次单击。
   `web/src/drawings.ts` 定义工具与屏幕几何，`drawingLayer.ts` 用 series primitive 绘制，
