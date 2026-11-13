@@ -899,6 +899,27 @@ def simulate_sweep_trade(df, setup, *, spec) -> SweepOutcome: ...
 | 空值 | 空行情、零 ATR、无摆动点 → 空事件 + 全零计数 |
 | 成交 | 同根双触按止损；TIMEOUT 按收盘；OPEN 不进统计 |
 
+## L4.5b LTH 尺度检验设计（analysis-only）
+
+```python
+# analysis/price_zigzag.py
+@dataclass(frozen=True, slots=True)
+class PriceZigzagSpec:
+    version: str = "smc-lth-v1"
+    k: float = 3.5
+
+def detect_price_zigzag(high, low, close, atr, *, spec) -> tuple[Swing, ...]: ...
+```
+
+1. **价格-only**：只用 high/low/close/ATR，不引入 AlphaTrend/MFI，避免与另一个趋势模型混淆；这是与 `zigzag.py` 的关键边界。
+2. **确认口径**：从运行极值回撤 `k × ATR[extreme_index]` 且以 close 确认；`confirm_index` 是触发根，不是极值根。
+3. **同根双触发**：仅初始无方向阶段可能同时满足；高点优先，之后每根最多一个触发。
+4. **折点价格**：极值根的 `high` / `low`，不取 close。
+5. **幅度字段**：首个折点取极值之前的反侧运行极值，后续取前一个折点；该字段不参与 SMC 判定。
+6. **注入**：`detect_sweep_events(..., swings=...)` 默认 `None` 保持 SMC1 的 2+2 口径；LTH 报告显式传入价格 ZigZag，不改变 SMC1 默认行为。
+7. **报告**：`evaluation/smc_lth_report.py` 只输出 `fixed_2r`，复用 `rule_stats` / `barriers` / `samples`；Tier 在共享判定器之上收紧 `ci_low > 0` 与 `positive_symbols >= 5/8`。
+8. **测试**：阈值边界、极值价格、交替性、未来不变性、同根优先级、同几何对照、`spec_hash`。
+
 ## 订单块回踩设计（L4.5b）
 
 ```python

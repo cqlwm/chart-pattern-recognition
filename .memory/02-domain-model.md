@@ -84,6 +84,7 @@ SMC 结构事实层：5 根分形（`left_bars=2`、`right_bars=2`）识别的�
 2. 判定为两侧严格比较（`>`），因此等高点在 `smc-v1` 不成点，也不构成流动性池。
 3. `confirmed=True` 的摆动点一经产出不再改变；不因后续出现更极端同类点而删除历史点。
 4. `amplitude_atr` 只与**已确认且 `index` 更早**的反向点比较；没有反向点时整点丢弃。
+5. 价格 ZigZag（LTH 折点，`analysis/price_zigzag.py`）复用 `Swing`：`confirm_index` 可以等于 `index`（同根触发）；首个折点的 `amplitude_atr` 取极值之前的反侧运行极值，后续折点取前一个折点；严格交替由构造保证。
 
 ## StructureEvent（SMC 结构事实，派生对象，不落库）
 

@@ -13,6 +13,7 @@ ATR 由调用方传入，本模块不读盘、不触网、不看未来。
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from math import isfinite
 from typing import Literal, TypedDict
@@ -157,8 +158,12 @@ def detect_sweep_events(
     symbol: str,
     interval: str,
     spec: LiquiditySweepSpec = DEFAULT_LIQUIDITY_SWEEP_SPEC,
+    swings: Sequence[Swing] | None = None,
 ) -> tuple[tuple[SweepEvent, ...], ExclusionCounts]:
     """扫描整段行情，返回扫单事件与排除计数。
+
+    `swings` 非 None 时使用调用方提供的摆动点（LTH 尺度检验用），不再调用
+    `detect_swings`；默认 None 保持 `smc-sweep-v1` 的 5 根分形口径。
 
     Raises
     ------
@@ -176,7 +181,11 @@ def detect_sweep_events(
     if n == 0:
         return (), ExclusionCounts()
 
-    swings = detect_swings(df, atr_arr, spec=spec.swing)
+    swings = (
+        tuple(swings)
+        if swings is not None
+        else detect_swings(df, atr_arr, spec=spec.swing)
+    )
     pools = build_pool_index(swings)
     pierce = first_pierce_map(swings, high, low)
     by_bar: dict[int, list[Swing]] = {}

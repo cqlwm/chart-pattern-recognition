@@ -26,6 +26,7 @@
 | L4.5b 成交区间 | 最近确认高/低点构成的 dealing range；premium / discount / equilibrium | `analysis/dealing_range.py` |
 | L4.5b 流动性池 | 未扫摆动点 + 等高等低聚类；只做标注，不参与目标选择 | `analysis/liquidity.py` |
 | L4.5b 流动性扫单 | 摆动点被插针突破后收盘收回；止损放扫针外侧，预注册假设 `SMC1` | `analysis/liquidity_sweep.py` |
+| L4.5b LTH 折点 | 价格-only ATR ZigZag：回撤 `k×ATR` 且 close 确认；严格交替，用于老流动性尺度检验 | `analysis/price_zigzag.py` |
 | L4.5b 订单块回踩 | 位移腿里最后一根反向 K 线，回踩区间入场；预注册假设 `SMC2` | `analysis/order_block.py` |
 | L4.5b 屏障模拟 | 入场/止损/目标 + 时间屏障的逐根成交模拟（R 按真实风险归一） | `analysis/barriers.py` |
 | L4.5c Setup 证据 | setup 样本、方向匹配基线、CI/置换检验/FDR/holdout 与 kill list | `evaluation/setup_*.py` |
@@ -148,6 +149,7 @@ P0 只做**事实层**与**审计层**，不产生交易信号、不计算收益
 | `fvg_entry.py` | FVG 限价入场：突破根三根 FVG 的上沿/50%/远边限价 vs 市价回抽/突破，maker 与 taker 双成本口径 + 同事件基准；写 `.data/trade-review/FVG_ENTRY.md/.json`，仅诊断 |
 | `fvg_hold.py` | FVG 触及概率：趋势向缺口首次触及后 ±race_atr 对称竞速，同深度非 FVG 回抽作对照，输出反弹率、缺口守住率与 lift；写 `.data/trade-review/FVG_HOLD.md/.json`，仅诊断 |
 | `liquidity_sweep_report.py` | 扫单证据：8 品种 1h/4h × pool/2R/3R 三档目标 × 同几何对照组，BH-FDR 与 Tier 判定；写 `evidence/liquidity_sweep.json` 与逐笔样本 |
+| `smc_lth_report.py` | LTH 尺度检验：价格 ZigZag（k=3.5）+ 扫单 × fixed_2r × 同折点回踩对照；写 `evidence/smc_lth.json` 与逐笔样本 |
 | `order_block_report.py` | 订单块证据：8 品种 1h/4h × pool/2R × 同腿同色对照，BH-FDR 与 Tier 判定；写 `evidence/order_block.json` 与逐笔样本 |
 | `rule_stats.py` | 通用聚合：分布 / 对照 lift / 时间切分 / 广度 / 周期一致性 / 风险成本 / 重叠率，并调用 `classify_tier` |
 | `pct_brackets.py` | 诊断：同一入场 × 固定百分比括号（3/1、5/2、10/3）与结构 2R 的美元账本；写 `.data/trade-review/PCT_BRACKETS.md/.json` |
@@ -575,8 +577,10 @@ analysis/barriers.py ──→ 无（纯屏障模拟）
 analysis/event.py ──→ 无（纯枚举）
 analysis/pools.py ──→ analysis/swings.py + zigzag.py（PivotKind）
 analysis/liquidity_sweep.py ──→ analysis/swings.py + analysis/barriers.py（纯核心）
+analysis/price_zigzag.py ──→ analysis/swings.py + zigzag.py（纯核心）
 analysis/order_block.py ──→ analysis/swings.py + analysis/barriers.py（纯核心）
 evaluation/liquidity_sweep_report.py ──→ analysis/liquidity_sweep.py + evaluation/{evidence,ledger,samples,stats,setup_registry}.py
+evaluation/smc_lth_report.py ──→ analysis/price_zigzag.py + analysis/liquidity_sweep.py + evaluation/{evidence,ledger,samples,stats,setup_registry,rule_stats}.py
 evaluation/order_block_report.py ──→ analysis/order_block.py + evaluation/{evidence,ledger,samples,stats,setup_registry,rule_stats}.py
 analysis/trade_card.py ──→ analysis/hypotheses.py
 analysis/paper_monitor.py ──→ analysis/trade_card.py

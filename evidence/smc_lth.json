@@ -1,0 +1,136 @@
+{
+  "config": {
+    "exploratory": false,
+    "m": 6,
+    "spec": {
+      "atr_period": 8,
+      "sweep": {
+        "control_touch_atr": 0.5,
+        "fee": 0.0005,
+        "max_hold_bars": 200,
+        "max_risk_atr": 5.0,
+        "min_risk_atr": 0.1,
+        "min_rr": 1.5,
+        "slippage": 0.0002,
+        "stop_buffer_atr": 0.25,
+        "target_rule": "fixed_2r",
+        "version": "smc-lth-v1"
+      },
+      "version": "smc-lth-v1",
+      "zigzag": {
+        "k": 3.5,
+        "version": "smc-lth-v1"
+      }
+    },
+    "stats": {
+      "block_size": 1,
+      "min_samples": 30,
+      "n_boot": 2000,
+      "n_perm": 2000,
+      "seed": 0
+    }
+  },
+  "data_end": "2026-11-12T13:00:00+00:00",
+  "data_start": "2024-07-28T20:00:00+00:00",
+  "generated_at": "2026-11-13T07:47:53.293038+00:00",
+  "records": [
+    {
+      "baseline_mean": -0.30588760287944083,
+      "baseline_n": 846,
+      "ci_high": -0.17004111510295933,
+      "ci_low": -0.29877585039927035,
+      "data_end": "2026-11-12T13:00:00+00:00",
+      "data_start": "2024-07-28T20:00:00+00:00",
+      "direction_hit": null,
+      "extras": {
+        "atr_period": 8,
+        "by_symbol": [
+          {
+            "mean": -0.3450436108455015,
+            "n": 240,
+            "symbol": "ADAUSDT",
+            "win_rate": 0.26666666666666666
+          },
+          {
+            "mean": -0.2802354481325435,
+            "n": 324,
+            "symbol": "BNBUSDT",
+            "win_rate": 0.3117283950617284
+          },
+          {
+            "mean": -0.32778942476539163,
+            "n": 348,
+            "symbol": "BTCUSDT",
+            "win_rate": 0.29022988505747127
+          },
+          {
+            "mean": -0.22596096089921225,
+            "n": 324,
+            "symbol": "DOGEUSDT",
+            "win_rate": 0.30864197530864196
+          },
+          {
+            "mean": -0.33353715588711674,
+            "n": 272,
+            "symbol": "ETHUSDT",
+            "win_rate": 0.26838235294117646
+          },
+          {
+            "mean": -0.13705636079343222,
+            "n": 326,
+            "symbol": "LINKUSDT",
+            "win_rate": 0.3159509202453988
+          },
+          {
+            "mean": -0.10930451253755723,
+            "n": 292,
+            "symbol": "SOLUSDT",
+            "win_rate": 0.3287671232876712
+          },
+          {
+            "mean": -0.3477189447952013,
+            "n": 303,
+            "symbol": "XRPUSDT",
+            "win_rate": 0.2838283828382838
+          }
+        ],
+        "exclusions": {
+          "ambiguous": 0,
+          "candidates": 3494,
+          "close_through": 1551,
+          "min_risk": 0,
+          "no_control": 737,
+          "no_target_pool": 0,
+          "risk_cap": 9,
+          "rr_below_min": 0
+        },
+        "mean_cost_r": 0.1279008921853722,
+        "median_risk_atr": 1.0781222884091393,
+        "overlap_share": 0.2147820593809223,
+        "paper_only": true,
+        "target_rule": "fixed_2r",
+        "zigzag_k": 3.5
+      },
+      "family": "smc",
+      "holdout_mean": -0.31072703926248046,
+      "hypothesis_id": "SMC1_LTH_SWEEP_2R",
+      "lift": 0.0691307179360259,
+      "market": "usdm",
+      "mean": -0.23675688494341493,
+      "median": -1.0691727896662375,
+      "n": 1583,
+      "p_adjusted": 1.0,
+      "p_value": 0.24287856071964017,
+      "positive_symbols": 0,
+      "reason": "均值 -0.237R <= 0",
+      "spec_hash": "492cae1e2e3c1974",
+      "tier": "REJECTED",
+      "timeframe_consistent": true,
+      "total_symbols": 8,
+      "train_mean": -0.2394394407524027,
+      "version": "smc-lth-v1",
+      "win_rate": 0.29879974731522424
+    }
+  ],
+  "schema_version": 3
+}
