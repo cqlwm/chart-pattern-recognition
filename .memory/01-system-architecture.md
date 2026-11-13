@@ -390,7 +390,7 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | `report.py` | 把一次 suite 汇总成 `EvidenceRecord`（R 口径）并写 `evidence/strategies.json` |
 | `builtins/alpha_flip.py` | `alpha_breakout_flip`（`is_breakout` 翻转，单仓） |
 | `builtins/alpha_fade.py` | `alpha_fade_flip`（S1 结构趋势下逆翻转信号；止损取最近已确认前高/前低，无效跳过；反向翻转根平仓，单仓） |
-| `builtins/alpha_double_break.py` | `alpha_double_break`（段内 alpha 棘轮二次跌破/升破；alpha 须严格同向推进；止损取段极值，反向突破平仓，单仓） |
+| `builtins/alpha_double_break.py` | `alpha_double_break`（段内 alpha 棘轮二次跌破/升破；alpha 须严格同向推进；止损取段极值，反向突破平仓，单仓）；`alpha_double_break_v2`（同一状态机 + 事件须仍处于段起点有利一侧：多头段 `close > 起点收盘`、空头段 `close <`，不合格事件不计数） |
 | `builtins/setups.py` | S1/S2/S3：复用 `analysis/setups`，1/2 ATR 屏障，下个折点到期 |
 | `builtins/zone.py` | H3：4h 趋势掩码 + 1h 回撤区间，无期限、帧末按收盘计入 |
 | `builtins/smc.py` | SMC1 扫单 / SMC2 订单块：结构止损，pool/固定 R，200 根超时 |

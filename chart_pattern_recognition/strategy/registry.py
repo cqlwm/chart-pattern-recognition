@@ -8,7 +8,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from math import isfinite
 
-from .builtins.alpha_double_break import AlphaDoubleBreak
+from .builtins.alpha_double_break import AlphaDoubleBreak, AlphaDoubleBreakV2
 from .builtins.alpha_fade import AlphaFadeFlip
 from .builtins.alpha_flip import AlphaBreakoutFlip
 from .builtins.setups import RangeBreakout, RangeReversal, TrendPullback
@@ -22,6 +22,7 @@ _BUILTINS: tuple[Strategy, ...] = (
     AlphaBreakoutFlip(),
     AlphaFadeFlip(),
     AlphaDoubleBreak(),
+    AlphaDoubleBreakV2(),
     TrendPullback(),
     RangeReversal(),
     RangeBreakout(),
