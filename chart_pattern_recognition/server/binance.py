@@ -16,40 +16,9 @@ import httpx
 import pandas as pd
 
 from ..instruments import Instrument, Market
+from ..intervals import interval_seconds
 from .keepalive import ConnectionKeepalive
 
-SUPPORTED_INTERVALS = (
-    "1m",
-    "3m",
-    "5m",
-    "15m",
-    "30m",
-    "1h",
-    "2h",
-    "4h",
-    "6h",
-    "8h",
-    "12h",
-    "1d",
-    "3d",
-    "1w",
-)
-_INTERVAL_SECONDS: dict[str, int] = {
-    "1m": 60,
-    "3m": 180,
-    "5m": 300,
-    "15m": 900,
-    "30m": 1800,
-    "1h": 3600,
-    "2h": 7200,
-    "4h": 14_400,
-    "6h": 21_600,
-    "8h": 28_800,
-    "12h": 43_200,
-    "1d": 86_400,
-    "3d": 259_200,
-    "1w": 604_800,
-}
 _TIMEOUT_SECONDS = 10.0
 _MAX_PAGE_LIMIT = 1000
 _INVALID_SYMBOL_CODE = -1121
@@ -123,20 +92,6 @@ def start_keepalive() -> None:
 def stop_keepalive() -> None:
     """停止连接保活线程（应用关停时调用）。"""
     _keepalive.stop()
-
-
-def interval_seconds(interval: str) -> int:
-    """周期对应的秒数。
-
-    Raises
-    ------
-    ValueError
-        未知周期。
-    """
-    try:
-        return _INTERVAL_SECONDS[interval]
-    except KeyError:
-        raise ValueError(f"未知 interval: {interval}") from None
 
 
 @dataclass(frozen=True, slots=True)

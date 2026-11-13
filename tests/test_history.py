@@ -11,11 +11,9 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from chart_pattern_recognition.evaluation.history import (
-    interval_seconds,
-    load_history,
-)
+from chart_pattern_recognition.evaluation.history import load_history
 from chart_pattern_recognition.instruments import Instrument, Market
+from chart_pattern_recognition.intervals import interval_seconds
 
 KlineRow = Sequence[str | int | float]
 PageFetcher = Callable[[Instrument, str, int, int, int], list[KlineRow]]

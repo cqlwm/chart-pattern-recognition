@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from ..server.binance import interval_seconds
+from ..intervals import interval_seconds
 from .errors import CliError, ExitCode
 
 DEFAULT_BARS = 500

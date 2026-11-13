@@ -18,7 +18,8 @@ import pandas as pd
 from pandas import DataFrame
 
 from ..instruments import Instrument, kline_cache_path
-from ..server.binance import KlineRow, fetch_klines, interval_seconds
+from ..intervals import interval_seconds
+from ..server.binance import KlineRow, fetch_klines
 
 DEFAULT_CACHE_DIR = Path(".data/klines")
 _MAX_PAGE_LIMIT = 1000

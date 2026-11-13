@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from ..instruments import Market
-from ..server.binance import SUPPORTED_INTERVALS
+from ..intervals import SUPPORTED_INTERVALS
 from ..server.klines_store import DEFAULT_CACHE_DIR
 from .commands import (
     make_context,

@@ -25,7 +25,7 @@ from numpy.typing import NDArray
 from pandas import DataFrame
 
 from ..instruments import Instrument, Market
-from .binance import interval_seconds
+from ..intervals import interval_seconds
 
 DEFAULT_CACHE_DIR = Path(".data/klines")
 _DEFAULT_MAX_BARS = 200_000

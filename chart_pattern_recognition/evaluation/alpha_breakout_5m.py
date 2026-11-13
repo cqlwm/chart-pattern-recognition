@@ -37,10 +37,10 @@ from numpy.typing import NDArray
 
 from ..alpha_trend_indicator import alpha_trend_indicator
 from ..instruments import Instrument, Market, kline_cache_path
+from ..intervals import interval_seconds
 from ..server.binance import (
     BinanceError,
     fetch_klines_range,
-    interval_seconds,
     klines_to_frame,
 )
 from .stats import StatsConfig, summarize

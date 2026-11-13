@@ -16,13 +16,13 @@ import numpy as np
 from pandas import DataFrame
 
 from ..instruments import Instrument
+from ..intervals import interval_seconds
 from .binance import (
     BinanceError,
     KlineRow,
     OhlcvResult,
     fetch_klines_range,
     fetch_ohlcv,
-    interval_seconds,
     klines_to_frame,
 )
 from .cache import TtlCache

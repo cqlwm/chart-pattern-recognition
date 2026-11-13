@@ -17,11 +17,10 @@ from ..instruments import (
     Market,
     parse_alias,
 )
+from ..intervals import SUPPORTED_INTERVALS, interval_seconds
 from ..server.binance import (
-    SUPPORTED_INTERVALS,
     BinanceError,
     OhlcvResult,
-    interval_seconds,
 )
 from ..server.klines_store import (
     DEFAULT_CACHE_DIR,
