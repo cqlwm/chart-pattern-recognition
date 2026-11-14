@@ -1007,6 +1007,7 @@ function formatRange(seconds: number): string {
 function setSidePanel(next: SidePanel): void {
   sidePanel = next;
   side.hidden = next === "none";
+  side.classList.toggle("watchlist-active", next === "watchlist");
   panelWatchlist.hidden = next !== "watchlist";
   panelAnalysis.hidden = next !== "analysis";
   panelSpeed.hidden = next !== "speed";

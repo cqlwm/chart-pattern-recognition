@@ -1402,6 +1402,22 @@ button {
 
 /* ---------- 自选列表 ---------- */
 
+/* 自选列表自己滚动：隐藏滚动条，其他侧栏面板仍使用抽屉滚动条 */
+.side-drawer.watchlist-active {
+  overflow: hidden;
+}
+
+.side-drawer.watchlist-active .watchlist-panel {
+  height: 100%;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.side-drawer.watchlist-active .watchlist-panel::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}
+
 .watchlist-panel {
   gap: 10px;
   padding-bottom: 16px;
@@ -3375,7 +3391,7 @@ button {
 
 .workspace.review-mode .chart-wrap {
   padding-left: calc(var(--rail-width) + 328px);
-  padding-right: 348px;
+  padding-right: calc(var(--rail-width) + 348px);
 }
 
 .workspace.review-mode .side-drawer {
@@ -3408,11 +3424,17 @@ button {
 }
 
 .review-detail {
-  right: 0;
+  right: var(--rail-width);
   width: 340px;
   padding: 14px 14px 24px;
   overflow-y: auto;
+  scrollbar-width: none;
   border-left: 1px solid var(--border);
+}
+
+.review-detail::-webkit-scrollbar {
+  width: 0;
+  height: 0;
 }
 
 .review-head {
@@ -3611,6 +3633,13 @@ button {
   flex: 1;
   min-height: 0;
   overflow: auto;
+  scrollbar-width: none;
+}
+
+.review-list-wrap::-webkit-scrollbar,
+.review-profile-groups::-webkit-scrollbar {
+  width: 0;
+  height: 0;
 }
 
 .review-table {
@@ -3743,6 +3772,7 @@ button {
   min-height: 0;
   padding: 0 10px 20px;
   overflow-y: auto;
+  scrollbar-width: none;
 }
 
 .review-profile-section {
@@ -4111,7 +4141,7 @@ button {
 @media (max-width: 1240px) {
   .workspace.review-mode .chart-wrap {
     padding-left: calc(var(--rail-width) + 288px);
-    padding-right: 308px;
+    padding-right: calc(var(--rail-width) + 308px);
   }
 
   .review-queue {
