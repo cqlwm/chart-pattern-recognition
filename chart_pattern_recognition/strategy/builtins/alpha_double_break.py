@@ -22,6 +22,7 @@ from ..contracts import (
     ParamSpec,
     PositionPolicy,
     SignalFrame,
+    TrailingStop,
 )
 
 _ALPHA_COLUMN = "alpha_value"
@@ -118,6 +119,28 @@ def select_double_break_entries(
     )
 
 
+def _fixed_risk_reward_targets(
+    *,
+    close: NDArray[np.float64],
+    selection: DoubleBreakSelection,
+    risk_reward: float | None,
+) -> NDArray[np.float64]:
+    """按入场根到止损的距离定义 1R，返回 `risk_reward` 倍处的止盈价。
+
+    `risk_reward` 为 None 时全为 NaN（无固定止盈，只靠止损与反向突破出场）。
+    """
+    target = np.full(close.shape[0], np.nan, dtype=np.float64)
+    if risk_reward is None:
+        return target
+
+    risk = np.abs(selection.stop - close)
+    long_entry = selection.entry_long
+    short_entry = selection.entry_short
+    target[long_entry] = close[long_entry] + risk_reward * risk[long_entry]
+    target[short_entry] = close[short_entry] - risk_reward * risk[short_entry]
+    return target
+
+
 class AlphaDoubleBreak:
     """AlphaTrend 二次跌破策略。"""
 
@@ -134,6 +157,9 @@ class AlphaDoubleBreak:
     intervals: tuple[str, ...] = ("1m", "5m", "15m", "1h", "4h", "1d")
     requires_htf: bool = False
     require_favorable: bool = False
+    risk_reward: float | None = None
+    exit_on_reversal: bool = True
+    trail: TrailingStop | None = None
     params: tuple[ParamSpec, ...] = (
         ParamSpec(
             name="atr_period",
@@ -181,13 +207,27 @@ class AlphaDoubleBreak:
         )
 
         empty = Barriers.empty(len(frame))
+        if self.exit_on_reversal:
+            exit_long = breakout & (trend > 0)
+            exit_short = breakout & (trend < 0)
+        else:
+            exit_long = np.zeros(len(frame), dtype=np.bool_)
+            exit_short = np.zeros(len(frame), dtype=np.bool_)
+        target = _fixed_risk_reward_targets(
+            close=frame["close"].to_numpy(dtype=np.float64),
+            selection=selection,
+            risk_reward=self.risk_reward,
+        )
         return SignalFrame(
             entry_long=selection.entry_long,
             entry_short=selection.entry_short,
-            exit_long=breakout & (trend > 0),
-            exit_short=breakout & (trend < 0),
+            exit_long=exit_long,
+            exit_short=exit_short,
             barriers=Barriers(
-                stop=selection.stop, target=empty.target, deadline=empty.deadline
+                stop=selection.stop,
+                target=target,
+                deadline=empty.deadline,
+                trail=self.trail,
             ),
             position=PositionPolicy.SINGLE,
             frame_end=FrameEnd.DROP,
@@ -207,3 +247,34 @@ class AlphaDoubleBreakV2(AlphaDoubleBreak):
     family: str = "strategy-alpha-double-break-v2"
     hypothesis_id: str = "ALPHA_DOUBLE_BREAK_V2"
     require_favorable: bool = True
+
+
+class AlphaDoubleBreakV3(AlphaDoubleBreakV2):
+    """AlphaTrend 二次跌破 V3：V2 + 固定盈亏比 1:3 止盈。"""
+
+    id: str = "alpha_double_break_v3"
+    name: str = "AlphaTrend 二次跌破 V3"
+    description: str = (
+        "在 V2 基础上加固定盈亏比 1:3：以入场收盘到段极值止损为 1R，止盈放在 3R；"
+        "同时关闭 V2 的反向突破出场，只留止损与 3R 止盈（单仓，反向入场会平旧仓）。"
+    )
+    family: str = "strategy-alpha-double-break-v3"
+    hypothesis_id: str = "ALPHA_DOUBLE_BREAK_V3"
+    risk_reward: float | None = 3.0
+    exit_on_reversal: bool = False
+
+
+class AlphaDoubleBreakV4(AlphaDoubleBreakV2):
+    """AlphaTrend 二次跌破 V4：无止盈 + 保本移动止损。"""
+
+    id: str = "alpha_double_break_v4"
+    name: str = "AlphaTrend 二次跌破 V4"
+    description: str = (
+        "在 V2 基础上去掉固定止盈与反向突破出场，改为保本移动止损：浮盈达到 1R 后把"
+        "止损移到入场价、之后不再移动；只剩止损、保本与反向入场平仓。"
+    )
+    family: str = "strategy-alpha-double-break-v4"
+    hypothesis_id: str = "ALPHA_DOUBLE_BREAK_V4"
+    risk_reward: float | None = None
+    exit_on_reversal: bool = False
+    trail: TrailingStop | None = TrailingStop(breakeven_r=1.0)

@@ -2,7 +2,7 @@
 
 逐根收盘处理，顺序固定：
 
-1. 已持仓：先判止损 → 再判止盈（同根双触按止损）→ 到期根按收盘超时。
+1. 已持仓：按上一根推进移动止损 → 先判止损 → 再判止盈（同根双触按止损）→ 到期根按收盘超时。
 2. 剩余持仓：收到本方向 `exit_*` 时按收盘平仓。
 3. 空仓/可加仓：按 `entry_*` 在当根收盘开仓（入场根本身不判屏障）。
 
@@ -37,6 +37,7 @@ from .contracts import (
     PositionPolicy,
     SignalFrame,
     StrategyTrade,
+    TrailingStop,
     frame_close,
     frame_high,
     frame_low,
@@ -50,7 +51,16 @@ _SHORT = -1
 class _Open:
     """引擎内部的持仓；`stop/target` 为 NaN 表示没有该屏障。"""
 
-    __slots__ = ("deadline", "direction", "entry_index", "entry_price", "stop", "target")
+    __slots__ = (
+        "best",
+        "deadline",
+        "direction",
+        "entry_index",
+        "entry_price",
+        "initial_stop",
+        "stop",
+        "target",
+    )
 
     def __init__(
         self,
@@ -65,8 +75,10 @@ class _Open:
         self.entry_index = entry_index
         self.entry_price = entry_price
         self.stop = stop
+        self.initial_stop = stop
         self.target = target
         self.deadline = deadline
+        self.best = entry_price
 
 
 _Finish = Callable[[_Open, int, float, ExitKind], None]
@@ -128,6 +140,7 @@ def run_backtest(
             if position.entry_index >= i:
                 still_open.append(position)
                 continue
+            _advance_stop(position, i - 1, high, low, barriers.trail)
             hit = _barrier_exit(position, i, high, low, close)
             if hit is None:
                 still_open.append(position)
@@ -154,6 +167,39 @@ def run_backtest(
             finish(position, last, float(close[last]), ExitKind.OPEN)
 
     return tuple(trades)
+
+
+def _advance_stop(
+    position: _Open,
+    previous: int,
+    high: NDArray[np.float64],
+    low: NDArray[np.float64],
+    trail: TrailingStop | None,
+) -> None:
+    """用上一根的极值推进移动止损；入场根本身不计入浮盈。"""
+    if trail is None or previous <= position.entry_index:
+        return
+    risk = abs(position.entry_price - position.initial_stop)
+    if not np.isfinite(risk) or risk <= 0.0:
+        return
+
+    if position.direction > 0:
+        position.best = max(position.best, float(high[previous]))
+        progress = (position.best - position.entry_price) / risk
+    else:
+        position.best = min(position.best, float(low[previous]))
+        progress = (position.entry_price - position.best) / risk
+    if progress < trail.breakeven_r:
+        return
+
+    if position.direction > 0:
+        position.stop = max(position.stop, position.entry_price)
+        if trail.trail_r is not None:
+            position.stop = max(position.stop, position.best - trail.trail_r * risk)
+    else:
+        position.stop = min(position.stop, position.entry_price)
+        if trail.trail_r is not None:
+            position.stop = min(position.stop, position.best + trail.trail_r * risk)
 
 
 def _barrier_exit(
@@ -261,8 +307,8 @@ def _make_trade(
     risk: float | None = None
     r_gross: float | None = None
     r_net: float | None = None
-    if np.isfinite(position.stop):
-        risk = direction * (entry_price - position.stop)
+    if np.isfinite(position.initial_stop):
+        risk = direction * (entry_price - position.initial_stop)
         if risk > 0.0:
             r_gross = direction * (exit_price - entry_price) / risk
             r_net = r_gross - entry_price * round_trip / risk

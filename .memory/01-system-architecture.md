@@ -380,17 +380,19 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 
 | 模块 | 职责 |
 | --- | --- |
-| `contracts.py` | `ParamSpec` / `SignalFrame`（四个布尔数组）/ `CostModel` / `StrategyTrade` / `Strategy` Protocol |
-| `engine.py` | `run_backtest`：先出场后入场、反向信号同根平旧开新、单仓、收盘成交、固定 1 单位名义 |
+| `contracts.py` | `ParamSpec` / `SignalFrame`（四个布尔数组）/ `Barriers`（止损/止盈/到期/`TrailingStop`）/ `CostModel` / `StrategyTrade` / `Strategy` Protocol |
+| `engine.py` | `run_backtest`：先出场后入场、反向信号同根平旧开新、单仓、收盘成交、固定 1 单位名义；支持可选移动止损（到达 breakeven_r 倍 R 后移保本、按 trail_r 追踪，R 始终以入场止损为分母） |
 | `stats.py` | `BacktestStats`、`summarize_trades`（复用 `evaluation/stats.py`）、`equity_curve` |
 | `registry.py` | `STRATEGIES` 注册表、`resolve_params` 参数校验（中文报错） |
 | `data.py` | `load_corpus`：只读 `.data/klines/{market}/{symbol}_{interval}.parquet`，缺语料抛 `CorpusNotFoundError` |
 | `service.py` | 编排：加载 → 70/30 切分 → 跑引擎 → 统计 → 台账；不 import FastAPI |
 | `status.py` | 从证据行 + 台账推导研究台状态（draft/pending/failed/passed/retired） |
 | `report.py` | 把一次 suite 汇总成 `EvidenceRecord`（R 口径）并写 `evidence/strategies.json` |
+| `money_management.py` | 资金管理纯计算：固定风险 / 连胜加码阶梯、并发约束、walk-forward 切分 |
+| `money_report.py` | 资金管理对比报告：固定 vs 阶梯 × 并发 1/3/5 × 70-30 切分 × 打乱对照，写 `.data/trade-review/MONEY_MANAGEMENT.md` |
 | `builtins/alpha_flip.py` | `alpha_breakout_flip`（`is_breakout` 翻转，单仓） |
 | `builtins/alpha_fade.py` | `alpha_fade_flip`（S1 结构趋势下逆翻转信号；止损取最近已确认前高/前低，无效跳过；反向翻转根平仓，单仓） |
-| `builtins/alpha_double_break.py` | `alpha_double_break`（段内 alpha 棘轮二次跌破/升破；alpha 须严格同向推进；止损取段极值，反向突破平仓，单仓）；`alpha_double_break_v2`（同一状态机 + 事件须仍处于段起点有利一侧：多头段 `close > 起点收盘`、空头段 `close <`，不合格事件不计数） |
+| `builtins/alpha_double_break.py` | `alpha_double_break`（段内 alpha 棘轮二次跌破/升破；alpha 须严格同向推进；止损取段极值，反向突破平仓，单仓）；`alpha_double_break_v2`（同一状态机 + 事件须仍处于段起点有利一侧：多头段 `close > 起点收盘`、空头段 `close <`，不合格事件不计数）；`alpha_double_break_v3`（V2 + `risk_reward=3.0`，按入场到段极值止损的距离定义 1R，止盈放 3R；`exit_on_reversal=False` 关闭 V2 的反向突破出场）；`alpha_double_break_v4`（V2 入场/止损 + 无止盈 + 1R 保本移动止损，关闭反向突破出场） |
 | `builtins/setups.py` | S1/S2/S3：复用 `analysis/setups`，1/2 ATR 屏障，下个折点到期 |
 | `builtins/zone.py` | H3：4h 趋势掩码 + 1h 回撤区间，无期限、帧末按收盘计入 |
 | `builtins/smc.py` | SMC1 扫单 / SMC2 订单块：结构止损，pool/固定 R，200 根超时 |
@@ -612,6 +614,8 @@ strategy/engine.py ──→ strategy/contracts.py
 strategy/stats.py ──→ strategy/contracts.py + evaluation/stats.py
 strategy/data.py ──→ 无（只读 parquet）
 strategy/service.py ──→ strategy/{engine,registry,data,stats}.py + evaluation/{ledger,evidence}.py
+strategy/money_management.py ──→ 无（纯值对象 + numpy 可选）
+strategy/money_report.py ──→ strategy/{money_management,engine,registry,data}.py + builtins/alpha_double_break.py
 strategy/builtins/alpha_flip.py ──→ alpha_trend_indicator.py + strategy/contracts.py
 strategy/builtins/alpha_fade.py ──→ zigzag.py（指标+折点）+ analysis/snapshot.py（structure_state_series）+ atr.py + strategy/contracts.py
 strategy/builtins/alpha_double_break.py ──→ alpha_trend_indicator.py + strategy/contracts.py

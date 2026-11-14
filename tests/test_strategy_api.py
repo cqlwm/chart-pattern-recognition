@@ -55,6 +55,8 @@ def test_strategies_endpoint_lists_flip_strategy() -> None:
         "alpha_fade_flip",
         "alpha_double_break",
         "alpha_double_break_v2",
+        "alpha_double_break_v3",
+        "alpha_double_break_v4",
         "s1_trend_pullback",
         "s2_range_reversal",
         "s3_range_breakout",

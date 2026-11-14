@@ -100,15 +100,35 @@ DEFAULT_COST = CostModel()
 
 
 @dataclass(frozen=True, slots=True)
+class TrailingStop:
+    """移动止损：浮盈达到 `breakeven_r` 倍 R 后把止损移到入场价。
+
+    `trail_r` 非空时继续按「最有利价 − trail_r × R」追踪（空头方向相反）。
+    R 以入场时的止损为基准，不随移动后的止损变化。
+    """
+
+    breakeven_r: float = 1.0
+    trail_r: float | None = None
+
+    def __post_init__(self) -> None:
+        if self.breakeven_r <= 0.0:
+            raise ValueError(f"breakeven_r 必须为正，实际 {self.breakeven_r}")
+        if self.trail_r is not None and self.trail_r <= 0.0:
+            raise ValueError(f"trail_r 必须为正，实际 {self.trail_r}")
+
+
+@dataclass(frozen=True, slots=True)
 class Barriers:
     """按入场根给出的止损/止盈/到期根；NaN 或 -1 表示没有。
 
     `deadline[i]` 是**到期根下标**：该根先判止损/止盈，未触发则按收盘超时平仓。
+    `trail` 为可选的移动止损计划，None 表示止损入场后不再移动。
     """
 
     stop: NDArray[np.float64]
     target: NDArray[np.float64]
     deadline: NDArray[np.int64]
+    trail: TrailingStop | None = None
 
     def __post_init__(self) -> None:
         lengths = {len(self.stop), len(self.target), len(self.deadline)}
