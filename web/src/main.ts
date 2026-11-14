@@ -43,6 +43,7 @@ import {
   type RangeSelection,
 } from "./rangeSelection";
 import { fetchTrials } from "./researchApi";
+import { ReviewController } from "./review";
 import { SelectionOverlay } from "./selectionOverlay";
 import {
   DEFAULT_FEE_PERCENT,
@@ -436,6 +437,7 @@ let currentData: ChartResponse | null = null;
 let pendingSelection: RangeSelection | null = null;
 let focusSeq = 0;
 let toastTimer: number | null = null;
+let reviewActive = false;
 
 const addMenu = new AddMenu({
   root: pickerRoot,
@@ -602,6 +604,45 @@ let sidePanel: SidePanel = "none";
 let patterns: Pattern[] = [];
 let activePatternId: string | null = null;
 let patternMinScore = loadPatternMinScore();
+
+const appRoot = requireElement<HTMLElement>("#app");
+let preReviewPrefs: (Instrument & { interval: string }) | null = null;
+
+const review = new ReviewController({
+  workspace: requireElement<HTMLElement>(".workspace"),
+  chartView: view,
+  renderChart: (data) => applyChart(data, false),
+  enter: () => {
+    reviewActive = true;
+    preReviewPrefs =
+      currentInstrument === null
+        ? null
+        : { ...currentInstrument, interval: currentInterval };
+    appRoot.classList.add("review-active");
+    setSidePanel("none");
+    results.hide();
+    addMenu.close();
+    if (rangeSelection.isActive) {
+      rangeSelection.cancel();
+    }
+    drawingController.deactivate();
+  },
+  exit: () => {
+    reviewActive = false;
+    appRoot.classList.remove("review-active");
+    if (preReviewPrefs !== null) {
+      symbolInput.value = displayAlias(preReviewPrefs);
+      setActiveInterval(preReviewPrefs.interval);
+    } else {
+      setActiveInterval("1h");
+    }
+    void load();
+  },
+  notify: showToast,
+  patternMinScore: () => patternMinScore,
+  isDrawingActive: () =>
+    drawingController.isDrawingMode() || rangeSelection.isActive,
+});
 
 /** 自选列表行情：价格与 24h 涨跌幅，单位均为小数。 */
 interface WatchQuote {
@@ -1406,13 +1447,13 @@ async function reloadPatterns(): Promise<void> {
 
 /** 渲染图表与依赖它的形态清单、叠加指标；补齐历史时 `rerun=false`。 */
 function applyChart(data: ChartResponse, rerun: boolean): void {
+  drawingController.setEnabled(true);
   drawingController.setInterval(data.interval);
   const nextDrawingScope = drawingScopeKey(data);
   if (nextDrawingScope !== drawingScope) {
     drawingScope = nextDrawingScope;
     drawingController.setDrawings(drawingStore.load(nextDrawingScope));
   }
-  drawingController.setEnabled(true);
   view.render(data);
   if (pendingSelection !== null) {
     if (pendingSelection.interval !== data.interval) {
@@ -1453,7 +1494,12 @@ function applyChart(data: ChartResponse, rerun: boolean): void {
   applyIndicators(data);
   renderPatterns(data.patterns);
   renderTrendSpeed(data.trend_speed);
-  updateWorkspace();
+  if (reviewActive) {
+    results.hide();
+    renderLegend();
+  } else {
+    updateWorkspace();
+  }
   if (rerun) {
     rerunStrategies();
   }
@@ -1531,6 +1577,10 @@ async function runStrategy(strategy: ActiveStrategy): Promise<void> {
 }
 
 function addStrategy(row: StrategyRow): void {
+  if (reviewActive) {
+    showToast("复盘模式暂不支持策略回测，请退出后运行");
+    return;
+  }
   if (activeStrategies.some((item) => item.row.id === row.id)) {
     return;
   }
@@ -1688,6 +1738,9 @@ function renderLegend(): void {
   }
 
   for (const strategy of activeStrategies) {
+    if (reviewActive) {
+      continue;
+    }
     const meta = strategy.running
       ? "运行中…"
       : strategy.error !== null
@@ -1863,6 +1916,10 @@ function resultTab(strategy: ActiveStrategy): StrategyResultTab {
 }
 
 function updateWorkspace(): void {
+  if (reviewActive) {
+    results.hide();
+    return;
+  }
   renderLegend();
   const overlays: StrategyOverlay[] = activeStrategies.map((strategy) => ({
     key: strategy.row.id,
@@ -1974,11 +2031,17 @@ async function refreshTrials(): Promise<void> {
 
 form.addEventListener("submit", (event) => {
   event.preventDefault();
+  if (reviewActive) {
+    return;
+  }
   void load();
 });
 
 for (const button of intervalSwitch.querySelectorAll<HTMLButtonElement>("button")) {
   button.addEventListener("click", () => {
+    if (reviewActive) {
+      return;
+    }
     const interval = button.dataset["interval"] ?? "1h";
     if (interval === currentInterval) {
       return;
@@ -2065,4 +2128,6 @@ renderLegend();
 setSidePanel("none");
 void initStrategies();
 void refreshTrials();
-void load();
+if (!review.openFromHash()) {
+  void load();
+}

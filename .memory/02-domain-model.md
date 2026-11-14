@@ -1215,6 +1215,52 @@ last_time / missing_bars / gap_ratio / digest`。
 4. `scope=manifest` 只证明“指纹未漂移”；要支持 paper/live 判定，至少需要
    `scope=samples` 且 `verdict=pass`。
 
+## ReviewTrade / ReviewAnnotation / ReviewMetrics（L4.9，复盘台）
+
+### 枚举
+
+| 枚举 | 取值 | 说明 |
+| --- | --- | --- |
+| `ReviewSide` | `LONG / SHORT` | 仓位方向 |
+| `ReviewProcess` | `GOOD / WRONG / UNCLEAR` | 人工过程判断，不直接等于盈亏 |
+| `ReviewStatus` | `PENDING / REVIEWED / SKIPPED` | 由标注推导 |
+| `MetricsSource` | `COMPUTED / PARTIAL / MISSING` | 行情覆盖质量 |
+| `FillCoverage` | `FULL / PARTIAL / NONE` | 成交明细按时间窗口近似匹配的覆盖度 |
+
+### ReviewTrade（仓位级事实 + 派生）
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id / index` | str / int | `positionId`；按开仓时间排序的 1-based 序号 |
+| `symbol / side / leverage` | str / enum / float | 交易所原始字段 |
+| `opened / closed` | int | UTC 秒；存储用毫秒、API 统一秒 |
+| `entry_px / exit_px / qty` | float | 均价、最大持仓量 |
+| `notional` | float | `maxOpenInterest × avgCost` |
+| `pnl / price_pnl_pct / roi_pct` | float | 已实现盈亏；价格口径收益；保证金口径 ROI |
+| `hold_hours / open_month` | float / str | 持仓时长；UTC 月份 |
+| `concurrent_notional` | float | 开仓时点同时在场名义合计 |
+| `size_percentile` | float | 该笔名义在数据集内的分位（0..1） |
+| `fill_count / fill_coverage` | int / enum | 成交明细仅按 symbol + 时间窗口近似匹配，不伪造 positionId 关联 |
+
+### ReviewAnnotation（append-only）
+
+一行 = 一次人工修改，最新一行生效。字段：`trade_id / reviewed / skipped / process / note / updated_ms`。
+`status` 读取时推导：`reviewed → REVIEWED`，`skipped → SKIPPED`，否则 `PENDING`。
+
+### ReviewMetrics（行情派生，不落原始仓位）
+
+| 指标 | 公式 |
+| --- | --- |
+| `mae_pct` | LONG `min(low)/entry-1`；SHORT `1-max(high)/entry`；≤0 |
+| `mfe_pct` | LONG `max(high)/entry-1`；SHORT `1-min(low)/entry`；≥0 |
+| `capture` | `price_pnl_pct / mfe_pct`，仅 `mfe_pct > 0` |
+| `mae_multiple` | `price_pnl_pct / |mae_pct|`，仅 `mae_pct < 0`；不叫 R，因为无事前止损 |
+| `entry_efficiency` | `mfe_pct / (mfe_pct - mae_pct)`，分母 > 0 |
+| `post_exit_drift_pct` | 出场后 20 根收盘价按同方向相对出场价的变化，明确标记为事后指标 |
+
+MAE/MFE 使用 `[opened, closed]` 内最细可用周期；展示周期只影响图表，不改变指标口径。
+窗口内 K 线少于期望 90% 或缺出场根 → `PARTIAL`；无 K 线 → `MISSING`，所有指标为 `null`。
+
 ## 下游消费约定
 
 L4a 与 L4b 的输入不同，不得互相复用归一化逻辑：

@@ -449,6 +449,108 @@ export interface BacktestTrade {
   mae: number;
 }
 
+export type ReviewSide = "LONG" | "SHORT";
+
+export type ReviewProcess = "GOOD" | "WRONG" | "UNCLEAR";
+
+export type ReviewStatus = "PENDING" | "REVIEWED" | "SKIPPED";
+
+export type ReviewMetricsSource = "COMPUTED" | "PARTIAL" | "MISSING";
+
+export type ReviewFillCoverage = "FULL" | "PARTIAL" | "NONE";
+
+export type ReviewFilter = "all" | "todo" | "win" | "loss";
+
+export type ReviewSort = "index" | "pnl_desc" | "hold_desc";
+
+export type ReviewTab = "queue" | "profile";
+
+export interface ReviewDataset {
+  id: string;
+  name: string;
+  source: string;
+  total: number;
+  reviewed: number;
+  updated: string | null;
+  description: string | null;
+  badge: string | null;
+  margin_balance: number | null;
+  aum: number | null;
+  sharpe: number | null;
+  copy_count: number | null;
+  total_pnl: number;
+  win_rate: number;
+}
+
+export interface ReviewDatasetListResponse {
+  datasets: ReviewDataset[];
+}
+
+export interface ReviewAnnotation {
+  trade_id: string;
+  reviewed: boolean;
+  skipped: boolean;
+  process: ReviewProcess | null;
+  note: string;
+  updated: number | null;
+  status: ReviewStatus;
+}
+
+export interface ReviewTrade {
+  id: string;
+  index: number;
+  symbol: string;
+  side: ReviewSide;
+  leverage: number;
+  opened: number;
+  closed: number;
+  entry_px: number;
+  exit_px: number;
+  qty: number;
+  notional: number;
+  pnl: number;
+  price_pnl_pct: number;
+  roi_pct: number;
+  hold_hours: number;
+  open_month: string;
+  concurrent_notional: number;
+  size_percentile: number;
+  fill_count: number;
+  fill_coverage: ReviewFillCoverage;
+  annotation: ReviewAnnotation;
+}
+
+export interface ReviewTradesResponse {
+  dataset: ReviewDataset;
+  trades: ReviewTrade[];
+}
+
+export interface ReviewMetrics {
+  trade_id: string;
+  interval: string;
+  mae_pct: number | null;
+  mfe_pct: number | null;
+  capture: number | null;
+  mae_multiple: number | null;
+  entry_efficiency: number | null;
+  post_exit_drift_pct: number | null;
+  price_pnl_pct: number | null;
+  bars_used: number;
+  expected_bars: number;
+  window_start: number | null;
+  window_end: number | null;
+  metrics_source: ReviewMetricsSource;
+  warning: string | null;
+}
+
+export interface ReviewAnnotationPatch {
+  trade_id: string;
+  reviewed?: boolean;
+  skipped?: boolean;
+  process?: ReviewProcess | null;
+  note?: string;
+}
+
 export interface EquityPoint {
   time: number;
   value: number;

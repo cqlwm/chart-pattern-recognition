@@ -1,0 +1,434 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>复盘台 · 设计原型</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+<style>
+:root{
+  --bg:#07090d;--bg-soft:#0a0e14;--panel:#0b1016;--surface:#101720;--surface-2:#151e28;
+  --border:rgba(255,255,255,.09);--border-strong:rgba(255,255,255,.16);
+  --text:#e3e9f0;--muted:#8b97a6;--faint:#5f6b7a;
+  --accent:#7dd3fc;--accent-dim:rgba(56,189,248,.14);
+  --positive:#26a69a;--negative:#ef5350;--warning:#f5a524;
+  --font-sans:"IBM Plex Sans",-apple-system,"PingFang SC",sans-serif;
+  --font-mono:"IBM Plex Mono",monospace;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--text);font-family:var(--font-sans);font-size:13px;overflow:hidden}
+#app{height:100%;display:flex;flex-direction:column}
+
+.topbar{display:flex;align-items:center;gap:18px;height:54px;padding:0 16px;
+  border-bottom:1px solid var(--border);background:var(--bg-soft);flex:0 0 auto}
+.brand{display:flex;align-items:baseline;gap:8px}
+.brand-mark{font-family:var(--font-mono);font-weight:600;letter-spacing:.08em;color:var(--accent);font-size:15px}
+.brand-sub{color:var(--muted);font-size:12px}
+.dataset{display:flex;align-items:center;gap:8px;padding:5px 10px;border:1px solid var(--border);
+  border-radius:7px;background:var(--surface);color:var(--muted);font-size:12px}
+.dataset b{color:var(--text);font-weight:500}
+.spacer{flex:1}
+.progress{display:flex;align-items:center;gap:9px;font-family:var(--font-mono);font-size:12px;color:var(--muted)}
+.progress-bar{width:110px;height:4px;border-radius:2px;background:var(--surface-2);overflow:hidden}
+.progress-bar span{display:block;height:100%;width:0;background:var(--accent);transition:width .25s}
+.kbd{display:inline-flex;gap:4px;align-items:center;color:var(--faint);font-size:11px}
+.kbd i{font-style:normal;border:1px solid var(--border);border-radius:4px;padding:1px 5px;
+  font-family:var(--font-mono);font-size:10px;color:var(--muted);background:var(--surface)}
+
+.banner{display:flex;gap:8px;align-items:center;padding:6px 16px;font-size:11px;color:var(--warning);
+  background:rgba(245,165,36,.07);border-bottom:1px solid rgba(245,165,36,.18)}
+
+.stage{flex:1;display:flex;flex-direction:column;min-height:0}
+.chart-head{display:flex;align-items:center;gap:12px;padding:9px 16px;border-bottom:1px solid var(--border)}
+.chart-symbol{font-family:var(--font-mono);font-size:15px;font-weight:500;letter-spacing:.02em}
+.chip{font-family:var(--font-mono);font-size:10px;padding:2px 7px;border-radius:4px;
+  border:1px solid var(--border);color:var(--muted)}
+.chip.long{color:var(--positive);border-color:rgba(38,166,154,.4);background:rgba(38,166,154,.1)}
+.chip.short{color:var(--negative);border-color:rgba(239,83,80,.4);background:rgba(239,83,80,.1)}
+.chart-meta{color:var(--muted);font-size:11px;font-family:var(--font-mono)}
+.chart-box{flex:1;min-height:0;position:relative;padding:8px 8px 0}
+#chart{width:100%;height:100%}
+
+.drawer{flex:0 0 376px;display:flex;border-top:1px solid var(--border-strong);background:var(--panel);min-height:0}
+.list-pane{flex:1;display:flex;flex-direction:column;min-width:0}
+.filters{display:flex;align-items:center;gap:6px;padding:8px 12px;border-bottom:1px solid var(--border)}
+.filter{font-size:11px;padding:3px 9px;border-radius:5px;border:1px solid var(--border);
+  background:transparent;color:var(--muted);cursor:pointer;font-family:var(--font-sans)}
+.filter:hover{border-color:var(--border-strong);color:var(--text)}
+.filter.active{background:var(--accent-dim);border-color:rgba(56,189,248,.45);color:var(--accent)}
+.filters .count{margin-left:auto;color:var(--faint);font-size:11px;font-family:var(--font-mono)}
+.table-wrap{flex:1;overflow:auto;min-height:0}
+table{width:100%;border-collapse:collapse;font-size:11.5px;table-layout:fixed}
+thead th{position:sticky;top:0;background:var(--panel);text-align:left;font-weight:500;color:var(--faint);
+  font-size:10px;letter-spacing:.04em;padding:6px 10px;border-bottom:1px solid var(--border);z-index:2}
+tbody tr{cursor:pointer;border-bottom:1px solid rgba(255,255,255,.04)}
+tbody tr:hover{background:rgba(255,255,255,.03)}
+tbody tr.sel{background:var(--accent-dim);box-shadow:inset 2px 0 0 var(--accent)}
+td{padding:6px 10px;white-space:nowrap}
+td.num,th.num{text-align:right;font-family:var(--font-mono);font-variant-numeric:tabular-nums}
+.pos{color:var(--positive)}.neg{color:var(--negative)}
+.dot{display:inline-block;width:5px;height:5px;border-radius:50%;background:var(--faint);margin-right:5px;vertical-align:middle}
+.dot.done{background:var(--accent)}
+.side-cell{font-family:var(--font-mono);font-size:10.5px}
+.side-cell.l{color:var(--positive)}.side-cell.s{color:var(--negative)}
+
+.detail{flex:0 0 336px;border-left:1px solid var(--border);padding:10px 13px;overflow:auto}
+.detail-head{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:6px}
+.detail-head h3{margin:0;font-size:14px;font-weight:500}
+.detail-head .idx{font-family:var(--font-mono);color:var(--faint);font-size:11px}
+.kv{display:grid;grid-template-columns:1fr auto;gap:2px 10px;font-size:11px;margin-bottom:8px}
+.kv dt{color:var(--muted);white-space:nowrap}
+.kv dd{margin:0;font-family:var(--font-mono);text-align:right;white-space:nowrap}
+.sect{margin-bottom:9px}
+.sect-t{font-size:10px;letter-spacing:.06em;color:var(--faint);margin-bottom:7px;text-transform:uppercase}
+.mirror{position:relative;height:40px;border-radius:5px;background:var(--surface);overflow:hidden;border:1px solid var(--border)}
+.mirror .zero{position:absolute;left:50%;top:0;bottom:0;width:1px;background:var(--border-strong)}
+.mirror .bar{position:absolute;top:12px;height:14px;border-radius:2px}
+.mirror .bar.mfe{background:rgba(38,166,154,.55);left:50%}
+.mirror .bar.mae{background:rgba(239,83,80,.55);right:50%}
+.mirror .lg{position:absolute;bottom:5px;font-size:9.5px;font-family:var(--font-mono);color:var(--muted)}
+.mirror .lg.l{left:6px}.mirror .lg.r{right:6px}
+.verdicts{display:flex;gap:5px;flex-wrap:wrap}
+.verdict{font-size:11px;padding:4px 9px;border-radius:5px;border:1px solid var(--border);
+  background:transparent;color:var(--muted);cursor:pointer}
+.verdict:hover{border-color:var(--border-strong);color:var(--text)}
+.verdict.on{background:var(--accent-dim);border-color:rgba(56,189,248,.45);color:var(--accent)}
+textarea{width:100%;height:42px;resize:none;background:var(--surface);border:1px solid var(--border);
+  border-radius:6px;color:var(--text);font-family:var(--font-sans);font-size:11.5px;padding:7px 8px;outline:none}
+textarea:focus{border-color:rgba(56,189,248,.45)}
+.legend{display:flex;gap:14px;flex-wrap:wrap;padding:5px 16px 8px;color:var(--faint);font-size:10.5px}
+.legend b{font-weight:500;color:var(--muted)}
+.swatch{display:inline-block;width:14px;height:0;border-top:2px dashed currentColor;vertical-align:middle;margin-right:5px}
+</style>
+</head>
+<body>
+<div id="app">
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark">CPR</span><span class="brand-sub">复盘台 · 设计原型</span></div>
+    <div class="dataset">数据集 <b>熬鹰资本 · 108 笔</b></div>
+    <div class="spacer"></div>
+    <div class="progress">
+      <span>已复盘 <b id="done-count">0</b>/<span id="total-count">108</span></span>
+      <div class="progress-bar"><span id="progress-fill"></span></div>
+    </div>
+    <div class="kbd"><i>J</i><i>K</i> 切换 <i>Enter</i> 标记 <i>1-4</i> 结论</div>
+  </header>
+
+  <div class="banner">原型示意：K 线与 MAE/MFE 为按真实元数据生成的示意路径，非真实行情；真实指标由后端计算。</div>
+
+  <div class="stage">
+    <div class="chart-head">
+      <span id="h-symbol" class="chart-symbol">—</span>
+      <span id="h-side" class="chip">—</span>
+      <span id="h-lev" class="chip">—</span>
+      <span id="h-tf" class="chip">—</span>
+      <span class="spacer"></span>
+      <span id="h-meta" class="chart-meta"></span>
+    </div>
+    <div class="chart-box"><svg id="chart" viewBox="0 0 1000 380" preserveAspectRatio="none"></svg></div>
+    <div class="legend">
+      <span><b>持仓区间</b>&nbsp;<i style="display:inline-block;width:14px;height:9px;background:rgba(125,211,252,.16);border:1px solid rgba(125,211,252,.35);vertical-align:middle"></i></span>
+      <span style="color:var(--accent)"><span class="swatch"></span>入场 / 出场</span>
+      <span style="color:var(--positive)"><span class="swatch"></span>MFE 最大浮盈</span>
+      <span style="color:var(--negative)"><span class="swatch"></span>MAE 最大浮亏</span>
+    </div>
+  </div>
+
+  <div class="drawer">
+    <div class="list-pane">
+      <div class="filters">
+        <button class="filter active" data-f="all">全部</button>
+        <button class="filter" data-f="todo">未复盘</button>
+        <button class="filter" data-f="win">盈利</button>
+        <button class="filter" data-f="loss">亏损</button>
+        <span class="count" id="list-count"></span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr>
+            <th style="width:34px">#</th><th>标的</th><th style="width:38px">方向</th>
+            <th class="num" style="width:56px">持仓</th><th class="num" style="width:84px">盈亏</th>
+            <th style="width:44px">复盘</th>
+          </tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="detail" id="detail">
+      <div class="detail-head"><h3 id="d-symbol">—</h3><span class="idx" id="d-idx"></span></div>
+      <dl class="kv" id="d-kv"></dl>
+      <div class="sect">
+        <div class="sect-t">MAE / MFE 镜像</div>
+        <div class="mirror">
+          <div class="zero"></div>
+          <div class="bar mfe" id="bar-mfe"></div>
+          <div class="bar mae" id="bar-mae"></div>
+          <div class="lg l" id="lg-mae">MAE</div>
+          <div class="lg r" id="lg-mfe">MFE</div>
+        </div>
+      </div>
+      <div class="sect">
+        <div class="sect-t">结论</div>
+        <div class="verdicts" id="verdicts">
+          <button class="verdict" data-v="GOOD">做对</button>
+          <button class="verdict" data-v="WRONG">做错</button>
+          <button class="verdict" data-v="LUCKY">靠运气</button>
+          <button class="verdict" data-v="NOISE">噪音</button>
+        </div>
+      </div>
+      <div class="sect">
+        <div class="sect-t">备注</div>
+        <textarea id="note" placeholder="这笔为什么进、为什么出…"></textarea>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const TRADES = [{"i":1,"id":"1130184641582039040","s":"HYPE","side":"S","lev":10.0,"o":1784221816368,"c":1784283857139,"e":62.6521,"x":60.6704,"n":2483276.0,"p":76048.83,"h":17.23},{"i":2,"id":"1130433411280371712","s":"MU","side":"L","lev":5.0,"o":1784281127686,"c":1784299623449,"e":822.9669,"x":862.0284,"n":1622027.0,"p":75659.82,"h":5.14},{"i":3,"id":"1130515200371949568","s":"MU","side":"S","lev":5.0,"o":1784300627725,"c":1784563116684,"e":863.1821,"x":891.7638,"n":1720943.0,"p":-67683.4,"h":72.91},{"i":4,"id":"1131617451257724928","s":"BTC","side":"L","lev":20.0,"o":1784563424815,"c":1784574802509,"e":65547.7273,"x":65125.4555,"n":3274633.0,"p":-24359.94,"h":3.16},{"i":5,"id":"1131740813791428608","s":"SKHYNIX","side":"L","lev":10.0,"o":1784592836735,"c":1784678946288,"e":1209.1347,"x":1340.5979,"n":1512906.0,"p":159661.04,"h":23.92},{"i":6,"id":"1132103659381424128","s":"SKHYNIX","side":"S","lev":3.0,"o":1784679345865,"c":1784698976728,"e":1350.5555,"x":1260.6836,"n":1429104.0,"p":94467.28,"h":5.45},{"i":7,"id":"1132187303953399808","s":"HYPE","side":"S","lev":10.0,"o":1784699288285,"c":1784884960177,"e":58.7452,"x":58.6963,"n":2761156.0,"p":-290.93,"h":51.58},{"i":8,"id":"1132916097844609024","s":"MU","side":"S","lev":5.0,"o":1784873046289,"c":1784906149138,"e":968.2434,"x":943.2876,"n":2732325.0,"p":68032.42,"h":9.2},{"i":9,"id":"1133059231060688896","s":"BTC","side":"L","lev":10.0,"o":1784907171907,"c":1785160685961,"e":64128.5704,"x":65199.3575,"n":6245289.0,"p":95074.14,"h":70.42},{"i":10,"id":"1133060278898491392","s":"XAU","side":"L","lev":20.0,"o":1784907421731,"c":1785111984917,"e":4079.9774,"x":4100.1361,"n":191180.0,"p":791.28,"h":56.82},{"i":11,"id":"1133914540490719232","s":"SKHYNIX","side":"L","lev":3.0,"o":1785111093566,"c":1785160689075,"e":1213.0375,"x":1181.9286,"n":284348.0,"p":-8038.85,"h":13.78},{"i":12,"id":"1134123689522593792","s":"MU","side":"S","lev":5.0,"o":1785160958581,"c":1785246759655,"e":896.97,"x":819.5552,"n":1079145.0,"p":92681.29,"h":23.83},{"i":13,"id":"1134535209586884608","s":"ETH","side":"S","lev":10.0,"o":1785259072610,"c":1785299774896,"e":1907.9186,"x":1898.0526,"n":8099998.0,"p":34387.74,"h":11.31},{"i":14,"id":"1134710540948045824","s":"MU","side":"L","lev":4.0,"o":1785300874864,"c":1785352192997,"e":792.8628,"x":779.9755,"n":3412616.0,"p":-61060.46,"h":14.26},{"i":15,"id":"1134927135045681152","s":"ETH","side":"S","lev":10.0,"o":1785352514921,"c":1785373651110,"e":1910.4507,"x":1905.8011,"n":7830741.0,"p":11881.79,"h":5.87},{"i":16,"id":"1135125940378632192","s":"ETH","side":"L","lev":3.0,"o":1785399913806,"c":1785400506912,"e":1908.9786,"x":1913.6886,"n":1196744.0,"p":2035.68,"h":0.16},{"i":17,"id":"1135126089872015360","s":"SNDK","side":"L","lev":3.0,"o":1785399949448,"c":1785420034259,"e":1021.439,"x":1226.9077,"n":2402241.0,"p":481838.76,"h":5.58},{"i":18,"id":"1135216042215833600","s":"SKHYNIX","side":"L","lev":2.0,"o":1785421395758,"c":1785456414095,"e":1036.2739,"x":1126.3475,"n":2571907.0,"p":209336.77,"h":9.73},{"i":19,"id":"1135377229431799808","s":"BTC","side":"L","lev":15.0,"o":1785459825785,"c":1785874623787,"e":63840.8209,"x":63583.2019,"n":1138856.0,"p":-8422.31,"h":115.22},{"i":20,"id":"1137117852283273216","s":"SNDK","side":"S","lev":3.0,"o":1785874822612,"c":1785960350248,"e":1392.1756,"x":1313.9566,"n":274495.0,"p":15086.13,"h":23.76},{"i":21,"id":"1137658183080837120","s":"MU","side":"S","lev":2.0,"o":1786003647513,"c":1786022466005,"e":866.6433,"x":846.8147,"n":105470.0,"p":2329.72,"h":5.23},{"i":22,"id":"1137665463377559552","s":"SNDK","side":"L","lev":3.0,"o":1786005383271,"c":1786026073283,"e":1223.0012,"x":1281.6865,"n":210613.0,"p":9933.66,"h":5.75},{"i":23,"id":"1137755961639403520","s":"ETH","side":"L","lev":15.0,"o":1786026959738,"c":1786031722800,"e":1910.57,"x":1911.79,"n":297034.0,"p":-107.46,"h":1.32},{"i":24,"id":"1137764533521711104","s":"BTC","side":"L","lev":15.0,"o":1786029003434,"c":1786031726341,"e":64904.6,"x":64646.8,"n":666505.0,"p":-3312.53,"h":0.76},{"i":25,"id":"1137914800175153152","s":"SKHYNIX","side":"S","lev":2.0,"o":1786064829796,"c":1786067638054,"e":1038.0849,"x":1011.5014,"n":115383.0,"p":2863.63,"h":0.78},{"i":26,"id":"1137987401580904448","s":"SNDK","side":"L","lev":3.0,"o":1786082139320,"c":1786106132428,"e":1271.8148,"x":1313.1035,"n":234561.0,"p":7424.18,"h":6.66},{"i":27,"id":"1138104520628862976","s":"SNDK","side":"L","lev":2.0,"o":1786110062677,"c":1786111524197,"e":1260.7169,"x":1210.4353,"n":240129.0,"p":-9765.41,"h":0.41},{"i":28,"id":"1138134786688778240","s":"ETH","side":"L","lev":5.0,"o":1786117278668,"c":1786124101627,"e":1917.2452,"x":1907.8117,"n":571475.0,"p":-3260.45,"h":1.9},{"i":29,"id":"1138163515901181952","s":"HYPE","side":"S","lev":5.0,"o":1786124128246,"c":1786411456790,"e":54.3727,"x":54.7001,"n":552798.0,"p":-3148.84,"h":79.81},{"i":30,"id":"1139368744143388672","s":"SKHYNIX","side":"L","lev":3.0,"o":1786411477051,"c":1786541714591,"e":1010.0106,"x":1085.5731,"n":326829.0,"p":23718.85,"h":36.18},{"i":31,"id":"1139920443589361664","s":"BTC","side":"S","lev":10.0,"o":1786543012449,"c":1786896980749,"e":63846.3026,"x":63207.9657,"n":665981.0,"p":6788.22,"h":98.32},{"i":32,"id":"1141525159800832000","s":"SKHYNIX","side":"S","lev":2.0,"o":1786925606608,"c":1786929567413,"e":1184.2373,"x":1191.5176,"n":56985.0,"p":-364.62,"h":1.1},{"i":33,"id":"1141525304617566208","s":"SNDK","side":"S","lev":2.0,"o":1786925641135,"c":1786933279771,"e":1678.004,"x":1674.8063,"n":221211.0,"p":380.01,"h":2.12},{"i":34,"id":"1141733336815337472","s":"SNDK","side":"S","lev":2.0,"o":1786975239876,"c":1787068322035,"e":1771.8951,"x":1650.6405,"n":279959.0,"p":18863.86,"h":25.86},{"i":35,"id":"1142348979495337984","s":"SKHYNIX","side":"S","lev":2.0,"o":1787122020529,"c":1787122051748,"e":1127.0,"x":1130.3806,"n":158997.0,"p":-496.87,"h":0.01},{"i":36,"id":"1142349003285430272","s":"SKHYNIX","side":"L","lev":2.0,"o":1787122026201,"c":1787148535125,"e":1129.044,"x":1138.4661,"n":312226.0,"p":1196.17,"h":7.36},{"i":37,"id":"1142461616627482624","s":"BTC","side":"L","lev":5.0,"o":1787148875314,"c":1787160506363,"e":65340.4615,"x":68151.3,"n":772978.0,"p":32776.33,"h":3.23},{"i":38,"id":"1142574744816156672","s":"HYPE","side":"L","lev":3.0,"o":1787175847176,"c":1787332597701,"e":71.3445,"x":75.2148,"n":381263.0,"p":20093.01,"h":43.54},{"i":39,"id":"1143055020994428928","s":"NEIRO","side":"L","lev":3.0,"o":1787290353940,"c":1787366118954,"e":0.0001,"x":0.0001,"n":51391.0,"p":4917.23,"h":21.05},{"i":40,"id":"1143090068414103552","s":"ASTER","side":"L","lev":3.0,"o":1787298709896,"c":1787336553386,"e":0.7147,"x":0.7085,"n":89283.0,"p":-833.62,"h":10.51},{"i":41,"id":"1143232377474613248","s":"ETH","side":"L","lev":5.0,"o":1787332639020,"c":1787366114816,"e":2410.2789,"x":2504.664,"n":538505.0,"p":20825.26,"h":9.3},{"i":42,"id":"1143373008922574848","s":"HYPE","side":"L","lev":5.0,"o":1787366168170,"c":1787534699266,"e":79.9375,"x":80.6731,"n":470162.0,"p":3535.42,"h":46.81},{"i":43,"id":"1143447832604803072","s":"ZAMA","side":"L","lev":2.0,"o":1787384007526,"c":1787387402791,"e":0.0611,"x":0.0583,"n":99996.0,"p":-4740.65,"h":0.94},{"i":44,"id":"1143790006483648512","s":"ETH","side":"L","lev":5.0,"o":1787465588136,"c":1787534680168,"e":2379.9265,"x":2449.0564,"n":563821.0,"p":15958.15,"h":19.19},{"i":45,"id":"1143993730640478208","s":"MU","side":"S","lev":4.0,"o":1787514159760,"c":1787622500919,"e":970.3519,"x":910.8842,"n":99966.0,"p":6134.97,"h":30.09},{"i":46,"id":"1144081022235279360","s":"SKHYNIX","side":"S","lev":4.0,"o":1787534971698,"c":1787622497926,"e":1270.49,"x":1162.8933,"n":149994.0,"p":12433.55,"h":24.31},{"i":47,"id":"1144439141775802368","s":"XAU","side":"S","lev":6.0,"o":1787620354050,"c":1787685642336,"e":4674.8906,"x":4670.3582,"n":1083359.0,"p":779.62,"h":18.14},{"i":48,"id":"1144457123000320000","s":"BTC","side":"S","lev":6.0,"o":1787624641108,"c":1787685627839,"e":80646.4,"x":79148.0213,"n":265891.0,"p":4911.43,"h":16.94},{"i":49,"id":"1144716231297302528","s":"MSTR","side":"S","lev":1.0,"o":1787686417340,"c":1787778505305,"e":126.8011,"x":123.5002,"n":270060.0,"p":6940.71,"h":25.58},{"i":50,"id":"1145103069556080640","s":"ETH","side":"L","lev":3.0,"o":1787778646768,"c":1787837937755,"e":2488.1118,"x":2499.8953,"n":1132412.0,"p":5928.86,"h":16.47},{"i":51,"id":"1145376545026179072","s":"TRUMP","side":"L","lev":2.0,"o":1787843848401,"c":1787983651868,"e":2.6209,"x":2.8256,"n":288643.0,"p":22288.29,"h":38.83},{"i":52,"id":"1146166258863538176","s":"SKHYNIX","side":"L","lev":3.0,"o":1788032130852,"c":1788252558222,"e":1195.7038,"x":1206.5211,"n":886698.0,"p":8984.61,"h":61.23},{"i":53,"id":"1147251090658000896","s":"XAU","side":"L","lev":4.0,"o":1788290774907,"c":1788341136399,"e":4339.618,"x":4315.9324,"n":1199340.0,"p":-10403.8,"h":13.99},{"i":54,"id":"1147530185824370688","s":"SPCX","side":"S","lev":4.0,"o":1788357316380,"c":1788442316972,"e":139.8644,"x":143.1066,"n":614693.0,"p":-14446.37,"h":23.61},{"i":55,"id":"1147600361223716864","s":"SKHYNIX","side":"L","lev":4.0,"o":1788374047499,"c":1788486091633,"e":1202.8079,"x":1205.2063,"n":592672.0,"p":627.75,"h":31.12},{"i":56,"id":"1147908641603026944","s":"ZEC","side":"L","lev":2.0,"o":1788447547269,"c":1788533009284,"e":898.6782,"x":981.4193,"n":499959.0,"p":45724.41,"h":23.74},{"i":57,"id":"1148273554351554560","s":"SKHYNIX","side":"L","lev":2.0,"o":1788534549248,"c":1788542473039,"e":1243.2936,"x":1262.0054,"n":299584.0,"p":4191.82,"h":2.2},{"i":58,"id":"1148609971275530240","s":"ASTER","side":"L","lev":1.0,"o":1788614757293,"c":1788615719762,"e":0.8408,"x":0.833,"n":149925.0,"p":-1453.54,"h":0.27},{"i":59,"id":"1148677831322599424","s":"DOGE","side":"L","lev":2.0,"o":1788630936389,"c":1788687823366,"e":0.091,"x":0.0908,"n":340000.0,"p":-941.57,"h":15.8},{"i":60,"id":"1148843110358941696","s":"DASH","side":"L","lev":2.0,"o":1788670341982,"c":1788678142639,"e":73.8899,"x":73.6962,"n":299608.0,"p":-915.58,"h":2.17},{"i":61,"id":"1148913313700741120","s":"ZEC","side":"S","lev":5.0,"o":1788687079763,"c":1788928472959,"e":1194.4383,"x":1219.3663,"n":399999.0,"p":-8416.5,"h":67.05},{"i":62,"id":"1148974391252058112","s":"ETH","side":"S","lev":5.0,"o":1788701641786,"c":1788929032602,"e":2485.1176,"x":2502.7335,"n":1193552.0,"p":-8703.13,"h":63.16},{"i":63,"id":"1149929468167028736","s":"ZEC","side":"L","lev":2.0,"o":1788929349867,"c":1788932789732,"e":1233.1593,"x":1217.1075,"n":640140.0,"p":-8530.32,"h":0.96},{"i":64,"id":"1150068373595979776","s":"BTC","side":"S","lev":10.0,"o":1788962467502,"c":1788971648032,"e":78945.0584,"x":78849.7794,"n":1480930.0,"p":1118.29,"h":2.55},{"i":65,"id":"1150124509548347392","s":"BTC","side":"S","lev":10.0,"o":1788975851356,"c":1789004513206,"e":78631.0551,"x":78065.7387,"n":2400842.0,"p":16380.39,"h":7.96},{"i":66,"id":"1150264901363138560","s":"BTC","side":"L","lev":5.0,"o":1789009323373,"c":1789043928404,"e":78398.7924,"x":77111.1524,"n":1657350.0,"p":-28172.45,"h":9.61},{"i":67,"id":"1150422173603168256","s":"SNDK","side":"L","lev":5.0,"o":1789046819997,"c":1789137999173,"e":1713.0675,"x":1630.2542,"n":601801.0,"p":-29218.86,"h":25.33},{"i":68,"id":"1150665032294039552","s":"CL","side":"S","lev":5.0,"o":1789104722021,"c":1789137536083,"e":98.689,"x":97.0969,"n":900817.0,"p":12303.5,"h":9.12},{"i":69,"id":"1150804939675107328","s":"ETH","side":"S","lev":5.0,"o":1789138078540,"c":1789344491338,"e":2603.4137,"x":2513.6578,"n":2893897.0,"p":98744.21,"h":57.34},{"i":70,"id":"1151685768865480704","s":"SKHYNIX","side":"L","lev":2.0,"o":1789348084584,"c":1789373022568,"e":1270.9533,"x":1265.834,"n":776400.0,"p":-4370.48,"h":6.93},{"i":71,"id":"1151790500267261952","s":"CL","side":"S","lev":10.0,"o":1789373054496,"c":1789449444277,"e":98.6233,"x":98.7688,"n":899998.0,"p":-6884.09,"h":21.22},{"i":72,"id":"1151791420157820928","s":"ETH","side":"L","lev":6.0,"o":1789373273815,"c":1789391320279,"e":2520.7712,"x":2488.9891,"n":899983.0,"p":-11725.91,"h":5.01},{"i":73,"id":"1152091608449646592","s":"ETH","side":"S","lev":4.0,"o":1789444844281,"c":1789559021323,"e":2491.0036,"x":2414.923,"n":3657234.0,"p":109605.07,"h":31.72},{"i":74,"id":"1152599053794115584","s":"ZEC","side":"L","lev":5.0,"o":1789565828679,"c":1789568014400,"e":1237.16,"x":1245.5941,"n":215079.0,"p":1397.53,"h":0.61},{"i":75,"id":"1152659885206896640","s":"BTC","side":"S","lev":10.0,"o":1789580332018,"c":1789701099302,"e":75945.8658,"x":77094.7444,"n":2325007.0,"p":-35666.02,"h":33.55},{"i":76,"id":"1153167475657506816","s":"UNI","side":"L","lev":2.0,"o":1789701351012,"c":1789922693129,"e":8.3111,"x":8.8473,"n":335402.0,"p":21188.06,"h":61.48},{"i":77,"id":"1153610795630297088","s":"ZAMA","side":"L","lev":2.0,"o":1789807046730,"c":1789966221736,"e":0.0731,"x":0.0882,"n":364863.0,"p":75073.15,"h":44.22},{"i":78,"id":"1154307126338355200","s":"BTC","side":"S","lev":5.0,"o":1789973064908,"c":1789982782719,"e":81471.8885,"x":84298.3171,"n":2161368.0,"p":-75865.01,"h":2.7},{"i":79,"id":"1154431430728187904","s":"1000PEPE","side":"L","lev":2.0,"o":1790002701384,"c":1790066267355,"e":0.0047,"x":0.005,"n":723818.0,"p":43809.94,"h":17.66},{"i":80,"id":"1154985665995833344","s":"ETH","side":"L","lev":5.0,"o":1790134841369,"c":1790163525837,"e":2776.7884,"x":2721.0276,"n":1974916.0,"p":-40722.91,"h":7.97},{"i":81,"id":"1155143441300684800","s":"SNDK","side":"S","lev":3.0,"o":1790172457933,"c":1790257678450,"e":1847.2031,"x":1802.1232,"n":1099086.0,"p":26551.16,"h":23.67},{"i":82,"id":"1155506487198056448","s":"ONDO","side":"L","lev":2.0,"o":1790259014820,"c":1790274400785,"e":0.5011,"x":0.5103,"n":486692.0,"p":8607.06,"h":4.27},{"i":83,"id":"1155566827826937856","s":"ZEC","side":"L","lev":3.0,"o":1790273401147,"c":1790357390561,"e":1563.5363,"x":1547.0949,"n":934119.0,"p":-10501.15,"h":23.33},{"i":84,"id":"1156666697451143168","s":"BTC","side":"S","lev":10.0,"o":1790535630500,"c":1790613008564,"e":84534.5201,"x":83979.1536,"n":3948185.0,"p":24161.01,"h":21.49},{"i":85,"id":"1156991779402776576","s":"CL","side":"S","lev":5.0,"o":1790613136077,"c":1790839526165,"e":92.8547,"x":92.1662,"n":1999627.0,"p":13710.56,"h":62.89},{"i":86,"id":"1158037261663174656","s":"BTC","side":"S","lev":10.0,"o":1790862398472,"c":1790914793273,"e":83851.299,"x":85803.4636,"n":4234826.0,"p":-100322.24,"h":14.55},{"i":87,"id":"1158258938674249728","s":"ZEC","side":"L","lev":5.0,"o":1790915250390,"c":1791212901798,"e":1375.9855,"x":1305.8182,"n":4210220.0,"p":-220189.32,"h":82.68},{"i":88,"id":"1160181028549656576","s":"CRCL","side":"S","lev":5.0,"o":1791373512327,"c":1791458661230,"e":80.7007,"x":80.0041,"n":1099291.0,"p":9464.94,"h":23.65},{"i":89,"id":"1160610141676601344","s":"ZEC","side":"L","lev":5.0,"o":1791475820869,"c":1791566050566,"e":1138.6112,"x":1213.2855,"n":2983873.0,"p":193650.23,"h":25.06},{"i":90,"id":"1160990775632822272","s":"BTC","side":"S","lev":10.0,"o":1791566571076,"c":1792727451342,"e":82563.1551,"x":81934.2759,"n":7943566.0,"p":68730.97,"h":322.47},{"i":91,"id":"1165860059064401920","s":"SNDK","side":"L","lev":3.0,"o":1792727498713,"c":1793204734840,"e":1293.7108,"x":1349.1462,"n":4436432.0,"p":186510.58,"h":132.57},{"i":92,"id":"1166148075372773376","s":"ETH","side":"S","lev":15.0,"o":1792796167152,"c":1792866622164,"e":2355.7097,"x":2333.5465,"n":3758876.0,"p":33671.36,"h":19.57},{"i":93,"id":"1167883097586892800","s":"ETH","side":"L","lev":10.0,"o":1793209828683,"c":1793299124152,"e":2348.7305,"x":2328.3005,"n":10512812.0,"p":-98420.95,"h":24.8},{"i":94,"id":"1168263195141963776","s":"HYPE","side":"S","lev":5.0,"o":1793300451002,"c":1793306946710,"e":93.9252,"x":92.2474,"n":2748419.0,"p":47852.58,"h":1.8},{"i":95,"id":"1168293302732685312","s":"ETH","side":"S","lev":20.0,"o":1793307629211,"c":1793326715709,"e":2270.7729,"x":2209.5513,"n":9520124.0,"p":251567.85,"h":5.3},{"i":96,"id":"1168378324768620544","s":"SNDK","side":"L","lev":2.0,"o":1793327900044,"c":1793346284905,"e":1287.6795,"x":1294.0312,"n":648179.0,"p":3034.77,"h":5.11},{"i":97,"id":"1168466021415747584","s":"ETH","side":"S","lev":10.0,"o":1793348808554,"c":1793771506724,"e":2242.2539,"x":2297.341,"n":12076212.0,"p":-301829.55,"h":117.42},{"i":98,"id":"1170239357133094912","s":"MU","side":"L","lev":5.0,"o":1793771604736,"c":1793819000965,"e":853.9819,"x":805.1786,"n":5031243.0,"p":-293549.58,"h":13.17},{"i":99,"id":"1170438245135777792","s":"ETH","side":"S","lev":20.0,"o":1793819023331,"c":1793906086089,"e":2416.283,"x":2254.78,"n":14169356.0,"p":941979.1,"h":24.18},{"i":100,"id":"1171012833779482624","s":"BTC","side":"L","lev":5.0,"o":1793956015939,"c":1793969406381,"e":75881.6,"x":76063.2844,"n":738328.0,"p":1398.18,"h":3.72},{"i":101,"id":"1171486670581235712","s":"ETH","side":"S","lev":5.0,"o":1794068987436,"c":1794174957615,"e":2235.334,"x":2112.6185,"n":751256.0,"p":41032.51,"h":29.44},{"i":102,"id":"1171934097364844544","s":"ETH","side":"L","lev":5.0,"o":1794175662294,"c":1794179653318,"e":2111.3904,"x":2155.2022,"n":474075.0,"p":9597.64,"h":1.11},{"i":103,"id":"1171966025291890688","s":"SKHYNIX","side":"L","lev":2.0,"o":1794183274505,"c":1794197507389,"e":840.0772,"x":868.813,"n":200014.0,"p":6459.42,"h":3.95},{"i":104,"id":"1172107957255110656","s":"NVDA","side":"L","lev":3.0,"o":1794217113722,"c":1794307347651,"e":175.3694,"x":180.1111,"n":610615.0,"p":15977.25,"h":25.06},{"i":105,"id":"1172545925266636800","s":"ETH","side":"S","lev":10.0,"o":1794321533433,"c":1794536382559,"e":2084.2559,"x":1997.543,"n":1081087.0,"p":44759.35,"h":59.68},{"i":106,"id":"1172799884573114368","s":"ZEC","side":"S","lev":10.0,"o":1794382082050,"c":1794549843678,"e":1000.3254,"x":917.812,"n":399919.0,"p":32947.6,"h":46.6},{"i":107,"id":"1173353934255390720","s":"SPCX","side":"S","lev":4.0,"o":1794514177788,"c":1794589845563,"e":140.3043,"x":139.0616,"n":199957.0,"p":1721.19,"h":21.02},{"i":108,"id":"1173502807485546496","s":"BTC","side":"L","lev":10.0,"o":1794549671932,"c":1794577130608,"e":68108.6447,"x":69984.8026,"n":1010528.0,"p":27311.41,"h":7.63}];
+const POS = "#26a69a", NEG = "#ef5350", ACC = "#7dd3fc", MUTED = "#8b97a6", FAINT = "#5f6b7a", GRID = "rgba(255,255,255,.06)";
+
+const state = { idx: 0, filter: "all", done: new Set(), verdicts: {}, notes: {} };
+
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+
+function fmtPct(v){return (v>=0?"+":"")+v.toFixed(1)+"%";}
+function fmtNum(v,d=0){return v.toLocaleString("en-US",{minimumFractionDigits:d,maximumFractionDigits:d});}
+function fmtHold(h){return h<1?Math.round(h*60)+"m":h<24?h.toFixed(1)+"h":(h/24).toFixed(1)+"d";}
+function fmtCompact(v){
+  const a=Math.abs(v);
+  if(a>=1e6)return (v/1e6).toFixed(2)+"M";
+  if(a>=1e3)return (v/1e3).toFixed(1)+"K";
+  return v.toFixed(0);
+}
+function fmtTime(ms){const d=new Date(ms);const p=n=>String(n).padStart(2,"0");
+  return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;}
+function ts(ms){const d=new Date(ms);const p=n=>String(n).padStart(2,"0");
+  return `${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;}
+function fmtPx(v){
+  if(v>=1000)return v.toFixed(0);
+  if(v>=100)return v.toFixed(2);
+  if(v>=1)return v.toFixed(3);
+  return v.toFixed(5);
+}
+
+function pickInterval(hours){ if(hours<2)return"5m"; if(hours<12)return"15m"; if(hours<72)return"1h"; return"4h"; }
+
+function synth(t){
+  const rand=mulberry32(t.i*7919+13);
+  const dir=t.side==="L"?1:-1;
+  const pnlPct=((t.x/t.e)-1)*100*dir;
+  const base=Math.min(38,Math.max(3,Math.abs(pnlPct)*1.15+2.4));
+  const win=t.p>0;
+  const mfe=(win?base*(1.2+rand()*0.9):base*(0.45+rand()*0.5));
+  const mae=(win?base*(0.35+rand()*0.55):base*(1.1+rand()*0.7));
+  const n=110, ie=32, ix=76;
+  const path=[];
+  for(let i=0;i<n;i++){
+    let f;
+    if(i<=ie) f=0;
+    else if(i<=ie+14) f=-(i-ie)/14*mae;
+    else if(i<=ix-18) f=-mae+((i-ie-14)/(ix-18-ie-14))*(mfe+mae);
+    else if(i<=ix) f=mfe-((i-(ix-18))/(18))*(mfe-pnlPct);
+    else f=pnlPct;
+    path.push(f);
+  }
+  const bars=[];let prev=t.e;
+  for(let i=0;i<n;i++){
+    const noise=(rand()-0.5)*(base*0.22)/100;
+    const c=t.e*(1+(path[i]/100)*dir+noise);
+    const o=prev;
+    const hi=Math.max(o,c)*(1+(rand()*0.0018));
+    const lo=Math.min(o,c)*(1-(rand()*0.0018));
+    bars.push({o,h:hi,l:lo,c});prev=c;
+  }
+  let mi=ie,mai=ie;
+  for(let i=ie;i<=ix;i++){ if(path[i]>path[mi])mi=i; if(path[i]<path[mai])mai=i; }
+  return {bars,ie,ix,mfe,mae,mfeIdx:mi,maeIdx:mai,pnlPct};
+}
+
+function renderChart(t){
+  const {bars,ie,ix,mfe,mae,mfeIdx,maeIdx}=synth(t);
+  const W=1000,H=380,padL=8,padR=76,padT=16,padB=22;
+  const lo=Math.min(...bars.map(b=>b.l)), hi=Math.max(...bars.map(b=>b.h));
+  const span=(hi-lo)||1;
+  const x=i=>padL+i*(W-padL-padR)/(bars.length-1);
+  const y=p=>padT+(hi-p)/span*(H-padT-padB);
+  const bw=Math.max(2,(W-padL-padR)/bars.length*0.62);
+  let s="";
+
+  for(let g=0;g<=4;g++){
+    const yy=padT+g*(H-padT-padB)/4;
+    const pv=hi-span*g/4;
+    s+=`<line x1="${padL}" y1="${yy}" x2="${W-padR}" y2="${yy}" stroke="${GRID}"/>`;
+    s+=`<text x="${W-padR+8}" y="${yy+4}" fill="${FAINT}" font-size="10" font-family="IBM Plex Mono">${fmtPx(pv)}</text>`;
+  }
+
+  s+=`<rect x="${x(ie)}" y="${padT}" width="${x(ix)-x(ie)}" height="${H-padT-padB}" fill="${ACC}" opacity="0.055"/>`;
+
+  bars.forEach((b,i)=>{
+    const col=b.c>=b.o?POS:NEG;
+    s+=`<line x1="${x(i)+bw/2}" y1="${y(b.h)}" x2="${x(i)+bw/2}" y2="${y(b.l)}" stroke="${col}" stroke-width="1" opacity="0.75"/>`;
+    const top=y(Math.max(b.o,b.c)), bot=y(Math.min(b.o,b.c));
+    s+=`<rect x="${x(i)}" y="${top}" width="${bw}" height="${Math.max(1,bot-top)}" fill="${col}" opacity="0.85"/>`;
+  });
+
+  const entryPx=t.e, exitPx=t.x;
+  const mfePx=bars[mfeIdx].h, maePx=bars[maeIdx].l;
+
+  [[mfePx,POS,"MFE +"+mfe.toFixed(1)+"%"], [maePx,NEG,"MAE -"+mae.toFixed(1)+"%"]].forEach(([px,col,lb]) => {
+    s+=`<line x1="${x(ie)}" y1="${y(px)}" x2="${W-padR}" y2="${y(px)}" stroke="${col}" stroke-width="1" stroke-dasharray="4 4" opacity="0.8"/>`;
+    s+=`<text x="${W-padR-4}" y="${y(px)-5}" fill="${col}" font-size="10" text-anchor="end" font-family="IBM Plex Mono">${lb}</text>`;
+  });
+
+  [[ie,"入场",ACC],[ix,"出场",MUTED]].forEach(([i,lb,col])=>{
+    s+=`<line x1="${x(i)}" y1="${padT}" x2="${x(i)}" y2="${H-padB}" stroke="${col}" stroke-width="1" stroke-dasharray="3 3" opacity="0.7"/>`;
+    s+=`<text x="${x(i)}" y="12" fill="${col}" font-size="10" text-anchor="middle" font-family="IBM Plex Sans">${lb}</text>`;
+  });
+
+  s+=`<line x1="${padL}" y1="${y(entryPx)}" x2="${W-padR}" y2="${y(entryPx)}" stroke="${ACC}" stroke-width="1" opacity="0.3"/>`;
+  s+=`<line x1="${padL}" y1="${y(exitPx)}" x2="${W-padR}" y2="${y(exitPx)}" stroke="${MUTED}" stroke-width="1" opacity="0.3"/>`;
+  s+=`<rect x="${x(ie)+4}" y="${y(entryPx)-15}" width="78" height="13" fill="#07090d" opacity="0.85" rx="2"/>`;
+  s+=`<text x="${x(ie)+8}" y="${y(entryPx)-4}" fill="${ACC}" font-size="10" font-family="IBM Plex Mono">入 ${fmtPx(entryPx)}</text>`;
+  s+=`<rect x="${x(ix)-80}" y="${y(exitPx)+2}" width="76" height="13" fill="#07090d" opacity="0.85" rx="2"/>`;
+  s+=`<text x="${x(ix)-76}" y="${y(exitPx)+13}" fill="${MUTED}" font-size="10" font-family="IBM Plex Mono">出 ${fmtPx(exitPx)}</text>`;
+
+  s+=`<circle cx="${x(ie)}" cy="${y(entryPx)}" r="3.5" fill="${ACC}"/>`;
+  s+=`<circle cx="${x(ix)}" cy="${y(exitPx)}" r="3" fill="none" stroke="${MUTED}" stroke-width="1.4"/>`;
+
+  s+=`<text x="${padL+4}" y="${H-6}" fill="${FAINT}" font-size="10" font-family="IBM Plex Mono">${ts(t.o)}</text>`;
+  s+=`<text x="${W-padR-4}" y="${H-6}" fill="${FAINT}" font-size="10" text-anchor="end" font-family="IBM Plex Mono">${ts(t.c)}</text>`;
+
+  document.getElementById("chart").innerHTML=s;
+  return {mfe,mae};
+}
+
+function visible(){
+  return TRADES.filter(t=>{
+    if(state.filter==="todo")return !state.done.has(t.i);
+    if(state.filter==="win")return t.p>0;
+    if(state.filter==="loss")return t.p<=0;
+    return true;
+  });
+}
+
+function renderList(){
+  const body=document.getElementById("rows");
+  const list=visible();
+  body.innerHTML=list.map(t=>{
+    const cls=t.i===state.idx?"sel":"";
+    const pc=t.p>0?"pos":"neg";
+    const done=state.done.has(t.i);
+    return `<tr class="${cls}" data-i="${t.i}">
+      <td style="color:var(--faint);font-family:var(--font-mono)">${t.i}</td>
+      <td>${t.s}</td>
+      <td class="side-cell ${t.side==="L"?"l":"s"}">${t.side==="L"?"多":"空"}</td>
+      <td class="num">${fmtHold(t.h)}</td>
+      <td class="num ${pc}">${fmtNum(t.p)}</td>
+      <td style="color:${done?ACC:FAINT};font-size:12px">${done?"●":"○"}</td></tr>`;
+  }).join("");
+  document.getElementById("list-count").textContent=`${list.length} 笔`;
+  body.querySelectorAll("tr").forEach(tr=>tr.addEventListener("click",()=>select(+tr.dataset.i)));
+  updateProgress();
+}
+
+function updateProgress(){
+  document.getElementById("done-count").textContent=state.done.size;
+  document.getElementById("total-count").textContent=TRADES.length;
+  document.getElementById("progress-fill").style.width=(state.done.size/TRADES.length*100)+"%";
+}
+
+function select(i){
+  const t=TRADES.find(x=>x.i===i); if(!t)return;
+  state.idx=i;
+  const {mfe,mae}=renderChart(t);
+
+  document.getElementById("h-symbol").textContent=t.s+"USDT";
+  const hs=document.getElementById("h-side");
+  hs.textContent=t.side==="L"?"全仓做多":"全仓做空";
+  hs.className="chip "+(t.side==="L"?"long":"short");
+  document.getElementById("h-lev").textContent=t.lev+"x";
+  document.getElementById("h-tf").textContent=pickInterval(t.h);
+  document.getElementById("h-meta").textContent=`${fmtTime(t.o)} → ${fmtTime(t.c)} · ${fmtHold(t.h)}`;
+
+  document.getElementById("d-symbol").textContent=t.s+"USDT";
+  document.getElementById("d-idx").textContent="#"+t.i+" / "+TRADES.length;
+  const pnlPct=t.p/t.n*100;
+  document.getElementById("d-kv").innerHTML=`
+    <dt>方向 / 杠杆</dt><dd>${t.side==="L"?"多":"空"} ${t.lev}x</dd>
+    <dt>名义金额</dt><dd>${fmtCompact(t.n)}</dd>
+    <dt>开仓 / 平仓</dt><dd>${fmtPx(t.e)} → ${fmtPx(t.x)}</dd>
+    <dt>持仓时长</dt><dd>${fmtHold(t.h)}</dd>
+    <dt>盈亏 / 收益率</dt><dd class="${t.p>0?"pos":"neg"}">${fmtNum(t.p)} · ${fmtPct(pnlPct)}</dd>
+    <dt>捕获率</dt><dd>${mfe>0&&pnlPct>0?Math.round(pnlPct/mfe*100)+"%":"—"}</dd>`;
+
+  const scale=Math.max(mfe,mae,1);
+  const barMfe=document.getElementById("bar-mfe");
+  const barMae=document.getElementById("bar-mae");
+  barMfe.style.width=(mfe/scale*46)+"%";
+  barMae.style.width=(mae/scale*46)+"%";
+  document.getElementById("lg-mfe").textContent="MFE +"+mfe.toFixed(1)+"%";
+  document.getElementById("lg-mae").textContent="MAE -"+mae.toFixed(1)+"%";
+
+  document.querySelectorAll(".verdict").forEach(b=>{
+    b.classList.toggle("on",state.verdicts[t.i]===b.dataset.v);
+  });
+  document.getElementById("note").value=state.notes[t.i]||"";
+
+  renderList();
+  const row=document.querySelector(`tr[data-i="${i}"]`);
+  if(row)row.scrollIntoView({block:"nearest"});
+}
+
+function step(d){
+  const list=visible();
+  if(!list.length)return;
+  let k=list.findIndex(t=>t.i===state.idx);
+  if(k<0)k=0; else k=Math.min(list.length-1,Math.max(0,k+d));
+  select(list[k].i);
+}
+
+function toggleDone(){
+  if(state.done.has(state.idx))state.done.delete(state.idx); else state.done.add(state.idx);
+  renderList();
+  if(state.filter==="todo")step(0);
+}
+
+document.querySelectorAll(".filter").forEach(b=>b.addEventListener("click",()=>{
+  document.querySelectorAll(".filter").forEach(x=>x.classList.remove("active"));
+  b.classList.add("active");
+  state.filter=b.dataset.f;
+  renderList();
+}));
+
+document.querySelectorAll(".verdict").forEach(b=>b.addEventListener("click",()=>{
+  state.verdicts[state.idx]=b.dataset.v;
+  select(state.idx);
+}));
+
+document.getElementById("note").addEventListener("input",e=>{
+  state.notes[state.idx]=e.target.value;
+});
+
+window.addEventListener("keydown",e=>{
+  if(e.target.tagName==="TEXTAREA")return;
+  if(e.key==="j"||e.key==="ArrowDown"){e.preventDefault();step(1);}
+  else if(e.key==="k"||e.key==="ArrowUp"){e.preventDefault();step(-1);}
+  else if(e.key==="Enter"){e.preventDefault();toggleDone();}
+  else if(e.key==="f"){document.querySelector('[data-f="todo"]').click();}
+  else if(["1","2","3","4"].includes(e.key)){
+    const map={"1":"GOOD","2":"WRONG","3":"LUCKY","4":"NOISE"};
+    state.verdicts[state.idx]=map[e.key];
+    select(state.idx);
+  }
+});
+
+renderList();
+select(TRADES[0].i);
+</script>
+</body>
+</html>

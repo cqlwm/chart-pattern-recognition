@@ -38,6 +38,7 @@ import { PatternLayer } from "./patternLayer";
 import { formatPrice, inferPricePrecision } from "./priceFormat";
 import { PriceAxisCrosshairTip } from "./priceAxisTip";
 import { chartViewKey, type ChartViewStateStore } from "./prefs";
+import { ReviewLayer, type ReviewOverlay } from "./reviewLayer";
 import { SmcLayer } from "./smcLayer";
 import { intervalSeconds } from "./timeframes";
 import { TrendSpeedLayer } from "./trendSpeedLayer";
@@ -242,6 +243,7 @@ export class ChartView {
   private readonly zigzag: ISeriesApi<"Line">;
   private readonly markers: ISeriesMarkersPluginApi<Time>;
   private readonly patternLayer: PatternLayer;
+  private readonly reviewLayer: ReviewLayer;
   private readonly smcLayer: SmcLayer;
   private readonly trendSpeedLayer: TrendSpeedLayer;
   private readonly priceAxisTip: PriceAxisCrosshairTip;
@@ -337,6 +339,7 @@ export class ChartView {
     });
     this.markers = createSeriesMarkers(this.candles, []);
     this.patternLayer = new PatternLayer(this.chart, this.candles);
+    this.reviewLayer = new ReviewLayer(this.candles, () => this.priceDigits);
     this.smcLayer = new SmcLayer(this.candles);
     this.trendSpeedLayer = new TrendSpeedLayer(this.chart);
     this.drawingLayer = new DrawingLayer(this.candles, {
@@ -461,6 +464,7 @@ export class ChartView {
     this.strategyOverlays = [];
     this.selectedTrade = null;
     this.patternLayer.clear();
+    this.reviewLayer.clear();
     this.smcLayer.setData(
       data.smc ?? null,
       data.bars.at(-1)?.time ?? null,
@@ -711,6 +715,11 @@ export class ChartView {
     this.renderStrategyMarkers();
   }
 
+  /** 复盘模式：持仓区间、入/出场与 MAE/MFE；传 null 清除。 */
+  setReviewOverlay(overlay: ReviewOverlay | null): void {
+    this.reviewLayer.setOverlay(overlay);
+  }
+
   focusPattern(pattern: Pattern): void {
     if (this.data === null) {
       return;
@@ -727,6 +736,49 @@ export class ChartView {
     this.patternLayer.clear();
     this.patternMarkers = [];
     this.refreshMarkers();
+  }
+
+  /** 复盘模式：让当前窗口铺满视口，不改变持久化的主图视野。 */
+  fitContent(): void {
+    this.chart.timeScale().fitContent();
+    this.syncLayout();
+    this.syncJumpLatest();
+  }
+
+  /**
+   * 复盘模式：数据已加载 1000 根，首屏把持仓区间放到视口中部，
+   * 两侧各留 `padBars` 根上下文；用户仍可缩放/平移到其余历史。
+   */
+  focusReviewWindow(entryTime: number, exitTime: number, padBars = 40): void {
+    const data = this.data;
+    if (data === null) {
+      return;
+    }
+    const timeScale = this.chart.timeScale();
+    const entry = timeScale.timeToIndex(entryTime as UTCTimestamp, false);
+    const exit = timeScale.timeToIndex(exitTime as UTCTimestamp, false);
+    if (entry === null || exit === null) {
+      this.fitContent();
+      return;
+    }
+    const from = Math.max(
+      0,
+      Math.min(Number(entry), Number(exit)) - padBars,
+    );
+    const to = Math.min(
+      data.bars.length - 1,
+      Math.max(Number(entry), Number(exit)) + padBars,
+    );
+    if (to - from < 4) {
+      this.fitContent();
+      return;
+    }
+    timeScale.setVisibleLogicalRange({
+      from: from as Logical,
+      to: to as Logical,
+    });
+    this.syncLayout();
+    this.syncJumpLatest();
   }
 
   /** 交易清单点行：高亮该笔入场/出场标记，并横向滚到入场，不改缩放。 */

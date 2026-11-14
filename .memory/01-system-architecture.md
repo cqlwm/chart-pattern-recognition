@@ -734,6 +734,29 @@ cd web && npm run dev                                                 # 前端 5
 页面不直接访问 Binance：行情、AlphaTrend、zigzag、形态与策略回测都在 Python 侧完成。
 图表展示层的 EMA/成交量由前端从已加载 K 线计算，只用于显示，不参与策略、证据或研究判定。
 
+## 复盘台（L4.9，2026-11-14 落地）
+
+复盘台把外部交易员的历史仓位变成可逐笔浏览、可标注的研究对象，不产生交易建议。
+
+```
+.data/copy-trading/{dataset}/raw/position_history.json
+        ├─ review/dataset.py   → ReviewTrade（仓位级事实 + 并发敞口 + 成交覆盖）
+        ├─ review/metrics.py   → ReviewMetrics（MAE/MFE/捕获率/入场效率/出场后漂移）
+        └─ review/annotations.py → .data/review/{dataset}/annotations.jsonl（append-only）
+
+server/review.py
+        ├─ GET  /api/review/datasets
+        ├─ GET  /api/review/datasets/{id}/trades
+        ├─ GET  /api/review/datasets/{id}/trades/{trade_id}/metrics
+        └─ POST /api/review/datasets/{id}/annotations
+```
+
+- 行情一律复用 `/api/chart` 与 `server/quotes.load_ohlcv_range`，不新增行情接口；
+- 指标在服务端按交易自动周期计算并落盘缓存，缺失行情返回 `MISSING`，不合成假数据；
+- 人工标注与原始数据分离，标注只追加，不覆盖原始仓位记录；
+- 前端复用主图、`chart_ts` 与 lightweight-charts primitive，不新建第二张图；
+- 复盘入口是图表终端内的「复盘模式」，左侧队列 + 中间图 + 右侧详情，画像页签做交叉筛选。
+
 ## 性能与约束
 
 - L1、L3、L3.5 均为 O(n) 单次扫描，无嵌套回溯；小腿合并用待定槽位累积，摊还 O(n)。

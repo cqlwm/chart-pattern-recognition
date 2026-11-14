@@ -220,6 +220,11 @@ export class DrawingController {
     }
   }
 
+  /** 当前是否处于绘图工具模式（非光标）；复盘键盘据此让出快捷键。 */
+  isDrawingMode(): boolean {
+    return this.mode !== "cursor";
+  }
+
   /** 切换到某个工具；再次点击当前工具会回到光标模式。 */
   setMode(mode: DrawingMode): void {
     const next: DrawingMode =

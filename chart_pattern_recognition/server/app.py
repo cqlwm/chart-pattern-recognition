@@ -67,6 +67,7 @@ from .research import (
     strategy_desk,
     trials_to_dict,
 )
+from .review import router as review_router
 from .schemas import (
     AlphaPoint,
     AnalysisResponse,
@@ -121,6 +122,7 @@ app = FastAPI(
     lifespan=_lifespan,
 )
 app.include_router(audit_router)
+app.include_router(review_router)
 
 
 _MAX_CHART_BARS = 50_000

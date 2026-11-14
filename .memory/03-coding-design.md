@@ -1239,6 +1239,34 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
 - 形态列表仍展示 `/api/chart` 的 confirmed + forming；它是“结构图”，不是交易建议。
   决策面只引用快照中的 confirmed 形态数量，不把 `score` 当胜率。
 
+## 复盘台设计（L4.9，2026-11-14）
+
+- **后端分层**：`review/dataset.py` 只做原始 JSON → `ReviewTrade` 的纯映射与派生；
+  `review/metrics.py` 只接收 DataFrame + 交易做纯函数计算；`review/annotations.py`
+  只负责 append-only JSONL；`server/review.py` 负责行情加载、缓存与 FastAPI 编排。
+  复盘领域包不得 import `server`，行情加载通过注入的 `bar_loader` 完成。
+- **指标口径**：MAE/MFE 只用 `[opened, closed]` 内数据；展示周期只影响图，不改变指标。
+  输出 `MetricsSource`：窗口内 K 线少于期望 90% 或缺出场根 → `PARTIAL`，无 K 线 → `MISSING`。
+  `pnl_pct/|mae_pct|` 命名为 `mae_multiple`，禁止叫 R（无事前止损）。
+- **成交覆盖**：Binance 成交流水没有 `positionId`，只能按 symbol + 时间窗口 + positionSide
+  近似匹配；返回值必须带 `fill_count/fill_coverage`，UI 显示「近似匹配」，不得声称精确归属。
+- **接口**：`/api/review` 只提供数据集、交易、指标、标注；K 线仍走 `/api/chart`，
+  前端按交易自动选周期，加载与主图一致的 **1000 根**（窗口右端 = 出场后 40 根），
+  首屏用 `focusReviewWindow` 聚焦持仓区间，其余历史供指标与结构计算。
+- **前端模式**：复盘模式复用主图与 `ChartView`，通过 `workspace.review-mode` 改变
+  左/右留白，左侧队列、右侧详情；进入时只关闭策略抽屉与侧栏，**保留主图绘图栏、
+  Alpha/Zigzag/SMC、技术指标与「指标」按钮**，复盘图应能直接复用主图分析能力。
+  绘图工具或区间框选激活时复盘快捷键让位（捕获阶段先判断），策略回测在复盘模式禁用。
+  复盘叠加层用 `reviewLayer.ts` 的 `ISeriesPrimitive`（背景持仓带 + 前景入/出场、
+  MAE/MFE 线与标签），不能用 DOM 覆盖层；`ChartView.render` 会清空叠加层，选笔后重设。
+- **状态**：队列/筛选/排序/画像筛选放内存并在变化时写 localStorage；当前交易写
+  `#review/{dataset}/{trade_id}`；标注走 `POST /api/review/.../annotations`，输入防抖 500ms，
+  过程判断与「已复盘」分开保存，避免把「标记看过」误当成「判断正确」。
+- **键盘**：只在复盘模式且焦点不在输入控件时接管 `J/K/Shift+J/K/Enter/1/2/3/F/Esc`；
+  绘图控制器进入复盘时 `setEnabled(false)`，退出时恢复。
+- **测试**：dataset 映射、并发敞口、分位、成交覆盖、标注最新值、指标多空/部分覆盖/
+  缺失、API 的 404/422 与依赖注入均需单测；前端用 `tsc --noEmit` + `vite build` 验证。
+
 ## 研究台账与研究页设计
 
 ### 证据层

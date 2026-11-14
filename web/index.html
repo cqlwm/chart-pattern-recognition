@@ -68,6 +68,13 @@
             </svg>
             策略
           </button>
+          <button id="review-toggle" class="tool-btn" type="button" title="交易员复盘">
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M3 4.5h14M3 10h14M3 15.5h9" />
+              <circle cx="16" cy="15.5" r="1.6" />
+            </svg>
+            复盘
+          </button>
         </div>
 
         <div id="status" class="topbar-status">
@@ -108,6 +115,7 @@
             </div>
 
             <div id="chart-readout" class="chart-readout">加载中…</div>
+            <div id="review-chart-banner" class="review-chart-banner" hidden></div>
             <div id="range-hint" class="range-hint" hidden>
               单击选择第一个角点，移动鼠标，再次单击完成 · Esc 取消
             </div>
@@ -301,6 +309,126 @@
             </div>
           </section>
         </div>
+
+        <aside id="review-queue" class="review-queue" hidden aria-label="复盘队列">
+          <header class="review-head">
+            <div class="review-head-title">
+              <span class="review-eyebrow">TRADER REVIEW</span>
+              <h2 id="review-dataset-name">—</h2>
+              <span id="review-dataset-meta" class="review-dataset-meta"></span>
+            </div>
+            <button id="review-close" class="ghost-icon" type="button" aria-label="退出复盘">
+              ×
+            </button>
+          </header>
+
+          <div class="review-progress">
+            <div class="review-progress-track"><span id="review-progress-fill"></span></div>
+            <span id="review-progress-label">0/0</span>
+          </div>
+
+          <div class="review-tabs" role="tablist" aria-label="复盘视图">
+            <button id="review-tab-queue" class="review-tab active" type="button" role="tab" aria-selected="true">
+              队列
+            </button>
+            <button id="review-tab-profile" class="review-tab" type="button" role="tab" aria-selected="false">
+              画像
+            </button>
+          </div>
+
+          <section id="review-queue-pane" class="review-pane">
+            <div class="review-filters">
+              <button class="review-filter active" data-filter="all" type="button">全部</button>
+              <button class="review-filter" data-filter="todo" type="button">未复盘</button>
+              <button class="review-filter" data-filter="win" type="button">盈利</button>
+              <button class="review-filter" data-filter="loss" type="button">亏损</button>
+              <span id="review-count" class="review-count"></span>
+            </div>
+            <div class="review-toolbar">
+              <input id="review-search" type="search" placeholder="搜索标的" autocomplete="off" />
+              <select id="review-sort" aria-label="排序">
+                <option value="index">按时间</option>
+                <option value="pnl_desc">盈亏从高到低</option>
+                <option value="hold_desc">持仓从长到短</option>
+              </select>
+              <select id="review-interval" aria-label="周期">
+                <option value="auto">自动周期</option>
+                <option value="5m">5m</option>
+                <option value="15m">15m</option>
+                <option value="1h">1h</option>
+                <option value="4h">4h</option>
+              </select>
+            </div>
+            <div id="review-cohort" class="review-cohort" hidden>
+              <span id="review-cohort-label"></span>
+              <button id="review-cohort-clear" class="ghost-btn" type="button">清除</button>
+            </div>
+            <div class="review-list-wrap">
+              <table class="review-table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>标的</th>
+                    <th>方向</th>
+                    <th class="num">持仓</th>
+                    <th class="num">盈亏</th>
+                    <th>状态</th>
+                  </tr>
+                </thead>
+                <tbody id="review-rows"></tbody>
+              </table>
+              <p id="review-empty" class="review-empty" hidden>没有符合条件的交易</p>
+            </div>
+          </section>
+
+          <section id="review-profile-pane" class="review-pane" hidden>
+            <div id="review-kpis" class="review-kpis"></div>
+            <div id="review-profile-groups" class="review-profile-groups"></div>
+          </section>
+        </aside>
+
+        <aside id="review-detail" class="review-detail" hidden aria-label="复盘详情">
+          <header class="review-detail-head">
+            <div class="review-detail-symbol">
+              <span id="review-symbol">—</span>
+              <span id="review-side-chip" class="review-chip">—</span>
+            </div>
+            <span id="review-index" class="review-index"></span>
+          </header>
+
+          <div id="review-facts" class="review-facts"></div>
+
+          <section class="review-section">
+            <div class="review-section-head">
+              <h3>MAE / MFE</h3>
+              <span id="review-quality" class="review-quality"></span>
+            </div>
+            <div id="review-mirror" class="review-mirror"></div>
+            <div id="review-metrics" class="review-metrics"></div>
+          </section>
+
+          <section class="review-section">
+            <div class="review-section-head">
+              <h3>过程判断</h3>
+              <button id="review-skip" class="ghost-btn review-skip" type="button">跳过</button>
+            </div>
+            <div id="review-verdicts" class="review-verdicts"></div>
+            <p class="review-hint">1 做对 · 2 做错 · 3 说不清 · Enter 标记已复盘</p>
+          </section>
+
+          <section class="review-section">
+            <div class="review-section-head">
+              <h3>备注</h3>
+              <span id="review-save-state" class="review-save-state"></span>
+            </div>
+            <textarea id="review-note" class="review-note" placeholder="这笔为什么进、为什么出…"></textarea>
+          </section>
+
+          <section class="review-section">
+            <div class="review-section-head"><h3>上下文</h3></div>
+            <div id="review-context" class="review-context"></div>
+          </section>
+        </aside>
 
         <aside id="side" class="side-drawer" aria-label="侧边栏" hidden>
           <section
