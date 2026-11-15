@@ -28,11 +28,13 @@ import {
   createChartViewStateStore,
   createDrawingStateStore,
   drawingScopeKey,
+  loadAutoRefresh,
   loadDrawingMagnet,
   loadPatternMinScore,
   loadPrefs,
   loadWatchlist,
   MAX_WATCHLIST,
+  saveAutoRefresh,
   saveDrawingMagnet,
   savePatternMinScore,
   savePrefs,
@@ -80,6 +82,8 @@ const LIMIT = 1000;
 /** 点击窗口外交易时，向其入场前多加载的上下文根数。 */
 const CONTEXT_BARS = 300;
 const DEFAULT_STRATEGY_BARS = 5000;
+/** 自动刷新间隔：每 30 秒拉一次最新 K 线。 */
+const AUTO_REFRESH_INTERVAL_MS = 30_000;
 
 const DIRECTION_LABELS: Record<Pattern["direction"], string> = {
   bullish: "看涨",
@@ -249,6 +253,9 @@ const speedFacts = requireElement<HTMLElement>("#speed-facts");
 const speedEmpty = requireElement<HTMLElement>("#speed-empty");
 const addIndicatorButton = requireElement<HTMLButtonElement>("#add-indicator");
 const addStrategyButton = requireElement<HTMLButtonElement>("#add-strategy");
+const autoRefreshLabel = requireElement<HTMLElement>("#auto-refresh");
+const autoRefreshToggle =
+  requireElement<HTMLInputElement>("#auto-refresh-toggle");
 const rangeToolButton = requireElement<HTMLButtonElement>("#range-tool");
 const rangeHint = requireElement<HTMLElement>("#range-hint");
 const rangeCapture = requireElement<HTMLElement>("#range-capture");
@@ -438,6 +445,16 @@ let pendingSelection: RangeSelection | null = null;
 let focusSeq = 0;
 let toastTimer: number | null = null;
 let reviewActive = false;
+let loading = false;
+let autoRefreshEnabled = false;
+let autoRefreshTimer: number | null = null;
+let autoRefreshRunning = false;
+/**
+ * 自动刷新窗口的固定起点：后端按 `start` 换算根数并留对齐余量，返回的首根
+ * 会比请求起点更早；若每轮都用返回的首根回推，窗口会逐轮变长、折点索引漂移。
+ * `data` 记录这份起点对应的响应，手动换窗口后自动失效。
+ */
+let refreshWindow: { start: number; data: ChartResponse } | null = null;
 
 const addMenu = new AddMenu({
   root: pickerRoot,
@@ -663,11 +680,12 @@ const watchQuoteCells = new Map<
   { price: HTMLElement; change: HTMLElement }
 >();
 
-function setLoading(loading: boolean): void {
-  submitButton.disabled = loading;
-  submitButton.textContent = loading ? "加载中…" : "加载";
-  rangeToolButton.disabled = loading || currentData === null;
-  if (loading) {
+function setLoading(next: boolean): void {
+  loading = next;
+  submitButton.disabled = next;
+  submitButton.textContent = next ? "加载中…" : "加载";
+  rangeToolButton.disabled = next || currentData === null;
+  if (next) {
     statusText.textContent = "加载中…";
     statusWrap.classList.add("busy");
     statusWrap.classList.remove("error");
@@ -931,9 +949,19 @@ function applyFilter(): void {
   patternList.append(fragment);
 }
 
-function renderPatterns(next: Pattern[]): void {
+/** 形态清单随数据重绘；同一标的同周期刷新时，选中的形态仍在结果里就保持高亮。 */
+function renderPatterns(next: Pattern[], preserveSelection: boolean): void {
   patterns = next;
-  activePatternId = null;
+  const active =
+    !preserveSelection || activePatternId === null
+      ? null
+      : (next.find((pattern) => pattern.id === activePatternId) ?? null);
+  activePatternId = active?.id ?? null;
+  if (active !== null) {
+    view.focusPattern(active);
+  } else {
+    view.clearPattern();
+  }
   applyFilter();
 }
 
@@ -1423,6 +1451,8 @@ async function load(): Promise<void> {
     showError(errorMessage(error));
   } finally {
     setLoading(false);
+    // 手动加载后重新计时，避免刚加载完又被自动刷新拉一次。
+    scheduleAutoRefresh();
   }
 }
 
@@ -1446,8 +1476,106 @@ async function reloadPatterns(): Promise<void> {
   }
 }
 
+/** 自动刷新只在图表就绪、且没有进行中的交互时执行，避免打断绘图/框选或与手动加载打架。 */
+function canAutoRefresh(): boolean {
+  return (
+    autoRefreshEnabled &&
+    currentData !== null &&
+    !loading &&
+    !autoRefreshRunning &&
+    !reviewActive &&
+    !document.hidden &&
+    !rangeSelection.isActive &&
+    !drawingController.isDrawingMode()
+  );
+}
+
+function scheduleAutoRefresh(): void {
+  if (autoRefreshTimer !== null) {
+    window.clearTimeout(autoRefreshTimer);
+    autoRefreshTimer = null;
+  }
+  if (!autoRefreshEnabled) {
+    return;
+  }
+  autoRefreshTimer = window.setTimeout(() => {
+    autoRefreshTimer = null;
+    void runAutoRefresh();
+  }, AUTO_REFRESH_INTERVAL_MS);
+}
+
+async function runAutoRefresh(): Promise<void> {
+  try {
+    if (canAutoRefresh()) {
+      await refreshChart();
+    }
+  } finally {
+    scheduleAutoRefresh();
+  }
+}
+
+/**
+ * 把当前窗口向右延伸到最新并原地重绘：首次以首根 K 线为起点，之后复用同一个起点，
+ * 避免后端对齐余量让窗口逐轮变长。
+ * 不重跑策略回测，也不刷新分析面板：自动刷新只负责 K 线本身。
+ */
+async function refreshChart(): Promise<void> {
+  const data = currentData;
+  if (data === null) {
+    return;
+  }
+  const start =
+    refreshWindow !== null && refreshWindow.data === data
+      ? refreshWindow.start
+      : data.bars[0]?.time;
+  if (start === undefined) {
+    return;
+  }
+  autoRefreshRunning = true;
+  try {
+    const next = await fetchChart({
+      market: data.market,
+      symbol: data.symbol,
+      interval: data.interval,
+      limit: LIMIT,
+      start,
+      patternMinScore,
+    });
+    // 请求期间手动加载/切换标的/切换周期都会替换 currentData，此时丢弃这次结果。
+    if (currentData !== data) {
+      return;
+    }
+    if (
+      next.market !== data.market ||
+      next.symbol !== data.symbol ||
+      next.interval !== data.interval
+    ) {
+      return;
+    }
+    applyChart(next, false);
+    refreshWindow = { start, data: next };
+  } catch {
+    // 后台轮询失败保持静默：下一轮继续重试，不打断正在看图的用户
+  } finally {
+    autoRefreshRunning = false;
+  }
+}
+
+function setAutoRefresh(enabled: boolean): void {
+  autoRefreshEnabled = enabled;
+  autoRefreshToggle.checked = enabled;
+  autoRefreshLabel.classList.toggle("on", enabled);
+  saveAutoRefresh(enabled);
+  scheduleAutoRefresh();
+}
+
 /** 渲染图表与依赖它的形态清单、叠加指标；补齐历史时 `rerun=false`。 */
 function applyChart(data: ChartResponse, rerun: boolean): void {
+  const sameScope =
+    currentData !== null &&
+    currentData.market === data.market &&
+    currentData.symbol === data.symbol &&
+    currentData.interval === data.interval;
   drawingController.setEnabled(true);
   drawingController.setInterval(data.interval);
   const nextDrawingScope = drawingScopeKey(data);
@@ -1493,7 +1621,7 @@ function applyChart(data: ChartResponse, rerun: boolean): void {
     showError(data.warning ?? "行情源不可用，当前显示缓存数据。");
   }
   applyIndicators(data);
-  renderPatterns(data.patterns);
+  renderPatterns(data.patterns, sameScope);
   renderTrendSpeed(data.trend_speed);
   if (reviewActive) {
     results.hide();
@@ -2123,10 +2251,15 @@ patternStrictness.addEventListener("change", () => {
   void reloadPatterns();
 });
 
+autoRefreshToggle.addEventListener("change", () => {
+  setAutoRefresh(autoRefreshToggle.checked);
+});
+
 restorePrefs();
 setActiveInterval(currentInterval);
 renderLegend();
 setSidePanel("none");
+setAutoRefresh(loadAutoRefresh());
 void initStrategies();
 void refreshTrials();
 if (!review.openFromHash()) {

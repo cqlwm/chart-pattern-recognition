@@ -72,13 +72,15 @@ interface OverlayLine {
   visible: boolean;
 }
 
-/** 切周期时沿用的视野：缩放精度不变，右边缘时间优先。 */
+/** 切周期/原地重绘时沿用的视野：缩放精度不变，右边缘时间优先。 */
 interface CarriedView {
   barSpacing: number;
   /** 右边缘落在 K 线范围内时的锚定时间；落在右侧留白区时为 null。 */
   rightEdgeTime: number | null;
   /** 右边缘落在留白区时保留的留白根数（barSpacing 不变，等价于保留相同像素留白）。 */
   rightOffset: number;
+  /** 视口覆盖了全部 K 线（fitContent / 缩小到底）：重绘后继续显示全部。 */
+  fitAll: boolean;
 }
 
 function formatVolume(value: number): string {
@@ -444,8 +446,12 @@ export class ChartView {
     // 换标的/周期前先把上一份视图写回它自己的 key，避免被新数据覆盖。
     this.flushViewState();
     this.contextMenu.close();
-    // 同一标的切周期：沿用当前视野，避免新周期 fitContent 后跳回最右侧。
-    const carried = this.carriedView(data);
+    // 同标的同周期重绘（自动刷新、调整形态严格度、补历史）沿用**当前**视野：
+    // 右边缘贴住最新时继续跟随，否则按时间锚定，避免刷新时视口跳动。
+    // 同标的切周期沿用换算后的视野；换标的或首次加载则按缓存恢复或 fitContent。
+    const carried = this.sameScope(data)
+      ? this.captureView()
+      : this.carriedView(data);
     this.viewKey = chartViewKey(
       { market: data.market, symbol: data.symbol },
       data.interval,
@@ -474,7 +480,7 @@ export class ChartView {
     this.trendSpeedLayer.setVisible(this.trendSpeedVisible);
     this.refreshMarkers();
 
-    const saved = this.viewStore.load(this.viewKey);
+    const saved = carried === null ? this.viewStore.load(this.viewKey) : null;
     if (carried !== null) {
       this.restoreCarriedView(carried, data);
     } else if (saved === null) {
@@ -508,8 +514,19 @@ export class ChartView {
     });
   }
 
+  /** 新数据与当前数据是同一标的、同一周期时视为原地重绘，而不是切换视图。 */
+  private sameScope(next: ChartResponse): boolean {
+    const previous = this.data;
+    return (
+      previous !== null &&
+      previous.market === next.market &&
+      previous.symbol === next.symbol &&
+      previous.interval === next.interval
+    );
+  }
+
   /**
-   * 抓取切周期前的视野：换标的、首次加载或同周期重载都返回 null，
+   * 抓取切周期前的视野：换标的、首次加载或新数据仍是同一周期时返回 null，
    * 继续走「按 key 恢复缓存 / fitContent」的原有逻辑。
    */
   private carriedView(next: ChartResponse): CarriedView | null {
@@ -522,25 +539,51 @@ export class ChartView {
     ) {
       return null;
     }
-    const range = this.chart.timeScale().getVisibleLogicalRange();
-    const barSpacing = this.chart.timeScale().options().barSpacing;
+    return this.captureView();
+  }
+
+  /**
+   * 抓取当前视口：缩放精度 + 右边缘。
+   *
+   * - 全部 K 线都在视口内（fitContent 状态）：刷新后继续显示全部，
+   *   否则新增的 K 线会落在视口右侧永远看不到。
+   * - 右边缘在留白区：按根数保留，刷新后继续跟随最新。
+   * - 右边缘落在 K 线范围内：按时间锚定，刷新后视口内容不随时间漂移。
+   */
+  private captureView(): CarriedView | null {
+    const previous = this.data;
+    if (previous === null) {
+      return null;
+    }
+    const timeScale = this.chart.timeScale();
+    const range = timeScale.getVisibleLogicalRange();
+    const barSpacing = timeScale.options().barSpacing;
     if (range === null || !Number.isFinite(barSpacing) || barSpacing <= 0) {
       return null;
     }
     const lastIndex = previous.bars.length - 1;
+    if (range.from <= 0 && range.to >= lastIndex) {
+      return {
+        barSpacing,
+        rightEdgeTime: null,
+        rightOffset: 0,
+        fitAll: true,
+      };
+    }
     if (range.to > lastIndex) {
       // 留白不是时间，按根数保留，避免切到更细周期后留白被换算成十几个小时。
       return {
         barSpacing,
         rightEdgeTime: null,
         rightOffset: range.to - lastIndex,
+        fitAll: false,
       };
     }
     const rightEdgeTime = this.timeAtLogical(previous, Math.max(0, range.to));
     if (rightEdgeTime === null) {
       return null;
     }
-    return { barSpacing, rightEdgeTime, rightOffset: 0 };
+    return { barSpacing, rightEdgeTime, rightOffset: 0, fitAll: false };
   }
 
   /** 逻辑索引对应的时间；索引可以是小数（视口边界通常落在两根 K 线之间）。 */
@@ -564,6 +607,10 @@ export class ChartView {
       return;
     }
     const timeScale = this.chart.timeScale();
+    if (view.fitAll) {
+      timeScale.fitContent();
+      return;
+    }
     timeScale.applyOptions({ barSpacing: view.barSpacing });
     timeScale.scrollToPosition(
       view.rightEdgeTime === null

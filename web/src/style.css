@@ -270,6 +270,87 @@ button {
   cursor: default;
 }
 
+/* 自动刷新开关：轨道 + 圆点，开启时文字与轨道同时高亮 */
+.auto-refresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 11px;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  font-size: 12px;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    color 150ms ease,
+    border-color 150ms ease,
+    background 150ms ease;
+}
+
+.auto-refresh:hover {
+  color: var(--accent);
+  border-color: rgba(56, 189, 248, 0.3);
+  background: rgba(56, 189, 248, 0.07);
+}
+
+.auto-refresh.on {
+  color: var(--accent);
+  border-color: rgba(56, 189, 248, 0.4);
+  background: var(--accent-dim);
+}
+
+/* 原生 checkbox 只作状态载体，视觉由轨道承担；保留键盘焦点与可访问性 */
+.auto-refresh input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.auto-refresh-track {
+  position: relative;
+  width: 28px;
+  height: 16px;
+  flex: 0 0 auto;
+  background: rgba(139, 151, 166, 0.3);
+  border-radius: 999px;
+  transition: background 160ms ease;
+}
+
+.auto-refresh-track::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  background: #c9d1d9;
+  border-radius: 50%;
+  transition:
+    transform 160ms ease,
+    background 160ms ease;
+}
+
+.auto-refresh input:checked + .auto-refresh-track {
+  background: var(--accent-strong);
+}
+
+.auto-refresh input:checked + .auto-refresh-track::after {
+  background: #06121a;
+  transform: translateX(12px);
+}
+
+.auto-refresh input:focus-visible + .auto-refresh-track {
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.25);
+}
+
+.review-active #auto-refresh {
+  display: none;
+}
+
 .topbar-status {
   display: flex;
   align-items: center;

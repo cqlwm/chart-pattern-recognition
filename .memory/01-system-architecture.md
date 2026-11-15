@@ -458,7 +458,7 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 
 Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲染图表终端：
 
-- 顶部：symbol、周期分段、加载按钮，以及「指标 / 策略」选择入口
+- 顶部：symbol、周期分段、加载按钮，「指标 / 策略 / 复盘」入口，以及「自动刷新」开关
 - 图例区：已添加指标/策略行，支持显隐、参数弹窗、移除；策略行显示运行状态与总损益
 - 指标：AlphaTrend、Zigzag、EMA、成交量。AlphaTrend/Zigzag 使用 `/api/chart` 的服务端序列；
   EMA/成交量由前端从已加载 K 线计算，仅用于图表展示，不参与策略/研究判定
@@ -510,10 +510,17 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
   `/api/audit/*` 保留为只读 API，但前端不再提供独立审计入口
 - 数据：`/api/chart` 与 `/api/analysis` 并行请求；图表失败才整体报错，分析失败只把
   决策面置为错误态，不影响图表与形态列表
+- 自动刷新：顶部开关控制每 30 秒拉一次 `/api/chart`，默认开启，选择存
+  `cpr.auto-refresh.v1`。以当前窗口首根 K 线为固定起点向右延伸到最新（固定起点避免
+  后端对齐余量让窗口逐轮变长），因此折点索引与形态 id 稳定；不重跑策略回测、不刷新
+  决策面板。重绘时保持视口：右边缘贴住最新则继续跟随，停在历史则按时间锚定，
+  全览（fitContent）则继续全览。复盘模式、页面切到后台、绘图/框选进行中、手动加载
+  进行中都会跳过本轮
 - 本地缓存（localStorage，`web/src/prefs.ts`）：上次的 `{market, symbol, interval}`；
   旧裸 symbol 读取时按 spot 迁移；自选列表 `cpr.watchlist.v1` 存 `{market, symbol}`；
   按 `market:symbol:interval` 分别保存时间轴视图（barSpacing + rightOffset），
-  刷新、点加载后回到各自的缩放与横向位置；同标的切换周期则沿用当前视野
+  刷新、点加载后回到各自的缩放与横向位置；同标的同周期重绘（自动刷新、改形态严格度、
+  补历史）沿用当前实时视野，同标的切换周期则沿用当前视野
   （保持缩放精度与右边缘时间），不跳回最新。缓存不可用时静默降级
 - API 通过 Vite `server.proxy` / `preview.proxy` 转发到 `127.0.0.1:8000`，不引入 CORS
 

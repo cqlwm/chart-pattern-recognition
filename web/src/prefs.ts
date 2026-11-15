@@ -34,6 +34,7 @@ const PATTERN_STRICTNESS_KEY = "cpr.pattern-strictness.v1";
 const DRAWINGS_KEY_PREFIX = "cpr.drawings.v2:";
 const LEGACY_DRAWINGS_KEY_PREFIX = "cpr.drawings.v1:";
 const DRAWING_MAGNET_KEY = "cpr.drawing-magnet.v1";
+const AUTO_REFRESH_KEY = "cpr.auto-refresh.v1";
 
 export const DEFAULT_PATTERN_MIN_SCORE = 0.45;
 
@@ -344,4 +345,16 @@ export function loadDrawingMagnet(): boolean {
 
 export function saveDrawingMagnet(enabled: boolean): void {
   writeJson(DRAWING_MAGNET_KEY, enabled);
+}
+
+/** 自动刷新默认开启，用户手动关闭后记住选择。 */
+export const DEFAULT_AUTO_REFRESH = true;
+
+export function loadAutoRefresh(): boolean {
+  const value = readJson(AUTO_REFRESH_KEY);
+  return typeof value === "boolean" ? value : DEFAULT_AUTO_REFRESH;
+}
+
+export function saveAutoRefresh(enabled: boolean): void {
+  writeJson(AUTO_REFRESH_KEY, enabled);
 }
