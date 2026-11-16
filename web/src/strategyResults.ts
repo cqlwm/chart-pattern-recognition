@@ -1,6 +1,9 @@
 /** 图表下方的策略结果抽屉：概览指标、权益曲线与交易清单。 */
 
+import { copyText } from "./clipboard";
 import { displayAlias, marketLabel } from "./instrument";
+import { percent, signedPercent } from "./numberFormat";
+import { formatTradeReport, segmentLabel } from "./tradeReport";
 import type {
   BacktestMetrics,
   BacktestResponse,
@@ -77,6 +80,8 @@ export interface StrategyResultsOptions {
 const SVG_NS = "http://www.w3.org/2000/svg";
 const EQUITY_WIDTH = 360;
 const EQUITY_HEIGHT = 112;
+const COPY_TRADE_LABEL = "复制";
+const COPY_FEEDBACK_MS = 1400;
 
 export class StrategyResultsView {
   private readonly options: StrategyResultsOptions;
@@ -86,6 +91,7 @@ export class StrategyResultsView {
   private currentRun: BacktestResponse | null = null;
   private trials: TrialRow[] = [];
   private trialsError: string | null = null;
+  private readonly copyTimers = new WeakMap<HTMLButtonElement, number>();
 
   constructor(options: StrategyResultsOptions) {
     this.options = options;
@@ -252,7 +258,7 @@ export class StrategyResultsView {
       .join(" ｜ ");
 
     this.drawEquity(run);
-    this.renderTrades(run.trades);
+    this.renderTrades(run);
     this.setTab(this.tab);
   }
 
@@ -374,8 +380,9 @@ export class StrategyResultsView {
         : "";
   }
 
-  private renderTrades(trades: BacktestTrade[]): void {
+  private renderTrades(run: BacktestResponse): void {
     this.activeTradeRow = null;
+    const trades = run.trades;
     if (trades.length === 0) {
       this.options.tradesHost.replaceChildren();
       this.options.tradesEmpty.hidden = false;
@@ -412,6 +419,22 @@ export class StrategyResultsView {
           }
           row.append(cell);
         });
+
+        const copyCell = document.createElement("td");
+        copyCell.className = "trade-copy-cell";
+        const copyButton = document.createElement("button");
+        copyButton.type = "button";
+        copyButton.className = "trade-copy-btn";
+        copyButton.textContent = COPY_TRADE_LABEL;
+        copyButton.title = "复制这笔交易的完整信息";
+        copyButton.setAttribute("aria-label", `复制第 ${number} 笔交易的完整信息`);
+        copyButton.addEventListener("click", (event) => {
+          event.stopPropagation();
+          void this.copyTrade(run, trade, number, copyButton);
+        });
+        copyCell.append(copyButton);
+        row.append(copyCell);
+
         row.addEventListener("click", () => {
           this.activeTradeRow?.classList.remove("active");
           row.classList.add("active");
@@ -632,6 +655,35 @@ export class StrategyResultsView {
     this.options.researchHistoryEmpty.textContent = message;
   }
 
+  private async copyTrade(
+    run: BacktestResponse,
+    trade: BacktestTrade,
+    number: number,
+    button: HTMLButtonElement,
+  ): Promise<void> {
+    const pending = this.copyTimers.get(button);
+    if (pending !== undefined) {
+      window.clearTimeout(pending);
+    }
+    button.disabled = true;
+    button.classList.remove("copied");
+    try {
+      await copyText(formatTradeReport(run, trade, number));
+      button.textContent = "已复制";
+      button.classList.add("copied");
+    } catch {
+      button.textContent = "复制失败";
+    } finally {
+      button.disabled = false;
+      const timer = window.setTimeout(() => {
+        button.textContent = COPY_TRADE_LABEL;
+        button.classList.remove("copied");
+        this.copyTimers.delete(button);
+      }, COPY_FEEDBACK_MS);
+      this.copyTimers.set(button, timer);
+    }
+  }
+
   private async copySpec(): Promise<void> {
     const run = this.currentRun;
     if (run === null) {
@@ -832,16 +884,6 @@ function addResearchFact(host: HTMLElement, label: string, value: string): void 
   host.append(term, detail);
 }
 
-function segmentLabel(segment: BacktestResponse["segment"]): string {
-  if (segment === "train") {
-    return "训练段 70%";
-  }
-  if (segment === "holdout") {
-    return "Holdout 30%";
-  }
-  return "整段（含 Holdout）";
-}
-
 function formatParams(params: Record<string, number>): string {
   const entries = Object.entries(params).sort(([left], [right]) =>
     left.localeCompare(right),
@@ -871,21 +913,6 @@ function formatTrialScope(note: string | null): string {
 
 function formatMetric(value: number): string {
   return value.toFixed(3);
-}
-
-function percent(value: number): string {
-  return `${(value * 100).toFixed(2)}%`;
-}
-
-function signedPercent(value: number): string {
-  const body = `${(Math.abs(value) * 100).toFixed(2)}%`;
-  if (value > 0) {
-    return `+${body}`;
-  }
-  if (value < 0) {
-    return `-${body}`;
-  }
-  return body;
 }
 
 function sumEquation(left: number, right: number, total: number): string {

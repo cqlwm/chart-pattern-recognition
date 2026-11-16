@@ -1360,6 +1360,19 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
 - 测试：`tests/test_server.py` 覆盖区间读取、缺少 start、空区间、超限与上游 502；
   前端用 `tsc --noEmit` 与浏览器手动验证。
 
+### 交易清单单笔复制（2026-11-16）
+
+- `tradeReport.ts`：纯函数把单笔 `BacktestTrade` 连同运行上下文（策略、标的/周期、
+  统计段、参数、spec hash、截断与 warnings）整理成 Markdown 文本；价格与参数保留
+  原始精度，时间统一 UTC ISO。编号沿用返回交易数组的时间正序下标，与界面倒序无关。
+- `numberFormat.ts`：界面与复制文本共用的 `percent` / `signedPercent`，固定两位小数。
+- 交易表每行最右列「复制」按钮：点击只写剪贴板（`clipboard.ts` 的 `copyText`，带
+  `execCommand` 兜底），`stopPropagation` 避免触发行点击的图表定位；按钮短暂显示
+  「已复制 / 复制失败」。按钮与列宽固定，文案变长时不会引起表格列宽抖动。
+- `tradeReport.test.ts`：Node 24 原生擦除 TypeScript 后直接运行的断言脚本
+  （`npm --prefix web run test`），锁定字段、参数精度、UTC 与截断备注；
+  不引入前端单测框架。
+
 ## CLI 设计（L5.1）
 
 - 命令层不写业务规则；只允许 `argparse → loader → view → render`。指标、折点、
@@ -1490,7 +1503,8 @@ L4c 交易计划全部手工构造 `PatternMatch / bars / atr / pivots / alpha`�
 - API 载荷直接与 `alpha_trend_indicator` 结果比对，确认服务端没有二次实现指标。
 
 前端不引入单测框架：以 `tsc --noEmit`、`vite build` 与浏览器冒烟（K 线/曲线/marker 可见、
-无 console error）作为验收。
+无 console error）作为验收。纯格式化逻辑（如 `tradeReport.ts`）用
+`npm --prefix web run test` 的零依赖 Node 断言脚本锁定输出，不新增依赖。
 
 全部测试为内存计算，目标运行时间 < 1 秒（网络请求全部 mock）。
 

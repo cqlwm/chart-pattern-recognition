@@ -2437,6 +2437,42 @@ button {
   background: rgba(56, 189, 248, 0.12);
 }
 
+.trade-table th.trade-copy-head,
+.trade-table td.trade-copy-cell {
+  width: 76px;
+  padding-right: 12px;
+  text-align: center;
+}
+
+/* 固定宽度：复制 → 已复制 / 复制失败 的文案变化不能改变列宽。 */
+.trade-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  padding: 2px 0;
+  color: var(--faint);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-family: var(--font-sans);
+  font-size: 10px;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.trade-copy-btn:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+  background: var(--accent-dim);
+}
+
+.trade-copy-btn.copied {
+  color: var(--positive);
+  border-color: rgba(38, 166, 154, 0.5);
+}
+
 .trade-direction.long {
   color: var(--positive);
 }

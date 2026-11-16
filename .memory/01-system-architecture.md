@@ -471,6 +471,7 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
 - 策略：`/api/strategies` 读取注册表；添加后按当前 symbol/interval 调 `/api/backtest`，
   交易标记按策略颜色叠加；图下方结果抽屉展示指标、权益和交易清单；
   「研究记录」页签展示本次口径、本族 Holdout 尝试预算进度和本族历史记录；
+  交易清单每行提供「复制」，把该笔交易连同运行上下文导出为自包含文本，供外部复查；
   点击交易时若超出当前窗口，按「入场前 300 根 → 最新」补历史
   （`/api/chart?start=`，上限 50000 根）
 - 折点：series markers，已确认/未确认用不同颜色；形态列表在右侧抽屉，支持搜索、跳转、
