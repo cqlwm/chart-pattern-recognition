@@ -12,6 +12,7 @@ from httpx2 import Response
 import chart_pattern_recognition.server.app as api_module
 from chart_pattern_recognition.instruments import Instrument
 from chart_pattern_recognition.server.binance import BinanceError
+from chart_pattern_recognition.strategy.registry import get_strategy
 
 
 def _frame() -> pd.DataFrame:
@@ -53,6 +54,7 @@ def test_strategies_endpoint_lists_flip_strategy() -> None:
     assert [row["id"] for row in rows] == [
         "alpha_breakout_flip",
         "alpha_fade_flip",
+        "htf_pullback",
         "alpha_double_break",
         "alpha_double_break_v2",
         "alpha_double_break_v3",
@@ -70,6 +72,121 @@ def test_strategies_endpoint_lists_flip_strategy() -> None:
         "atr_multiple",
         "invert",
     ]
+
+
+def test_htf_pullback_is_available_on_multiple_timeframes() -> None:
+    response = TestClient(api_module.app).get("/api/strategies")
+
+    assert response.status_code == 200
+    rows = {row["id"]: row for row in response.json()["strategies"]}
+    row = rows["htf_pullback"]
+    assert {"1m", "5m", "15m", "1h"} <= set(row["intervals"]), (
+        f"执行周期应覆盖 1m–1h，实际 {row['intervals']}"
+    )
+    params = {param["name"]: param for param in row["params"]}
+    assert params["htf_minutes"]["default"] == 0, "0 表示自动选择上位周期"
+    assert params["htf_minutes"]["max"] == 1440
+    assert get_strategy("htf_pullback").requires_htf is True
+
+
+def test_htf_pullback_backtest_loads_5m_with_matching_window(
+    corpus: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captured: dict[str, object] = {}
+
+    def fake_load(instrument: Instrument, interval: str, bars: int) -> object:
+        captured["interval"] = interval
+        captured["bars"] = bars
+        return type("_Quote", (), {"frame": _frame()})()
+
+    monkeypatch.setattr(api_module, "load_ohlcv", fake_load)
+
+    response = _post(
+        {"strategy_id": "htf_pullback", "symbol": "BTCUSDT", "interval": "1m"}
+    )
+
+    assert response.status_code == 200, response.text
+    assert captured["interval"] == "5m", "1m 执行周期必须加载 5m 上位周期"
+    assert captured["bars"] == 1200, "5000 根 1m 折算成 5m 后约 1000 根 + 200 根预热"
+
+
+def test_htf_pullback_custom_htf_minutes_loads_requested_interval(
+    corpus: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captured: dict[str, object] = {}
+
+    def fake_load(instrument: Instrument, interval: str, bars: int) -> object:
+        captured["interval"] = interval
+        captured["bars"] = bars
+        return type("_Quote", (), {"frame": _frame()})()
+
+    monkeypatch.setattr(api_module, "load_ohlcv", fake_load)
+
+    response = _post(
+        {
+            "strategy_id": "htf_pullback",
+            "symbol": "BTCUSDT",
+            "interval": "15m",
+            "params": {"htf_minutes": 60},
+        }
+    )
+
+    assert response.status_code == 200, response.text
+    assert captured["interval"] == "1h", "自定义上位周期应覆盖默认映射"
+    assert captured["bars"] == 1450, "5000 根 15m 折算成 1h 后约 1250 根 + 200 根预热"
+
+
+def test_htf_pullback_auto_htf_for_15m_is_1h(
+    corpus: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captured: dict[str, object] = {}
+
+    def fake_load(instrument: Instrument, interval: str, bars: int) -> object:
+        captured["interval"] = interval
+        captured["bars"] = bars
+        return type("_Quote", (), {"frame": _frame()})()
+
+    monkeypatch.setattr(api_module, "load_ohlcv", fake_load)
+
+    response = _post(
+        {"strategy_id": "htf_pullback", "symbol": "BTCUSDT", "interval": "15m"}
+    )
+
+    assert response.status_code == 200, response.text
+    assert captured["interval"] == "1h", "15m 的自动上位周期是 1h"
+    assert captured["bars"] == 1450
+
+
+def test_htf_pullback_rejects_htf_not_above_execution(
+    corpus: Path,
+) -> None:
+    response = _post(
+        {
+            "strategy_id": "htf_pullback",
+            "symbol": "BTCUSDT",
+            "interval": "15m",
+            "params": {"htf_minutes": 5},
+        }
+    )
+
+    assert response.status_code == 422, response.text
+    assert "大于" in response.json()["detail"]
+
+
+def test_htf_pullback_rejects_unsupported_htf_minutes(
+    corpus: Path,
+) -> None:
+    response = _post(
+        {
+            "strategy_id": "htf_pullback",
+            "symbol": "BTCUSDT",
+            "interval": "15m",
+            "params": {"htf_minutes": 7},
+        }
+    )
+
+    assert response.status_code == 422, response.text
+    assert "htf_minutes" in response.json()["detail"]
 
 
 def test_alpha_trend_strategies_advertise_1m_and_1d() -> None:

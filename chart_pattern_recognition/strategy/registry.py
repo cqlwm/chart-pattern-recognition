@@ -16,6 +16,7 @@ from .builtins.alpha_double_break import (
 )
 from .builtins.alpha_fade import AlphaFadeFlip
 from .builtins.alpha_flip import AlphaBreakoutFlip
+from .builtins.htf_pullback import HtfPullback
 from .builtins.setups import RangeBreakout, RangeReversal, TrendPullback
 from .builtins.smc import LiquiditySweep, OrderBlockRetest
 from .builtins.trendline import TrendlineBreakKeylevel
@@ -26,6 +27,7 @@ from .errors import InvalidParamsError, UnknownStrategyError
 _BUILTINS: tuple[Strategy, ...] = (
     AlphaBreakoutFlip(),
     AlphaFadeFlip(),
+    HtfPullback(),
     AlphaDoubleBreak(),
     AlphaDoubleBreakV2(),
     AlphaDoubleBreakV3(),

@@ -50,6 +50,7 @@ from ..strategy import (
     UnknownStrategyError,
     get_strategy,
     list_strategies,
+    resolve_params,
     run_query,
 )
 from ..zigzag import PivotKind, zigzag_indicator
@@ -302,7 +303,52 @@ def _load_backtest_frame(
     return load_ohlcv(instrument, request.interval, request.bars).frame
 
 
-_HTF_INTERVALS = {"1h": "4h", "15m": "1h"}
+_HTF_INTERVALS = {"1m": "5m", "5m": "15m", "15m": "1h", "1h": "4h"}
+
+_HTF_MINUTES_TO_INTERVAL: dict[int, str] = {
+    5: "5m",
+    15: "15m",
+    30: "30m",
+    60: "1h",
+    120: "2h",
+    240: "4h",
+    360: "6h",
+    480: "8h",
+    720: "12h",
+    1440: "1d",
+}
+
+
+def _resolve_htf_interval(execution: str, minutes: int) -> str:
+    """把策略参数 `htf_minutes` 翻译成上位周期；0 表示自动。
+
+    Raises
+    ------
+    HTTPException
+        分钟数不在允许集合内，或上位周期不大于执行周期。
+    """
+    if minutes == 0:
+        htf_interval = _HTF_INTERVALS.get(execution)
+        if htf_interval is None:
+            raise HTTPException(
+                status_code=422,
+                detail=f"{execution} 没有默认上位周期，请显式指定 htf_minutes",
+            )
+        return htf_interval
+
+    htf_interval = _HTF_MINUTES_TO_INTERVAL.get(minutes)
+    if htf_interval is None:
+        allowed = "、".join(str(value) for value in sorted(_HTF_MINUTES_TO_INTERVAL))
+        raise HTTPException(
+            status_code=422,
+            detail=f"htf_minutes 必须是 {allowed} 之一（0=自动），实际 {minutes}",
+        )
+    if interval_seconds(htf_interval) <= interval_seconds(execution):
+        raise HTTPException(
+            status_code=422,
+            detail=f"上位周期 {htf_interval} 必须大于执行周期 {execution}",
+        )
+    return htf_interval
 
 
 def _load_htf_frame(
@@ -311,11 +357,10 @@ def _load_htf_frame(
     """`requires_htf` 的策略需要上位周期；窗口按主周期根数折算。"""
     if not strategy.requires_htf:
         return None
-    htf_interval = _HTF_INTERVALS.get(request.interval)
-    if htf_interval is None:
-        raise HTTPException(
-            status_code=422, detail=f"{strategy.name} 只支持 {', '.join(strategy.intervals)}"
-        )
+    resolved = resolve_params(strategy, request.params)
+    htf_interval = _resolve_htf_interval(
+        request.interval, int(resolved.get("htf_minutes", 0))
+    )
     if request.start is not None and request.end is not None:
         start = _parse_day(request.start)
         end = _parse_day(request.end)
@@ -323,7 +368,7 @@ def _load_htf_frame(
         return load_ohlcv_range(
             instrument, htf_interval, int(start.timestamp()), int(end.timestamp())
         ).frame
-    ratio = max(1, interval_seconds(request.interval) // interval_seconds(htf_interval))
+    ratio = max(1, interval_seconds(htf_interval) // interval_seconds(request.interval))
     limit = max(260, request.bars // ratio + 200)
     return load_ohlcv(instrument, htf_interval, limit).frame
 
