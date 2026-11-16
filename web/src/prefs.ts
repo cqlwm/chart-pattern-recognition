@@ -11,6 +11,7 @@ import {
   type Instrument,
 } from "./instrument";
 import { parseDrawing, type Drawing } from "./drawings";
+import type { BacktestSegment } from "./types";
 
 export interface ChartPrefs extends Instrument {
   interval: string;
@@ -35,6 +36,8 @@ const DRAWINGS_KEY_PREFIX = "cpr.drawings.v2:";
 const LEGACY_DRAWINGS_KEY_PREFIX = "cpr.drawings.v1:";
 const DRAWING_MAGNET_KEY = "cpr.drawing-magnet.v1";
 const AUTO_REFRESH_KEY = "cpr.auto-refresh.v1";
+const INDICATORS_KEY = "cpr.indicators.v1";
+const STRATEGIES_KEY = "cpr.strategies.v1";
 
 export const DEFAULT_PATTERN_MIN_SCORE = 0.45;
 
@@ -357,4 +360,139 @@ export function loadAutoRefresh(): boolean {
 
 export function saveAutoRefresh(enabled: boolean): void {
   writeJson(AUTO_REFRESH_KEY, enabled);
+}
+
+/**
+ * 工作区里的指标配置：id 对应 INDICATORS，params 与 visible 是用户当前选择。
+ * 指标目录在代码里静态定义，读取时由调用方过滤已下线的 id。
+ */
+export interface StoredIndicatorState {
+  id: string;
+  params: Record<string, number>;
+  visible: boolean;
+}
+
+/** 策略配置：只持久化可重放的参数，不保存回测结果（刷新后按当前行情重跑）。 */
+export interface StoredStrategyState {
+  id: string;
+  color: string;
+  params: Record<string, number>;
+  bars: number;
+  segment: BacktestSegment;
+  feePercent: number;
+  slippagePercent: number;
+  visible: boolean;
+}
+
+export interface StoredStrategyWorkspace {
+  selectedId: string | null;
+  strategies: StoredStrategyState[];
+}
+
+function numberRecord(value: unknown): Record<string, number> | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const result: Record<string, number> = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (typeof item === "number" && Number.isFinite(item)) {
+      result[key] = item;
+    }
+  }
+  return result;
+}
+
+function storedIndicatorState(value: unknown): StoredIndicatorState | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const id = value["id"];
+  const visible = value["visible"];
+  if (typeof id !== "string" || id.length === 0 || typeof visible !== "boolean") {
+    return null;
+  }
+  return {
+    id,
+    params: numberRecord(value["params"]) ?? {},
+    visible,
+  };
+}
+
+/** 从未保存过返回 null（使用指标默认值）；用户清空指标时返回空数组。 */
+export function loadIndicatorStates(): StoredIndicatorState[] | null {
+  const value = readJson(INDICATORS_KEY);
+  if (!Array.isArray(value)) {
+    return null;
+  }
+  return value.flatMap((item) => {
+    const state = storedIndicatorState(item);
+    return state === null ? [] : [state];
+  });
+}
+
+export function saveIndicatorStates(states: readonly StoredIndicatorState[]): void {
+  writeJson(INDICATORS_KEY, states);
+}
+
+function storedStrategyState(value: unknown): StoredStrategyState | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const id = value["id"];
+  const color = value["color"];
+  const visible = value["visible"];
+  const bars = value["bars"];
+  const segment = value["segment"];
+  const feePercent = value["feePercent"];
+  const slippagePercent = value["slippagePercent"];
+  if (
+    typeof id !== "string" ||
+    id.length === 0 ||
+    typeof color !== "string" ||
+    color.length === 0 ||
+    typeof visible !== "boolean" ||
+    typeof bars !== "number" ||
+    !Number.isFinite(bars) ||
+    bars <= 0 ||
+    (segment !== "full" && segment !== "train" && segment !== "holdout") ||
+    typeof feePercent !== "number" ||
+    !Number.isFinite(feePercent) ||
+    feePercent < 0 ||
+    typeof slippagePercent !== "number" ||
+    !Number.isFinite(slippagePercent) ||
+    slippagePercent < 0
+  ) {
+    return null;
+  }
+  return {
+    id,
+    color,
+    params: numberRecord(value["params"]) ?? {},
+    bars: Math.round(bars),
+    segment,
+    feePercent,
+    slippagePercent,
+    visible,
+  };
+}
+
+/** 从未保存过返回 null（不使用任何策略）；用户移除全部策略时返回空列表。 */
+export function loadStrategyWorkspace(): StoredStrategyWorkspace | null {
+  const value = readJson(STRATEGIES_KEY);
+  if (!isRecord(value) || !Array.isArray(value["strategies"])) {
+    return null;
+  }
+  const selected = value["selectedId"];
+  return {
+    selectedId:
+      typeof selected === "string" && selected.length > 0 ? selected : null,
+    strategies: value["strategies"].flatMap((item) => {
+      const state = storedStrategyState(item);
+      return state === null ? [] : [state];
+    }),
+  };
+}
+
+export function saveStrategyWorkspace(workspace: StoredStrategyWorkspace): void {
+  writeJson(STRATEGIES_KEY, workspace);
 }

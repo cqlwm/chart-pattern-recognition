@@ -518,6 +518,12 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
   进行中都会跳过本轮
 - 本地缓存（localStorage，`web/src/prefs.ts`）：上次的 `{market, symbol, interval}`；
   旧裸 symbol 读取时按 spot 迁移；自选列表 `cpr.watchlist.v1` 存 `{market, symbol}`；
+  指标工作区 `cpr.indicators.v1` 按顺序保存 `{id, params, visible}`，从未保存用默认集合，
+  用户清空后保持空集合；策略工作区 `cpr.strategies.v1` 保存
+  `{selectedId, strategies: [{id, color, params, bars, segment, feePercent, slippagePercent, visible}]}`，
+  不保存回测结果，刷新后按当前行情重跑；目录里已下线的 id 恢复时丢弃，参数按当前定义
+  补默认并夹取范围；Holdout 策略恢复后不自动消费；恢复发生在策略目录返回之后，
+  目录请求失败时不写缓存，避免空列表覆盖旧配置；
   按 `market:symbol:interval` 分别保存时间轴视图（barSpacing + rightOffset），
   刷新、点加载后回到各自的缩放与横向位置；同标的同周期重绘（自动刷新、改形态严格度、
   补历史）沿用当前实时视野，同标的切换周期则沿用当前视野

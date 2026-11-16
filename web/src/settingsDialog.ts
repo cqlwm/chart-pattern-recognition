@@ -46,7 +46,7 @@ export interface SettingsDialogOptions {
   apply: HTMLButtonElement;
 }
 
-const BARS_OPTIONS = [1000, 5000, 20000] as const;
+export const BARS_OPTIONS: readonly number[] = [1000, 5000, 20000];
 const SEGMENT_OPTIONS: ReadonlyArray<readonly [BacktestSegment, string]> = [
   ["full", "整段（含 holdout，仅看图）"],
   ["train", "训练段 70%"],

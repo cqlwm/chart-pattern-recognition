@@ -1172,8 +1172,15 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
   跳转逻辑。`chart.ts` 只负责合并 markers 与转发 `focusPattern`。
 - `web/src/main.ts` 只做 DOM 事件与状态编排（加载中 / 错误 / 数据 / 搜索过滤 / 列表选中）。
 - `web/src/prefs.ts` 只负责 localStorage 读写与校验：symbol/interval 偏好、按
-  `symbol:interval` 分 key 的时间轴视图（`barSpacing` + `rightOffset`）。读取失败的
+  `symbol:interval` 分 key 的时间轴视图（`barSpacing` + `rightOffset`）、
+  指标工作区 `cpr.indicators.v1` 与策略工作区 `cpr.strategies.v1`。读取失败的
   缓存一律当作不存在，写入失败（隐私模式/配额）静默忽略，不影响主流程。
+- **指标/策略工作区持久化**：只存配置，不存回测结果。指标按顺序保存 `{id, params, visible}`，
+  从未保存用默认集合、保存过则严格按用户选择（含空集合）恢复；策略保存
+  `{selectedId, strategies: [...]}`，恢复后按当前 symbol/interval 重跑，Holdout 仍由
+  `rerunStrategies` 拦截为「不自动重跑」。策略目录是后端异步返回的，恢复必须等目录就绪，
+  且在目录返回前禁止写策略缓存，避免启动竞态用空列表覆盖旧配置；参数按当前目录
+  补默认、夹取范围、int 取整，未知 id 丢弃。指标目录是静态的，可同步恢复。
 - 时间轴视图只由用户手势驱动落盘：`wheel` / `pointerup` / 点击形态跳转后 250ms 防抖写入，
   `pagehide` 时补写。`setData`、`fitContent` 是程序行为，不写缓存，避免中途状态覆盖用户选择。
 - 加载数据时：有缓存就 `applyOptions({barSpacing})` + `scrollToPosition(rightOffset, false)`

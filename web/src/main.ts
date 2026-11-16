@@ -12,6 +12,7 @@ import {
   STRATEGY_COLORS,
   computeIndicator,
   defaultIndicatorParams,
+  getIndicator,
   indicatorParamSummary,
   type IndicatorDef,
   type IndicatorId,
@@ -30,14 +31,18 @@ import {
   drawingScopeKey,
   loadAutoRefresh,
   loadDrawingMagnet,
+  loadIndicatorStates,
   loadPatternMinScore,
   loadPrefs,
+  loadStrategyWorkspace,
   loadWatchlist,
   MAX_WATCHLIST,
   saveAutoRefresh,
   saveDrawingMagnet,
+  saveIndicatorStates,
   savePatternMinScore,
   savePrefs,
+  saveStrategyWorkspace,
   saveWatchlist,
 } from "./prefs";
 import {
@@ -48,8 +53,10 @@ import { fetchTrials } from "./researchApi";
 import { ReviewController } from "./review";
 import { SelectionOverlay } from "./selectionOverlay";
 import {
+  BARS_OPTIONS,
   DEFAULT_FEE_PERCENT,
   DEFAULT_SLIPPAGE_PERCENT,
+  MAX_COST_PERCENT,
   SettingsDialog,
 } from "./settingsDialog";
 import { StrategyResultsView, type StrategyResultTab } from "./strategyResults";
@@ -409,7 +416,7 @@ const results = new StrategyResultsView({
   },
   onClose: () => {
     selectedStrategyId = null;
-    renderLegend();
+    updateWorkspace();
   },
 });
 
@@ -426,14 +433,13 @@ const settings = new SettingsDialog({
 });
 
 let strategies: StrategyRow[] = [];
-let activeIndicators: ActiveIndicator[] = INDICATORS.filter(
-  (indicator) => indicator.defaultVisible,
-).map((indicator) => ({
-  def: indicator,
-  params: defaultIndicatorParams(indicator),
-  visible: true,
-}));
+let activeIndicators: ActiveIndicator[] = restoreActiveIndicators();
 const activeStrategies: ActiveStrategy[] = [];
+/**
+ * 策略目录来自后端；在目录返回前不写 localStorage，避免用空列表覆盖上次保存的配置。
+ * 指标目录是静态的，可以同步恢复。
+ */
+let strategiesRestored = false;
 let selectedStrategyId: string | null = null;
 let trialRecords: TrialRow[] = [];
 let trialsError: string | null = null;
@@ -722,6 +728,158 @@ function showToast(message: string): void {
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+interface ParamDefinition {
+  name: string;
+  kind: "int" | "float" | "bool";
+  default: number;
+  min: number;
+  max: number;
+}
+
+/** 用当前参数目录校正缓存值：缺失/非法回默认，越界夹到范围内，int 取整。 */
+function mergeParamValues(
+  defs: readonly ParamDefinition[],
+  values: Record<string, number>,
+): Record<string, number> {
+  const merged: Record<string, number> = {};
+  for (const def of defs) {
+    const raw = values[def.name];
+    const base =
+      typeof raw === "number" && Number.isFinite(raw) ? raw : def.default;
+    const clamped = Math.min(def.max, Math.max(def.min, base));
+    merged[def.name] = def.kind === "int" ? Math.round(clamped) : clamped;
+  }
+  return merged;
+}
+
+function defaultActiveIndicators(): ActiveIndicator[] {
+  return INDICATORS.filter((indicator) => indicator.defaultVisible).map(
+    (indicator) => ({
+      def: indicator,
+      params: defaultIndicatorParams(indicator),
+      visible: true,
+    }),
+  );
+}
+
+/** 从未保存过指标时使用默认集合；保存过则严格按用户选择恢复（含空集合）。 */
+function restoreActiveIndicators(): ActiveIndicator[] {
+  const stored = loadIndicatorStates();
+  if (stored === null) {
+    return defaultActiveIndicators();
+  }
+  const restored: ActiveIndicator[] = [];
+  const seen = new Set<IndicatorId>();
+  for (const item of stored) {
+    const def = getIndicator(item.id);
+    if (def === null || seen.has(def.id)) {
+      continue;
+    }
+    seen.add(def.id);
+    restored.push({
+      def,
+      params: mergeParamValues(def.params, item.params),
+      visible: item.visible,
+    });
+  }
+  // 缓存里全是已下线的指标：视为无效缓存，回到默认集合。
+  if (stored.length > 0 && restored.length === 0) {
+    return defaultActiveIndicators();
+  }
+  return restored;
+}
+
+function persistIndicators(): void {
+  saveIndicatorStates(
+    activeIndicators.map((indicator) => ({
+      id: indicator.def.id,
+      params: indicator.params,
+      visible: indicator.visible,
+    })),
+  );
+}
+
+function clampPercentValue(value: number, fallback: number): number {
+  if (!Number.isFinite(value)) {
+    return fallback;
+  }
+  return Math.min(MAX_COST_PERCENT, Math.max(0, value));
+}
+
+/**
+ * 策略目录就绪后恢复工作区；只恢复仍存在的策略，参数按当前目录校正。
+ * 回测结果不落盘，恢复后由 rerunStrategies 按当前行情重跑。
+ */
+function restoreActiveStrategies(): void {
+  if (strategiesRestored) {
+    return;
+  }
+  strategiesRestored = true;
+  const stored = loadStrategyWorkspace();
+  if (stored === null) {
+    return;
+  }
+  const seen = new Set<string>();
+  for (const item of stored.strategies) {
+    const row = strategies.find((candidate) => candidate.id === item.id);
+    if (row === undefined || seen.has(row.id)) {
+      continue;
+    }
+    seen.add(row.id);
+    activeStrategies.push({
+      row,
+      color: item.color,
+      params: mergeParamValues(row.params, item.params),
+      bars: BARS_OPTIONS.includes(item.bars) ? item.bars : DEFAULT_STRATEGY_BARS,
+      segment: item.segment,
+      feePercent: clampPercentValue(item.feePercent, DEFAULT_FEE_PERCENT),
+      slippagePercent: clampPercentValue(
+        item.slippagePercent,
+        DEFAULT_SLIPPAGE_PERCENT,
+      ),
+      visible: item.visible,
+      running: false,
+      error: null,
+      run: null,
+      seq: 0,
+    });
+  }
+  const selectedExists = activeStrategies.some(
+    (item) => item.row.id === stored.selectedId,
+  );
+  if (stored.selectedId === null) {
+    // 用户主动关闭了结果抽屉：保留「不选中」，刷新后不重新弹出。
+    selectedStrategyId = null;
+  } else {
+    selectedStrategyId = selectedExists
+      ? stored.selectedId
+      : (activeStrategies[0]?.row.id ?? null);
+  }
+  updateWorkspace();
+  if (activeStrategies.length > 0 && currentData !== null && !reviewActive) {
+    rerunStrategies();
+  }
+}
+
+function persistStrategies(): void {
+  if (!strategiesRestored) {
+    return;
+  }
+  saveStrategyWorkspace({
+    selectedId: selectedStrategyId,
+    strategies: activeStrategies.map((strategy) => ({
+      id: strategy.row.id,
+      color: strategy.color,
+      params: strategy.params,
+      bars: strategy.bars,
+      segment: strategy.segment,
+      feePercent: strategy.feePercent,
+      slippagePercent: strategy.slippagePercent,
+      visible: strategy.visible,
+    })),
+  });
 }
 
 function formatPrice(value: number): string {
@@ -1773,6 +1931,7 @@ function addIndicator(def: IndicatorDef): void {
     params: defaultIndicatorParams(def),
     visible: true,
   });
+  persistIndicators();
   applyIndicators(currentData);
   renderLegend();
 }
@@ -1783,6 +1942,7 @@ function removeIndicator(id: IndicatorId): void {
     return;
   }
   activeIndicators.splice(index, 1);
+  persistIndicators();
   applyIndicators(currentData);
   renderLegend();
 }
@@ -1793,6 +1953,7 @@ function toggleIndicator(id: IndicatorId): void {
     return;
   }
   indicator.visible = !indicator.visible;
+  persistIndicators();
   applyIndicators(currentData);
   renderLegend();
 }
@@ -1989,6 +2150,7 @@ function openIndicatorSettings(indicator: ActiveIndicator): void {
     values: indicator.params,
     onSubmit: (values) => {
       indicator.params = values;
+      persistIndicators();
       applyIndicators(currentData);
       renderLegend();
     },
@@ -2028,6 +2190,7 @@ function openStrategySettings(strategy: ActiveStrategy): void {
       strategy.feePercent = extra.feePercent ?? DEFAULT_FEE_PERCENT;
       strategy.slippagePercent =
         extra.slippagePercent ?? DEFAULT_SLIPPAGE_PERCENT;
+      persistStrategies();
       void runStrategy(strategy);
     },
   });
@@ -2049,6 +2212,7 @@ function updateWorkspace(): void {
     results.hide();
     return;
   }
+  persistStrategies();
   renderLegend();
   const overlays: StrategyOverlay[] = activeStrategies.map((strategy) => ({
     key: strategy.row.id,
@@ -2142,6 +2306,7 @@ async function initStrategies(): Promise<void> {
     const payload = await fetchStrategies();
     strategies = payload.strategies;
     addMenu.setStrategies(strategies);
+    restoreActiveStrategies();
   } catch (error) {
     addMenu.setStrategyError(errorMessage(error));
   }
