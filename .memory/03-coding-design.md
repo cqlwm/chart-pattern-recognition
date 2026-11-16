@@ -1079,14 +1079,24 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
    「前一段 `trend` 段长度落在 `[min_prior_bars, max_prior_bars)`」的信号；空头止损取
    前段最高 `high`、多头取前段最低 `low`，1R = 入场到该极值的距离，止盈 `reward_multiple` R；
    `PositionPolicy.INDEPENDENT` + `MARK_OPEN`，允许同向/反向并发，不设反向突破离场。
-   1h 默认 24–52 根、3R，来自 2024-11 → 2026-11 的 8 品种诊断（n≈1.17k、净 +0.19R）；
-   仍是研究假设，未做前向验证，不能直接当作已证实的 edge。
+   1h 默认 24–52 根、3R，来自 2024-11 → 2026-11 的 8 品种诊断（n=1,184、净 +0.199R）；
+   **2026-11-16 截面 OOS 未通过**：21 个流动 alt 的 n=2,952、净 +0.009R、holdout −0.013R，
+   原始 8 同期 +0.217R（差 +0.231R，CI [+0.120,+0.343]）；24–52 根桶在 OOS 不复现
+   （24–36 +0.025R、36–52 −0.009R，最好的是 52–80 +0.080R）。24–52h 窗口大概率过拟合，
+   策略保留为研究工具，不再作为候选；不得据此上 paper/live。
 13. **AlphaTrend 趋势回抽逆势**：`builtins/alpha_regime_fade.py` 用最近一次**原始翻转交易盈利**
    的方向定义 `UP/DOWN`；`DOWN` 只在多头信号（反弹）做空，`UP` 只在空头信号（回调）做多，
    `RANGE` 两边逆势做；止损取前段极值（空=最高 high，多=最低 low），下一个信号平仓；
    逆势单持有到下一个同向信号仍未盈利则切 `RANGE`。`SINGLE` + `MARK_OPEN`。
    2024-11 → 2026-11 的 1h 首版：n=2,068、净 −0.226R（`DOWN` +0.129R、`RANGE` −0.594R、
    `UP` −0.220R），成本占 −0.325R；**未通过**，保留为研究候选，不能作为已证实策略。
+14. **突破顺势 A（多头）**：`builtins/breakout_trend.py` —— 1h 收盘破前 `breakout_lookback`
+   根高点 + 收盘 > EMA(`ema_period`) 且 EMA 相对 `ema_slope_bars` 根上行；止损 = 最近
+   **已确认** swing low − `stop_buffer_atr` ATR，无 swing 时用前 N 根低点；同一结构逐根
+   抬升（`Barriers.trail_stop`，从下一根生效、只收紧）；入场后 `max_hold_h` 根到期；
+   `SINGLE` + `MARK_OPEN` + `cooldown_bars`。只做多（A 空头 8 品种净 −0.071R，故不提供）。
+   2024-11 → 2026-10、8 majors、14bp：n=1,113、净 +0.116R、DD −394U、holdout +0.097R；
+   弱 edge、右尾（中位 −0.259R、前 10 笔约占总利润 65%），只作为扫描器，不得据此上 paper/live。
 
 ### 策略层测试清单
 
@@ -1106,6 +1116,9 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
     `INDEPENDENT` 并发；截断到入场根不改变信号（无前视）。
 13. 趋势回抽逆势：初始 RANGE 逆势；原始交易盈利切 UP/DOWN；DOWN 只做空反弹、
     UP 只做多回调；逆势单失败切 RANGE；止损取前段极值；无前视。
+14. 突破顺势 A：突破 + EMA 上行才入场；EMA 平/下行跳过；只做多；止损取最近确认
+    swing low − buffer，无 swing 回退前 N 根低点；结构追踪从下一根生效且只收紧；
+    48 根到期；冷却 24 根；截断无前视；`SINGLE` + `MARK_OPEN`。
 
 ## 后端设计
 

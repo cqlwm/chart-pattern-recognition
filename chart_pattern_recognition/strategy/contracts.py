@@ -123,17 +123,24 @@ class Barriers:
 
     `deadline[i]` 是**到期根下标**：该根先判止损/止盈，未触发则按收盘超时平仓。
     `trail` 为可选的移动止损计划，None 表示止损入场后不再移动。
+    `trail_stop[i]` 是第 i 根收盘可知的结构止损下限，从第 i+1 根起生效，
+    只收紧不放宽；NaN 表示该根不更新。与 `trail` 可叠加。
     """
 
     stop: NDArray[np.float64]
     target: NDArray[np.float64]
     deadline: NDArray[np.int64]
     trail: TrailingStop | None = None
+    trail_stop: NDArray[np.float64] | None = None
 
     def __post_init__(self) -> None:
         lengths = {len(self.stop), len(self.target), len(self.deadline)}
         if len(lengths) != 1:
             raise ValueError(f"barriers 三个数组必须等长，实际 {sorted(lengths)}")
+        if self.trail_stop is not None and len(self.trail_stop) != len(self.stop):
+            raise ValueError(
+                f"trail_stop 长度必须与 stop 一致，实际 {len(self.trail_stop)} / {len(self.stop)}"
+            )
 
     @classmethod
     def empty(cls, length: int) -> Barriers:
@@ -146,7 +153,10 @@ class Barriers:
 
 @dataclass(frozen=True, slots=True)
 class SignalFrame:
-    """四个等长布尔数组 + 可选的屏障计划；在当根收盘即可知，不含未来信息。"""
+    """四个等长布尔数组 + 可选的屏障计划；在当根收盘即可知，不含未来信息。
+
+    `cooldown_bars`：某方向平仓后多少根内忽略该方向的新入场；0 表示不冷却。
+    """
 
     entry_long: NDArray[np.bool_]
     entry_short: NDArray[np.bool_]
@@ -155,6 +165,7 @@ class SignalFrame:
     barriers: Barriers | None = None
     position: PositionPolicy = PositionPolicy.SINGLE
     frame_end: FrameEnd = FrameEnd.DROP
+    cooldown_bars: int = 0
 
     def __post_init__(self) -> None:
         lengths = {
@@ -167,6 +178,8 @@ class SignalFrame:
             raise ValueError(f"四个信号数组必须等长，实际 {sorted(lengths)}")
         if self.barriers is not None and self.barriers.stop.shape[0] != len(self.entry_long):
             raise ValueError("barriers 长度必须与信号数组一致")
+        if self.cooldown_bars < 0:
+            raise ValueError(f"cooldown_bars 不能为负，实际 {self.cooldown_bars}")
 
     @property
     def length(self) -> int:

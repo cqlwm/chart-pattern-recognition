@@ -380,8 +380,8 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 
 | 模块 | 职责 |
 | --- | --- |
-| `contracts.py` | `ParamSpec` / `SignalFrame`（四个布尔数组）/ `Barriers`（止损/止盈/到期/`TrailingStop`）/ `CostModel` / `StrategyTrade` / `Strategy` Protocol |
-| `engine.py` | `run_backtest`：先出场后入场、反向信号同根平旧开新、单仓、收盘成交、固定 1 单位名义；支持可选移动止损（到达 breakeven_r 倍 R 后移保本、按 trail_r 追踪，R 始终以入场止损为分母） |
+| `contracts.py` | `ParamSpec` / `SignalFrame`（四个布尔数组 + `cooldown_bars`）/ `Barriers`（止损/止盈/到期/`TrailingStop`/逐根结构下限 `trail_stop`）/ `CostModel` / `StrategyTrade` / `Strategy` Protocol |
+| `engine.py` | `run_backtest`：先出场后入场、反向信号同根平旧开新、单仓、收盘成交、固定 1 单位名义；支持可选移动止损（到达 breakeven_r 倍 R 后移保本、按 trail_r 追踪，R 始终以入场止损为分母）与逐根结构止损下限（`trail_stop[i]` 从 i+1 起生效、只收紧）；支持 `cooldown_bars` 按方向冷却 |
 | `stats.py` | `BacktestStats`、`summarize_trades`（复用 `evaluation/stats.py`）、`equity_curve` |
 | `registry.py` | `STRATEGIES` 注册表、`resolve_params` 参数校验（中文报错） |
 | `data.py` | `load_corpus`：只读 `.data/klines/{market}/{symbol}_{interval}.parquet`，缺语料抛 `CorpusNotFoundError` |
@@ -397,6 +397,7 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | `builtins/zone.py` | H3：4h 趋势掩码 + 1h 回撤区间，无期限、帧末按收盘计入 |
 | `builtins/smc.py` | SMC1 扫单 / SMC2 订单块：结构止损，pool/固定 R，200 根超时 |
 | `builtins/trendline.py` | 趋势线突破关键位：确认 Zigzag 趋势线收盘突破；止损破线 ±0.5 ATR，目标最近对侧关键位，要求 min_rr；不固定 R |
+| `builtins/breakout_trend.py` | `breakout_trend_long`：1h 收盘破前 20 根高点 + 收盘 > EMA200 且 EMA200 上行；止损/追踪 = 最近确认 swing low − 0.5 ATR；48 根到期；单仓 + 冷却 24 根；只做多 |
 
 策略是**向量化布尔信号**而不是 `on_bar` 对象：可纯函数测试、与指标层同构、天然无前视；
 持仓状态机只在 `engine.py` 出现一次。

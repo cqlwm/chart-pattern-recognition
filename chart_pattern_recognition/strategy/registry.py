@@ -18,6 +18,7 @@ from .builtins.alpha_fade import AlphaFadeFlip
 from .builtins.alpha_flip import AlphaBreakoutFlip
 from .builtins.alpha_regime_fade import AlphaRegimeFade
 from .builtins.alpha_segment import AlphaSegmentFilter
+from .builtins.breakout_trend import BreakoutTrendLong
 from .builtins.htf_pullback import HtfPullback
 from .builtins.setups import RangeBreakout, RangeReversal, TrendPullback
 from .builtins.smc import LiquiditySweep, OrderBlockRetest
@@ -43,6 +44,7 @@ _BUILTINS: tuple[Strategy, ...] = (
     LiquiditySweep(),
     OrderBlockRetest(),
     TrendlineBreakKeylevel(),
+    BreakoutTrendLong(),
 )
 
 STRATEGIES: dict[str, Strategy] = {item.id: item for item in _BUILTINS}

@@ -68,6 +68,7 @@ def test_strategies_endpoint_lists_flip_strategy() -> None:
         "smc1_liquidity_sweep",
         "smc2_order_block",
         "trendline_break_keylevel",
+        "breakout_trend_long",
     ]
     assert [param["name"] for param in rows[0]["params"]] == [
         "atr_period",
@@ -202,6 +203,18 @@ def test_alpha_trend_strategies_advertise_1m_and_1d() -> None:
         assert {"1m", "1d"} <= intervals, (
             f"{strategy_id} 应支持 1m 与 1d，实际 {sorted(intervals)}"
         )
+
+
+def test_breakout_trend_long_backtest_is_wired(corpus: Path) -> None:
+    response = _post(
+        {"strategy_id": "breakout_trend_long", "symbol": "BTCUSDT", "interval": "1h"}
+    )
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["strategy_id"] == "breakout_trend_long"
+    assert payload["interval"] == "1h"
+    assert "n" in payload["metrics"]
 
 
 def test_zero_cost_run_returns_price_gross_and_new_spec_hash(corpus: Path) -> None:

@@ -2,9 +2,11 @@
 
 逐根收盘处理，顺序固定：
 
-1. 已持仓：按上一根推进移动止损 → 先判止损 → 再判止盈（同根双触按止损）→ 到期根按收盘超时。
+1. 已持仓：按上一根推进移动止损（结构下限与 R 追踪，均只收紧）→ 先判止损 →
+   再判止盈（同根双触按止损）→ 到期根按收盘超时。
 2. 剩余持仓：收到本方向 `exit_*` 时按收盘平仓。
-3. 空仓/可加仓：按 `entry_*` 在当根收盘开仓（入场根本身不判屏障）。
+3. 空仓/可加仓：按 `entry_*` 在当根收盘开仓（入场根本身不判屏障）；若该方向
+   仍在 `cooldown_bars` 冷却窗口内则忽略。
 
 两种持仓模型：
 
@@ -37,7 +39,6 @@ from .contracts import (
     PositionPolicy,
     SignalFrame,
     StrategyTrade,
-    TrailingStop,
     frame_close,
     frame_high,
     frame_low,
@@ -111,8 +112,10 @@ def run_backtest(
 
     trades: list[StrategyTrade] = []
     open_positions: list[_Open] = []
+    last_exit: dict[int, int] = {}
 
     def finish(position: _Open, exit_index: int, exit_price: float, kind: ExitKind) -> None:
+        last_exit[position.direction] = exit_index
         trades.append(
             _make_trade(
                 instrument,
@@ -140,7 +143,7 @@ def run_backtest(
             if position.entry_index >= i:
                 still_open.append(position)
                 continue
-            _advance_stop(position, i - 1, high, low, barriers.trail)
+            _advance_stop(position, i - 1, high, low, barriers)
             hit = _barrier_exit(position, i, high, low, close)
             if hit is None:
                 still_open.append(position)
@@ -157,9 +160,15 @@ def run_backtest(
 
         # 3) 入场
         if long_in:
-            _enter(open_positions, _LONG, i, close[i], barriers, signals.position, finish)
+            _enter(
+                open_positions, _LONG, i, close[i], barriers, signals.position, finish,
+                cooldown_bars=signals.cooldown_bars, last_exit=last_exit,
+            )
         elif short_in:
-            _enter(open_positions, _SHORT, i, close[i], barriers, signals.position, finish)
+            _enter(
+                open_positions, _SHORT, i, close[i], barriers, signals.position, finish,
+                cooldown_bars=signals.cooldown_bars, last_exit=last_exit,
+            )
 
     last = n - 1
     if signals.frame_end is FrameEnd.MARK_OPEN:
@@ -174,10 +183,25 @@ def _advance_stop(
     previous: int,
     high: NDArray[np.float64],
     low: NDArray[np.float64],
-    trail: TrailingStop | None,
+    barriers: Barriers,
 ) -> None:
-    """用上一根的极值推进移动止损；入场根本身不计入浮盈。"""
-    if trail is None or previous <= position.entry_index:
+    """用上一根已知的信息推进止损；入场根本身不计入浮盈。
+
+    结构下限（`trail_stop`）与 R 追踪都只收紧，不放松。
+    """
+    if previous <= position.entry_index:
+        return
+
+    if barriers.trail_stop is not None:
+        level = float(barriers.trail_stop[previous])
+        if np.isfinite(level):
+            if position.direction > 0:
+                position.stop = max(position.stop, level)
+            else:
+                position.stop = min(position.stop, level)
+
+    trail = barriers.trail
+    if trail is None:
         return
     risk = abs(position.entry_price - position.initial_stop)
     if not np.isfinite(risk) or risk <= 0.0:
@@ -250,7 +274,15 @@ def _enter(
     barriers: Barriers,
     policy: PositionPolicy,
     finish: _Finish,
+    *,
+    cooldown_bars: int,
+    last_exit: dict[int, int],
 ) -> None:
+    if cooldown_bars > 0:
+        last = last_exit.get(direction)
+        if last is not None and index < last + cooldown_bars:
+            return
+
     stop = float(barriers.stop[index])
     target = float(barriers.target[index])
     deadline = int(barriers.deadline[index])

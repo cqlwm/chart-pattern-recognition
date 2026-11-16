@@ -565,8 +565,11 @@ Binance `GET /api/v3/klines` 每行字段映射（只取前 6 个）：
 四个等长布尔数组：`entry_long / entry_short / exit_long / exit_short`。
 信号在**当根收盘**可知，不含未来信息；空信号的策略输出全 False。
 
-可选 `Barriers(stop, target, deadline)` 按入场根给出止损/止盈/到期根（`NaN`/`-1` 表示没有），
-并带 `position`（`single` / `independent`）与 `frame_end`（`drop` / `mark_open`）。
+可选 `Barriers(stop, target, deadline, trail, trail_stop)` 按入场根给出止损/止盈/到期根
+（`NaN`/`-1` 表示没有）；`trail_stop[i]` 是第 i 根收盘可知的结构止损下限，从 i+1 根起
+生效且只收紧，`NaN` 表示该根不更新。`SignalFrame` 另带 `position`（`single` /
+`independent`）、`frame_end`（`drop` / `mark_open`）与 `cooldown_bars`（某方向平仓后
+多少根内忽略该方向的新入场；0 表示不冷却）。
 
 ### 研究台状态（DeskStatus）
 
