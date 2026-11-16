@@ -1075,6 +1075,18 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
    止盈 = 最近 `key_level_lookback` 个已确认对侧折点中，满足 `min_rr` 的最近关键位；
    风险超过 `max_risk_atr` 或没有满足 min_rr 的关键位时跳过。单仓、`MARK_OPEN`。
    这是**策略实现**，不是预注册证据；默认参数的回测结果只能作为候选诊断，不能直接宣称有效。
+12. **AlphaTrend 段长过滤 1:3**：`builtins/alpha_segment.py` 只保留 `is_breakout` 翻转中
+   「前一段 `trend` 段长度落在 `[min_prior_bars, max_prior_bars)`」的信号；空头止损取
+   前段最高 `high`、多头取前段最低 `low`，1R = 入场到该极值的距离，止盈 `reward_multiple` R；
+   `PositionPolicy.INDEPENDENT` + `MARK_OPEN`，允许同向/反向并发，不设反向突破离场。
+   1h 默认 24–52 根、3R，来自 2024-11 → 2026-11 的 8 品种诊断（n≈1.17k、净 +0.19R）；
+   仍是研究假设，未做前向验证，不能直接当作已证实的 edge。
+13. **AlphaTrend 趋势回抽逆势**：`builtins/alpha_regime_fade.py` 用最近一次**原始翻转交易盈利**
+   的方向定义 `UP/DOWN`；`DOWN` 只在多头信号（反弹）做空，`UP` 只在空头信号（回调）做多，
+   `RANGE` 两边逆势做；止损取前段极值（空=最高 high，多=最低 low），下一个信号平仓；
+   逆势单持有到下一个同向信号仍未盈利则切 `RANGE`。`SINGLE` + `MARK_OPEN`。
+   2024-11 → 2026-11 的 1h 首版：n=2,068、净 −0.226R（`DOWN` +0.129R、`RANGE` −0.594R、
+   `UP` −0.220R），成本占 −0.325R；**未通过**，保留为研究候选，不能作为已证实策略。
 
 ### 策略层测试清单
 
@@ -1090,6 +1102,10 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
 10. API：train 不写台账；holdout 未确认 409、确认后恰好一条、二次 409、预算 409；
     未知策略 404；缺语料 404；交易清单不受 marker 窗口截断。
 11. MFE/MAE：多空镜像、含出场根、与入场价对齐。
+12. 段长过滤：前段过短/过长跳过；止损取前段极值；目标 = reward × R；
+    `INDEPENDENT` 并发；截断到入场根不改变信号（无前视）。
+13. 趋势回抽逆势：初始 RANGE 逆势；原始交易盈利切 UP/DOWN；DOWN 只做空反弹、
+    UP 只做多回调；逆势单失败切 RANGE；止损取前段极值；无前视。
 
 ## 后端设计
 

@@ -53,6 +53,8 @@ def test_strategies_endpoint_lists_flip_strategy() -> None:
     rows = response.json()["strategies"]
     assert [row["id"] for row in rows] == [
         "alpha_breakout_flip",
+        "alpha_segment_filter",
+        "alpha_regime_fade",
         "alpha_fade_flip",
         "htf_pullback",
         "alpha_double_break",

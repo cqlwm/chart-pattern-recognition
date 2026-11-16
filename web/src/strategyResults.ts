@@ -2,7 +2,7 @@
 
 import { copyText } from "./clipboard";
 import { displayAlias, marketLabel } from "./instrument";
-import { percent, signedPercent } from "./numberFormat";
+import { percent, signedPercent, signedR } from "./numberFormat";
 import { formatTradeReport, segmentLabel } from "./tradeReport";
 import type {
   BacktestMetrics,
@@ -216,7 +216,7 @@ export class StrategyResultsView {
       [
         "净损益",
         signedPercent(metrics.total_net),
-        `每笔 ${signedPercent(metrics.mean_net)} · ${metrics.n} 笔`,
+        `每笔 ${signedPercent(metrics.mean_net)} · ${metrics.n} 笔${metrics.mean_r === null ? "" : ` · 均 ${signedR(metrics.mean_r)}`}`,
         sign(metrics.total_net),
       ],
       [
@@ -295,7 +295,10 @@ export class StrategyResultsView {
       },
       {
         label: "= 净损益",
-        hint: n > 0 ? `每笔 ${signedPercent(metrics.mean_net)}` : "—",
+        hint:
+          n > 0
+            ? `每笔 ${signedPercent(metrics.mean_net)}${metrics.total_r === null ? "" : ` · 合计 ${signedR(metrics.total_r)}`}`
+            : "—",
         value: metrics.total_net,
         display: signedPercent(metrics.total_net),
         fill: metrics.total_net >= 0 ? "positive" : "negative",

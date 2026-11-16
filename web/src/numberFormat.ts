@@ -14,3 +14,15 @@ export function signedPercent(value: number): string {
   }
   return body;
 }
+
+/** R 倍数显示：正数带 +，固定两位小数。 */
+export function signedR(value: number): string {
+  const body = `${Math.abs(value).toFixed(2)}R`;
+  if (value > 0) {
+    return `+${body}`;
+  }
+  if (value < 0) {
+    return `-${body}`;
+  }
+  return body;
+}
