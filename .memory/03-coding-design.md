@@ -1174,8 +1174,13 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
   移出图表后回到最新一根；窄屏截断时优先保留这两项。
 - **绘图子系统**：数据模型只有 `{ id, tool, points: [{ time, price }] }`，锚点存绝对时间
   与价格，缩放/平移/价格轴缩放都由 primitive 重绘时实时换算；右侧留白区没有时间刻度，
-  `ChartView.timeToXExtrapolated` / `timeAtXExtrapolated` 用最后（或第一）根 K 线与周期
-  步长外推逻辑索引，保证画在空白区的点也能持久化并在刷新后落回同一时间。
+  `ChartView.timeToXExtrapolated` / `timeAtXExtrapolated` 负责把任意时间与横坐标互转，
+  保证画在空白区的点也能持久化并在刷新后落回同一时间。
+  `timeAxis.ts` 的纯函数 `mapTimeToX` 承担「时间 → 横坐标」：命中已有 K 线时直接用该
+  K 线坐标；未命中时二分查找所属 K 线（最后一个 `time <= 目标`），以它的**整数**坐标为
+  基准，把不足一根的偏移按周期步长折算成像素；早于首根 / 晚于末根以首/末根为参考外推。
+  不能把小数逻辑索引交给 lightweight-charts 的 `logicalToCoordinate` —— 它对非整数索引
+  直接返回 0，会把 5m 锚点在大周期上画到最左侧（水平射线退化成贯穿全图的水平线）。
   `drawingLayer.ts` 用 Liang–Barsky 把无限线/射线裁剪到主图矩形，矩形按四条边绘制；
   命中检测与渲染共用 `drawingSegments`，避免两套几何逻辑漂移。
   `drawingController.ts` 的交互状态机：工具模式用透明捕获层（与区间框选一致）接管

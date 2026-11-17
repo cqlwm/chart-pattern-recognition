@@ -500,7 +500,8 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
   水平射线、水平线、垂直线、十字线、箭头、矩形；两点工具统一两次单击定点（第一次定起点、
   移动预览、第二次完成），单点工具一次单击。测量标签显示区间根数、时长、价差与相对起点价的
   百分比，根数按当前周期步长换算，切换周期后随绘图重新渲染。
-  `web/src/drawings.ts` 定义工具与屏幕几何，`drawingLayer.ts` 用 series primitive 绘制，
+  `web/src/drawings.ts` 定义工具与屏幕几何，`web/src/timeAxis.ts` 负责跨周期的
+  时间→横坐标映射（含 K 线内插值与留白区外推），`drawingLayer.ts` 用 series primitive 绘制，
   `drawingController.ts` 管理工具模式、选择、锚点拖动与删除；清空全部走
   `web/src/confirmDialog.ts` 的页面内确认弹窗，不使用浏览器原生 confirm；
   OHLC 磁吸默认开启、可切换并持久化，落点/预览/拖动会吸附到最近 K 线的 O/H/L/C 与 K 线时间；

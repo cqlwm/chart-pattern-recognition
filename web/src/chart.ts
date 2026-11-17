@@ -40,6 +40,7 @@ import { PriceAxisCrosshairTip } from "./priceAxisTip";
 import { chartViewKey, type ChartViewStateStore } from "./prefs";
 import { ReviewLayer, type ReviewOverlay } from "./reviewLayer";
 import { SmcLayer } from "./smcLayer";
+import { mapTimeToX } from "./timeAxis";
 import { intervalSeconds } from "./timeframes";
 import { TrendSpeedLayer } from "./trendSpeedLayer";
 
@@ -886,21 +887,16 @@ export class ChartView {
       return direct;
     }
     const data = this.data;
-    const first = data?.bars[0];
-    const last = data?.bars.at(-1);
-    if (data === null || first === undefined || last === undefined) {
+    if (data === null) {
       return null;
     }
-    const step = intervalSeconds(data.interval);
-    if (step <= 0) {
-      return null;
-    }
-    const logical =
-      time >= last.time
-        ? data.bars.length - 1 + (time - last.time) / step
-        : (time - first.time) / step;
-    const x = this.chart.timeScale().logicalToCoordinate(logical as Logical);
-    return x === null ? null : Number(x);
+    return mapTimeToX(
+      time,
+      data.bars,
+      intervalSeconds(data.interval),
+      this.barSpacing(),
+      (barTime) => this.timeToX(barTime),
+    );
   }
 
   /** 像素横坐标 → UTC 秒；左右留白区按 K 线步长外推。 */
