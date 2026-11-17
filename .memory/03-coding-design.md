@@ -1120,6 +1120,20 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
     swing low − buffer，无 swing 回退前 N 根低点；结构追踪从下一根生效且只收紧；
     48 根到期；冷却 24 根；截断无前视；`SINGLE` + `MARK_OPEN`。
 
+## 数据可用性探测（L0.1，2026-11-17）
+
+- `data_probe.py` 是只读工具：`ProbeSpec` 描述端点、参数、时间字段、是否需要
+  鉴权/签名；`probe()` 发一次小样本请求，把 HTTP 状态、记录数、首末时间、字段与
+  错误收敛为 `ProbeResult`，任何异常都不抛出；`run_probes()` 顺序执行，只在请求
+  之间 sleep。
+- 默认清单覆盖 funding、OI 统计、basis、premiumIndexKlines、long-short、taker、aggTrades、forceOrders。
+  forceOrders 是 USER_DATA 且需要签名，骨架只标 `auth_required`，不发送请求。
+- 不写行情库、不做分页/清洗；目的是在写 collector 前确认「可回补 vs 只能前向采集」。
+- 测试用 `httpx.MockTransport` 注入假响应，不触网；覆盖正常、空、鉴权、HTTP 错误、
+  非 JSON、非数组、网络错误、批量 sleep 与 Markdown 输出。
+- 运行：`uv run python -m chart_pattern_recognition.data_probe --symbol BTCUSDT`；
+  清单写入 `.memory/13-data-availability.md`，JSON 可选。
+
 ## 后端设计
 
 1. **网络与解析分离**：`parse_klines` / `klines_to_frame` 是纯函数，可直接构造数据测试；

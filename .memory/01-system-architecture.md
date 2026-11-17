@@ -10,6 +10,7 @@
 | 层级 | 职责 | 实现 |
 | --- | --- | --- |
 | L0 输入 | OHLCV 行情（high/low/close/volume 必填，datetime 可选） | 调用方 DataFrame |
+| L0.1 数据探测 | 只读探测 Binance 衍生品端点：可用性、时间范围、字段、鉴权；不写行情库 | `data_probe.py` |
 | L1 指标 | 波动率自适应趋势线与方向状态 | `alpha_trend_indicator.py` |
 | L2 信号 | 单仓持仓状态机 entry/exit | `alpha_trend_indicator_v2.py`（遗留，无生产引用） |
 | L3 结构 | 趋势段 → zigzag 折点 | `zigzag.py` |
@@ -54,6 +55,16 @@
 | L5.1 CLI | 只读命令行：缓存盘点/补齐、as-of 快照、折点/形态、终端 K 线、区间回放、形态统计 | `cli/` |
 
 ## 模块职责
+
+### data_probe.py（L0.1）
+
+只读探测 Binance 衍生品端点：`default_specs()` 给出 funding / OI / basis / premiumIndexKlines /
+long-short / taker / aggTrades / forceOrders；`probe()` 发一次小样本请求，
+记录 HTTP 状态、记录数、首末时间、字段、鉴权要求与错误；`run_probes()`
+顺序执行并可注入 sleep；`render_markdown()` 输出可直接放进 `.memory` 的
+可用性清单。不写行情库、不做分页、不做清洗；forceOrders 是 USER_DATA 且
+需要签名，骨架只标记 `auth_required`，不发请求。清单见
+`.memory/13-data-availability.md`。
 
 ### legs.py（L3.5，规划中）
 
