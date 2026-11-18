@@ -151,7 +151,7 @@ def test_v3_trades_exit_at_stop_target_or_reverse_breakout() -> None:
     barriers = signals.barriers
     assert barriers is not None
 
-    trades = run_backtest(frame, signals, Instrument(Market.SPOT, "TESTUSDT"))
+    trades = run_backtest(frame, signals, Instrument(Market.SPOT, "TESTUSDT")).trades
     assert trades, "夹具应产出成交"
     kinds = {trade.exit_kind for trade in trades}
     assert kinds <= {ExitKind.STOP, ExitKind.TARGET, ExitKind.REVERSE}, (
@@ -178,7 +178,7 @@ def test_v3_hits_three_r_target_somewhere_in_fixture() -> None:
     frame = _target_frame()
     strategy = AlphaDoubleBreakV3()
     signals = _signals(frame, strategy)
-    trades = run_backtest(frame, signals, Instrument(Market.SPOT, "TESTUSDT"))
+    trades = run_backtest(frame, signals, Instrument(Market.SPOT, "TESTUSDT")).trades
 
     targets = [trade for trade in trades if trade.exit_kind is ExitKind.TARGET]
     assert targets, "夹具内应至少有一笔 3R 止盈成交"

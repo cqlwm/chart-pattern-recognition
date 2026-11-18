@@ -1039,7 +1039,8 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
    - 有反向 `entry_*` → 在同一根收盘平旧仓并开新仓（翻转策略靠这条，不需要写 `exit_*`）；
    - 已持同向仓 → 忽略重复入场；
    - 同根同时触发多空入场 → `ValueError`（策略 bug，不做二选一）；
-   - 帧末仍持仓 → 丢弃，不按最后收盘强平。
+   - 帧末仍持仓 → `DROP` 不计入已实现成交，`MARK_OPEN` 按最后收盘估值；
+     两种策略都始终返回 `OpenPosition`，前端据此画「持」标记而不是伪造出场。
 4. **成本口径统一**：`net = direction * (exit/entry - 1) - 2*(fee + slippage)`，
    默认 `fee=0.0005`、`slippage=0.0002`；允许回测请求按次覆盖（单边比例，填 0
    即查看价格毛收益），策略本身不得自带成本。成本进入 `spec_hash`，不同成本
@@ -1068,6 +1069,10 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
      + cost + sizing + data_start + data_end + segment + engine_version`。改参数即新 spec。
 9. **统计窗口与图表窗口分离**：`stats_*` 是全历史，`chart_*` 是图表已加载的 1000 根；
    只对落在图表窗口内的交易画 marker，并在面板注明「统计区间」与「图表仅显示 N 根」。
+   帧末未平仓持仓不受 `trades` 截断影响：`open_positions` 单独返回，前端画入场箭头 +
+   最后一根「持」标记；`exit_kind=open` 的成交只用于统计估值，不画出场方块。
+   交易清单用 `tradeRows.ts` 合并：`MARK_OPEN` 的估值成交已在 `trades` 中不重复，
+   `DROP` 的持仓追加为最后一行，`net` 为按最后收盘计算的浮动净回报。
 10. **DTO 显式转换**：`strategy/` 只产出 dataclass，`server/schemas.py` 定义
    `BacktestResponse` 等 DTO，`app.py` 负责组装；`strategy/` 不 import FastAPI。
 11. **趋势线突破关键位策略**：`builtins/trendline.py` 复用 `analysis/trendline.detect_trend_events`，
@@ -1204,8 +1209,10 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
 - `web/src/types.ts` 手写 API 类型，与 `schemas.py` 一一对应；不做代码生成，字段少且稳定。
 - `web/src/api.ts` 只负责 fetch 与错误提取（FastAPI 的 `detail`）。
 - `web/src/chart.ts` 封装 lightweight-charts：创建图表、设置数据、更新 markers、十字光标图例。
-  买卖点由 `ChartView` 持有 `trades + selectedTrade`：点击交易清单行时重算策略 markers，
-  选中笔放大并标「入 / 出」，其余笔降透明度；折点与形态 markers 不受影响。
+  买卖点由 `ChartView` 持有 `trades + openPositions + selectedTrade`：点击交易清单行时
+  重算策略 markers，选中笔放大并标「入 / 出」，其余笔降透明度；帧末未平仓持仓额外画
+  入场箭头 + 最后一根「持」标记，`exit_kind=open` 的成交不画出场方块；折点与形态 markers 不受影响。
+  marker 生成逻辑抽到 `web/src/strategyMarkers.ts`，由 Node 测试脚本覆盖已平仓/未平仓/DROP/空头镜像。
 - **图例读数**：十字光标读数与默认摘要共用同一段 OHLC 文本，在 C 之后、指标之前追加
   K 线涨跌幅 `(C-O)/O` 与振幅 `(H-L)/O`（与 Binance K 线口径一致），均基于开盘价；
   百分比两位小数，涨跌幅带符号且舍入到 0 时省略正负号。悬停时按该根 K 线实时更新，
@@ -1589,7 +1596,7 @@ L4c 交易计划全部手工构造 `PatternMatch / bars / atr / pivots / alpha`�
 - API 载荷直接与 `alpha_trend_indicator` 结果比对，确认服务端没有二次实现指标。
 
 前端不引入单测框架：以 `tsc --noEmit`、`vite build` 与浏览器冒烟（K 线/曲线/marker 可见、
-无 console error）作为验收。纯格式化逻辑（如 `tradeReport.ts`）用
+无 console error）作为验收。纯逻辑（如 `tradeReport.ts` / `strategyMarkers.ts`）用
 `npm --prefix web run test` 的零依赖 Node 断言脚本锁定输出，不新增依赖。
 
 全部测试为内存计算，目标运行时间 < 1 秒（网络请求全部 mock）。

@@ -234,7 +234,7 @@ def run_symbol(
     """跑单品种并返回逐根权益曲线。"""
     instrument = Instrument(market, symbol)
     signals = _STRATEGY.signals(frame, _PARAMS)
-    trades = run_backtest(frame, signals, instrument, cost=_NO_COST)
+    trades = run_backtest(frame, signals, instrument, cost=_NO_COST).trades
     close = frame["close"].to_numpy(dtype=np.float64)
     times = frame["time"].to_numpy(dtype=np.int64)
     curve = symbol_pnl_curve(close, trades)

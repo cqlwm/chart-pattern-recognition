@@ -48,7 +48,7 @@ def test_engine_reproduces_flip_trades_exactly(invert: bool) -> None:
         signals,
         Instrument(Market.SPOT, "TESTUSDT"),
         cost=CostModel(),
-    )
+    ).trades
 
     out = alpha_trend_indicator(frame)
     legacy = flip_trades(

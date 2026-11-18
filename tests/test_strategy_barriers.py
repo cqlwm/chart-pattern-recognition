@@ -87,7 +87,7 @@ def test_stop_is_checked_before_target_on_the_same_bar() -> None:
         deadlines={1: 2},
     )
 
-    trade = run_backtest(frame, signals, _SPOT, cost=_COST)[0]
+    trade = run_backtest(frame, signals, _SPOT, cost=_COST).trades[0]
 
     assert trade.exit_kind is ExitKind.STOP, "同根双触按止损"
     assert trade.exit_price == pytest.approx(96.0)
@@ -104,7 +104,7 @@ def test_target_exit_marks_target_kind_and_r_multiple() -> None:
         deadlines={1: 2},
     )
 
-    trade = run_backtest(frame, signals, _SPOT, cost=CostModel(fee=0.0, slippage=0.0))[0]
+    trade = run_backtest(frame, signals, _SPOT, cost=CostModel(fee=0.0, slippage=0.0)).trades[0]
 
     assert trade.exit_kind is ExitKind.TARGET
     assert trade.risk == pytest.approx(1.0)
@@ -122,7 +122,7 @@ def test_deadline_exits_at_close_when_no_barrier_is_hit() -> None:
         deadlines={0: 2},
     )
 
-    trade = run_backtest(frame, signals, _SPOT)[0]
+    trade = run_backtest(frame, signals, _SPOT).trades[0]
 
     assert trade.exit_kind is ExitKind.TIMEOUT
     assert trade.exit_index == 2
@@ -133,7 +133,7 @@ def test_open_at_frame_end_is_dropped_by_default() -> None:
     frame = _frame([100.0, 100.0, 100.5])
     signals = _signals(len(frame), entry_long=[0], stops={0: 90.0}, targets={0: 120.0})
 
-    assert run_backtest(frame, signals, _SPOT) == ()
+    assert run_backtest(frame, signals, _SPOT).trades == ()
 
 
 def test_open_at_frame_end_is_marked_when_policy_says_so() -> None:
@@ -146,7 +146,7 @@ def test_open_at_frame_end_is_marked_when_policy_says_so() -> None:
         frame_end=FrameEnd.MARK_OPEN,
     )
 
-    trade = run_backtest(frame, signals, _SPOT)[0]
+    trade = run_backtest(frame, signals, _SPOT).trades[0]
 
     assert trade.exit_kind is ExitKind.OPEN
     assert trade.exit_index == 2
@@ -163,7 +163,7 @@ def test_independent_policy_allows_overlapping_positions() -> None:
         deadlines={1: 3, 2: 3},
     )
 
-    trades = run_backtest(frame, signals, _SPOT)
+    trades = run_backtest(frame, signals, _SPOT).trades
 
     assert len(trades) == 2, "两笔独立持仓，各自到期"
     assert [t.entry_index for t in trades] == [1, 2]
@@ -178,7 +178,7 @@ def test_single_policy_reverses_on_opposite_entry() -> None:
         position=PositionPolicy.SINGLE,
     )
 
-    trades = run_backtest(frame, signals, _SPOT)
+    trades = run_backtest(frame, signals, _SPOT).trades
 
     assert len(trades) == 1, "帧末空头被丢弃，只留下翻转平仓的多头"
     assert trades[0].exit_kind is ExitKind.REVERSE
@@ -232,7 +232,7 @@ def test_engine_matches_legacy_barrier_simulation() -> None:
             targets={trigger: target},
             deadlines={trigger: trigger + 200},
         )
-        trade = run_backtest(frame, signals, _SPOT, cost=_COST)[0]
+        trade = run_backtest(frame, signals, _SPOT, cost=_COST).trades[0]
 
         assert trade.exit_index == legacy.exit_index
         assert trade.exit_price == pytest.approx(legacy.exit_price)

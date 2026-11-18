@@ -106,7 +106,7 @@ def test_structural_trail_lifts_stop_from_next_bar() -> None:
         trail_stop=[np.nan, 95.0, 101.0, np.nan, np.nan],
     )
 
-    trades = run_backtest(frame, signals, _SPOT, cost=_NO_COST)
+    trades = run_backtest(frame, signals, _SPOT, cost=_NO_COST).trades
 
     assert len(trades) == 1
     trade = trades[0]
@@ -130,7 +130,7 @@ def test_structural_trail_is_not_used_on_its_own_bar() -> None:
         trail_stop=[np.nan, 95.0, np.nan, 102.0, np.nan],
     )
 
-    trades = run_backtest(frame, signals, _SPOT, cost=_NO_COST)
+    trades = run_backtest(frame, signals, _SPOT, cost=_NO_COST).trades
 
     assert len(trades) == 1
     assert trades[0].exit_index == 4, "第 3 根不能用自己的结构止损"
@@ -150,7 +150,7 @@ def test_structural_trail_only_tightens() -> None:
         trail_stop=[np.nan, 95.0, 90.0, np.nan, np.nan],
     )
 
-    trades = run_backtest(frame, signals, _SPOT, cost=_NO_COST)
+    trades = run_backtest(frame, signals, _SPOT, cost=_NO_COST).trades
 
     assert len(trades) == 1
     assert trades[0].exit_price == pytest.approx(95.0), "结构止损低于原止损时不能放松"
@@ -169,7 +169,7 @@ def test_structural_trail_short_mirror() -> None:
         trail_stop=[np.nan, 105.0, 99.0, np.nan, np.nan],
     )
 
-    trades = run_backtest(frame, signals, _SPOT, cost=_NO_COST)
+    trades = run_backtest(frame, signals, _SPOT, cost=_NO_COST).trades
 
     assert len(trades) == 1
     assert trades[0].exit_index == 3
@@ -192,7 +192,7 @@ def test_structural_trail_can_stack_with_r_trailing() -> None:
         trail=TrailingStop(breakeven_r=1.0, trail_r=1.0),
     )
 
-    trades = run_backtest(frame, signals, _SPOT, cost=_NO_COST)
+    trades = run_backtest(frame, signals, _SPOT, cost=_NO_COST).trades
 
     assert len(trades) == 1
     assert trades[0].exit_price == pytest.approx(107.0), "R 追踪 112−5 高于结构 102"
@@ -231,7 +231,7 @@ def test_cooldown_blocks_reentry_until_window_expires() -> None:
         frame_end=FrameEnd.MARK_OPEN,
     )
 
-    trades = run_backtest(frame, signals, _SPOT, cost=_NO_COST)
+    trades = run_backtest(frame, signals, _SPOT, cost=_NO_COST).trades
 
     assert len(trades) == 2, "第 5 根仍在冷却内，第 6 根才允许"
     assert trades[0].exit_index == 2
@@ -249,7 +249,7 @@ def test_zero_cooldown_allows_immediate_reentry() -> None:
         frame_end=FrameEnd.MARK_OPEN,
     )
 
-    trades = run_backtest(frame, signals, _SPOT, cost=_NO_COST)
+    trades = run_backtest(frame, signals, _SPOT, cost=_NO_COST).trades
 
     assert len(trades) == 2
     assert trades[1].entry_index == 3
@@ -271,7 +271,7 @@ def test_cooldown_is_counted_per_direction() -> None:
         frame_end=FrameEnd.MARK_OPEN,
     )
 
-    trades = run_backtest(frame, signals, _SPOT, cost=_NO_COST)
+    trades = run_backtest(frame, signals, _SPOT, cost=_NO_COST).trades
 
     assert len(trades) == 2, "多单冷却不应挡住空单"
     assert trades[1].direction == -1
@@ -306,7 +306,7 @@ def test_cooldown_applies_after_signal_exit() -> None:
         cooldown_bars=4,
     )
 
-    trades = run_backtest(frame, signals, _SPOT, cost=_NO_COST)
+    trades = run_backtest(frame, signals, _SPOT, cost=_NO_COST).trades
 
     assert len(trades) == 1, "信号平仓后第 2+4=6 根前不能重入，第 4 根应被挡"
     assert trades[0].exit_kind is ExitKind.SIGNAL

@@ -268,7 +268,7 @@ def test_engine_holds_layers_and_exits_on_htf_flip() -> None:
         trend=[0, 1, 1, 1, -1],
     )
 
-    trades = run_backtest(frame, plan, _SPOT, cost=_NO_COST)
+    trades = run_backtest(frame, plan, _SPOT, cost=_NO_COST).trades
 
     assert [trade.entry_index for trade in trades] == [1, 2, 3]
     assert all(trade.exit_index == 4 for trade in trades)

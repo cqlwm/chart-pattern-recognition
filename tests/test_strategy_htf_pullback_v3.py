@@ -89,7 +89,7 @@ def _signal_frame(*, direction: int, stop: float, require_profit: bool) -> Signa
 
 def _run(frame: pd.DataFrame, signals: SignalFrame) -> tuple[StrategyTrade, ...]:
     instrument = Instrument(symbol="BTCUSDT", market=Market.SPOT)
-    return run_backtest(frame, signals, instrument)
+    return run_backtest(frame, signals, instrument).trades
 
 
 # ---------- 引擎：浮盈条件出场 ----------

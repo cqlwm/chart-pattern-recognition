@@ -47,7 +47,7 @@ from ..review.enums import (
     ReviewSide,
     ReviewStatus,
 )
-from ..strategy.contracts import DEFAULT_COST
+from ..strategy.contracts import DEFAULT_COST, ExitKind
 from ..zigzag import PivotKind
 
 
@@ -662,6 +662,21 @@ class BacktestTradeDTO(BaseModel):
     net: float
     mfe: float
     mae: float
+    exit_kind: ExitKind
+
+
+class BacktestOpenPositionDTO(BaseModel):
+    """帧末仍未平仓的持仓；只用于图表展示，不计入已实现统计。"""
+
+    entry_time: int
+    last_time: int
+    direction: int
+    entry: float
+    last: float
+    bars: int
+    mfe: float
+    mae: float
+    net: float
 
 
 class EquityPointDTO(BaseModel):
@@ -705,6 +720,7 @@ class BacktestResponse(BaseModel):
     metrics: BacktestStatsDTO
     equity: list[EquityPointDTO]
     trades: list[BacktestTradeDTO]
+    open_positions: list[BacktestOpenPositionDTO]
     trades_truncated: bool
     ledger: LedgerStatusDTO
     tier: str

@@ -189,7 +189,7 @@ def test_engine_holds_every_layer_independently_until_ema_cross() -> None:
         breakout=[False, False, False, True, True, True, True, True, True],
     )
 
-    trades = run_backtest(frame, plan, _SPOT, cost=_NO_COST)
+    trades = run_backtest(frame, plan, _SPOT, cost=_NO_COST).trades
 
     assert len(trades) == 4
     assert [trade.entry_index for trade in trades] == [3, 5, 6, 7]
@@ -208,7 +208,7 @@ def test_engine_accepts_ten_concurrent_short_layers() -> None:
         max_layers=10,
     )
 
-    trades = run_backtest(frame, plan, _SPOT, cost=_NO_COST)
+    trades = run_backtest(frame, plan, _SPOT, cost=_NO_COST).trades
 
     assert len(trades) == 10
     assert all(trade.exit_kind.value == "open" for trade in trades)

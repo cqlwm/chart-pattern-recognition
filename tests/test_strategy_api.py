@@ -12,6 +12,12 @@ from httpx2 import Response
 import chart_pattern_recognition.server.app as api_module
 from chart_pattern_recognition.instruments import Instrument
 from chart_pattern_recognition.server.binance import BinanceError
+from chart_pattern_recognition.strategy.contracts import (
+    FrameEnd,
+    Lifecycle,
+    ParamSpec,
+    SignalFrame,
+)
 from chart_pattern_recognition.strategy.registry import get_strategy
 
 
@@ -424,3 +430,72 @@ def test_invalid_symbol_returns_422(corpus: Path) -> None:
     response = _post({"strategy_id": "alpha_breakout_flip", "symbol": "??", "interval": "5m"})
 
     assert response.status_code == 422
+
+
+class _OpenAtFrameEndStrategy:
+    """测试替身：最后一根才开多，确保帧末一定存在未平仓持仓。"""
+
+    id = "test_open_at_frame_end"
+    name = "帧末未平仓测试策略"
+    description = ""
+    version = "0.0.1"
+    family = "test"
+    hypothesis_id = "test:test_open_at_frame_end"
+    lifecycle = Lifecycle.ACTIVE
+    intervals = ("5m",)
+    params: tuple[ParamSpec, ...] = ()
+    requires_htf = False
+
+    def signals(
+        self, frame: pd.DataFrame, params: Mapping[str, float], *, htf: pd.DataFrame | None = None
+    ) -> SignalFrame:
+        n = len(frame)
+        entry = np.zeros(n, dtype=np.bool_)
+        entry[-1] = True
+        empty = np.zeros(n, dtype=np.bool_)
+        return SignalFrame(
+            entry_long=entry,
+            entry_short=empty,
+            exit_long=empty,
+            exit_short=empty,
+            frame_end=FrameEnd.DROP,
+        )
+
+
+def test_backtest_response_exposes_frame_end_open_position(
+    corpus: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    strategy = _OpenAtFrameEndStrategy()
+    frame = _frame()
+
+    def fake_get_strategy(strategy_id: str) -> _OpenAtFrameEndStrategy:
+        return strategy
+
+    def fake_load(instrument: Instrument, request: object) -> pd.DataFrame:
+        return frame
+
+    monkeypatch.setattr(api_module, "get_strategy", fake_get_strategy)
+    monkeypatch.setattr(
+        "chart_pattern_recognition.strategy.service.get_strategy", fake_get_strategy
+    )
+    monkeypatch.setattr(api_module, "_load_backtest_frame", fake_load)
+
+    response = _post(
+        {"strategy_id": strategy.id, "symbol": "BTCUSDT", "interval": "5m"}
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["trades"] == [], "DROP 策略的帧末持仓不计入已实现成交"
+    assert len(payload["open_positions"]) == 1
+    dto = payload["open_positions"][0]
+    last_time = int(frame["time"].iloc[-1])
+    assert (dto["entry_time"], dto["last_time"], dto["direction"]) == (
+        last_time,
+        last_time,
+        1,
+    )
+    assert dto["entry"] == pytest.approx(float(frame["close"].iloc[-1]))
+    assert dto["last"] == pytest.approx(float(frame["close"].iloc[-1]))
+    assert dto["net"] == pytest.approx(-0.0014), "入场即帧末，只扣往返成本"
+    assert dto["bars"] == 0

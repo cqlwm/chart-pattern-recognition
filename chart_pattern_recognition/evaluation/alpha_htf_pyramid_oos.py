@@ -204,7 +204,7 @@ def run_symbol(
     signals = _STRATEGY.signals(frame, _PARAMS, htf=htf)
     trades = run_backtest(
         frame, signals, Instrument(Market.SPOT, symbol), cost=_NO_COST
-    )
+    ).trades
     close = frame["close"].to_numpy(dtype=np.float64)
     times = frame["time"].to_numpy(dtype=np.int64)
     n = len(close)

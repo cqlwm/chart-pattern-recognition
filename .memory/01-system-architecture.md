@@ -391,8 +391,8 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 
 | 模块 | 职责 |
 | --- | --- |
-| `contracts.py` | `ParamSpec` / `SignalFrame`（四个布尔数组 + `cooldown_bars`）/ `Barriers`（止损/止盈/到期/`TrailingStop`/逐根结构下限 `trail_stop`）/ `CostModel` / `StrategyTrade` / `Strategy` Protocol |
-| `engine.py` | `run_backtest`：先出场后入场、反向信号同根平旧开新、单仓、收盘成交、固定 1 单位名义；支持可选移动止损（到达 breakeven_r 倍 R 后移保本、按 trail_r 追踪，R 始终以入场止损为分母）与逐根结构止损下限（`trail_stop[i]` 从 i+1 起生效、只收紧）；支持 `cooldown_bars` 按方向冷却 |
+| `contracts.py` | `ParamSpec` / `SignalFrame`（四个布尔数组 + `cooldown_bars`）/ `Barriers`（止损/止盈/到期/`TrailingStop`/逐根结构下限 `trail_stop`）/ `CostModel` / `StrategyTrade` / `OpenPosition` / `BacktestOutcome` / `Strategy` Protocol |
+| `engine.py` | `run_backtest`：先出场后入场、反向信号同根平旧开新、单仓、收盘成交、固定 1 单位名义；支持可选移动止损（到达 breakeven_r 倍 R 后移保本、按 trail_r 追踪，R 始终以入场止损为分母）与逐根结构止损下限（`trail_stop[i]` 从 i+1 起生效、只收紧）；支持 `cooldown_bars` 按方向冷却；返回已平仓成交 + 帧末未平仓 `open_positions` |
 | `stats.py` | `BacktestStats`、`summarize_trades`（复用 `evaluation/stats.py`）、`equity_curve` |
 | `registry.py` | `STRATEGIES` 注册表、`resolve_params` 参数校验（中文报错） |
 | `data.py` | `load_corpus`：只读 `.data/klines/{market}/{symbol}_{interval}.parquet`，缺语料抛 `CorpusNotFoundError` |
@@ -482,7 +482,10 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
   `web/src/trendSpeedLayer.ts` 绘制高点/低点两条拟合轨道线，右侧「趋势速度」抽屉
   展示结构分类、速度、累计幅度、通道宽度与 R²。轨道线随抽屉开合显隐，不进入指标系统
 - 策略：`/api/strategies` 读取注册表；添加后按当前 symbol/interval 调 `/api/backtest`，
-  交易标记按策略颜色叠加；图下方结果抽屉展示指标、权益和交易清单；
+  交易标记按策略颜色叠加；帧末仍未平仓的持仓单独返回 `open_positions`，图上画入场箭头
+  与最后一根的「持」标记，`exit_kind=open` 的估值成交不再画伪造的出场方块；
+  图下方结果抽屉展示指标、权益和交易清单；帧末未平仓持仓追加为清单最后一行
+  （`MARK_OPEN` 的估值成交已在内，不重复）；
   「研究记录」页签展示本次口径、本族 Holdout 尝试预算进度和本族历史记录；
   交易清单每行提供「复制」，把该笔交易连同运行上下文导出为自包含文本，供外部复查；
   点击交易时若超出当前窗口，按「入场前 300 根 → 最新」补历史

@@ -89,7 +89,7 @@ def test_breakeven_moves_stop_to_entry_after_one_r() -> None:
         len(frame), entry_long=[1], stops={1: 95.0}, trail=TrailingStop(breakeven_r=1.0)
     )
 
-    trade = run_backtest(frame, signals, _SPOT, cost=_NO_COST)[0]
+    trade = run_backtest(frame, signals, _SPOT, cost=_NO_COST).trades[0]
 
     assert trade.exit_kind is ExitKind.STOP
     assert trade.exit_index == 3, "高点到 1.3R 后，下一根回落到入场价即止损"
@@ -107,7 +107,7 @@ def test_activation_at_exact_one_r_boundary() -> None:
         len(frame), entry_long=[1], stops={1: 95.0}, trail=TrailingStop(breakeven_r=1.0)
     )
 
-    trade = run_backtest(frame, signals, _SPOT, cost=_NO_COST)[0]
+    trade = run_backtest(frame, signals, _SPOT, cost=_NO_COST).trades[0]
 
     assert trade.exit_price == pytest.approx(100.0), "恰好 1.0R 也要触发保本"
 
@@ -122,7 +122,7 @@ def test_stop_is_not_moved_before_one_r() -> None:
         len(frame), entry_long=[1], stops={1: 95.0}, trail=TrailingStop(breakeven_r=1.0)
     )
 
-    trade = run_backtest(frame, signals, _SPOT, cost=_NO_COST)[0]
+    trade = run_backtest(frame, signals, _SPOT, cost=_NO_COST).trades[0]
 
     assert trade.exit_price == pytest.approx(95.0), "0.8R 未激活，止损仍在原始位置"
     assert trade.r_gross == pytest.approx(-1.0)
@@ -141,7 +141,7 @@ def test_trailing_follows_best_price_after_activation() -> None:
         trail=TrailingStop(breakeven_r=1.0, trail_r=1.0),
     )
 
-    trade = run_backtest(frame, signals, _SPOT, cost=_NO_COST)[0]
+    trade = run_backtest(frame, signals, _SPOT, cost=_NO_COST).trades[0]
 
     assert trade.exit_kind is ExitKind.STOP
     assert trade.exit_price == pytest.approx(107.0), "止损 = 最高价 112 − 1R（5）"
@@ -158,7 +158,7 @@ def test_short_breakeven_mirror() -> None:
         len(frame), entry_short=[1], stops={1: 105.0}, trail=TrailingStop(breakeven_r=1.0)
     )
 
-    trade = run_backtest(frame, signals, _SPOT, cost=_NO_COST)[0]
+    trade = run_backtest(frame, signals, _SPOT, cost=_NO_COST).trades[0]
 
     assert trade.exit_kind is ExitKind.STOP
     assert trade.exit_index == 3
@@ -174,7 +174,7 @@ def test_without_trail_stop_stays_at_initial_level() -> None:
     )
     signals = _signals(len(frame), entry_long=[1], stops={1: 95.0}, trail=None)
 
-    trade = run_backtest(frame, signals, _SPOT, cost=_NO_COST)[0]
+    trade = run_backtest(frame, signals, _SPOT, cost=_NO_COST).trades[0]
 
     assert trade.exit_price == pytest.approx(95.0), "没有 trail 时止损不动"
     assert trade.r_gross == pytest.approx(-1.0)
@@ -194,7 +194,7 @@ def test_r_multiple_is_measured_against_entry_stop() -> None:
         trail=TrailingStop(breakeven_r=1.0, trail_r=1.0),
     )
 
-    trade = run_backtest(frame, signals, _SPOT, cost=_NO_COST)[0]
+    trade = run_backtest(frame, signals, _SPOT, cost=_NO_COST).trades[0]
 
     assert trade.risk == pytest.approx(10.0), "R 分母固定为 100 − 90"
     assert trade.exit_price == pytest.approx(111.0), "止损 = 最高价 121 − 1R（10）"

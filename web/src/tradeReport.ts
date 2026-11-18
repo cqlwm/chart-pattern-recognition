@@ -21,6 +21,14 @@ export function formatTradeReport(
   }
   notes.push(...run.warnings);
 
+  const isOpen = trade.exit_kind === "open";
+  const exitLine = isOpen
+    ? `- 状态: 帧末未平仓（按最后收盘 ${formatUtcIso(trade.exit_time)} @ ${formatExactNumber(trade.exit)} 估值）`
+    : `- 出场: ${formatUtcIso(trade.exit_time)} @ ${formatExactNumber(trade.exit)}`;
+  const netLine = isOpen
+    ? `- 浮动净回报: ${signedPercent(trade.net)}`
+    : `- 净回报: ${signedPercent(trade.net)}`;
+
   const lines = [
     `### 策略回测交易 #${number}`,
     "",
@@ -32,9 +40,9 @@ export function formatTradeReport(
     `- 交易: #${number}（清单按时间正序编号，界面倒序展示）`,
     `- 方向: ${trade.direction > 0 ? "做多" : "做空"}`,
     `- 入场: ${formatUtcIso(trade.entry_time)} @ ${formatExactNumber(trade.entry)}`,
-    `- 出场: ${formatUtcIso(trade.exit_time)} @ ${formatExactNumber(trade.exit)}`,
+    exitLine,
     `- 持仓: ${trade.bars} 根`,
-    `- 净回报: ${signedPercent(trade.net)}`,
+    netLine,
     `- MFE: ${signedPercent(trade.mfe)}`,
     `- MAE: ${signedPercent(trade.mae)}`,
   ];

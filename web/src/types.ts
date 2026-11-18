@@ -437,6 +437,14 @@ export interface BacktestMetrics {
   n_open: number;
 }
 
+export type BacktestExitKind =
+  | "signal"
+  | "reverse"
+  | "stop"
+  | "target"
+  | "timeout"
+  | "open";
+
 export interface BacktestTrade {
   entry_time: number;
   exit_time: number;
@@ -447,6 +455,20 @@ export interface BacktestTrade {
   net: number;
   mfe: number;
   mae: number;
+  exit_kind: BacktestExitKind;
+}
+
+/** 帧末仍未平仓的持仓；只用于图表展示，不计入已实现统计。 */
+export interface BacktestOpenPosition {
+  entry_time: number;
+  last_time: number;
+  direction: number;
+  entry: number;
+  last: number;
+  bars: number;
+  mfe: number;
+  mae: number;
+  net: number;
 }
 
 export type ReviewSide = "LONG" | "SHORT";
@@ -615,6 +637,7 @@ export interface BacktestResponse {
   metrics: BacktestMetrics;
   equity: EquityPoint[];
   trades: BacktestTrade[];
+  open_positions: BacktestOpenPosition[];
   trades_truncated: boolean;
   ledger: BacktestLedger;
   tier: string;

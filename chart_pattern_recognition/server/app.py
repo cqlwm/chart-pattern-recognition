@@ -75,6 +75,7 @@ from .schemas import (
     AccountStatsDTO,
     AlphaPoint,
     AnalysisResponse,
+    BacktestOpenPositionDTO,
     BacktestRequest,
     BacktestResponse,
     BacktestStatsDTO,
@@ -875,8 +876,23 @@ def _backtest_response(run: BacktestRun) -> BacktestResponse:
                 net=trade.net,
                 mfe=trade.mfe,
                 mae=trade.mae,
+                exit_kind=trade.exit_kind,
             )
             for trade in run.trades
+        ],
+        open_positions=[
+            BacktestOpenPositionDTO(
+                entry_time=position.entry_time,
+                last_time=position.last_time,
+                direction=position.direction,
+                entry=position.entry_price,
+                last=position.last_price,
+                bars=position.bars,
+                mfe=position.mfe,
+                mae=position.mae,
+                net=position.net,
+            )
+            for position in run.open_positions
         ],
         trades_truncated=run.trades_truncated,
         ledger=LedgerStatusDTO(

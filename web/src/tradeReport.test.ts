@@ -58,6 +58,7 @@ const trade: BacktestTrade = {
   net: 0.0062,
   mfe: 0.0135,
   mae: -0.0028,
+  exit_kind: "target",
 };
 
 function makeRun(overrides: Partial<BacktestResponse> = {}): BacktestResponse {
@@ -81,6 +82,7 @@ function makeRun(overrides: Partial<BacktestResponse> = {}): BacktestResponse {
     metrics,
     equity: [],
     trades: [trade],
+    open_positions: [],
     trades_truncated: false,
     ledger: {
       spec_hash: "3f8a1c92d4e5f60718293a4b5c6d7e8f",
@@ -168,4 +170,15 @@ assertIncludes(
 const defaultParamsReport = formatTradeReport(makeRun({ params: {} }), trade, 1);
 assertIncludes(defaultParamsReport, "- 参数: 默认参数", "默认参数");
 
-console.log("tradeReport: 4 checks passed");
+const openTrade: BacktestTrade = {
+  ...trade,
+  exit_kind: "open",
+};
+const openReport = formatTradeReport(makeRun(), openTrade, 9);
+assertIncludes(openReport, "- 状态: 帧末未平仓", "未平仓状态");
+assertIncludes(openReport, "- 浮动净回报: +0.62%", "未平仓浮动回报");
+if (openReport.includes("- 出场:")) {
+  throw new Error("未平仓交易不得输出「出场」行");
+}
+
+console.log("tradeReport: 7 checks passed");

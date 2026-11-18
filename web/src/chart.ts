@@ -21,6 +21,7 @@ import {
 } from "lightweight-charts";
 
 import type {
+  BacktestOpenPosition,
   BacktestTrade,
   Bar,
   ChartResponse,
@@ -40,6 +41,7 @@ import { PriceAxisCrosshairTip } from "./priceAxisTip";
 import { chartViewKey, type ChartViewStateStore } from "./prefs";
 import { ReviewLayer, type ReviewOverlay } from "./reviewLayer";
 import { SmcLayer } from "./smcLayer";
+import { buildStrategyMarkers } from "./strategyMarkers";
 import { mapTimeToX } from "./timeAxis";
 import { intervalSeconds } from "./timeframes";
 import { TrendSpeedLayer } from "./trendSpeedLayer";
@@ -51,12 +53,11 @@ const LATEST_RIGHT_MARGIN_RATIO = 1 / 3;
 /** 磁吸时鼠标与 OHLC 价位的最大像素距离。 */
 const MAGNET_PRICE_TOLERANCE = 8;
 
-const TRADE_DIMMED_ALPHA = "55";
-
 export interface StrategyOverlay {
   key: string;
   color: string;
   trades: BacktestTrade[];
+  openPositions: BacktestOpenPosition[];
   visible: boolean;
 }
 
@@ -190,40 +191,6 @@ function toPatternMarker(
   return marker;
 }
 
-function tradeColor(color: string, dimmed: boolean): string {
-  return dimmed ? `${color}${TRADE_DIMMED_ALPHA}` : color;
-}
-
-/** 入场箭头 + 出场方块；selected 时放大并直接标注「入 / 出」。 */
-function toTradeMarkers(
-  trade: BacktestTrade,
-  selected: boolean,
-  dimmed: boolean,
-  hasExit: boolean,
-  color: string,
-): SeriesMarker<Time>[] {
-  const long = trade.direction >= 0;
-  const markers: SeriesMarker<Time>[] = [
-    {
-      time: trade.entry_time as UTCTimestamp,
-      position: long ? "belowBar" : "aboveBar",
-      shape: long ? "arrowUp" : "arrowDown",
-      color: tradeColor(color, dimmed),
-      text: selected ? "入" : long ? "多" : "空",
-      ...(selected ? { size: 2 } : {}),
-    },
-  ];
-  if (hasExit) {
-    markers.push({
-      time: trade.exit_time as UTCTimestamp,
-      position: long ? "aboveBar" : "belowBar",
-      shape: "square",
-      color: tradeColor(color, dimmed),
-      ...(selected ? { size: 2, text: "出" } : {}),
-    });
-  }
-  return markers;
-}
 
 function toLineWidth(value: number): LineWidth {
   const rounded = Math.round(value);
@@ -1029,30 +996,11 @@ export class ChartView {
       return;
     }
     const barTimes = new Set(data.bars.map((bar) => bar.time));
-    const selectedPresent =
-      this.selectedTrade !== null && barTimes.has(this.selectedTrade.entry_time);
-    const markers: SeriesMarker<Time>[] = [];
-    for (const overlay of this.strategyOverlays) {
-      if (!overlay.visible) {
-        continue;
-      }
-      for (const trade of overlay.trades) {
-        if (!barTimes.has(trade.entry_time)) {
-          continue;
-        }
-        const selected = trade === this.selectedTrade;
-        markers.push(
-          ...toTradeMarkers(
-            trade,
-            selected,
-            selectedPresent && !selected,
-            barTimes.has(trade.exit_time),
-            overlay.color,
-          ),
-        );
-      }
-    }
-    this.strategyMarkers = markers;
+    this.strategyMarkers = buildStrategyMarkers(
+      this.strategyOverlays,
+      barTimes,
+      this.selectedTrade,
+    );
     this.refreshMarkers();
   }
 

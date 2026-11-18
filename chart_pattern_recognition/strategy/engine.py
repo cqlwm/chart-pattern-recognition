@@ -14,7 +14,8 @@
 - `SINGLE`：单仓翻转，反向入场在同一根先平旧仓再开新仓，同向重复入场忽略。
 - `INDEPENDENT`：每笔入场独立持仓，各自带止损/止盈/到期根，允许并发与重叠。
 
-帧末仍有持仓：`DROP` 丢弃，`MARK_OPEN` 按最后收盘结算并标记 `ExitKind.OPEN`。
+帧末仍有持仓：`DROP` 只丢弃已实现统计但仍返回 `open_positions` 供图表显示；
+`MARK_OPEN` 额外按最后收盘结算并标记 `ExitKind.OPEN`。
 
 记账同时给两种口径：
 
@@ -33,10 +34,12 @@ from pandas import DataFrame
 from ..instruments import Instrument
 from .contracts import (
     DEFAULT_COST,
+    BacktestOutcome,
     Barriers,
     CostModel,
     ExitKind,
     FrameEnd,
+    OpenPosition,
     PositionPolicy,
     SignalFrame,
     StrategyTrade,
@@ -92,8 +95,8 @@ def run_backtest(
     instrument: Instrument,
     *,
     cost: CostModel = DEFAULT_COST,
-) -> tuple[StrategyTrade, ...]:
-    """把信号序列翻译成已平仓成交列表。
+) -> BacktestOutcome:
+    """把信号序列翻译成已平仓成交与帧末未平仓持仓。
 
     Raises
     ------
@@ -188,11 +191,17 @@ def run_backtest(
             )
 
     last = n - 1
+    open_at_end = tuple(
+        _make_open_position(
+            instrument, position, last, times, close, high, low, round_trip
+        )
+        for position in open_positions
+    )
     if signals.frame_end is FrameEnd.MARK_OPEN:
         for position in open_positions:
             finish(position, last, float(close[last]), ExitKind.OPEN)
 
-    return tuple(trades)
+    return BacktestOutcome(trades=tuple(trades), open_positions=open_at_end)
 
 
 def _advance_stop(
@@ -339,6 +348,45 @@ def _validate_barriers(
             raise ValueError(f"第 {index} 根多头止盈必须在入场价上方")
         if direction < 0 and target >= price:
             raise ValueError(f"第 {index} 根空头止盈必须在入场价下方")
+
+
+def _make_open_position(
+    instrument: Instrument,
+    position: _Open,
+    last_index: int,
+    times: NDArray[np.int64],
+    close: NDArray[np.float64],
+    high: NDArray[np.float64],
+    low: NDArray[np.float64],
+    round_trip: float,
+) -> OpenPosition:
+    entry_price = position.entry_price
+    last_price = float(close[last_index])
+    gross = position.direction * (last_price / entry_price - 1.0)
+    window_high = float(high[position.entry_index : last_index + 1].max())
+    window_low = float(low[position.entry_index : last_index + 1].min())
+    if position.direction > 0:
+        mfe = (window_high - entry_price) / entry_price
+        mae = (window_low - entry_price) / entry_price
+    else:
+        mfe = (entry_price - window_low) / entry_price
+        mae = (entry_price - window_high) / entry_price
+
+    return OpenPosition(
+        symbol=instrument.symbol,
+        market=instrument.market,
+        direction=position.direction,
+        entry_index=position.entry_index,
+        entry_time=int(times[position.entry_index]),
+        entry_price=entry_price,
+        last_index=last_index,
+        last_time=int(times[last_index]),
+        last_price=last_price,
+        bars=last_index - position.entry_index,
+        mfe=mfe,
+        mae=mae,
+        net=gross - round_trip,
+    )
 
 
 def _make_trade(

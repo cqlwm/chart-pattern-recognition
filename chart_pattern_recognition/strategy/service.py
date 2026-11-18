@@ -17,7 +17,7 @@ from ..evaluation.evidence import spec_hash_of
 from ..evaluation.ledger import DEFAULT_FAMILY_BUDGET, TrialLedger, TrialRecord
 from ..evidence_tier import EvidenceTier
 from ..instruments import Instrument
-from .contracts import DEFAULT_COST, CostModel, Strategy, StrategyTrade
+from .contracts import DEFAULT_COST, CostModel, OpenPosition, Strategy, StrategyTrade
 from .data import frame_bounds, load_corpus, split_index
 from .engine import run_backtest
 from .errors import HoldoutRejectedError
@@ -98,6 +98,7 @@ class BacktestRun:
     stats: BacktestStats
     equity: tuple[EquityPoint, ...]
     trades: tuple[StrategyTrade, ...]
+    open_positions: tuple[OpenPosition, ...]
     trades_truncated: bool
     window: BacktestWindow
     ledger: LedgerStatus
@@ -198,7 +199,8 @@ def run_query(
 
     segment_frame, split = _segment_frame(frame, query.segment)
     signals = strategy.signals(segment_frame, params, htf=htf_frame)
-    trades = run_backtest(segment_frame, signals, query.instrument, cost=query.cost)
+    outcome = run_backtest(segment_frame, signals, query.instrument, cost=query.cost)
+    trades = outcome.trades
     stats = summarize_trades(trades, cost=query.cost)
     equity = equity_curve(trades)
 
@@ -254,6 +256,7 @@ def run_query(
         stats=stats,
         equity=equity,
         trades=rows,
+        open_positions=outcome.open_positions,
         trades_truncated=truncated,
         window=BacktestWindow(
             stats_start=_day(seg_start),

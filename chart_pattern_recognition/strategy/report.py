@@ -61,7 +61,7 @@ def run_suite(
     for instrument, interval, frame in datasets:
         labels.append((instrument.key, interval))
         signals = strategy.signals(frame, resolved)
-        trades = run_backtest(frame, signals, instrument)
+        trades = run_backtest(frame, signals, instrument).trades
         all_trades.extend(trades)
 
         split = max(1, min(len(frame) - 1, int(len(frame) * _TRAIN_SHARE)))

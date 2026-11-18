@@ -9,6 +9,7 @@ from chart_pattern_recognition.instruments import Instrument, Market
 from chart_pattern_recognition.strategy.contracts import (
     CostModel,
     ExitKind,
+    FrameEnd,
     SignalFrame,
     StrategyTrade,
 )
@@ -59,7 +60,7 @@ def test_long_round_trip_uses_signal_bar_close() -> None:
         exit_long=[False, False, False, True, False],
     )
 
-    trades = run_backtest(frame, signals, _SPOT, cost=CostModel(fee=0.0, slippage=0.0))
+    trades = run_backtest(frame, signals, _SPOT, cost=CostModel(fee=0.0, slippage=0.0)).trades
 
     assert len(trades) == 1
     trade = trades[0]
@@ -77,7 +78,7 @@ def test_short_round_trip_profits_when_price_falls() -> None:
         exit_short=[False, False, False, True],
     )
 
-    trades = run_backtest(frame, signals, _SPOT, cost=CostModel(fee=0.0, slippage=0.0))
+    trades = run_backtest(frame, signals, _SPOT, cost=CostModel(fee=0.0, slippage=0.0)).trades
 
     assert trades[0].direction == -1
     assert trades[0].gross == pytest.approx(0.2)
@@ -91,7 +92,7 @@ def test_opposite_entry_closes_and_reverses_on_the_same_bar() -> None:
         exit_short=[False, False, False, True],
     )
 
-    trades = run_backtest(frame, signals, _SPOT, cost=CostModel(fee=0.0, slippage=0.0))
+    trades = run_backtest(frame, signals, _SPOT, cost=CostModel(fee=0.0, slippage=0.0)).trades
 
     assert len(trades) == 2, "反手必须在同一根收盘先平后开"
     assert trades[0].direction == 1 and trades[0].exit_index == 2
@@ -105,7 +106,7 @@ def test_same_direction_entry_is_ignored_while_holding() -> None:
         exit_long=[False, False, False, True],
     )
 
-    trades = run_backtest(frame, signals, _SPOT)
+    trades = run_backtest(frame, signals, _SPOT).trades
 
     assert len(trades) == 1
     assert trades[0].entry_index == 1, "持仓期间的同向信号不得加仓"
@@ -115,7 +116,7 @@ def test_exit_without_position_is_ignored() -> None:
     frame = _frame([100.0, 101.0, 102.0])
     signals = _signals(exit_long=[True, True, True])
 
-    assert run_backtest(frame, signals, _SPOT) == ()
+    assert run_backtest(frame, signals, _SPOT).trades == ()
 
 
 def test_both_entries_on_one_bar_raise() -> None:
@@ -126,11 +127,78 @@ def test_both_entries_on_one_bar_raise() -> None:
         run_backtest(frame, signals, _SPOT)
 
 
-def test_open_position_at_frame_end_is_dropped() -> None:
+def test_open_position_at_frame_end_is_not_closed_but_still_reported() -> None:
+    frame = _frame([100.0, 101.0, 102.0, 103.0])
+    signals = _signals(entry_long=[False, True, False, False])
+
+    outcome = run_backtest(
+        frame, signals, _SPOT, cost=CostModel(fee=0.0, slippage=0.0)
+    )
+
+    assert outcome.trades == (), "DROP 不得把未平仓单计入已实现成交"
+    assert len(outcome.open_positions) == 1
+    position = outcome.open_positions[0]
+    assert (position.direction, position.entry_index, position.entry_time) == (
+        1,
+        1,
+        300,
+    )
+    assert position.entry_price == pytest.approx(101.0)
+    assert (position.last_index, position.last_time, position.last_price) == (
+        3,
+        900,
+        103.0,
+    )
+    assert position.bars == 2
+    assert position.mfe == pytest.approx(3.0 / 101.0), "最高 104 相对入场 101"
+    assert position.mae == pytest.approx(-1.0 / 101.0), "最低 100 相对入场 101"
+    assert position.net == pytest.approx(2.0 / 101.0), "零成本下浮动净回报等于毛回报"
+
+
+def test_mark_open_reports_forced_trade_and_open_position_together() -> None:
     frame = _frame([100.0, 101.0, 102.0])
     signals = _signals(entry_long=[False, True, False])
+    marked = SignalFrame(
+        entry_long=signals.entry_long,
+        entry_short=signals.entry_short,
+        exit_long=signals.exit_long,
+        exit_short=signals.exit_short,
+        frame_end=FrameEnd.MARK_OPEN,
+    )
 
-    assert run_backtest(frame, signals, _SPOT) == ()
+    outcome = run_backtest(frame, marked, _SPOT)
+
+    assert len(outcome.trades) == 1, "MARK_OPEN 仍按最后收盘结算并计入统计"
+    assert outcome.trades[0].exit_kind is ExitKind.OPEN
+    assert outcome.trades[0].exit_time == 600
+    assert len(outcome.open_positions) == 1, "同一持仓同时暴露为未平仓展示"
+    assert outcome.open_positions[0].last_time == 600
+    assert outcome.open_positions[0].net == pytest.approx(outcome.trades[0].net)
+
+
+def test_short_open_position_excursions_are_mirrored() -> None:
+    frame = _frame([100.0, 100.0, 94.0])
+    signals = _signals(entry_short=[False, True, False])
+
+    position = run_backtest(frame, signals, _SPOT).open_positions[0]
+
+    assert position.direction == -1
+    assert position.entry_price == pytest.approx(100.0)
+    assert position.mfe == pytest.approx(0.07), "空头有利波动是最低 93"
+    assert position.mae == pytest.approx(-0.01), "空头不利波动是最高 101"
+
+
+def test_entry_on_last_bar_is_reported_with_zero_bars() -> None:
+    frame = _frame([100.0, 101.0, 102.0])
+    signals = _signals(entry_long=[False, False, True])
+
+    position = run_backtest(frame, signals, _SPOT).open_positions[0]
+
+    assert (position.entry_index, position.last_index, position.bars) == (2, 2, 0)
+    assert position.entry_time == position.last_time == 600
+    assert position.mfe == pytest.approx(1.0 / 102.0)
+    assert position.mae == pytest.approx(-1.0 / 102.0)
+    assert position.net == pytest.approx(-0.0014), "入场当根按收盘估值，只扣往返成本"
 
 
 def test_signal_length_must_match_frame() -> None:
@@ -146,7 +214,7 @@ def test_round_trip_cost_is_deducted_from_net() -> None:
     cost = CostModel(fee=0.0005, slippage=0.0002)
     signals = _signals(entry_long=[False, True, False], exit_long=[False, False, True])
 
-    trade = run_backtest(frame, signals, _SPOT, cost=cost)[0]
+    trade = run_backtest(frame, signals, _SPOT, cost=cost).trades[0]
 
     assert trade.gross == pytest.approx(0.0)
     assert trade.net == pytest.approx(-0.0014)
@@ -157,7 +225,7 @@ def test_trade_records_favorable_and_adverse_excursion() -> None:
     signals = _signals(entry_long=[False, True, False, False, False],
                        exit_long=[False, False, False, False, True])
 
-    trade = run_backtest(frame, signals, _SPOT, cost=CostModel(fee=0.0, slippage=0.0))[0]
+    trade = run_backtest(frame, signals, _SPOT, cost=CostModel(fee=0.0, slippage=0.0)).trades[0]
 
     assert trade.mfe == pytest.approx(0.06), "持仓期内最高 106（收盘 105 + 1）相对入场 100"
     assert trade.mae == pytest.approx(-0.05), "最低 95（收盘 96 - 1）相对入场 100"
@@ -168,7 +236,7 @@ def test_short_trade_excursions_are_mirrored() -> None:
     signals = _signals(entry_short=[False, True, False, False, False],
                        exit_short=[False, False, False, False, True])
 
-    trade = run_backtest(frame, signals, _SPOT, cost=CostModel(fee=0.0, slippage=0.0))[0]
+    trade = run_backtest(frame, signals, _SPOT, cost=CostModel(fee=0.0, slippage=0.0)).trades[0]
 
     assert trade.mfe == pytest.approx(0.07), "空头的有利波动是最低 93 相对入场 100"
     assert trade.mae == pytest.approx(-0.06), "不利波动是最高 106 相对入场 100"

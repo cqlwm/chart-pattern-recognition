@@ -104,7 +104,7 @@ def load_trades(interval: str) -> tuple[ManagedTrade, ...]:
                 continue
             instrument = Instrument(market, symbol)
             signals = strategy.signals(frame, params)
-            for trade in run_backtest(frame, signals, instrument):
+            for trade in run_backtest(frame, signals, instrument).trades:
                 if trade.r_net is None:
                     continue
                 trades.append(

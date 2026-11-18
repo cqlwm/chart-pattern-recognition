@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from .contracts import (
+    BacktestOutcome,
     Barriers,
     CostModel,
     ExitKind,
     FrameEnd,
     Lifecycle,
+    OpenPosition,
     ParamSpec,
     PositionPolicy,
     SignalFrame,
@@ -28,6 +30,7 @@ from .stats import BacktestStats, EquityPoint, equity_curve, summarize_trades
 from .status import DeskStatus, StrategyStatus, derive_status
 
 __all__ = [
+    "BacktestOutcome",
     "BacktestQuery",
     "BacktestRun",
     "BacktestStats",
@@ -41,6 +44,7 @@ __all__ = [
     "HoldoutRejectedError",
     "InvalidParamsError",
     "Lifecycle",
+    "OpenPosition",
     "ParamSpec",
     "PositionPolicy",
     "SignalFrame",

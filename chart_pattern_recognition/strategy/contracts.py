@@ -227,6 +227,33 @@ class StrategyTrade:
         return self.net > 0.0
 
 
+@dataclass(frozen=True, slots=True)
+class OpenPosition:
+    """帧末仍未平仓的持仓；只用于展示，不计入已实现统计。"""
+
+    symbol: str
+    market: Market
+    direction: int
+    entry_index: int
+    entry_time: int
+    entry_price: float
+    last_index: int
+    last_time: int
+    last_price: float
+    bars: int
+    mfe: float
+    mae: float
+    net: float
+
+
+@dataclass(frozen=True, slots=True)
+class BacktestOutcome:
+    """一次撮合的完整结果：已平仓成交 + 帧末未平仓持仓。"""
+
+    trades: tuple[StrategyTrade, ...]
+    open_positions: tuple[OpenPosition, ...]
+
+
 class Strategy(Protocol):
     """策略协议：只产出信号，不做撮合。"""
 

@@ -358,7 +358,7 @@ def test_v2_backtest_trades_obey_stop_and_flip_exit_contract() -> None:
     barriers = signals.barriers
     assert barriers is not None
 
-    trades = run_backtest(frame, signals, Instrument(Market.SPOT, "TESTUSDT"))
+    trades = run_backtest(frame, signals, Instrument(Market.SPOT, "TESTUSDT")).trades
     assert trades, "夹具应产出成交"
     trend = _arrays(frame).trend
 

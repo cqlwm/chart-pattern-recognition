@@ -386,7 +386,7 @@ def test_backtest_trades_exit_at_reverse_flip_or_structure_stop() -> None:
     barriers = signals.barriers
     assert barriers is not None, "逆信号策略必须带止损屏障"
 
-    trades = run_backtest(frame, signals, Instrument(Market.SPOT, "TESTUSDT"))
+    trades = run_backtest(frame, signals, Instrument(Market.SPOT, "TESTUSDT")).trades
 
     assert trades, "夹具应产出成交"
     for trade in trades:

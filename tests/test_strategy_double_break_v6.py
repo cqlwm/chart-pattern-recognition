@@ -181,7 +181,7 @@ def test_signal_exits_fire_in_the_favorable_segment() -> None:
     trend = alpha_trend_indicator(frame)["trend"].to_numpy(dtype=np.int64)
     v6 = AlphaDoubleBreakV6().signals(frame, resolve_params(AlphaDoubleBreakV6(), {}))
 
-    trades = run_backtest(frame, v6, _SPOT)
+    trades = run_backtest(frame, v6, _SPOT).trades
 
     signal_exits = [trade for trade in trades if trade.exit_kind is ExitKind.SIGNAL]
     assert signal_exits, "夹具应产出至少一笔信号出场"
@@ -197,8 +197,8 @@ def test_v6_holds_longer_than_v2() -> None:
     v2 = AlphaDoubleBreakV2().signals(frame, resolve_params(AlphaDoubleBreakV2(), {}))
     v6 = AlphaDoubleBreakV6().signals(frame, resolve_params(AlphaDoubleBreakV6(), {}))
 
-    v2_bars = [trade.bars for trade in run_backtest(frame, v2, _SPOT)]
-    v6_bars = [trade.bars for trade in run_backtest(frame, v6, _SPOT)]
+    v2_bars = [trade.bars for trade in run_backtest(frame, v2, _SPOT).trades]
+    v6_bars = [trade.bars for trade in run_backtest(frame, v6, _SPOT).trades]
 
     assert v2_bars and v6_bars
     assert float(np.median(v6_bars)) > float(np.median(v2_bars)), (

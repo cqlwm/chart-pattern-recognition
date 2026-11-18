@@ -4,6 +4,7 @@ import { copyText } from "./clipboard";
 import { displayAlias, marketLabel } from "./instrument";
 import { percent, signedPercent, signedR } from "./numberFormat";
 import { formatTradeReport, segmentLabel } from "./tradeReport";
+import { buildTradeRows } from "./tradeRows";
 import type {
   BacktestMetrics,
   BacktestResponse,
@@ -154,7 +155,10 @@ export class StrategyResultsView {
     this.options.name.textContent = tab.name;
     this.options.windowLabel.textContent =
       `${displayAlias(run)} · ${marketLabel(run.market)} · ${run.interval} · ` +
-      `${run.window.stats_start} → ${run.window.stats_end} · ${run.metrics.n} 笔`;
+      `${run.window.stats_start} → ${run.window.stats_end} · ${run.metrics.n} 笔` +
+      (run.open_positions.length > 0
+        ? ` · 未平 ${run.open_positions.length}`
+        : "");
     this.options.status.hidden = true;
     this.options.status.textContent = "";
     this.options.status.className = "results-status";
@@ -265,6 +269,9 @@ export class StrategyResultsView {
 
     this.options.note.textContent = [
       run.trades_truncated ? "交易清单只显示最近 2000 笔" : "",
+      run.open_positions.length > 0
+        ? "未平仓按最后一根收盘估值并扣除往返成本"
+        : "",
       ...run.warnings,
     ]
       .filter((line) => line !== "")
@@ -398,27 +405,27 @@ export class StrategyResultsView {
 
   private renderTrades(run: BacktestResponse): void {
     this.activeTradeRow = null;
-    const trades = run.trades;
-    if (trades.length === 0) {
+    const rows = buildTradeRows(run);
+    if (rows.length === 0) {
       this.options.tradesHost.replaceChildren();
       this.options.tradesEmpty.hidden = false;
       return;
     }
     this.options.tradesEmpty.hidden = true;
 
-    const rows = trades
-      .map((trade, index) => ({ trade, number: index + 1 }))
+    const nodes = rows
       .reverse()
       .map(({ trade, number }) => {
         const row = document.createElement("tr");
-        const net = percent(trade.net);
+        const isOpen = trade.exit_kind === "open";
+        const net = isOpen ? `浮 ${percent(trade.net)}` : percent(trade.net);
         const cells: Array<[string, string]> = [
           [String(number), ""],
           [trade.direction > 0 ? "做多" : "做空", ""],
           [formatTime(trade.entry_time), ""],
           [formatPrice(trade.entry), "num"],
-          [formatTime(trade.exit_time), ""],
-          [formatPrice(trade.exit), "num"],
+          [isOpen ? "未平仓" : formatTime(trade.exit_time), ""],
+          [isOpen ? "—" : formatPrice(trade.exit), "num"],
           [net, "num trade-net"],
           [percent(trade.mfe), "num"],
           [percent(trade.mae), "num"],
@@ -460,7 +467,7 @@ export class StrategyResultsView {
         return row;
       });
 
-    this.options.tradesHost.replaceChildren(...rows);
+    this.options.tradesHost.replaceChildren(...nodes);
   }
 
   private setTab(tab: ResultsTab): void {

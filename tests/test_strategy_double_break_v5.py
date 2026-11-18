@@ -112,7 +112,7 @@ def test_signal_exits_always_fire_on_the_opposite_flip() -> None:
     trend = alpha_trend_indicator(frame)["trend"].to_numpy(dtype=np.int64)
     v5 = AlphaDoubleBreakV5().signals(frame, resolve_params(AlphaDoubleBreakV5(), {}))
 
-    trades = run_backtest(frame, v5, _SPOT)
+    trades = run_backtest(frame, v5, _SPOT).trades
 
     signal_exits = [trade for trade in trades if trade.exit_kind is ExitKind.SIGNAL]
     assert signal_exits, "夹具应产出至少一笔信号出场"
@@ -128,8 +128,8 @@ def test_v5_holds_longer_than_v2() -> None:
     v2 = AlphaDoubleBreakV2().signals(frame, resolve_params(AlphaDoubleBreakV2(), {}))
     v5 = AlphaDoubleBreakV5().signals(frame, resolve_params(AlphaDoubleBreakV5(), {}))
 
-    v2_bars = [trade.bars for trade in run_backtest(frame, v2, _SPOT)]
-    v5_bars = [trade.bars for trade in run_backtest(frame, v5, _SPOT)]
+    v2_bars = [trade.bars for trade in run_backtest(frame, v2, _SPOT).trades]
+    v5_bars = [trade.bars for trade in run_backtest(frame, v5, _SPOT).trades]
 
     assert v2_bars and v5_bars
     assert float(np.median(v5_bars)) > float(np.median(v2_bars)), (

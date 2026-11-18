@@ -2218,6 +2218,7 @@ function updateWorkspace(): void {
     key: strategy.row.id,
     color: strategy.color,
     trades: strategy.run?.trades ?? [],
+    openPositions: strategy.run?.open_positions ?? [],
     visible: strategy.visible,
   }));
   view.setStrategyOverlays(overlays);

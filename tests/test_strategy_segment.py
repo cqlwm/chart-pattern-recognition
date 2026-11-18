@@ -286,7 +286,7 @@ def _run_single(case: _Case, exit_bar: int, exit_price: float) -> float:
         signals,
         Instrument(Market.SPOT, "TESTUSDT"),
         cost=CostModel(fee=0.0, slippage=0.0),
-    )
+    ).trades
     assert len(trades) == 1
     assert trades[0].r_gross is not None
     return float(trades[0].r_gross)

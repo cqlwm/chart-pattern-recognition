@@ -88,7 +88,7 @@ def test_v4_breakeven_exits_at_entry_price() -> None:
     frame = _frame()
     strategy = AlphaDoubleBreakV4()
     signals = strategy.signals(frame, resolve_params(strategy, {}))
-    trades = run_backtest(frame, signals, _SPOT)
+    trades = run_backtest(frame, signals, _SPOT).trades
 
     breakeven = [
         trade
@@ -107,7 +107,7 @@ def test_v4_breakeven_exits_at_entry_price() -> None:
 def test_v4_only_stops_or_reverses_never_targets_or_signals() -> None:
     frame = _frame()
     strategy = AlphaDoubleBreakV4()
-    trades = run_backtest(frame, strategy.signals(frame, resolve_params(strategy, {})), _SPOT)
+    trades = run_backtest(frame, strategy.signals(frame, resolve_params(strategy, {})), _SPOT).trades
 
     assert trades
     kinds = {trade.exit_kind for trade in trades}

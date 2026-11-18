@@ -219,7 +219,7 @@ def test_engine_realizes_signal_exit_r() -> None:
         signals,
         Instrument(Market.SPOT, "TESTUSDT"),
         cost=CostModel(fee=0.0, slippage=0.0),
-    )
+    ).trades
 
     assert len(trades) >= 2
     first, second = trades[0], trades[1]

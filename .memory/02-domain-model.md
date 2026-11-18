@@ -590,6 +590,21 @@ Binance `GET /api/v3/klines` 每行字段映射（只取前 6 个）：
 | `risk / r_gross / r_net` | 风险单位（`direction*(entry-stop)`）与 R 倍数；无止损时全为 `None` |
 | `exit_kind` | `signal / reverse / stop / target / timeout / open` |
 
+### OpenPosition
+
+| 字段 | 说明 |
+| --- | --- |
+| `symbol / direction` | direction 为 +1 多 / −1 空 |
+| `entry_index / entry_time / entry_price` | 入场 K 线下标、UTC 秒与收盘价 |
+| `last_index / last_time / last_price` | 帧末最后一根 K 线的下标、UTC 秒与收盘价 |
+| `bars` | `last_index - entry_index`，入场当根为 0 |
+| `mfe / mae` | 入场到帧末的最大有利/不利波动（相对入场价的小数），口径与 `StrategyTrade` 一致 |
+| `net` | 按帧末收盘估值的浮动净回报（已扣往返成本），口径与 `StrategyTrade.net` 一致 |
+
+`OpenPosition` 只描述「帧末仍未平仓」，不参与已实现统计与权益曲线。
+`MARK_OPEN` 策略会同时产出 `exit_kind=open` 的估值成交与 `OpenPosition`；
+`DROP` 策略只产出 `OpenPosition`。
+
 ### BacktestRun
 
 统计结果与展示窗口分离：`stats_start/stats_end` 是回测区间，`chart_start/chart_end`
@@ -598,11 +613,11 @@ Binance `GET /api/v3/klines` 每行字段映射（只取前 6 个）：
 不变式：
 
 1. **单仓**：任一时刻最多一个方向；反向信号在同根收盘平旧开新。P0 不支持对冲/加仓。
-2. **末尾未平仓的持仓丢弃**，不计入统计（与 `flip_trades` 一致）。
+2. **帧末未平仓**：`DROP` 不计入已实现统计，`MARK_OPEN` 按最后收盘估值并标
+   `ExitKind.OPEN`；两种策略都通过 `open_positions` 暴露帧末持仓供图表显示。
 3. 收益是**固定 1 单位名义的小数收益**，统计用算术加总，不复利，不做美元换算。
 4. 同根同时触发多空入场属于策略 bug，引擎必须抛错而不是二选一。
-5. `trades` 只返回 marker 窗口内、且上限 2000 条；`truncated=True` 表示被截断，
-   统计仍按全量计算。
+5. `trades` 只返回最近 2000 条；`truncated=True` 表示被截断，统计仍按全量计算。
 
 ## 行情身份（Instrument）
 
@@ -638,8 +653,9 @@ Binance `GET /api/v3/klines` 每行字段映射（只取前 6 个）：
 | StrategyRowDTO | id, name, description, version, family, intervals, params | `/api/strategies` 的一项 |
 | BacktestRequest | strategy_id, symbol, interval, market, params, bars, segment, start, end, marker_start, marker_end, acknowledge_holdout, fee, slippage | `market` 必填；`bars` 默认 5000；给出 `start/end` 时按闭区间读取并忽略 `bars`；`fee/slippage` 为单边比例，默认 0.0005/0.0002，填 0 即不计成本 |
 | BacktestWindowDTO | stats_start, stats_end, bars, split, split_time, chart_start, chart_end | 统计窗口与图表窗口分离 |
-| BacktestTradeDTO | entry_time, exit_time, direction, entry, exit, bars, net, mfe, mae | 图上买卖点与交易清单用；MFE/MAE 为小数 |
-| BacktestResponse | strategy_id, symbol, interval, market, segment, window, metrics, equity, trades, trades_truncated, ledger | `metrics` 含总损益/回撤/盈亏比/毛利毛损/平均与最大单笔/手续费与滑点/多空分项；`trades` 取最近 2000 笔 |
+| BacktestTradeDTO | entry_time, exit_time, direction, entry, exit, bars, net, mfe, mae, exit_kind | 图上买卖点与交易清单用；MFE/MAE 为小数；`exit_kind=open` 表示按帧末收盘估值 |
+| BacktestOpenPositionDTO | entry_time, last_time, direction, entry, last, bars, mfe, mae, net | 帧末未平仓持仓，图上画「持」标记，交易清单追加一行；`net` 为扣除往返成本后的浮动回报 |
+| BacktestResponse | strategy_id, symbol, interval, market, segment, window, metrics, equity, trades, open_positions, trades_truncated, ledger | `metrics` 含总损益/回撤/盈亏比/毛利毛损/平均与最大单笔/手续费与滑点/多空分项；`trades` 取最近 2000 笔 |
 
 - `pivots`、`patterns[].points`、`patterns[].lines` 的 `time` 都由 `index` 映射到对应
   K 线的 `time`，不使用 DataFrame 标签，避免索引类型差异。
