@@ -156,6 +156,8 @@ class SignalFrame:
     """四个等长布尔数组 + 可选的屏障计划；在当根收盘即可知，不含未来信息。
 
     `cooldown_bars`：某方向平仓后多少根内忽略该方向的新入场；0 表示不冷却。
+    `exit_requires_profit`：为 True 时，`exit_long/exit_short` 只有在该方向持仓
+    处于毛浮盈（收盘价优于入场价）时才生效；浮亏/打平时忽略并继续持有。
     """
 
     entry_long: NDArray[np.bool_]
@@ -166,6 +168,7 @@ class SignalFrame:
     position: PositionPolicy = PositionPolicy.SINGLE
     frame_end: FrameEnd = FrameEnd.DROP
     cooldown_bars: int = 0
+    exit_requires_profit: bool = False
 
     def __post_init__(self) -> None:
         lengths = {

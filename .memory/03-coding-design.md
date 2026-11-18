@@ -1097,6 +1097,27 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
    `SINGLE` + `MARK_OPEN` + `cooldown_bars`。只做多（A 空头 8 品种净 −0.071R，故不提供）。
    2024-11 → 2026-10、8 majors、14bp：n=1,113、净 +0.116R、DD −394U、holdout +0.097R；
    弱 edge、右尾（中位 −0.259R、前 10 笔约占总利润 65%），只作为扫描器，不得据此上 paper/live。
+15. **AlphaTrend EMA200 顺势金字塔**：`builtins/alpha_ema200_pyramid.py` —— 5m 收盘价定侧
+   （< EMA200 只做空、> EMA200 只做多），`is_breakout` 每反转一层、不看 `trend` 方向；
+   加仓只在「本次反转收盘价比上次成交价更差」时发生，单边每段行情最多 `max_layers` 层；
+   收盘穿越 EMA200 一次性全平。层数与参考价在穿越后重置；均线第一根只平不开（等下一根）。
+   `INDEPENDENT` + `MARK_OPEN`。2024-12 → 2026-11 现货 5m 8 majors、零成本：
+   17,997 轮 / 32,159 层、+1,928U（8 × 1000U）、轮均 +0.11U、轮胜率 9.8%、
+   合计最大回撤 −1,229U；层均毛收益只有 6bp，14bp 往返成本下 −7,076U → **未通过**，
+   只能作为「均线回归 + 金字塔」的研究工具；2026-11-18 结案归档（`Lifecycle.RETIRED`），
+   代码保留复现，不再参与研究台排序。
+16. **HTF AlphaTrend 回调金字塔**：`builtins/alpha_htf_pyramid.py` —— `requires_htf=True`，
+   上位周期 AlphaTrend(8,1.0) 的 `trend` 符号定方向，只用最后一根已收盘 HTF bar
+   （`align_htf_sign`，`open_time + htf_seconds <= ltf_time`）；本周期 `is_breakout`
+   且方向一致才入场；首层要求收盘在 LTF EMA200 的另一侧（多头 <、空头 >），
+   可选 `pullback_atr` 回撤深度；加仓只在更有利价格、每轮最多 `max_layers` 层；
+   HTF 符号翻转全平、翻转当根不入场；`INDEPENDENT` + `MARK_OPEN`。
+   预注册 `.memory/17-preregistration-htf-pyramid-oos.md`（PR-1 `e4a489eeb9e8cc62`、
+   PR-2 `0e6f96d941e802c5`）。PR-2（1h/4h、21 个流动 alt）：
+   132 轮 / 248 层、净 +2,683U、轮均 +20.32U、CI [−1.76,+62.42]U、广度 10/21、
+   DD −6,247U、集中度 89.8%（LSK 一笔 +464%）；剔除 LSK 后 123 轮、+97.5U、
+   轮均 +0.79U → **`C`，2026-11-18 结案归档（`Lifecycle.RETIRED`）**；
+   不再扩样本、不再调参，代码保留复现。
 
 ### 策略层测试清单
 
@@ -1119,6 +1140,23 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
 14. 突破顺势 A：突破 + EMA 上行才入场；EMA 平/下行跳过；只做多；止损取最近确认
     swing low − buffer，无 swing 回退前 N 根低点；结构追踪从下一根生效且只收紧；
     48 根到期；冷却 24 根；截断无前视；`SINGLE` + `MARK_OPEN`。
+
+17. **二次跌破 V5（反向信号离场）**：`AlphaDoubleBreak` 抽出 `_exits(breakout, trend)`
+   钩子，V1–V4 行为不变；`AlphaDoubleBreakV5(AlphaDoubleBreakV2)` 覆写为「多头等看跌、
+   空头等看涨」的持仓反向出场，无固定止盈/移动止损，`SINGLE` + `DROP`。
+   2026-11-18 现货 33 个 4h / 54 个 1h、14bp：4h meanNet −0.051%、meanR +0.043、
+   中位 34 根；1h −0.083% / −0.022 / 31 根。V2 同向出场 4h +0.136%；无止盈基线
+   +0.596% / meanR +0.195。V5 未改善，短边仍是亏损中心（4h 空 −1,106% vs 多 +988%）。
+   保留为研究变体，不作为候选；继续调出场已在同一条线上滑动，下一步应转向短边过滤
+   或止损口径。
+
+18. **二次跌破 V6（有利翻转后单次突破离场）**：`AlphaDoubleBreak._exits` 改为接收
+   `(alpha, close, trend, breakout)`；`select_single_break_exits` 在有利翻转后 arm，
+   新段第 1 次突破（不要求 alpha 棘轮）disarm 并平仓；`AlphaDoubleBreakV6` 覆写，
+   `SINGLE` + `DROP`、无 target/trail。2026-11-18 现货 33 个 4h / 54 个 1h、14bp：
+   4h meanNet −0.186%、meanR −0.000、中位 19 根；1h −0.111% / −0.046 / 19 根。
+   4h 排序：无止盈 +0.596% > V2 +0.136% > V5 −0.051% > V6 −0.186%。
+   保留为研究变体，不作为候选；出场线到此收口，下一步只能做短边过滤或止损口径。
 
 ## 数据可用性探测（L0.1，2026-11-17）
 

@@ -404,6 +404,7 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | `builtins/alpha_flip.py` | `alpha_breakout_flip`（`is_breakout` 翻转，单仓） |
 | `builtins/alpha_fade.py` | `alpha_fade_flip`（S1 结构趋势下逆翻转信号；止损取最近已确认前高/前低，无效跳过；反向翻转根平仓，单仓） |
 | `builtins/alpha_double_break.py` | `alpha_double_break`（段内 alpha 棘轮二次跌破/升破；alpha 须严格同向推进；止损取段极值，反向突破平仓，单仓）；`alpha_double_break_v2`（同一状态机 + 事件须仍处于段起点有利一侧：多头段 `close > 起点收盘`、空头段 `close <`，不合格事件不计数）；`alpha_double_break_v3`（V2 + `risk_reward=3.0`，按入场到段极值止损的距离定义 1R，止盈放 3R；`exit_on_reversal=False` 关闭 V2 的反向突破出场）；`alpha_double_break_v4`（V2 入场/止损 + 无止盈 + 1R 保本移动止损，关闭反向突破出场） |
+| `builtins/htf_pullback.py` | `htf_pullback`（上位周期 HH/LL 锚点 + 执行周期回调衰竭 HL/LH；锚点极值止损、结构出场，单仓）；`htf_pullback_v2`（V1 + 上位周期状态翻转为 HH+HL/LH+LL 时锚点立即失效 + 入场到最近对侧折点距离 ≥ `min_reward_risk` × 止损距离）；`htf_pullback_v3`（V1 入场 + 执行周期回调极值与 HTF 最近确认摆动点取更宽者为止损 + 结构出场仅在浮盈时生效；`risk_pct` 仅用于回测响应的单标的账户模拟，初始 10,000U、按当前权益百分比下注） |
 | `builtins/setups.py` | S1/S2/S3：复用 `analysis/setups`，1/2 ATR 屏障，下个折点到期 |
 | `builtins/zone.py` | H3：4h 趋势掩码 + 1h 回撤区间，无期限、帧末按收盘计入 |
 | `builtins/smc.py` | SMC1 扫单 / SMC2 订单块：结构止损，pool/固定 R，200 根超时 |

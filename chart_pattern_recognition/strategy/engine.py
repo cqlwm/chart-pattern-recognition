@@ -4,7 +4,8 @@
 
 1. 已持仓：按上一根推进移动止损（结构下限与 R 追踪，均只收紧）→ 先判止损 →
    再判止盈（同根双触按止损）→ 到期根按收盘超时。
-2. 剩余持仓：收到本方向 `exit_*` 时按收盘平仓。
+2. 剩余持仓：收到本方向 `exit_*` 时按收盘平仓；`exit_requires_profit=True`
+   时只有在该方向处于毛浮盈（收盘价优于入场价）时才平仓，浮亏/打平忽略。
 3. 空仓/可加仓：按 `entry_*` 在当根收盘开仓（入场根本身不判屏障）；若该方向
    仍在 `cooldown_bars` 冷却窗口内则忽略。
 
@@ -154,9 +155,25 @@ def run_backtest(
 
         # 2) 显式出场信号：平掉对应方向的全部持仓
         if signals.exit_long[i] and any(p.direction > 0 for p in open_positions):
-            _close_direction(open_positions, _LONG, i, close[i], ExitKind.SIGNAL, finish)
+            _close_direction(
+                open_positions,
+                _LONG,
+                i,
+                close[i],
+                ExitKind.SIGNAL,
+                finish,
+                require_profit=signals.exit_requires_profit,
+            )
         if signals.exit_short[i] and any(p.direction < 0 for p in open_positions):
-            _close_direction(open_positions, _SHORT, i, close[i], ExitKind.SIGNAL, finish)
+            _close_direction(
+                open_positions,
+                _SHORT,
+                i,
+                close[i],
+                ExitKind.SIGNAL,
+                finish,
+                require_profit=signals.exit_requires_profit,
+            )
 
         # 3) 入场
         if long_in:
@@ -256,14 +273,26 @@ def _close_direction(
     exit_price: float,
     kind: ExitKind,
     finish: _Finish,
+    *,
+    require_profit: bool = False,
 ) -> None:
     keeper: list[_Open] = []
     for position in open_positions:
-        if position.direction == direction:
-            finish(position, exit_index, exit_price, kind)
-        else:
+        if position.direction != direction:
             keeper.append(position)
+            continue
+        if require_profit and not _in_profit(position, exit_price):
+            keeper.append(position)
+            continue
+        finish(position, exit_index, exit_price, kind)
     open_positions[:] = keeper
+
+
+def _in_profit(position: _Open, price: float) -> bool:
+    """按退出价判断毛浮盈；打平视为非浮盈。"""
+    if position.direction > 0:
+        return price > position.entry_price
+    return price < position.entry_price
 
 
 def _enter(

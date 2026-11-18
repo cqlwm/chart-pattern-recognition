@@ -47,12 +47,14 @@ from ..strategy import (
     HoldoutRejectedError,
     InvalidParamsError,
     Strategy,
+    StrategyTrade,
     UnknownStrategyError,
     get_strategy,
     list_strategies,
     resolve_params,
     run_query,
 )
+from ..strategy.money_management import simulate_equity_fraction
 from ..zigzag import PivotKind, zigzag_indicator
 from .audit import router as audit_router
 from .binance import (
@@ -70,6 +72,7 @@ from .research import (
 )
 from .review import router as review_router
 from .schemas import (
+    AccountStatsDTO,
     AlphaPoint,
     AnalysisResponse,
     BacktestRequest,
@@ -782,6 +785,28 @@ def _trend_speed_payload(
     )
 
 
+def _account_stats(
+    trades: tuple[StrategyTrade, ...], risk_pct: float
+) -> AccountStatsDTO:
+    rows = [
+        (trade.exit_time, float(trade.r_net))
+        for trade in trades
+        if trade.r_net is not None
+    ]
+    simulation = simulate_equity_fraction(rows, initial=10_000.0, risk=risk_pct / 100.0)
+    return AccountStatsDTO(
+        initial_capital=simulation.initial,
+        risk_pct=risk_pct,
+        n=simulation.n,
+        final=simulation.final,
+        low=simulation.low,
+        high=simulation.high,
+        max_drawdown=simulation.max_drawdown,
+        total_return=simulation.total_return,
+        worst_trade=simulation.worst_trade,
+    )
+
+
 def _backtest_response(run: BacktestRun) -> BacktestResponse:
     stats = run.stats
     return BacktestResponse(
@@ -866,4 +891,9 @@ def _backtest_response(run: BacktestRun) -> BacktestResponse:
         tier=run.tier.value,
         tier_reason=run.tier_reason,
         warnings=list(run.warnings),
+        account=(
+            _account_stats(run.trades, float(run.params["risk_pct"]))
+            if "risk_pct" in run.params and run.params["risk_pct"] > 0.0
+            else None
+        ),
     )

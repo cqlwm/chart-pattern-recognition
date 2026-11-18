@@ -15,6 +15,12 @@ type Tone = "positive" | "negative" | null;
 type ResultsTab = "overview" | "trades" | "research";
 type BarFill = "gross" | "cost" | "positive" | "negative";
 
+const usdFormatter = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+
+function formatUsd(value: number): string {
+  return `${usdFormatter.format(Math.round(value))}U`;
+}
+
 interface BarSpec {
   label: string;
   hint: string;
@@ -238,10 +244,17 @@ export class StrategyResultsView {
         null,
       ],
     ];
+    if (run.account !== null && run.account !== undefined) {
+      headline.push([
+        "账户资金",
+        formatUsd(run.account.final),
+        `每笔 ${run.account.risk_pct}% 风险 · 最低 ${formatUsd(run.account.low)} · 最高 ${formatUsd(run.account.high)}`,
+        sign(run.account.total_return),
+      ]);
+    }
     this.options.metricsHost.replaceChildren(
       ...headline.map(([label, value, hint, tone]) => kpi(label, value, hint, tone)),
     );
-
     this.renderAttribution(metrics, priceGross, perTradeCost);
     this.renderOutcome(metrics);
     this.renderDirections(metrics);

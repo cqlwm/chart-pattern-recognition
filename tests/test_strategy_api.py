@@ -53,14 +53,20 @@ def test_strategies_endpoint_lists_flip_strategy() -> None:
     rows = response.json()["strategies"]
     assert [row["id"] for row in rows] == [
         "alpha_breakout_flip",
+        "alpha_ema200_pyramid",
+        "alpha_htf_pyramid",
         "alpha_segment_filter",
         "alpha_regime_fade",
         "alpha_fade_flip",
         "htf_pullback",
+        "htf_pullback_v2",
+        "htf_pullback_v3",
         "alpha_double_break",
         "alpha_double_break_v2",
         "alpha_double_break_v3",
         "alpha_double_break_v4",
+        "alpha_double_break_v5",
+        "alpha_double_break_v6",
         "s1_trend_pullback",
         "s2_range_reversal",
         "s3_range_breakout",
@@ -75,6 +81,18 @@ def test_strategies_endpoint_lists_flip_strategy() -> None:
         "atr_multiple",
         "invert",
     ]
+
+
+def test_htf_pullback_v3_is_listed_with_account_risk_param() -> None:
+    response = TestClient(api_module.app).get("/api/strategies")
+
+    assert response.status_code == 200
+    rows = {row["id"]: row for row in response.json()["strategies"]}
+    assert "htf_pullback_v3" in rows
+    params = {param["name"]: param for param in rows["htf_pullback_v3"]["params"]}
+    assert params["risk_pct"]["default"] == 1.0, "前端默认每笔风险 1%"
+    assert params["risk_pct"]["min"] == 0.1
+    assert params["risk_pct"]["max"] == 5.0
 
 
 def test_htf_pullback_is_available_on_multiple_timeframes() -> None:

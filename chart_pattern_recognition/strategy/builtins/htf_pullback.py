@@ -8,12 +8,16 @@
 - 做空：5m 确认 LL 为锚点；1m 先走出 UPTREND（HH+HL），再确认一个 LH 高点
   时按收盘做空，止损取锚点极值根以来的最高 `high`；出场镜像。
 - 单仓、无目标价、无时间屏障；R 以硬止损计。
+
+V2（`htf_pullback_v2`）在此基础上加两道入场闸：上位周期标签状态翻转为
+HH+HL（多头镜像 LH+LL）时锚点立即失效；入场到最近对侧折点的距离须
+≥ `min_reward_risk × 止损距离`。
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 from numpy.typing import NDArray
@@ -30,7 +34,7 @@ from ..contracts import (
     PositionPolicy,
     SignalFrame,
 )
-from ..htf import confirmed_labels, pullback_windows
+from ..htf import confirmed_labels, htf_swing_levels, pullback_windows
 
 _HIGH = "high"
 _LOW = "low"
@@ -57,11 +61,14 @@ def select_pullback_signals(
     close: NDArray[np.float64],
     length: int,
     signal_profit_exit: bool = True,
+    min_reward_risk: float = 0.0,
 ) -> PullbackSelection:
     """按 1m 结构状态机产出信号；只使用 `confirm_index <= i` 的信息。
 
     - 多头入场要求"上一状态为 DOWNTREND 且当前 LOW 标签为 HL"；
     - 空头入场要求"上一状态为 UPTREND 且当前 HIGH 标签为 LH"；
+    - `min_reward_risk > 0` 时，还要求入场价到最近一个已确认对侧折点的距离
+      ≥ `min_reward_risk × 止损距离`（空头对侧为前一个 LOW，多头为前一个 HIGH）。
     - 出场/失效按标签逐根触发，由撮合引擎决定当时是否有持仓。
     """
     if len(labels) != len(pivots):
@@ -75,6 +82,8 @@ def select_pullback_signals(
 
     high_label: PivotLabel | None = None
     low_label: PivotLabel | None = None
+    last_high_price: float | None = None
+    last_low_price: float | None = None
 
     for pivot, label in zip(pivots, labels, strict=True):
         index = pivot.confirm_index
@@ -96,9 +105,17 @@ def select_pullback_signals(
             if label is PivotLabel.LH and prior_uptrend:
                 level = float(short_extreme[index])
                 if np.isfinite(level) and level > close[index]:
-                    entry_short[index] = True
-                    stop[index] = level
+                    risk = level - close[index]
+                    reward = (
+                        close[index] - last_low_price
+                        if last_low_price is not None
+                        else -np.inf
+                    )
+                    if min_reward_risk <= 0.0 or reward >= min_reward_risk * risk:
+                        entry_short[index] = True
+                        stop[index] = level
             high_label = label
+            last_high_price = pivot.price
         else:
             if label is PivotLabel.LL:
                 exit_long[index] = True
@@ -108,9 +125,17 @@ def select_pullback_signals(
             if label is PivotLabel.HL and prior_downtrend:
                 level = float(long_extreme[index])
                 if np.isfinite(level) and level < close[index]:
-                    entry_long[index] = True
-                    stop[index] = level
+                    risk = close[index] - level
+                    reward = (
+                        last_high_price - close[index]
+                        if last_high_price is not None
+                        else -np.inf
+                    )
+                    if min_reward_risk <= 0.0 or reward >= min_reward_risk * risk:
+                        entry_long[index] = True
+                        stop[index] = level
             low_label = label
+            last_low_price = pivot.price
 
     return PullbackSelection(
         entry_long=entry_long,
@@ -119,6 +144,37 @@ def select_pullback_signals(
         exit_short=exit_short,
         stop=stop,
     )
+
+
+def widen_stop_with_htf(
+    *,
+    stop: NDArray[np.float64],
+    entry_long: NDArray[np.bool_],
+    entry_short: NDArray[np.bool_],
+    close: NDArray[np.float64],
+    swing_low: NDArray[np.float64],
+    swing_high: NDArray[np.float64],
+) -> NDArray[np.float64]:
+    """把入场根止损放宽为执行周期回调极值与 HTF 摆动点中更宽的一条。
+
+    - 多头：`min(执行止损, HTF 摆动低)`；HTF 低点必须低于入场价才有效；
+    - 空头：`max(执行止损, HTF 摆动高)`；HTF 高点必须高于入场价才有效；
+    - 无效或缺失的 HTF 摆动点直接忽略，不收紧原止损。
+    """
+    result = stop.copy()
+    for index in np.flatnonzero(entry_long):
+        level = float(swing_low[index])
+        if not np.isfinite(level) or level >= close[index]:
+            continue
+        current = float(result[index])
+        result[index] = level if not np.isfinite(current) else min(current, level)
+    for index in np.flatnonzero(entry_short):
+        level = float(swing_high[index])
+        if not np.isfinite(level) or level <= close[index]:
+            continue
+        current = float(result[index])
+        result[index] = level if not np.isfinite(current) else max(current, level)
+    return result
 
 
 def median_target_prices(
@@ -216,6 +272,7 @@ class HtfPullback:
     lifecycle: Lifecycle = Lifecycle.ACTIVE
     intervals: tuple[str, ...] = ("1m", "5m", "15m", "1h")
     requires_htf: bool = True
+    invalidate_on_htf_flip: bool = False
     params: tuple[ParamSpec, ...] = (
         ParamSpec(
             name="htf_minutes",
@@ -275,6 +332,7 @@ class HtfPullback:
         period = int(params["atr_period"])
         multiple = float(params["atr_multiple"])
         target_multiple = float(params["target_median_multiple"])
+        min_reward_risk = float(params.get("min_reward_risk", 0.0))
 
         result = zigzag_indicator(frame, atr_multiple=multiple, period=period)
         atr = atr_series(
@@ -289,6 +347,7 @@ class HtfPullback:
             htf,
             atr_period=period,
             atr_multiple=multiple,
+            invalidate_on_structure_flip=self.invalidate_on_htf_flip,
         )
 
         close = frame[_CLOSE].to_numpy(dtype=np.float64)
@@ -301,9 +360,107 @@ class HtfPullback:
             close=close,
             length=length,
             signal_profit_exit=target_multiple <= 0.0,
+            min_reward_risk=min_reward_risk,
         )
         return build_signal_frame(
             selection=selection,
             close=close,
             target_multiple=target_multiple,
         )
+
+
+class HtfPullbackV2(HtfPullback):
+    """V1 + 两道入场闸：HTF 结构翻转失效、对侧边界最小盈亏比。"""
+
+    id: str = "htf_pullback_v2"
+    name: str = "多周期趋势内回调衰竭 V2"
+    description: str = (
+        "在 V1 基础上加两道入场闸：上位周期标签状态翻转为 HH+HL（多头镜像 "
+        "LH+LL）时立即作废锚点；入场价到最近已确认对侧折点的距离必须 ≥ "
+        "min_reward_risk × 止损距离。锚点、止损与结构出场口径同 V1。"
+    )
+    version: str = "2.0.0"
+    family: str = "strategy-htf-pullback-v2"
+    hypothesis_id: str = "HTF_PULLBACK_V2"
+    invalidate_on_htf_flip: bool = True
+    params: tuple[ParamSpec, ...] = (
+        *HtfPullback.params,
+        ParamSpec(
+            name="min_reward_risk",
+            label="最小盈亏比（到对侧边界/止损，0=关闭）",
+            kind="float",
+            default=1.0,
+            min=0.0,
+            max=5.0,
+            step=0.5,
+        ),
+    )
+
+
+class HtfPullbackV3(HtfPullback):
+    """V1 + HTF 摆动止损 + 浮盈条件结构出场。"""
+
+    id: str = "htf_pullback_v3"
+    name: str = "多周期趋势内回调衰竭 V3"
+    description: str = (
+        "入场与 V1 相同；硬止损取执行周期回调极值与上位周期最近确认摆动点中"
+        "更宽的一条；LH/HL 与 LL/HH 结构出场只在浮盈时生效，浮亏时继续持有到"
+        "HTF 摆动止损。单仓、无目标价、无时间屏障。risk_pct 仅用于回测结果里的"
+        "账户模拟，不改变信号。"
+    )
+    version: str = "3.0.0"
+    family: str = "strategy-htf-pullback-v3"
+    hypothesis_id: str = "HTF_PULLBACK_V3"
+    params: tuple[ParamSpec, ...] = (
+        *HtfPullback.params,
+        ParamSpec(
+            name="risk_pct",
+            label="每笔风险（%，账户模拟）",
+            kind="float",
+            default=1.0,
+            min=0.1,
+            max=5.0,
+            step=0.1,
+        ),
+    )
+
+    def signals(
+        self,
+        frame: DataFrame,
+        params: Mapping[str, float],
+        *,
+        htf: DataFrame | None = None,
+    ) -> SignalFrame:
+        """V1 信号 + 放宽止损 + 浮盈条件结构出场。"""
+        if htf is None:
+            raise ValueError("htf_pullback_v3 需要上位周期上下文：请通过 htf 传入")
+
+        base = super().signals(frame, params, htf=htf)
+        period = int(params["atr_period"])
+        multiple = float(params["atr_multiple"])
+        swing_low, swing_high = htf_swing_levels(
+            frame,
+            htf,
+            atr_period=period,
+            atr_multiple=multiple,
+        )
+        close = frame[_CLOSE].to_numpy(dtype=np.float64)
+        if base.barriers is None:
+            raise ValueError("V1 信号缺少 barriers")
+
+        stop = widen_stop_with_htf(
+            stop=base.barriers.stop,
+            entry_long=base.entry_long,
+            entry_short=base.entry_short,
+            close=close,
+            swing_low=swing_low,
+            swing_high=swing_high,
+        )
+        barriers = Barriers(
+            stop=stop,
+            target=base.barriers.target,
+            deadline=base.barriers.deadline,
+            trail=base.barriers.trail,
+            trail_stop=base.barriers.trail_stop,
+        )
+        return replace(base, barriers=barriers, exit_requires_profit=True)

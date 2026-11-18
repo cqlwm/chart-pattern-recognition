@@ -98,6 +98,68 @@ def simulate_fixed(rs: Sequence[float], *, risk: float = 10.0) -> Simulation:
     return ledger.result(())
 
 
+@dataclass(frozen=True, slots=True)
+class EquityFractionSimulation:
+    """按当前权益固定比例下注的账户模拟。"""
+
+    initial: float
+    final: float
+    low: float
+    high: float
+    max_drawdown: float
+    total_return: float
+    worst_trade: float
+    n: int
+    equity: tuple[float, ...]
+
+
+def simulate_equity_fraction(
+    trades: Sequence[tuple[int, float]],
+    *,
+    initial: float = 10_000.0,
+    risk: float = 0.01,
+) -> EquityFractionSimulation:
+    """按 `当前权益 × risk × r` 逐笔复利；`trades` 为 `(exit_time, r_net)`。
+
+    用于把 R 序列换算成账户资金曲线：每笔风险是当前权益的固定比例，
+    因此亏损后下一笔下注变小、盈利后变大。
+    """
+    if initial <= 0.0:
+        raise ValueError(f"initial 必须为正，实际 {initial}")
+    if not 0.0 < risk < 1.0:
+        raise ValueError(f"risk 必须在 (0,1) 内，实际 {risk}")
+
+    ordered = sorted(trades, key=lambda item: item[0])
+    equity = initial
+    low = initial
+    high = initial
+    peak = initial
+    max_drawdown = 0.0
+    worst_trade = 0.0
+    curve: list[float] = [initial]
+    for _, r in ordered:
+        pnl = equity * risk * r
+        equity += pnl
+        peak = max(peak, equity)
+        max_drawdown = min(max_drawdown, equity - peak)
+        low = min(low, equity)
+        high = max(high, equity)
+        worst_trade = min(worst_trade, pnl)
+        curve.append(equity)
+
+    return EquityFractionSimulation(
+        initial=initial,
+        final=equity,
+        low=low,
+        high=high,
+        max_drawdown=max_drawdown,
+        total_return=equity / initial - 1.0,
+        worst_trade=worst_trade,
+        n=len(ordered),
+        equity=tuple(curve),
+    )
+
+
 def simulate_ladder(rs: Sequence[float], plan: LadderPlan) -> Simulation:
     """赢后把利润并入下一笔风险，输后回到基础风险，累计超阈值则重置。"""
     ledger = _Ledger()

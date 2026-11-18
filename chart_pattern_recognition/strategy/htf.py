@@ -10,6 +10,8 @@
   （多头的 `low` 最低点 / 空头的 `high` 最高点）即回调极值。
 - 5m 确认一个跌破参考位的 LOW（空头为突破参考位的 HIGH）即失效，
   失效当根起不再输出窗口。
+- 可选（V2）：5m 标签状态翻转为 HH+HL（多头镜像 LH+LL）时锚点立即失效，
+  不再等待价格越过参考位。
 """
 
 from __future__ import annotations
@@ -112,8 +114,13 @@ def build_anchor_events(
     *,
     direction: int,
     htf_interval: int = DEFAULT_HTF_INTERVAL,
+    invalidate_on_structure_flip: bool = False,
 ) -> tuple[AnchorEvent, ...]:
     """把 5m 折点序列翻译成锚点开/失效事件（按可知时间升序）。
+
+    `invalidate_on_structure_flip=True` 时，上位周期的最近 HIGH/LOW 标签状态
+    一旦翻转为 HH+HL（多头锚点为 LH+LL），当前锚点立即作废——不再只等价格
+    越过参考位。用于 V2：避免 15m 已经转为上升结构后仍保留陈旧的 LL 空头锚点。
 
     Raises
     ------
@@ -136,6 +143,8 @@ def build_anchor_events(
     next_id = 0
     last_low: float | None = None
     last_high: float | None = None
+    last_high_label: PivotLabel | None = None
+    last_low_label: PivotLabel | None = None
 
     for pivot, label in zip(pivots, labels, strict=True):
         confirm = pivot.confirm_index
@@ -150,6 +159,7 @@ def build_anchor_events(
             else int(times[confirm]) + htf_interval
         )
         start_time = int(times[pivot.index])
+        invalidated = False
 
         if direction == _LONG:
             if pivot.kind is PivotKind.HIGH:
@@ -179,7 +189,32 @@ def build_anchor_events(
                     )
                     active_id = -1
                     active_reference = np.nan
+                    invalidated = True
                 last_low = pivot.price
+
+            if pivot.kind is PivotKind.HIGH:
+                last_high_label = label
+            else:
+                last_low_label = label
+
+            if (
+                invalidate_on_structure_flip
+                and not invalidated
+                and active_id >= 0
+                and last_high_label is PivotLabel.LH
+                and last_low_label is PivotLabel.LL
+            ):
+                events.append(
+                    AnchorEvent(
+                        AnchorEventKind.INVALIDATE,
+                        active_id,
+                        available,
+                        start_time,
+                        float(active_reference),
+                    )
+                )
+                active_id = -1
+                active_reference = np.nan
         else:
             if pivot.kind is PivotKind.LOW:
                 if label is PivotLabel.LL and last_high is not None:
@@ -208,9 +243,108 @@ def build_anchor_events(
                     )
                     active_id = -1
                     active_reference = np.nan
+                    invalidated = True
                 last_high = pivot.price
 
+            if pivot.kind is PivotKind.LOW:
+                last_low_label = label
+            else:
+                last_high_label = label
+
+            if (
+                invalidate_on_structure_flip
+                and not invalidated
+                and active_id >= 0
+                and last_high_label is PivotLabel.HH
+                and last_low_label is PivotLabel.HL
+            ):
+                events.append(
+                    AnchorEvent(
+                        AnchorEventKind.INVALIDATE,
+                        active_id,
+                        available,
+                        start_time,
+                        float(active_reference),
+                    )
+                )
+                active_id = -1
+                active_reference = np.nan
+
     return tuple(events)
+
+
+def swing_level_series(
+    pivots: Sequence[ZigzagPivot],
+    htf_times: ArrayLike,
+    frame_times: ArrayLike,
+    *,
+    kind: PivotKind,
+    htf_interval: int = DEFAULT_HTF_INTERVAL,
+) -> NDArray[np.float64]:
+    """逐执行 bar 输出最近一个已确认 HTF 摆动点的价格。
+
+    只使用 `confirm_index` 的下一根 HTF bar 开盘时刻（`available_time`）之前
+    已经可知的折点；不可见时为 NaN。折点价格取极值根本身的 `high/low`。
+
+    Raises
+    ------
+    ValueError
+        时间序列不是一维，或 `confirm_index` 越界。
+    """
+    times = np.asarray(htf_times, dtype=np.int64)
+    exec_times = np.asarray(frame_times, dtype=np.int64)
+    if times.ndim != 1 or exec_times.ndim != 1:
+        raise ValueError("htf_times 与 frame_times 必须是一维序列")
+
+    length = times.shape[0]
+    available: list[int] = []
+    prices: list[float] = []
+    for pivot in pivots:
+        if pivot.kind is not kind:
+            continue
+        confirm = pivot.confirm_index
+        if confirm is None:
+            continue
+        if not 0 <= confirm < length:
+            raise ValueError(f"confirm_index={confirm} 越界")
+        available.append(
+            int(times[confirm + 1])
+            if confirm + 1 < length
+            else int(times[confirm]) + htf_interval
+        )
+        prices.append(float(pivot.price))
+
+    result = np.full(exec_times.shape[0], np.nan, dtype=np.float64)
+    if not available:
+        return result
+
+    order = np.argsort(np.asarray(available, dtype=np.int64))
+    ordered_times = np.asarray(available, dtype=np.int64)[order]
+    ordered_prices = np.asarray(prices, dtype=np.float64)[order]
+    positions = np.searchsorted(ordered_times, exec_times, side="right") - 1
+    visible = positions >= 0
+    result[visible] = ordered_prices[positions[visible]]
+    return result
+
+
+def htf_swing_levels(
+    frame: DataFrame,
+    htf: DataFrame,
+    *,
+    atr_period: int = 8,
+    atr_multiple: float = 1.0,
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """一次算出逐执行 bar 的 HTF 摆动低/高价格序列。"""
+    result = zigzag_indicator(htf, atr_multiple=atr_multiple, period=atr_period)
+    htf_times = htf[_TIME].to_numpy(dtype=np.int64)
+    frame_times = frame[_TIME].to_numpy(dtype=np.int64)
+    low = swing_level_series(
+        result.pivots, htf_times, frame_times, kind=PivotKind.LOW
+    )
+    high = swing_level_series(
+        result.pivots, htf_times, frame_times, kind=PivotKind.HIGH
+    )
+    return low, high
 
 
 def apply_anchor_events(
@@ -272,6 +406,7 @@ def pullback_windows(
     atr_period: int = 8,
     atr_multiple: float = 1.0,
     epsilon_atr: float = DEFAULT_EPSILON_ATR,
+    invalidate_on_structure_flip: bool = False,
 ) -> tuple[PullbackWindow, PullbackWindow]:
     """一次算出多头/空头两套回调窗口（共用同一份 5m 折点与标签）。"""
     result = zigzag_indicator(htf, atr_multiple=atr_multiple, period=atr_period)
@@ -285,10 +420,18 @@ def pullback_windows(
     htf_times = htf[_TIME].to_numpy(dtype=np.int64)
 
     long_events = build_anchor_events(
-        result.pivots, labels, htf_times, direction=_LONG
+        result.pivots,
+        labels,
+        htf_times,
+        direction=_LONG,
+        invalidate_on_structure_flip=invalidate_on_structure_flip,
     )
     short_events = build_anchor_events(
-        result.pivots, labels, htf_times, direction=_SHORT
+        result.pivots,
+        labels,
+        htf_times,
+        direction=_SHORT,
+        invalidate_on_structure_flip=invalidate_on_structure_flip,
     )
     return (
         apply_anchor_events(frame, long_events, direction=_LONG),

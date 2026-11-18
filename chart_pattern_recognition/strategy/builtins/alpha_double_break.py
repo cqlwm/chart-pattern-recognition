@@ -141,6 +141,59 @@ def _fixed_risk_reward_targets(
     return target
 
 
+def select_single_break_exits(
+    *,
+    alpha: NDArray[np.float64],
+    close: NDArray[np.float64],
+    trend: NDArray[np.int64],
+    breakout: NDArray[np.bool_],
+) -> tuple[NDArray[np.bool_], NDArray[np.bool_]]:
+    """有利翻转之后，新段里的第 1 次突破即离场。
+
+    多头：出现看涨 `is_breakout`（进入上涨段）后，第一根收盘跌破 `alpha` 的
+    非连续突破根 → `exit_long`；空头镜像（看跌翻转后第一次升破）。突破按段内
+    「上一根不在 alpha 另一侧」计一次，不要求 alpha 棘轮继续推进。翻转当根不计突破。
+    """
+    length = len(close)
+    if not (
+        len(alpha) == len(close) == len(trend) == len(breakout)
+    ):
+        raise ValueError("alpha/close/trend/breakout 必须等长")
+
+    exit_long = np.zeros(length, dtype=np.bool_)
+    exit_short = np.zeros(length, dtype=np.bool_)
+    direction = 0
+    beyond = False
+    armed_long = False
+    armed_short = False
+
+    for i in range(length):
+        if breakout[i]:
+            direction = 0 if trend[i] == 0 else (1 if trend[i] > 0 else -1)
+            beyond = False
+            if direction > 0:
+                armed_long = True
+                armed_short = False
+            elif direction < 0:
+                armed_short = True
+                armed_long = False
+            continue
+        if direction == 0 or not np.isfinite(alpha[i]):
+            continue
+
+        is_beyond = direction * (float(close[i]) - float(alpha[i])) < 0.0
+        if is_beyond and not beyond:
+            if direction > 0 and armed_long:
+                exit_long[i] = True
+                armed_long = False
+            elif direction < 0 and armed_short:
+                exit_short[i] = True
+                armed_short = False
+        beyond = is_beyond
+
+    return exit_long, exit_short
+
+
 class AlphaDoubleBreak:
     """AlphaTrend 二次跌破策略。"""
 
@@ -196,25 +249,24 @@ class AlphaDoubleBreak:
         trend = out[_TREND_COLUMN].to_numpy(dtype=np.int64)
         breakout = out[_BREAKOUT_COLUMN].to_numpy(dtype=np.bool_)
 
+        alpha = out[_ALPHA_COLUMN].to_numpy(dtype=np.float64)
+        close = frame["close"].to_numpy(dtype=np.float64)
+        high = frame["high"].to_numpy(dtype=np.float64)
+        low = frame["low"].to_numpy(dtype=np.float64)
         selection = select_double_break_entries(
-            alpha=out[_ALPHA_COLUMN].to_numpy(dtype=np.float64),
-            high=frame["high"].to_numpy(dtype=np.float64),
-            low=frame["low"].to_numpy(dtype=np.float64),
-            close=frame["close"].to_numpy(dtype=np.float64),
+            alpha=alpha,
+            high=high,
+            low=low,
+            close=close,
             trend=trend,
             breakout=breakout,
             require_favorable=self.require_favorable,
         )
 
         empty = Barriers.empty(len(frame))
-        if self.exit_on_reversal:
-            exit_long = breakout & (trend > 0)
-            exit_short = breakout & (trend < 0)
-        else:
-            exit_long = np.zeros(len(frame), dtype=np.bool_)
-            exit_short = np.zeros(len(frame), dtype=np.bool_)
+        exit_long, exit_short = self._exits(alpha, close, trend, breakout)
         target = _fixed_risk_reward_targets(
-            close=frame["close"].to_numpy(dtype=np.float64),
+            close=close,
             selection=selection,
             risk_reward=self.risk_reward,
         )
@@ -232,6 +284,21 @@ class AlphaDoubleBreak:
             position=PositionPolicy.SINGLE,
             frame_end=FrameEnd.DROP,
         )
+
+
+    def _exits(
+        self,
+        alpha: NDArray[np.float64],
+        close: NDArray[np.float64],
+        trend: NDArray[np.int64],
+        breakout: NDArray[np.bool_],
+    ) -> tuple[NDArray[np.bool_], NDArray[np.bool_]]:
+        """信号出场：默认在「与持仓同向」的突破根平仓；V5/V6 覆写。"""
+        del alpha, close
+        if not self.exit_on_reversal:
+            zeros = np.zeros(len(breakout), dtype=np.bool_)
+            return zeros, zeros.copy()
+        return breakout & (trend > 0), breakout & (trend < 0)
 
 
 class AlphaDoubleBreakV2(AlphaDoubleBreak):
@@ -278,3 +345,66 @@ class AlphaDoubleBreakV4(AlphaDoubleBreakV2):
     risk_reward: float | None = None
     exit_on_reversal: bool = False
     trail: TrailingStop | None = TrailingStop(breakeven_r=1.0)
+
+
+class AlphaDoubleBreakV5(AlphaDoubleBreakV2):
+    """AlphaTrend 二次跌破 V5：V2 入场 + 只反向信号离场。
+
+    V2 在「与持仓同向」的突破根平仓：多头遇看涨、空头遇看跌。趋势继续时，这个
+    同向信号会提前把仓位平掉。V5 把参照系换成**持仓**：多头等下一个看跌突破、
+    空头等下一个看涨突破才离场。止损仍取段内极值，无固定止盈、无移动止损，
+    `SINGLE` + `DROP`。
+    """
+
+    id: str = "alpha_double_break_v5"
+    name: str = "AlphaTrend 二次跌破 V5（反向信号离场）"
+    description: str = (
+        "V2 的二次跌破/升破入场与段极值止损不变；把出场从「同向突破」改为"
+        "「持仓反向的突破」：多头等看跌、空头等看涨。无固定止盈、无移动止损，单仓。"
+    )
+    family: str = "strategy-alpha-double-break-v5"
+    hypothesis_id: str = "ALPHA_DOUBLE_BREAK_V5"
+    risk_reward: float | None = None
+    trail: TrailingStop | None = None
+
+    def _exits(
+        self,
+        alpha: NDArray[np.float64],
+        close: NDArray[np.float64],
+        trend: NDArray[np.int64],
+        breakout: NDArray[np.bool_],
+    ) -> tuple[NDArray[np.bool_], NDArray[np.bool_]]:
+        del alpha, close
+        return breakout & (trend < 0), breakout & (trend > 0)
+
+
+class AlphaDoubleBreakV6(AlphaDoubleBreakV2):
+    """AlphaTrend 二次跌破 V6：有利翻转后，新段第 1 次突破离场。
+
+    入场与 V2 相同（二次突破 + 段起点有利过滤 + 段极值止损）。出场改为：
+    多头等到看涨翻转、空头等到看跌翻转，进入新段后**第 1 次**突破 `alpha_value`
+    即全平；这次突破不要求 alpha 棘轮继续推进。无固定止盈、无移动止损，
+    `SINGLE` + `DROP`。
+    """
+
+    id: str = "alpha_double_break_v6"
+    name: str = "AlphaTrend 二次跌破 V6（翻转后单次突破离场）"
+    description: str = (
+        "V2 的二次突破入场与段极值止损不变；有利翻转（多头看涨、空头看跌）后，"
+        "新段第一次突破 alpha_value 就离场。无固定止盈、无移动止损，单仓。"
+    )
+    family: str = "strategy-alpha-double-break-v6"
+    hypothesis_id: str = "ALPHA_DOUBLE_BREAK_V6"
+    risk_reward: float | None = None
+    trail: TrailingStop | None = None
+
+    def _exits(
+        self,
+        alpha: NDArray[np.float64],
+        close: NDArray[np.float64],
+        trend: NDArray[np.int64],
+        breakout: NDArray[np.bool_],
+    ) -> tuple[NDArray[np.bool_], NDArray[np.bool_]]:
+        return select_single_break_exits(
+            alpha=alpha, close=close, trend=trend, breakout=breakout
+        )

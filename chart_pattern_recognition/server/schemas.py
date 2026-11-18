@@ -669,6 +669,20 @@ class EquityPointDTO(BaseModel):
     value: float
 
 
+class AccountStatsDTO(BaseModel):
+    """单标的账户模拟：每笔风险 = 当前权益的 risk_pct%。"""
+
+    initial_capital: float
+    risk_pct: float
+    n: int
+    final: float
+    low: float
+    high: float
+    max_drawdown: float
+    total_return: float
+    worst_trade: float
+
+
 class LedgerStatusDTO(BaseModel):
     spec_hash: str
     family: str
@@ -696,6 +710,7 @@ class BacktestResponse(BaseModel):
     tier: str
     tier_reason: str
     warnings: list[str]
+    account: AccountStatsDTO | None = None
 
 
 class StrategyDeskRowDTO(BaseModel):

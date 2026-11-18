@@ -13,13 +13,17 @@ from .builtins.alpha_double_break import (
     AlphaDoubleBreakV2,
     AlphaDoubleBreakV3,
     AlphaDoubleBreakV4,
+    AlphaDoubleBreakV5,
+    AlphaDoubleBreakV6,
 )
+from .builtins.alpha_ema200_pyramid import AlphaEma200Pyramid
 from .builtins.alpha_fade import AlphaFadeFlip
 from .builtins.alpha_flip import AlphaBreakoutFlip
+from .builtins.alpha_htf_pyramid import AlphaHtfPyramid
 from .builtins.alpha_regime_fade import AlphaRegimeFade
 from .builtins.alpha_segment import AlphaSegmentFilter
 from .builtins.breakout_trend import BreakoutTrendLong
-from .builtins.htf_pullback import HtfPullback
+from .builtins.htf_pullback import HtfPullback, HtfPullbackV2, HtfPullbackV3
 from .builtins.setups import RangeBreakout, RangeReversal, TrendPullback
 from .builtins.smc import LiquiditySweep, OrderBlockRetest
 from .builtins.trendline import TrendlineBreakKeylevel
@@ -29,14 +33,20 @@ from .errors import InvalidParamsError, UnknownStrategyError
 
 _BUILTINS: tuple[Strategy, ...] = (
     AlphaBreakoutFlip(),
+    AlphaEma200Pyramid(),
+    AlphaHtfPyramid(),
     AlphaSegmentFilter(),
     AlphaRegimeFade(),
     AlphaFadeFlip(),
     HtfPullback(),
+    HtfPullbackV2(),
+    HtfPullbackV3(),
     AlphaDoubleBreak(),
     AlphaDoubleBreakV2(),
     AlphaDoubleBreakV3(),
     AlphaDoubleBreakV4(),
+    AlphaDoubleBreakV5(),
+    AlphaDoubleBreakV6(),
     TrendPullback(),
     RangeReversal(),
     RangeBreakout(),

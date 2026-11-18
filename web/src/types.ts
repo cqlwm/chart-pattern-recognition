@@ -556,6 +556,18 @@ export interface EquityPoint {
   value: number;
 }
 
+export interface AccountStats {
+  initial_capital: number;
+  risk_pct: number;
+  n: number;
+  final: number;
+  low: number;
+  high: number;
+  max_drawdown: number;
+  total_return: number;
+  worst_trade: number;
+}
+
 export interface BacktestLedger {
   spec_hash: string;
   family: string;
@@ -608,4 +620,5 @@ export interface BacktestResponse {
   tier: string;
   tier_reason: string;
   warnings: string[];
+  account?: AccountStats | null;
 }

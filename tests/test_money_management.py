@@ -12,6 +12,7 @@ from chart_pattern_recognition.strategy.money_management import (
     LadderPlan,
     ManagedTrade,
     select_concurrent,
+    simulate_equity_fraction,
     simulate_fixed,
     simulate_ladder,
     split_walk_forward,
@@ -165,3 +166,70 @@ def test_walk_forward_splits_in_time_order() -> None:
 def test_walk_forward_rejects_bad_fraction() -> None:
     with pytest.raises(ValueError, match="fraction"):
         split_walk_forward([_trade(0, 1)], fraction=1.0)
+
+
+# ---------------------------------------------------------------------------
+# 按当前权益固定比例下注（账户模拟）
+# ---------------------------------------------------------------------------
+
+
+def test_equity_fraction_compounds_on_current_equity() -> None:
+    result = simulate_equity_fraction(
+        [(1, 1.0), (2, 1.0)],
+        initial=10_000.0,
+        risk=0.01,
+    )
+
+    assert result.final == pytest.approx(10_201.0), "10000 × 1.01 × 1.01"
+    assert result.low == pytest.approx(10_000.0)
+    assert result.high == pytest.approx(10_201.0)
+    assert result.total_return == pytest.approx(0.0201)
+    assert result.equity == pytest.approx((10_000.0, 10_100.0, 10_201.0))
+    assert result.n == 2
+
+
+def test_equity_fraction_tracks_drawdown_and_worst_trade() -> None:
+    result = simulate_equity_fraction(
+        [(1, 1.0), (2, -1.0)],
+        initial=10_000.0,
+        risk=0.01,
+    )
+
+    assert result.final == pytest.approx(9_999.0)
+    assert result.low == pytest.approx(9_999.0)
+    assert result.high == pytest.approx(10_100.0)
+    assert result.max_drawdown == pytest.approx(-101.0), "从 10100 回撤到 9999"
+    assert result.worst_trade == pytest.approx(-101.0)
+
+
+def test_equity_fraction_sorts_by_exit_time() -> None:
+    result = simulate_equity_fraction(
+        [(2, 1.0), (1, -1.0)],
+        initial=10_000.0,
+        risk=0.01,
+    )
+
+    assert result.final == pytest.approx(9_999.0), "先 −1R 再 +1R"
+    assert result.low == pytest.approx(9_900.0)
+    assert result.high == pytest.approx(10_000.0), "初始权益也是曲线起点"
+
+
+def test_equity_fraction_empty_sequence_is_neutral() -> None:
+    result = simulate_equity_fraction((), initial=10_000.0, risk=0.01)
+
+    assert result.final == pytest.approx(10_000.0)
+    assert result.low == pytest.approx(10_000.0)
+    assert result.high == pytest.approx(10_000.0)
+    assert result.max_drawdown == 0.0
+    assert result.worst_trade == 0.0
+    assert result.equity == (10_000.0,)
+    assert result.n == 0
+
+
+def test_equity_fraction_rejects_bad_inputs() -> None:
+    with pytest.raises(ValueError, match="initial"):
+        simulate_equity_fraction([], initial=0.0, risk=0.01)
+    with pytest.raises(ValueError, match="risk"):
+        simulate_equity_fraction([], initial=10_000.0, risk=0.0)
+    with pytest.raises(ValueError, match="risk"):
+        simulate_equity_fraction([], initial=10_000.0, risk=1.0)
