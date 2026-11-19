@@ -64,6 +64,7 @@ def test_strategies_endpoint_lists_flip_strategy() -> None:
         "alpha_segment_filter",
         "alpha_regime_fade",
         "alpha_fade_flip",
+        "alpha_zigzag_fvg_pullback",
         "htf_pullback",
         "htf_pullback_v2",
         "htf_pullback_v3",

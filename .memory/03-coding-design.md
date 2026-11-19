@@ -1034,6 +1034,13 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
 2d. **双口径记账**：百分比口径 `net = direction*(exit/entry-1) - 2*(fee+slippage)` 保留给图表面板；
    R 口径 `risk = direction*(entry-stop)`、`r_net = r_gross - round_trip*entry/risk` 用于证据与台账。
    无止损时 `r_* = None`，禁止补 0。
+2e. **限价成交（`LimitFills`）**：策略声明「首触根 + 限价」，引擎校验并记账，不维护挂单簿。
+   - 成交事件在信号出场之后、市价入场之前处理；`limits is None` 时整段跳过，老策略逐位不变。
+   - 成交根必须空仓；`low[i] <= long_price[i]`（多）/ `high[i] >= short_price[i]`（空），
+     否则 `ValueError`（策略 bug，不做静默跳过）。
+   - 成交价 = 限价，不读 `open`、不模拟跳空改善；同根不得同时有 `entry_*` / `exit_*`。
+   - 引擎跳过入场根本身的屏障，成交根不判止盈；止盈从下一根起算。
+   - 同一根同时 long/short 成交或价格非有限 → `SignalFrame.__post_init__` 直接拒绝。
 3. **引擎语义**（逐根收盘）：
    - 有仓且 `exit_*` → 平仓；
    - 有反向 `entry_*` → 在同一根收盘平旧仓并开新仓（翻转策略靠这条，不需要写 `exit_*`）；
@@ -1133,6 +1140,16 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
    2026-11-01、14bp）四臂全部 `REJECTED`：3R 基线 −0.100R、FVG 3R −0.160R
    （FVG 效应 −0.060R，CI [−0.213,+0.093]）；无目标基线 −0.071R、FVG 无目标 −0.247R。
    **FVG 过滤线与 15m 3R 线均结案**，不调参、不重开；策略保留为研究工具。
+18. **AlphaTrend 段 × FVG 回撤限价**：`builtins/alpha_zigzag_fvg_pullback.py` ——
+   段 `S_k` 在 `B = starts[k+1]` 确认，做 `S_k` 方向（base `invert=1`）；
+   入场 = `S_k` 内最早形成且 `B` 时有效的同向 FVG 近端边缘（多 `gap_high`、空 `gap_low`），
+   要求限价在 `close[B]` 的回撤侧，否则回退到 `B` 收盘市价；`[B+1, R-1]` 首触成交，
+   每段最多一笔，`R` 为下一次确认。止盈 = 回调段最早形成、形成于 `[B, t-1]`、`t-1` 时
+   有效的反向 FVG 近端边缘（多 `gap_low`、空 `gap_high`），须在成交价盈利侧；无目标则
+   持有到 `R`。出场 = 下一次反转收盘（`exit_long` 看涨突破、`exit_short` 看跌突破），
+   无价格止损。FVG 口径 `min_gap_atr=0`、年龄常数 `2**31-1`，保留收盘失效。
+   报告 `alpha_zigzag_fvg_pullback_report.py` 跑 `entry_fvg × exit_fvg` 四臂；
+   预注册 `.memory/19-preregistration-alpha-zigzag-fvg-pullback.md`。
 
 ### 策略层测试清单
 
@@ -1157,6 +1174,14 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
 14. 突破顺势 A：突破 + EMA 上行才入场；EMA 平/下行跳过；只做多；止损取最近确认
     swing low − buffer，无 swing 回退前 N 根低点；结构追踪从下一根生效且只收紧；
     48 根到期；冷却 24 根；截断无前视；`SINGLE` + `MARK_OPEN`。
+15. 限价成交：long/short 首触根按限价成交；未触及不成交；成交根不判止盈、下一根才判；
+    成交根已有持仓/带市价信号/同根多空/价格非有限 → `ValueError`；`limits=None` 时
+    既有引擎行为逐位不变。
+16. Zigzag 段 × FVG 回撤：段边界与折点一一对应；段内首个有效同向 FVG 取近端边缘；
+    限价在 `close[B]` 回撤侧否则回退；`[B+1, R-1]` 首触一笔、下一反转撤单；
+    止盈只用 `t-1` 已知的反向 FVG、错误侧为 NaN；反转根止盈后同根按正常规则开新单；
+    止盈后空仓到下一确认；`entry_fvg=0/exit_fvg=0` 的 (0,0) 臂与 base `invert=1`
+    从 `starts[1]` 起逐笔一致；截断无前视。
 
 17. **二次跌破 V5（反向信号离场）**：`AlphaDoubleBreak` 抽出 `_exits(breakout, trend)`
    钩子，V1–V4 行为不变；`AlphaDoubleBreakV5(AlphaDoubleBreakV2)` 覆写为「多头等看跌、

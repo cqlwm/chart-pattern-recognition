@@ -1447,6 +1447,11 @@ risk_cap=39 / no_target_pool=571 / rr_below_min=37,654 / no_control=10,272`。
 ### 成交与仓位
 
 1. 信号在当根收盘可知，成交价 = 信号根收盘价；无滑点以外的成交价假设。
+1b. **限价成交（`LimitFills`）**：策略只在首触根声明成交事件，成交价 = 限价；
+   引擎校验该根必须空仓、且 `low <= 限价`（多）/ `high >= 限价`（空）；
+   成交根不判止盈（引擎跳过入场根本身），同一根不得同时有成交事件与市价信号。
+   不做跳空改善，也不维护跨根挂单簿；`limits=None` 的策略行为逐位不变。
+   无价格止损的策略没有 R 口径，证据退回净百分比并在 `extras.r_based=False` 标注。
 2. 成本单边默认 `fee = 0.0005` + `slippage = 0.0002`，往返计两次：
    `net = direction * (exit/entry - 1) - 2 * (fee + slippage)`。回测请求可用
    `fee/slippage` 按次覆盖（单边比例，0 表示不计成本），策略本身不携带成本参数；
@@ -1576,3 +1581,24 @@ spot 稳健性（2018-01-01 ~ 2026-11-12，同 spec，只读，不进台账/M）
 4. **处置**：按预注册决策规则，SMC 线结案；`smc-lth-v1` 记入 kill list，不再注册
    AlphaTrend、killzone、FVG、OB 变体。口径偏差：USDM 缓存起点 2024-07-28，spot 稳健性
    用于与 SMC1 证据对齐。
+
+## 三十一、AlphaTrend 段 × FVG 回撤限价（2026-11-19）
+
+预注册见 `.memory/19-preregistration-alpha-zigzag-fvg-pullback.md`，规则指纹
+`9101bd9779cd31b5`。本节只固定评估口径，不重复规则。
+
+**问题**：在 `alpha_breakout_flip(invert=1)` 的反转骨架上，把入场换成“已确认段第一个
+同向 FVG 近端限价”、出场换成“回调段第一个反向 FVG 近端限价”，能否改善每笔净期望？
+
+**四臂**：e0x0（base 对照）、e1x0（只优化入场）、e1x1（完整）、e0x1（退化对照）。
+数据：8 个 spot majors、1h、2024-11-01 → 2026-11-01、150 天预热、14bp；
+只统计窗口内入场的成交；train/holdout = 70/30。
+
+**口径差异**：本策略无价格止损，`risk=None`，不报告 R；主指标为净百分比，
+另报 MAE、持有根数、限价成交率、止盈可用率、止盈/信号出场比例。
+`LimitFills` 的成交根不判止盈；跳空按限价成交（保守）。
+
+**判据**：主臂 e1x1 必须为 `A`（n>=100、净均值>0、CI 下界>0、holdout>0、正品种>=5/8、
+止盈可用率>25%）；exit 效应（e1x1−e1x0）`lift>0` 且 bootstrap CI 下界>0、
+BH 校正 p<0.05；entry 效应（e1x0−e0x0）不得为负。任一不满足即按预注册结案，
+不调参重开。报告只写 `.data/trade-review/`，不写 evidence、不写台账。

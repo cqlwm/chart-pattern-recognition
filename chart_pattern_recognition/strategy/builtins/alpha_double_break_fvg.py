@@ -153,6 +153,7 @@ def _replace_signals(
         frame_end=signals.frame_end,
         cooldown_bars=signals.cooldown_bars,
         exit_requires_profit=signals.exit_requires_profit,
+        limits=signals.limits,
     )
 
 

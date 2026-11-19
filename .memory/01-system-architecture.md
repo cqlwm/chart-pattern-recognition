@@ -416,15 +416,18 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 
 - `build_zigzag(high, low, trend, is_breakout, datetimes=None) -> list[ZigzagPivot]`
   纯函数核心：只吃数组，不依赖 AlphaTrend 计算过程。
+- `build_zigzag_segments(...) -> list[ZigzagSegment]`
+  同一核心的段视图：`ZigzagSegment(start_index, end_index, pivot)`，`end_index` 含端点，
+  段区间为 `[start_k, start_{k+1}-1]`；`build_zigzag` 是它的折点投影。
 - `zigzag_indicator(df, atr_multiple=1.0, period=8) -> ZigzagResult`
-  包装器：调用 `alpha_trend_indicator`，在副本上追加 `zigzag` 折线列，并返回折点列表。
+  包装器：调用 `alpha_trend_indicator`，在副本上追加 `zigzag` 折线列，返回折点列表与段列表。
 
 ### strategy/（L4.7）
 
 | 模块 | 职责 |
 | --- | --- |
-| `contracts.py` | `ParamSpec` / `SignalFrame`（四个布尔数组 + `cooldown_bars`）/ `Barriers`（止损/止盈/到期/`TrailingStop`/逐根结构下限 `trail_stop`）/ `CostModel` / `StrategyTrade` / `OpenPosition` / `BacktestOutcome` / `Strategy` Protocol |
-| `engine.py` | `run_backtest`：先出场后入场、反向信号同根平旧开新、单仓、收盘成交、固定 1 单位名义；支持可选移动止损（到达 breakeven_r 倍 R 后移保本、按 trail_r 追踪，R 始终以入场止损为分母）与逐根结构止损下限（`trail_stop[i]` 从 i+1 起生效、只收紧）；支持 `cooldown_bars` 按方向冷却；返回已平仓成交 + 帧末未平仓 `open_positions` |
+| `contracts.py` | `ParamSpec` / `SignalFrame`（四个布尔数组 + `cooldown_bars`）/ `LimitFills`（首触成交事件：long/short 标志 + 成交价）/ `Barriers`（止损/止盈/到期/`TrailingStop`/逐根结构下限 `trail_stop`）/ `CostModel` / `StrategyTrade` / `OpenPosition` / `BacktestOutcome` / `Strategy` Protocol |
+| `engine.py` | `run_backtest`：先出场后入场、反向信号同根平旧开新、单仓、收盘成交、固定 1 单位名义；`LimitFills` 非空时在信号出场后、市价入场前按限价成交（要求空仓且该根 low/high 触及限价）；支持可选移动止损（到达 breakeven_r 倍 R 后移保本、按 trail_r 追踪，R 始终以入场止损为分母）与逐根结构止损下限（`trail_stop[i]` 从 i+1 起生效、只收紧）；支持 `cooldown_bars` 按方向冷却；返回已平仓成交 + 帧末未平仓 `open_positions` |
 | `stats.py` | `BacktestStats`、`summarize_trades`（复用 `evaluation/stats.py`）、`equity_curve` |
 | `registry.py` | `STRATEGIES` 注册表、`resolve_params` 参数校验（中文报错） |
 | `data.py` | `load_corpus`：只读 `.data/klines/{market}/{symbol}_{interval}.parquet`，缺语料抛 `CorpusNotFoundError` |
@@ -434,6 +437,7 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | `money_management.py` | 资金管理纯计算：固定风险 / 连胜加码阶梯、并发约束、walk-forward 切分 |
 | `money_report.py` | 资金管理对比报告：固定 vs 阶梯 × 并发 1/3/5 × 70-30 切分 × 打乱对照，写 `.data/trade-review/MONEY_MANAGEMENT.md` |
 | `alpha_double_break_fvg_report.py` | 2×2 预注册回测：5m→15m、4h FVG、四臂汇总；写 `.data/trade-review/ALPHA_DOUBLE_BREAK_FVG.md/.json`，不写 evidence |
+| `alpha_zigzag_fvg_pullback_report.py` | 2×2 预注册回测：AlphaTrend 段确认后回撤到段内首个 FVG 的限价入场 × 回调段首个 FVG 止盈；四臂、净百分比口径；写 `.data/trade-review/ALPHA_ZIGZAG_FVG_PULLBACK.md/.json`，不写 evidence |
 | `builtins/alpha_flip.py` | `alpha_breakout_flip`（`is_breakout` 翻转，单仓） |
 | `builtins/alpha_fade.py` | `alpha_fade_flip`（S1 结构趋势下逆翻转信号；止损取最近已确认前高/前低，无效跳过；反向翻转根平仓，单仓） |
 | `builtins/alpha_double_break.py` | `alpha_double_break`（段内 alpha 棘轮二次跌破/升破；alpha 须严格同向推进；止损取段极值，反向突破平仓，单仓）；`alpha_double_break_v2`（同一状态机 + 事件须仍处于段起点有利一侧：多头段 `close > 起点收盘`、空头段 `close <`，不合格事件不计数）；`alpha_double_break_v3`（V2 + `risk_reward=3.0`，按入场到段极值止损的距离定义 1R，止盈放 3R；`exit_on_reversal=False` 关闭 V2 的反向突破出场）；`alpha_double_break_v4`（V2 入场/止损 + 无止盈 + 1R 保本移动止损，关闭反向突破出场） |
@@ -444,9 +448,15 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | `builtins/smc.py` | SMC1 扫单 / SMC2 订单块：结构止损，pool/固定 R，200 根超时 |
 | `builtins/trendline.py` | 趋势线突破关键位：确认 Zigzag 趋势线收盘突破；止损破线 ±0.5 ATR，目标最近对侧关键位，要求 min_rr；不固定 R |
 | `builtins/breakout_trend.py` | `breakout_trend_long`：1h 收盘破前 20 根高点 + 收盘 > EMA200 且 EMA200 上行；止损/追踪 = 最近确认 swing low − 0.5 ATR；48 根到期；单仓 + 冷却 24 根；只做多 |
+| `builtins/alpha_zigzag_fvg_pullback.py` | `alpha_zigzag_fvg_pullback`：线段确认后做已确认段方向（base `invert=1`）；段内首个同向 FVG 近端边缘挂限价，首触成交；止盈放回调段首个反向 FVG；无 FVG 回退到反转根收盘；下一反转收盘出场、无价格止损；单仓 |
 
 策略是**向量化布尔信号**而不是 `on_bar` 对象：可纯函数测试、与指标层同构、天然无前视；
 持仓状态机只在 `engine.py` 出现一次。
+
+**限价成交（`LimitFills`）是成交事件，不是逐根活动挂单**：策略只在「首触根」置位，
+价格即限价；引擎校验该根必须空仓、且 `low <= 限价`（多）/ `high >= 限价`（空），
+然后按限价记账。成交根不判止盈（引擎跳过入场根本身），同一根不得同时有成交事件与
+市价信号。成交事件无订单状态，因此没有「止盈后同一挂单再次成交」的问题。
 
 `alpha_double_break_fvg_report.py` 是**研究诊断**，不接 API：同一份 15m 信号跑
 `FVG 开/关 × 3R/无目标` 四臂，5m 缓存重采样 15m、4h 缓存做 FVG/ATR；写
@@ -697,6 +707,8 @@ strategy/builtins/alpha_fade.py ──→ zigzag.py（指标+折点）+ analysis
 strategy/builtins/alpha_double_break.py ──→ alpha_trend_indicator.py + strategy/contracts.py
 strategy/builtins/alpha_double_break_fvg.py ──→ analysis/fvg.py + alpha_trend_indicator.py + strategy/contracts.py
 strategy/alpha_double_break_fvg_report.py ──→ strategy/{data,engine,stats,registry,builtins/alpha_double_break_fvg}.py + evaluation/{evidence,stats}.py
+strategy/builtins/alpha_zigzag_fvg_pullback.py ──→ zigzag.py + analysis/fvg.py + atr.py + strategy/contracts.py
+strategy/alpha_zigzag_fvg_pullback_report.py ──→ strategy/{data,engine,stats,registry,builtins/alpha_zigzag_fvg_pullback}.py + evaluation/{evidence,stats}.py
 cli/app.py ──→ cli/commands.py
 cli/commands.py ──→ cli/{loader,view,render,triangle}.py
 cli/loader.py ──→ server/{quotes,klines_store,binance}.py

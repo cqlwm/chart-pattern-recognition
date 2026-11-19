@@ -6,7 +6,9 @@
    再判止盈（同根双触按止损）→ 到期根按收盘超时。
 2. 剩余持仓：收到本方向 `exit_*` 时按收盘平仓；`exit_requires_profit=True`
    时只有在该方向处于毛浮盈（收盘价优于入场价）时才平仓，浮亏/打平忽略。
-3. 空仓/可加仓：按 `entry_*` 在当根收盘开仓（入场根本身不判屏障）；若该方向
+3. 限价成交：`LimitFills` 中标记的根按限价开仓（成交根必须空仓，且该根
+   low/high 必须触及限价）；成交根本身不判屏障。
+4. 空仓/可加仓：按 `entry_*` 在当根收盘开仓（入场根本身不判屏障）；若该方向
    仍在 `cooldown_bars` 冷却窗口内则忽略。
 
 两种持仓模型：
@@ -39,6 +41,7 @@ from .contracts import (
     CostModel,
     ExitKind,
     FrameEnd,
+    LimitFills,
     OpenPosition,
     PositionPolicy,
     SignalFrame,
@@ -178,7 +181,21 @@ def run_backtest(
                 require_profit=signals.exit_requires_profit,
             )
 
-        # 3) 入场
+        # 3) 限价首触成交：成交根必须空仓，价格必须被该根 low/high 触及
+        _fill_limits(
+            open_positions,
+            signals.limits,
+            i,
+            low,
+            high,
+            barriers,
+            signals.position,
+            finish,
+            cooldown_bars=signals.cooldown_bars,
+            last_exit=last_exit,
+        )
+
+        # 4) 市价入场
         if long_in:
             _enter(
                 open_positions, _LONG, i, close[i], barriers, signals.position, finish,
@@ -302,6 +319,64 @@ def _in_profit(position: _Open, price: float) -> bool:
     if position.direction > 0:
         return price > position.entry_price
     return price < position.entry_price
+
+
+def _fill_limits(
+    open_positions: list[_Open],
+    limits: LimitFills | None,
+    index: int,
+    low: NDArray[np.float64],
+    high: NDArray[np.float64],
+    barriers: Barriers,
+    policy: PositionPolicy,
+    finish: _Finish,
+    *,
+    cooldown_bars: int,
+    last_exit: dict[int, int],
+) -> None:
+    """处理首触限价成交：成交根必须空仓，且价格必须被该根 low/high 触及。
+
+    成交价固定为限价，不读 open、不模拟跳空改善。信号与成交事件的互斥已在
+    `SignalFrame` 构造时校验；这里只校验仓位与几何。
+    """
+    if limits is None:
+        return
+
+    if bool(limits.long[index]):
+        price = float(limits.long_price[index])
+        if open_positions:
+            raise ValueError(f"第 {index} 根 long 限价成交要求空仓")
+        if low[index] > price:
+            raise ValueError(f"第 {index} 根 long 限价成交未被最低价触及")
+        _enter(
+            open_positions,
+            _LONG,
+            index,
+            price,
+            barriers,
+            policy,
+            finish,
+            cooldown_bars=cooldown_bars,
+            last_exit=last_exit,
+        )
+
+    if bool(limits.short[index]):
+        price = float(limits.short_price[index])
+        if open_positions:
+            raise ValueError(f"第 {index} 根 short 限价成交要求空仓")
+        if high[index] < price:
+            raise ValueError(f"第 {index} 根 short 限价成交未被最高价触及")
+        _enter(
+            open_positions,
+            _SHORT,
+            index,
+            price,
+            barriers,
+            policy,
+            finish,
+            cooldown_bars=cooldown_bars,
+            last_exit=last_exit,
+        )
 
 
 def _enter(

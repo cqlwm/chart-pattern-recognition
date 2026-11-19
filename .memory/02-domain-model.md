@@ -64,6 +64,23 @@
 > `confirm_index` 是**时点正确性**的唯一来源。任何历史类比（L4b）必须以它而非 `index`
 > 作为"当时能知道什么"的锚，否则 kNN 的历史分布本身就偷看未来。
 
+## ZigzagSegment（L4.7，派生对象，不落库）
+
+`ZigzagPivot` 的段视图，供「段内首个 FVG」这类查询使用；不改变折点语义。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| start_index | int | 段首突破根（含） |
+| end_index | int | 段尾（含）；下一段突破根的前一根 |
+| pivot | ZigzagPivot | 该段极值折点；`pivot.confirm_index` 即段确认根 |
+
+不变式：
+
+1. `start_index <= pivot.index <= end_index`，`end_index = confirm_index - 1`（已确认段）；
+   末段未确认时 `end_index = n - 1`。
+2. 相邻段共享边界：`segments[k].end_index + 1 == segments[k+1].start_index`。
+3. `segments` 与 `pivots` 一一对应、顺序相同；`pivots[k] is segments[k].pivot`。
+
 ## Swing（L4.5b，派生对象，不落库）
 
 SMC 结构事实层：5 根分形（`left_bars=2`、`right_bars=2`）识别的高低点。
@@ -595,6 +612,17 @@ Binance `GET /api/v3/klines` 每行字段映射（只取前 6 个）：
 生效且只收紧，`NaN` 表示该根不更新。`SignalFrame` 另带 `position`（`single` /
 `independent`）、`frame_end`（`drop` / `mark_open`）与 `cooldown_bars`（某方向平仓后
 多少根内忽略该方向的新入场；0 表示不冷却）。
+
+可选 `LimitFills(long, short, long_price, short_price)` 是**首触成交事件**，不是挂单簿：
+`long[i] = True` 表示第 i 根是某笔买单第一次触及限价的根，成交价 = `long_price[i]`；
+`short` 镜像。不变式：
+
+1. 四个数组与信号等长；非成交根价格为 `NaN`。
+2. 成交根价格有限且 > 0；同一根不得同时有 long/short 成交。
+3. 成交根不得同时有 `entry_*` 或 `exit_*`（OHLC 无法验证同根先平后开）。
+4. 引擎在该根要求空仓，且 `low[i] <= long_price[i]`（多）/ `high[i] >= short_price[i]`
+   （空）；成交价按限价记账，不模拟跳空改善。
+5. 成交根的 `barriers` 仍按该根索引读取；引擎跳过入场根本身，因此成交根不判止盈。
 
 ### 研究台状态（DeskStatus）
 

@@ -23,6 +23,7 @@ from .builtins.alpha_flip import AlphaBreakoutFlip
 from .builtins.alpha_htf_pyramid import AlphaHtfPyramid
 from .builtins.alpha_regime_fade import AlphaRegimeFade
 from .builtins.alpha_segment import AlphaSegmentFilter
+from .builtins.alpha_zigzag_fvg_pullback import AlphaZigzagFvgPullback
 from .builtins.breakout_trend import BreakoutTrendLong
 from .builtins.htf_pullback import HtfPullback, HtfPullbackV2, HtfPullbackV3
 from .builtins.setups import RangeBreakout, RangeReversal, TrendPullback
@@ -39,6 +40,7 @@ _BUILTINS: tuple[Strategy, ...] = (
     AlphaSegmentFilter(),
     AlphaRegimeFade(),
     AlphaFadeFlip(),
+    AlphaZigzagFvgPullback(),
     HtfPullback(),
     HtfPullbackV2(),
     HtfPullbackV3(),

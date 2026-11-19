@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+from bisect import bisect_left
 from dataclasses import dataclass
 from enum import IntEnum
 
@@ -40,6 +41,47 @@ class Fvg:
     def contains(self, price: float) -> bool:
         """价格是否落在缺口区间内（含边界）。"""
         return self.gap_low <= price <= self.gap_high
+
+
+@dataclass(frozen=True, slots=True)
+class FvgIndex:
+    """同向 FVG 的时间索引；把“区间内最早形成”查询从 O(F) 降到 O(log F + c)。"""
+
+    side: FvgSide
+    fvgs: tuple[Fvg, ...]
+    formed: tuple[int, ...]
+
+    @classmethod
+    def build(cls, fvgs: tuple[Fvg, ...], side: FvgSide) -> FvgIndex:
+        selected = sorted(
+            (fvg for fvg in fvgs if fvg.side is side),
+            key=lambda fvg: fvg.formed_index,
+        )
+        ordered = tuple(selected)
+        return cls(
+            side=side,
+            fvgs=ordered,
+            formed=tuple(fvg.formed_index for fvg in ordered),
+        )
+
+    def first_in_range(
+        self, *, start_index: int, end_index: int, active_at: int
+    ) -> Fvg | None:
+        """区间内最早形成、且 `active_at` 时仍有效的 FVG；没有返回 None。
+
+        区间为闭区间；有效性为 `formed_index <= active_at < expires_index`。
+        """
+        if end_index < start_index:
+            return None
+        index = bisect_left(self.formed, start_index)
+        while index < len(self.fvgs):
+            fvg = self.fvgs[index]
+            if fvg.formed_index > end_index:
+                return None
+            if fvg.expires_index > active_at:
+                return fvg
+            index += 1
+        return None
 
 
 def detect_fvgs(
@@ -138,6 +180,25 @@ def select_fvg(
         if fvg.side is side and fvg.contains(price):
             return fvg
     return None
+
+
+def first_fvg_in_range(
+    fvgs: tuple[Fvg, ...],
+    side: FvgSide,
+    *,
+    start_index: int,
+    end_index: int,
+    active_at: int,
+) -> Fvg | None:
+    """区间内最早形成、且 `active_at` 时仍有效的同向 FVG；没有返回 None。
+
+    单次查询的便捷入口；需要重复查询时先 `FvgIndex.build` 建索引。
+    """
+    return FvgIndex.build(fvgs, side).first_in_range(
+        start_index=start_index,
+        end_index=end_index,
+        active_at=active_at,
+    )
 
 
 def map_ltf_to_htf_bar(

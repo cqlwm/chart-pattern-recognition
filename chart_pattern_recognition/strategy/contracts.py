@@ -152,12 +152,58 @@ class Barriers:
 
 
 @dataclass(frozen=True, slots=True)
+class LimitFills:
+    """逐根的首触成交事件，不是挂单簿。
+
+    `long[i] = True` 表示第 i 根是某笔买单第一次触及限价的根，成交价 =
+    `long_price[i]`；`short` 镜像。非成交根价格应为 NaN。
+
+    策略负责找到首触根（价格只能由该根 low/high 触及），引擎负责校验空仓与
+    触达并按限价记账。每笔挂单最多产生一个成交事件，因此不存在止盈后同一挂单
+    再次成交的问题。
+    """
+
+    long: NDArray[np.bool_]
+    short: NDArray[np.bool_]
+    long_price: NDArray[np.float64]
+    short_price: NDArray[np.float64]
+
+    def __post_init__(self) -> None:
+        lengths = {
+            len(self.long),
+            len(self.short),
+            len(self.long_price),
+            len(self.short_price),
+        }
+        if len(lengths) != 1:
+            raise ValueError(f"限价成交四个数组必须等长，实际 {sorted(lengths)}")
+        if np.any(self.long & self.short):
+            raise ValueError("同一根不能同时有 long/short 限价成交")
+        _validate_limit_price(self.long, self.long_price, "long")
+        _validate_limit_price(self.short, self.short_price, "short")
+
+    @property
+    def length(self) -> int:
+        return len(self.long)
+
+
+def _validate_limit_price(
+    active: NDArray[np.bool_], price: NDArray[np.float64], label: str
+) -> None:
+    if np.any(active & ~np.isfinite(price)):
+        raise ValueError(f"{label} 限价成交根的价格必须有限")
+    if np.any(active & (price <= 0.0)):
+        raise ValueError(f"{label} 限价成交根的价格必须为正")
+
+
+@dataclass(frozen=True, slots=True)
 class SignalFrame:
-    """四个等长布尔数组 + 可选的屏障计划；在当根收盘即可知，不含未来信息。
+    """四个等长布尔数组 + 可选的屏障计划与限价成交事件；在当根收盘即可知。
 
     `cooldown_bars`：某方向平仓后多少根内忽略该方向的新入场；0 表示不冷却。
     `exit_requires_profit`：为 True 时，`exit_long/exit_short` 只有在该方向持仓
     处于毛浮盈（收盘价优于入场价）时才生效；浮亏/打平时忽略并继续持有。
+    `limits`：首触限价成交事件；None 表示全部按信号根收盘成交。
     """
 
     entry_long: NDArray[np.bool_]
@@ -169,6 +215,7 @@ class SignalFrame:
     frame_end: FrameEnd = FrameEnd.DROP
     cooldown_bars: int = 0
     exit_requires_profit: bool = False
+    limits: LimitFills | None = None
 
     def __post_init__(self) -> None:
         lengths = {
@@ -183,6 +230,8 @@ class SignalFrame:
             raise ValueError("barriers 长度必须与信号数组一致")
         if self.cooldown_bars < 0:
             raise ValueError(f"cooldown_bars 不能为负，实际 {self.cooldown_bars}")
+        if self.limits is not None:
+            _validate_limits(self)
 
     @property
     def length(self) -> int:
@@ -197,6 +246,22 @@ class SignalFrame:
             exit_long=zeros.copy(),
             exit_short=zeros.copy(),
         )
+
+
+def _validate_limits(signals: SignalFrame) -> None:
+    limits = signals.limits
+    if limits is None:
+        return
+    if limits.length != len(signals.entry_long):
+        raise ValueError("limits 限价成交长度必须与信号数组一致")
+    market = (
+        signals.entry_long
+        | signals.entry_short
+        | signals.exit_long
+        | signals.exit_short
+    )
+    if np.any(limits.long & market) or np.any(limits.short & market):
+        raise ValueError("限价成交根不能同时有市价信号")
 
 
 @dataclass(frozen=True, slots=True)

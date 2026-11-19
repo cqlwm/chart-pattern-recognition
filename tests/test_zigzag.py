@@ -20,6 +20,7 @@ from chart_pattern_recognition.zigzag import (
     PivotKind,
     ZigzagPivot,
     build_zigzag,
+    build_zigzag_segments,
     zigzag_indicator,
 )
 
@@ -367,3 +368,65 @@ def test_zigzag_indicator_matches_core_on_alpha_trend_columns() -> None:
     )
 
     assert zigzag_indicator(df).pivots == expected
+
+
+# ---------------------------------------------------------------------------
+# 段视图：ZigzagSegment
+# ---------------------------------------------------------------------------
+
+
+def test_segments_cover_bars_with_shared_boundaries() -> None:
+    segments = build_zigzag_segments(
+        high=[12.0, 13.0, 20.0, 18.0, 17.0, 16.0, 15.0],
+        low=[10.0, 4.0, 3.0, 5.0, 6.0, 2.0, 1.0],
+        trend=[-1, -2, 1, 2, 3, -1, -2],
+        is_breakout=[True, False, True, False, False, True, False],
+    )
+
+    assert [(s.start_index, s.end_index) for s in segments] == [(0, 1), (2, 4), (5, 6)]
+    assert [s.pivot.index for s in segments] == [1, 2, 6]
+    assert [s.pivot.kind for s in segments] == [
+        PivotKind.LOW,
+        PivotKind.HIGH,
+        PivotKind.LOW,
+    ]
+    assert [s.pivot.confirmed for s in segments] == [True, True, False]
+
+
+def test_segment_boundaries_are_adjacent_and_confirm_index_is_next_start() -> None:
+    segments = build_zigzag_segments(
+        high=[12.0, 13.0, 20.0, 18.0, 17.0, 16.0, 15.0],
+        low=[10.0, 4.0, 3.0, 5.0, 6.0, 2.0, 1.0],
+        trend=[-1, -2, 1, 2, 3, -1, -2],
+        is_breakout=[True, False, True, False, False, True, False],
+    )
+
+    for left, right in itertools.pairwise(segments):
+        assert left.end_index + 1 == right.start_index
+        assert left.pivot.confirm_index == right.start_index
+
+
+def test_segments_and_pivots_are_one_to_one() -> None:
+    high = [12.0, 13.0, 20.0, 18.0, 17.0, 16.0, 15.0]
+    low = [10.0, 4.0, 3.0, 5.0, 6.0, 2.0, 1.0]
+    trend = [-1, -2, 1, 2, 3, -1, -2]
+    breakout = [True, False, True, False, False, True, False]
+
+    segments = build_zigzag_segments(high, low, trend, breakout)
+    pivots = build_zigzag(high, low, trend, breakout)
+
+    assert [s.pivot for s in segments] == pivots
+
+
+def test_zigzag_indicator_exposes_segments_matching_pivots() -> None:
+    result = zigzag_indicator(_triangle_bars())
+
+    assert len(result.segments) == len(result.pivots)
+    assert [s.pivot for s in result.segments] == result.pivots
+    assert result.segments[-1].end_index == len(result.df) - 1
+    assert result.segments[-1].pivot.confirmed is False
+    assert all(
+        s.end_index == s.pivot.confirm_index - 1
+        for s in result.segments
+        if s.pivot.confirm_index is not None
+    )

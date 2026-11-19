@@ -14,6 +14,7 @@ from chart_pattern_recognition.analysis.fvg import (
     FvgSide,
     active_fvgs_by_bar,
     detect_fvgs,
+    first_fvg_in_range,
     map_ltf_to_htf_bar,
     select_fvg,
 )
@@ -266,3 +267,77 @@ def test_detect_fvgs_handles_short_input() -> None:
         np.array([1.0, 2.0]),
         np.array([1.0, 1.0]),
     ) == ()
+
+
+# ---------------------------------------------------------------------------
+# 区间内首个同向 FVG
+# ---------------------------------------------------------------------------
+
+
+def _fvg(side: FvgSide, formed: int, expires: int) -> Fvg:
+    return Fvg(
+        side=side,
+        formed_index=formed,
+        expires_index=expires,
+        gap_low=100.0,
+        gap_high=101.0,
+        height_atr=1.0,
+    )
+
+
+def test_first_fvg_in_range_returns_earliest_not_latest() -> None:
+    fvgs = (_fvg(FvgSide.BULLISH, 2, 20), _fvg(FvgSide.BULLISH, 5, 20), _fvg(FvgSide.BULLISH, 8, 20))
+
+    found = first_fvg_in_range(
+        fvgs, FvgSide.BULLISH, start_index=2, end_index=8, active_at=8
+    )
+
+    assert found is not None
+    assert found.formed_index == 2, "必须取最早形成，不是最近形成"
+
+
+def test_first_fvg_in_range_skips_other_side_and_outside_range() -> None:
+    fvgs = (
+        _fvg(FvgSide.BEARISH, 2, 20),
+        _fvg(FvgSide.BULLISH, 1, 20),
+        _fvg(FvgSide.BULLISH, 9, 20),
+        _fvg(FvgSide.BULLISH, 6, 20),
+    )
+
+    found = first_fvg_in_range(
+        fvgs, FvgSide.BULLISH, start_index=2, end_index=8, active_at=8
+    )
+
+    assert found is not None
+    assert found.formed_index == 6
+
+
+def test_first_fvg_in_range_requires_still_active_at_decision() -> None:
+    fvgs = (_fvg(FvgSide.BULLISH, 2, 5), _fvg(FvgSide.BULLISH, 6, 20))
+
+    found = first_fvg_in_range(
+        fvgs, FvgSide.BULLISH, start_index=2, end_index=8, active_at=5
+    )
+
+    assert found is not None
+    assert found.formed_index == 6, "expires_index == active_at 表示已失效，不能算首个"
+
+
+def test_first_fvg_in_range_allows_formation_on_decision_bar() -> None:
+    fvgs = (_fvg(FvgSide.BULLISH, 8, 20),)
+
+    found = first_fvg_in_range(
+        fvgs, FvgSide.BULLISH, start_index=8, end_index=8, active_at=8
+    )
+
+    assert found is not None
+    assert found.formed_index == 8
+
+
+def test_first_fvg_in_range_returns_none_when_empty() -> None:
+    assert (
+        first_fvg_in_range(
+            (), FvgSide.BULLISH, start_index=0, end_index=10, active_at=10
+        )
+        is None
+    )
