@@ -16,6 +16,7 @@ from .builtins.alpha_double_break import (
     AlphaDoubleBreakV5,
     AlphaDoubleBreakV6,
 )
+from .builtins.alpha_double_break_fvg import AlphaDoubleBreakFvg
 from .builtins.alpha_ema200_pyramid import AlphaEma200Pyramid
 from .builtins.alpha_fade import AlphaFadeFlip
 from .builtins.alpha_flip import AlphaBreakoutFlip
@@ -47,6 +48,7 @@ _BUILTINS: tuple[Strategy, ...] = (
     AlphaDoubleBreakV4(),
     AlphaDoubleBreakV5(),
     AlphaDoubleBreakV6(),
+    AlphaDoubleBreakFvg(),
     TrendPullback(),
     RangeReversal(),
     RangeBreakout(),

@@ -1123,6 +1123,16 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
    DD −6,247U、集中度 89.8%（LSK 一笔 +464%）；剔除 LSK 后 123 轮、+97.5U、
    轮均 +0.79U → **`C`，2026-11-18 结案归档（`Lifecycle.RETIRED`）**；
    不再扩样本、不再调参，代码保留复现。
+17. **AlphaTrend 二次跌破 + 同向 4h FVG**：`builtins/alpha_double_break_fvg.py` ——
+   `AlphaDoubleBreakV3` 的信号原样保留（V2 入场 + 段极值止损 + 可选 3R/无目标），
+   只把入场按「信号收盘落在同向 4h FVG 内」过滤：空配 bearish、多配 bullish；
+   FVG 由 `analysis/fvg.py` 生成（三根、≥0.25 ATR(4h)、年龄 ≤100 根、收盘越过远边失效、
+   只用严格早于 15m 收盘的 4h）。`requires_htf=True`，默认 `htf_minutes=240`。
+   预注册 `.memory/18-preregistration-alpha-double-break-fvg.md`；2×2 报告
+   `alpha_double_break_fvg_report.py`（FVG 开/关 × 3R/无目标，8 品种、2025-01-01 →
+   2026-11-01、14bp）四臂全部 `REJECTED`：3R 基线 −0.100R、FVG 3R −0.160R
+   （FVG 效应 −0.060R，CI [−0.213,+0.093]）；无目标基线 −0.071R、FVG 无目标 −0.247R。
+   **FVG 过滤线与 15m 3R 线均结案**，不调参、不重开；策略保留为研究工具。
 
 ### 策略层测试清单
 
@@ -1140,6 +1150,8 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
 11. MFE/MAE：多空镜像、含出场根、与入场价对齐。
 12. 段长过滤：前段过短/过长跳过；止损取前段极值；目标 = reward × R；
     `INDEPENDENT` 并发；截断到入场根不改变信号（无前视）。
+13. FVG 过滤：看涨/看跌几何、最小缺口、收盘失效、年龄；同一时刻收盘的 HTF 不可用；
+    只屏蔽同向入场、不改止损/止盈；4h 默认 `htf_minutes=240`；无目标臂 `target` 全 NaN。
 13. 趋势回抽逆势：初始 RANGE 逆势；原始交易盈利切 UP/DOWN；DOWN 只做空反弹、
     UP 只做多回调；逆势单失败切 RANGE；止损取前段极值；无前视。
 14. 突破顺势 A：突破 + EMA 上行才入场；EMA 平/下行跳过；只做多；止损取最近确认

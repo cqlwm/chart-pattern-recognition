@@ -73,6 +73,7 @@ def test_strategies_endpoint_lists_flip_strategy() -> None:
         "alpha_double_break_v4",
         "alpha_double_break_v5",
         "alpha_double_break_v6",
+        "alpha_double_break_fvg",
         "s1_trend_pullback",
         "s2_range_reversal",
         "s3_range_breakout",

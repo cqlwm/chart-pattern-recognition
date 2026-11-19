@@ -29,6 +29,7 @@
 | L4.5b 流动性扫单 | 摆动点被插针突破后收盘收回；止损放扫针外侧，预注册假设 `SMC1` | `analysis/liquidity_sweep.py` |
 | L4.5b LTH 折点 | 价格-only ATR ZigZag：回撤 `k×ATR` 且 close 确认；严格交替，用于老流动性尺度检验 | `analysis/price_zigzag.py` |
 | L4.5b 订单块回踩 | 位移腿里最后一根反向 K 线，回踩区间入场；预注册假设 `SMC2` | `analysis/order_block.py` |
+| L4.5b FVG | 三根无重叠缺口 + 收盘失效 + 年龄 + HTF/LTF 因果映射；只做结构事实 | `analysis/fvg.py` |
 | L4.5b 屏障模拟 | 入场/止损/目标 + 时间屏障的逐根成交模拟（R 按真实风险归一） | `analysis/barriers.py` |
 | L4.5c Setup 证据 | setup 样本、方向匹配基线、CI/置换检验/FDR/holdout 与 kill list | `evaluation/setup_*.py` |
 | L4.5c 扫单证据 | 8 品种 1h/4h × 三档 target × 同几何对照组；写 `evidence/liquidity_sweep.json` | `evaluation/liquidity_sweep_report.py` |
@@ -112,6 +113,7 @@ P0 只做**事实层**与**审计层**，不产生交易信号、不计算收益
 | `analysis/liquidity.py` | `LiquiditySpec` / `build_liquidity_pools` / `untapped_pools`：未扫摆动点 + 等高等低聚类；只是展示事实，不参与目标选择 |
 | `analysis/liquidity_sweep.py` | `LiquiditySweepSpec` / `detect_sweep_events`：首次刺破即消费、目标为未突破的对侧摆动点、附带同几何对照组 |
 | `analysis/order_block.py` | `OrderBlockSpec` / `detect_order_block_events`：位移腿最后一根反向 K 线成区，首次回踩收盘入场，附带同腿同色对照 |
+| `analysis/fvg.py` | `FvgSide` / `Fvg` / `detect_fvgs` / `active_fvgs_by_bar` / `select_fvg` / `map_ltf_to_htf_bar`：三根 FVG 的几何、收盘失效、年龄与 HTF/LTF 因果映射；不计算收益 |
 | `analysis/barriers.py` | `BarrierSpec` / `simulate_barrier`：目标/止损/超时/未决四态，同根双触按止损，R 以 `entry-stop` 归一 |
 | `analysis/pools.py` | `PoolIndex` / `nearest_pool` / `resolve_target` / `TargetRule`：按价格排序的对侧摆动点池，目标价与"未被突破"判定共用 |
 | `analysis/event.py` | `EventRole`：`primary` 本体 / `control` 对照，扫单与订单块共用 |
@@ -260,6 +262,15 @@ P2 不接 `/api/analysis`、不改前端；它只回答“哪些 setup 有资格
 - 对照必须同趋势、同深度、非 FVG 触及；缺少对照时 50% 的对称竞速本身没有意义。
 - 结论看 lift，不看单边百分比；lift 必须在 0 附近才说明“FVG 没有方向信息”。
 
+### analysis/fvg.py（L4.5b）
+
+- 只读 `high/low/close/atr`，输出 `Fvg(side, formed_index, expires_index, gap_low,
+  gap_high, height_atr)`；看涨 `low[i] > high[i-2]`，看跌镜像。
+- 失效 = 形成后第一根收盘越过远端（看涨 `close < gap_low`，看跌 `close > gap_high`）；
+  年龄 `max_age_bars` 按 HTF 根数计；`expires_index` 是开区间上界。
+- `map_ltf_to_htf_bar` 只映射到**严格早于** LTF 收盘的 HTF，避免同刻收盘前视。
+- 不计算收益；`strategy/builtins/alpha_double_break_fvg.py` 只消费它做入场过滤。
+
 ### evaluation/evidence.py（L4.5c 统一证据）
 
 - `EvidenceTier` 是唯一结论词表（`REGISTERED/A/B/C/REJECTED/INSUFFICIENT`），
@@ -401,9 +412,11 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | `report.py` | 把一次 suite 汇总成 `EvidenceRecord`（R 口径）并写 `evidence/strategies.json` |
 | `money_management.py` | 资金管理纯计算：固定风险 / 连胜加码阶梯、并发约束、walk-forward 切分 |
 | `money_report.py` | 资金管理对比报告：固定 vs 阶梯 × 并发 1/3/5 × 70-30 切分 × 打乱对照，写 `.data/trade-review/MONEY_MANAGEMENT.md` |
+| `alpha_double_break_fvg_report.py` | 2×2 预注册回测：5m→15m、4h FVG、四臂汇总；写 `.data/trade-review/ALPHA_DOUBLE_BREAK_FVG.md/.json`，不写 evidence |
 | `builtins/alpha_flip.py` | `alpha_breakout_flip`（`is_breakout` 翻转，单仓） |
 | `builtins/alpha_fade.py` | `alpha_fade_flip`（S1 结构趋势下逆翻转信号；止损取最近已确认前高/前低，无效跳过；反向翻转根平仓，单仓） |
 | `builtins/alpha_double_break.py` | `alpha_double_break`（段内 alpha 棘轮二次跌破/升破；alpha 须严格同向推进；止损取段极值，反向突破平仓，单仓）；`alpha_double_break_v2`（同一状态机 + 事件须仍处于段起点有利一侧：多头段 `close > 起点收盘`、空头段 `close <`，不合格事件不计数）；`alpha_double_break_v3`（V2 + `risk_reward=3.0`，按入场到段极值止损的距离定义 1R，止盈放 3R；`exit_on_reversal=False` 关闭 V2 的反向突破出场）；`alpha_double_break_v4`（V2 入场/止损 + 无止盈 + 1R 保本移动止损，关闭反向突破出场） |
+| `builtins/alpha_double_break_fvg.py` | `alpha_double_break_fvg`（V3 + 同向 4h FVG 过滤；`fvg_enabled`/`target_rr` 覆盖 2×2；段极值止损，单仓；`requires_htf=True`，默认 `htf_minutes=240`） |
 | `builtins/htf_pullback.py` | `htf_pullback`（上位周期 HH/LL 锚点 + 执行周期回调衰竭 HL/LH；锚点极值止损、结构出场，单仓）；`htf_pullback_v2`（V1 + 上位周期状态翻转为 HH+HL/LH+LL 时锚点立即失效 + 入场到最近对侧折点距离 ≥ `min_reward_risk` × 止损距离）；`htf_pullback_v3`（V1 入场 + 执行周期回调极值与 HTF 最近确认摆动点取更宽者为止损 + 结构出场仅在浮盈时生效；`risk_pct` 仅用于回测响应的单标的账户模拟，初始 10,000U、按当前权益百分比下注） |
 | `builtins/setups.py` | S1/S2/S3：复用 `analysis/setups`，1/2 ATR 屏障，下个折点到期 |
 | `builtins/zone.py` | H3：4h 趋势掩码 + 1h 回撤区间，无期限、帧末按收盘计入 |
@@ -413,6 +426,11 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 
 策略是**向量化布尔信号**而不是 `on_bar` 对象：可纯函数测试、与指标层同构、天然无前视；
 持仓状态机只在 `engine.py` 出现一次。
+
+`alpha_double_break_fvg_report.py` 是**研究诊断**，不接 API：同一份 15m 信号跑
+`FVG 开/关 × 3R/无目标` 四臂，5m 缓存重采样 15m、4h 缓存做 FVG/ATR；写
+`.data/trade-review/`，不写 evidence、不追加台账。预注册见
+`.memory/18-preregistration-alpha-double-break-fvg.md`。
 
 ### 行情身份（L0 叶子层）
 
@@ -613,6 +631,7 @@ analysis/pools.py ──→ analysis/swings.py + zigzag.py（PivotKind）
 analysis/liquidity_sweep.py ──→ analysis/swings.py + analysis/barriers.py（纯核心）
 analysis/price_zigzag.py ──→ analysis/swings.py + zigzag.py（纯核心）
 analysis/order_block.py ──→ analysis/swings.py + analysis/barriers.py（纯核心）
+analysis/fvg.py ──→ 无（纯几何；ATR 由调用方传入）
 evaluation/liquidity_sweep_report.py ──→ analysis/liquidity_sweep.py + evaluation/{evidence,ledger,samples,stats,setup_registry}.py
 evaluation/smc_lth_report.py ──→ analysis/price_zigzag.py + analysis/liquidity_sweep.py + evaluation/{evidence,ledger,samples,stats,setup_registry,rule_stats}.py
 evaluation/order_block_report.py ──→ analysis/order_block.py + evaluation/{evidence,ledger,samples,stats,setup_registry,rule_stats}.py
@@ -650,6 +669,8 @@ strategy/money_report.py ──→ strategy/{money_management,engine,registry,da
 strategy/builtins/alpha_flip.py ──→ alpha_trend_indicator.py + strategy/contracts.py
 strategy/builtins/alpha_fade.py ──→ zigzag.py（指标+折点）+ analysis/snapshot.py（structure_state_series）+ atr.py + strategy/contracts.py
 strategy/builtins/alpha_double_break.py ──→ alpha_trend_indicator.py + strategy/contracts.py
+strategy/builtins/alpha_double_break_fvg.py ──→ analysis/fvg.py + alpha_trend_indicator.py + strategy/contracts.py
+strategy/alpha_double_break_fvg_report.py ──→ strategy/{data,engine,stats,registry,builtins/alpha_double_break_fvg}.py + evaluation/{evidence,stats}.py
 cli/app.py ──→ cli/commands.py
 cli/commands.py ──→ cli/{loader,view,render,triangle}.py
 cli/loader.py ──→ server/{quotes,klines_store,binance}.py

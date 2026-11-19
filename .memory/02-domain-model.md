@@ -223,6 +223,31 @@ no_target_pool / rr_below_min / no_control`，用于 fill-rate 口径：被过�
 invalidated / expired / duplicate / min_risk / risk_cap / no_target_pool / rr_below_min /
 no_control`。
 
+## Fvg（HTF 位置事实，派生对象，不落库）
+
+FVG = 三根 K 线的无重叠缺口。看涨 `low[i] > high[i-2]`，区间
+`[high[i-2], low[i]]`；看跌 `high[i] < low[i-2]`，区间 `[high[i], low[i-2]]`。
+规则见 `.memory/18-preregistration-alpha-double-break-fvg.md`。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| side | FvgSide | `BULLISH` / `BEARISH` |
+| formed_index | int | 第三根（位移根）的 HTF 下标 |
+| expires_index | int | 开区间上界；`formed_index <= b < expires_index` 才有效 |
+| gap_low / gap_high | float | 缺口区间；`gap_low < gap_high` |
+| height_atr | float | `(gap_high - gap_low) / ATR[formed_index]` |
+
+不变式：
+
+1. `expires_index = min(length, formed_index + max_age_bars + 1, 首次失效根)`。
+2. 失效 = 形成后第一根收盘越过远端：看涨 `close < gap_low`，看跌 `close > gap_high`；
+   影线穿越不算。
+3. 最小缺口 `height_atr >= min_gap_atr`（默认 0.25）；不足直接丢弃。
+4. LTF 信号只能使用**严格早于**其收盘的 HTF：同一时刻收盘的 HTF 返回前一根，
+   避免同刻前视。
+5. 同一信号有多个同向、有效、包含收盘价的 FVG 时，取 `formed_index` 最大的那个。
+6. 该对象不计算收益，不参与 P2 Tier；只作为策略入场过滤的事实输入。
+
 ## Leg（L3.5，派生对象，不落库）
 
 一条腿 = 两个已确认折点之间的量化线段。**腿是相似性编码（L4b）的原子单位**，
