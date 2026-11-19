@@ -30,6 +30,7 @@
 | L4.5b LTH 折点 | 价格-only ATR ZigZag：回撤 `k×ATR` 且 close 确认；严格交替，用于老流动性尺度检验 | `analysis/price_zigzag.py` |
 | L4.5b 订单块回踩 | 位移腿里最后一根反向 K 线，回踩区间入场；预注册假设 `SMC2` | `analysis/order_block.py` |
 | L4.5b FVG | 三根无重叠缺口 + 收盘失效 + 年龄 + HTF/LTF 因果映射；只做结构事实 | `analysis/fvg.py` |
+| L4.5b 趋势通道 | 最近两个已确认高点/低点的线性通道 + 顺势收盘破线标记；仅图表事实 | `analysis/trend_channel.py` |
 | L4.5b 屏障模拟 | 入场/止损/目标 + 时间屏障的逐根成交模拟（R 按真实风险归一） | `analysis/barriers.py` |
 | L4.5c Setup 证据 | setup 样本、方向匹配基线、CI/置换检验/FDR/holdout 与 kill list | `evaluation/setup_*.py` |
 | L4.5c 扫单证据 | 8 品种 1h/4h × 三档 target × 同几何对照组；写 `evidence/liquidity_sweep.json` | `evaluation/liquidity_sweep_report.py` |
@@ -271,6 +272,24 @@ P2 不接 `/api/analysis`、不改前端；它只回答“哪些 setup 有资格
 - `map_ltf_to_htf_bar` 只映射到**严格早于** LTF 收盘的 HTF，避免同刻收盘前视。
 - 不计算收益；`strategy/builtins/alpha_double_break_fvg.py` 只消费它做入场过滤。
 
+### analysis/trend_channel.py（L4.5b）
+
+- 上沿 = 最近两个已确认 HIGH，下沿 = 最近两个已确认 LOW；**线性**价格插值，
+  只用 `confirmed` 折点，`valid_from = second.confirm_index`。
+- 每个角色只画当前一条：取 `valid_from <= settled_index` 的最新线，不论斜率。
+- 破线只看顺势：下沿斜率 > 0 才允许收盘跌破做空；上沿斜率 < 0 才允许收盘升破做多；
+  无 ATR 缓冲、无过期、无回踩。
+- 破线还必须得到 AlphaTrend 同向确认（`trend-channel-v2`）：
+  A. 破线当根方向已同向 → 突破根标记（`trigger=break`）；
+  B. 破线时方向不符，但收盘一直守在破线外侧，期间 AlphaTrend 转向同向 →
+     确认根标记（`trigger=trend_confirm`）；先回到线内则本次破线作废。
+  同根转向按 A 处理。
+- 状态机：线在 `valid_from` 时若收盘已在线外 → 出生即破，不发信号；否则 armed；
+  armed 且前收在线内、当根收盘严格在线外 → 进入破线候选；收盘回到线内再武装；
+  新线启用时丢弃旧线尚未确认的候选。
+- 只供 `/api/chart` 展示，不产生策略信号、不计算收益、不写证据；与
+  `analysis/trendline.py`（`trendline-v1` 对数线性 + ATR 缓冲研究对象）互不复用。
+
 ### evaluation/evidence.py（L4.5c 统一证据）
 
 - `EvidenceTier` 是唯一结论词表（`REGISTERED/A/B/C/REJECTED/INSUFFICIENT`），
@@ -499,6 +518,10 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
 - 趋势速度：`/api/chart` 的 `trend_speed` 字段提供最近一段高低点的速度事实；
   `web/src/trendSpeedLayer.ts` 绘制高点/低点两条拟合轨道线，右侧「趋势速度」抽屉
   展示结构分类、速度、累计幅度、通道宽度与 R²。轨道线随抽屉开合显隐，不进入指标系统
+- 趋势通道：`/api/chart` 的 `trend_channel` 字段提供上/下沿端点与顺势破线事件；
+  `web/src/trendChannel.ts` 把端点展开为逐根线值，`web/src/chart.ts` 用虚线叠加层与
+  markers 绘制。添加该指标会同时点亮 AlphaTrend 与 Zigzag（复用现有 series，不新建），
+  隐藏/移除时线与标记一起消失；只做图表展示，不产生交易信号
 - 策略：`/api/strategies` 读取注册表；添加后按当前 symbol/interval 调 `/api/backtest`，
   交易标记按策略颜色叠加；帧末仍未平仓的持仓单独返回 `open_positions`，图上画入场箭头
   与最后一根的「持」标记，`exit_kind=open` 的估值成交不再画伪造的出场方块；
@@ -625,6 +648,7 @@ analysis/hypotheses.py ──→ 无（纯注册表）
 analysis/zone_entry.py ──→ atr.py（纯核心；HTF 掩码由调用方传入）
 analysis/swings.py ──→ zigzag.py（仅取 PivotKind 值对象）
 analysis/trendline.py ──→ zigzag.py（仅取 PivotKind / ZigzagPivot）
+analysis/trend_channel.py ──→ zigzag.py（仅取 PivotKind / ZigzagPivot）
 analysis/barriers.py ──→ 无（纯屏障模拟）
 analysis/event.py ──→ 无（纯枚举）
 analysis/pools.py ──→ analysis/swings.py + zigzag.py（PivotKind）

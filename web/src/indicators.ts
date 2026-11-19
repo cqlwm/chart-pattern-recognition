@@ -5,6 +5,7 @@ import type { Bar } from "./types";
 export type IndicatorId =
   | "alpha_trend"
   | "zigzag"
+  | "trend_channel"
   | "smc"
   | "ema"
   | "volume";
@@ -66,6 +67,26 @@ export const INDICATORS: readonly IndicatorDef[] = [
     kind: "line",
     color: "#f0b90b",
     defaultVisible: true,
+    params: [
+      {
+        name: "lineWidth",
+        label: "线宽",
+        kind: "int",
+        default: 2,
+        min: 1,
+        max: 4,
+        step: 1,
+      },
+    ],
+  },
+  {
+    id: "trend_channel",
+    name: "趋势通道",
+    description:
+      "AlphaTrend + Zigzag 合成的两点趋势通道；破线还需 AlphaTrend 同向确认：已同向则突破根标记，方向不符则等价格守住线上、AlphaTrend 转向确认后标记。",
+    kind: "overlay",
+    color: "#f97316",
+    defaultVisible: false,
     params: [
       {
         name: "lineWidth",

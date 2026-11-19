@@ -44,6 +44,7 @@ import { SmcLayer } from "./smcLayer";
 import { buildStrategyMarkers } from "./strategyMarkers";
 import { mapTimeToX } from "./timeAxis";
 import { intervalSeconds } from "./timeframes";
+import { buildChannelMarkers } from "./trendChannel";
 import { TrendSpeedLayer } from "./trendSpeedLayer";
 
 /** 滚轮缩放会连续触发事件，等手势停下来再写 localStorage。 */
@@ -65,6 +66,7 @@ export interface OverlayLineOptions {
   name: string;
   color: string;
   lineWidth: LineWidth;
+  lineStyle?: "solid" | "dashed";
 }
 
 interface OverlayLine {
@@ -197,6 +199,10 @@ function toLineWidth(value: number): LineWidth {
   return Math.min(4, Math.max(1, rounded)) as LineWidth;
 }
 
+function toLineStyle(style: "solid" | "dashed" | undefined): LineStyle {
+  return style === "dashed" ? LineStyle.Dashed : LineStyle.Solid;
+}
+
 export interface ChartViewOptions {
   container: HTMLElement;
   readout: HTMLElement;
@@ -235,6 +241,7 @@ export class ChartView {
   private zigzagVisible = true;
   private smcVisible = true;
   private trendSpeedVisible = false;
+  private trendChannelVisible = false;
   private viewKey: string | null = null;
   private persistTimer: number | null = null;
   /** 价格轴/读数共用的小数位；默认与 lightweight-charts 一致为 2。 */
@@ -620,6 +627,11 @@ export class ChartView {
     this.trendSpeedLayer.setVisible(visible);
   }
 
+  setTrendChannelVisible(visible: boolean): void {
+    this.trendChannelVisible = visible;
+    this.refreshMarkers();
+  }
+
   /** 新增或更新一条主图叠加线；同一 id 重复调用只替换数据。 */
   setOverlayLine(
     id: string,
@@ -632,6 +644,7 @@ export class ChartView {
       existing.series.applyOptions({
         color: options.color,
         lineWidth: options.lineWidth,
+        lineStyle: toLineStyle(options.lineStyle),
         visible: true,
       });
       existing.series.setData(points);
@@ -648,6 +661,7 @@ export class ChartView {
     const series = this.chart.addSeries(LineSeries, {
       color: options.color,
       lineWidth: options.lineWidth,
+      lineStyle: toLineStyle(options.lineStyle),
       priceLineVisible: false,
       lastValueVisible: false,
       crosshairMarkerVisible: false,
@@ -1013,7 +1027,19 @@ export class ChartView {
           (marker) => !patternTimes.has(Number(marker.time)),
         )
       : [];
-    const merged = [...pivots, ...this.patternMarkers, ...this.strategyMarkers];
+    const channelMarkers =
+      this.trendChannelVisible && this.data !== null
+        ? buildChannelMarkers(
+            this.data.trend_channel.breaks,
+            new Set(this.data.bars.map((bar) => bar.time)),
+          )
+        : [];
+    const merged = [
+      ...pivots,
+      ...this.patternMarkers,
+      ...this.strategyMarkers,
+      ...channelMarkers,
+    ];
     merged.sort((left, right) => Number(left.time) - Number(right.time));
     this.markers.setMarkers(merged);
   }

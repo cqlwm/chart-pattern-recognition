@@ -673,7 +673,7 @@ Binance `GET /api/v3/klines` 每行字段映射（只取前 6 个）：
 | TrendSpeedLine | role, start_time, start_value, end_time, end_value | 高点/低点的拟合轨道线；role 为 `"high"` / `"low"` |
 | TrendSpeedDTO | version, shape, high_speed_pct, low_speed_pct, high_change_pct, low_change_pct, width_speed_pct, width_change_pct, high_r2, low_r2, high_count, low_count, span_bars, start_time, end_time, lines | 最近一段高低点速度；百分比字段以 100 表示 100% |
 | AnalysisResponse | symbol, interval, market, snapshot, guidance | `/api/analysis`；`market` 必填且回显请求市场 |
-| ChartResponse | symbol, interval, market, bars, alpha_trend, pivots, patterns, smc, trend_speed, stale, last_bar_time, data_age_seconds, warning | 前端一次请求拿全量；`market` 为 `spot` / `usdm`；`trend_speed` 可为 null；尾部行情拉取失败且缓存滞后 >2 个周期时 `stale=true`，`warning` 给出最后一根已收盘 K 线与滞后时长 |
+| ChartResponse | symbol, interval, market, bars, alpha_trend, pivots, patterns, smc, trend_speed, trend_channel, stale, last_bar_time, data_age_seconds, warning | 前端一次请求拿全量；`market` 为 `spot` / `usdm`；`trend_speed` 可为 null；`trend_channel` 始终存在，折点不足时 `lines` / `breaks` 为空；尾部行情拉取失败且缓存滞后 >2 个周期时 `stale=true`，`warning` 给出最后一根已收盘 K 线与滞后时长 |
 | StrategyParamDTO | name, label, kind, default, min, max, step | 策略参数元数据 |
 | StrategyRowDTO | id, name, description, version, family, intervals, params | `/api/strategies` 的一项 |
 | BacktestRequest | strategy_id, symbol, interval, market, params, bars, segment, start, end, marker_start, marker_end, acknowledge_holdout, fee, slippage | `market` 必填；`bars` 默认 5000；给出 `start/end` 时按闭区间读取并忽略 `bars`；`fee/slippage` 为单边比例，默认 0.0005/0.0002，填 0 即不计成本 |
@@ -821,6 +821,46 @@ P0 只收 **confirmed** 折点与 **confirmed** 形态：未确认折点的价�
 8. 同一条线的同类事件最多触发一次；突破后该线不再产生回踩。
 9. 事件方向：支撑回踩做多、压力回踩做空；支撑跌破做空、压力突破做多。
 10. 所有事件只使用触发根及之前的数据；不得用未来折点回填历史事件。
+
+## TrendChannel / ChannelLine / ChannelBreak（L4.5b，图表事实）
+
+由已确认 zigzag 折点构造的**线性**两点通道，只进入 `/api/chart` 的 `trend_channel`
+字段，不产生交易信号、不计算收益、不写证据。
+
+### 枚举
+
+| 枚举 | 取值 |
+| --- | --- |
+| `ChannelRole` | `upper / lower` |
+| `ChannelSide` | `long / short` |
+| `BreakTrigger` | `break / trend_confirm` |
+
+### 字段
+
+| 对象 | 字段 | 说明 |
+| --- | --- | --- |
+| `ChannelLine` | role, first_index, first_price, second_index, second_price, slope, valid_from | 线性价格/根；`value_at(index)` 给出线上价格 |
+| `ChannelBreak` | side, role, index, price, line_price, first_index, second_index, break_index, trigger | `index` 为标记根；`break_index` 为首次穿越根；`line_price` 为破线根的线值 |
+| `TrendChannel` | lines, breaks, version | 每个角色最多保留当前一条线；version 为 `trend-channel-v2` |
+
+### 不变式
+
+1. 只使用 `confirmed=True` 且 `confirm_index is not None` 的折点；
+   `valid_from = second.confirm_index`，早于该根不可见。
+2. 上沿取最近两个已确认 HIGH，下沿取最近两个已确认 LOW；展示不看斜率。
+3. 信号只看顺势：下沿 `slope > 0`（低点抬升）才允许收盘跌破做空；
+   上沿 `slope < 0`（高点降低）才允许收盘升破做多。
+4. 破线必须得到 AlphaTrend 同向确认（下沿跌破需看跌，上沿升破需看涨）：
+   - 破线当根已同向 → 标记在突破根，`trigger=break`；同根转向也按此处理。
+   - 破线当根方向不符 → 进入候选；只有收盘始终守在破线外侧、期间 AlphaTrend
+     转向同向，才在转向根标记，`trigger=trend_confirm`；先回到线内则作废。
+   - 新线启用时丢弃旧线尚未确认的候选；信号方向永远与 AlphaTrend 确认方向一致。
+5. 无 ATR 缓冲、无过期、无最小跨度；破线 = 前一根收盘在线内、当前收盘严格在线外。
+6. 线在 `valid_from` 时收盘已在线外 → 出生即破，不发信号；破线后收盘回到线内
+   （含等于线）重新武装，可再次触发。
+7. 事件只读到 `settled_index`；线端点可以画到窗口最后一根。
+8. 与 `TrendLine` 的区别：线性而非对数、无 ATR 缓冲、无回踩事件、re-arm、
+   AlphaTrend 确认、只做图表。
 
 ## SetupTrigger / SetupSample（L4.5b / L4.5c，派生对象，不落库）
 

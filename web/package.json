@@ -8,7 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "node src/tradeReport.test.ts && node src/timeAxis.test.ts && node src/strategyMarkers.test.ts && node src/tradeRows.test.ts"
+    "test": "node src/tradeReport.test.ts && node src/timeAxis.test.ts && node src/strategyMarkers.test.ts && node src/tradeRows.test.ts && node src/trendChannel.test.ts"
   },
   "dependencies": {
     "lightweight-charts": "^5.2.1"

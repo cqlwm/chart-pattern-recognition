@@ -25,6 +25,7 @@ from ..analysis.structure_events import (
     structure_events_visible_at,
 )
 from ..analysis.swings import detect_swings
+from ..analysis.trend_channel import TrendChannel, build_trend_channel
 from ..analysis.trend_speed import (
     DEFAULT_TREND_SPEED_SPEC,
     TrendSpeed,
@@ -100,6 +101,9 @@ from .schemas import (
     StrategyListResponse,
     StrategyParamDTO,
     StrategyRowDTO,
+    TrendChannelBreakDTO,
+    TrendChannelDTO,
+    TrendChannelLineDTO,
     TrendSpeedDTO,
     TrendSpeedLineDTO,
     TrialRowDTO,
@@ -554,9 +558,13 @@ def build_chart_response(
         times,
         as_of_index=max(len(enriched) - 2, 0),
     )
-    speed = trend_speed(
+    settled_index = max(len(enriched) - 2, 0)
+    speed = trend_speed(result.pivots, as_of_index=settled_index)
+    channel = build_trend_channel(
         result.pivots,
-        as_of_index=max(len(enriched) - 2, 0),
+        enriched["close"],
+        alpha_trend=enriched["trend"],
+        settled_index=settled_index,
     )
 
     return ChartResponse(
@@ -569,6 +577,7 @@ def build_chart_response(
         patterns=patterns,
         smc=smc,
         trend_speed=_trend_speed_payload(speed, times),
+        trend_channel=_trend_channel_payload(channel, times, settled_index),
         stale=stale,
         last_bar_time=last_bar_time,
         data_age_seconds=data_age_seconds,
@@ -782,6 +791,43 @@ def _trend_speed_payload(
                 end_time=end_time,
                 end_value=speed.lower_end,
             ),
+        ],
+    )
+
+
+def _trend_channel_payload(
+    channel: TrendChannel,
+    times: NDArray[np.int64],
+    settled_index: int,
+) -> TrendChannelDTO:
+    """把通道线的下标映射为 UTC 秒；线画到窗口最后一根，事件截止 as-of。"""
+    end_index = len(times) - 1
+    return TrendChannelDTO(
+        version=channel.version,
+        as_of_time=int(times[settled_index]),
+        lines=[
+            TrendChannelLineDTO(
+                role=line.role,
+                start_time=int(times[line.first_index]),
+                start_value=line.first_price,
+                end_time=int(times[end_index]),
+                end_value=line.value_at(end_index),
+            )
+            for line in channel.lines
+        ],
+        breaks=[
+            TrendChannelBreakDTO(
+                time=int(times[event.index]),
+                break_time=int(times[event.break_index]),
+                side=event.side,
+                role=event.role,
+                trigger=event.trigger,
+                price=event.price,
+                line_price=event.line_price,
+                first_time=int(times[event.first_index]),
+                second_time=int(times[event.second_index]),
+            )
+            for event in channel.breaks
         ],
     )
 

@@ -52,6 +52,7 @@ import {
 import { fetchTrials } from "./researchApi";
 import { ReviewController } from "./review";
 import { SelectionOverlay } from "./selectionOverlay";
+import { CHANNEL_COLORS, channelLinePoints } from "./trendChannel";
 import {
   BARS_OPTIONS,
   DEFAULT_FEE_PERCENT,
@@ -1965,19 +1966,25 @@ function indicatorById(id: IndicatorId): ActiveIndicator | undefined {
 function applyIndicators(data: ChartResponse | null): void {
   const alpha = indicatorById("alpha_trend");
   const zigzag = indicatorById("zigzag");
+  const channel = indicatorById("trend_channel");
   const smc = indicatorById("smc");
   const ema = indicatorById("ema");
   const volume = indicatorById("volume");
+  const channelVisible = channel?.visible ?? false;
 
-  view.setAlphaVisible(alpha?.visible ?? false);
+  // 趋势通道包含 AlphaTrend + Zigzag：一个开关点亮整套骨架，但不新建重复 series。
+  view.setAlphaVisible((alpha?.visible ?? false) || channelVisible);
   if (alpha !== undefined) {
     view.setAlphaLineWidth(alpha.params["lineWidth"] ?? 2);
   }
 
-  view.setZigzagVisible(zigzag?.visible ?? false);
+  view.setZigzagVisible((zigzag?.visible ?? false) || channelVisible);
   if (zigzag !== undefined) {
     view.setZigzagLineWidth(zigzag.params["lineWidth"] ?? 2);
   }
+
+  view.setTrendChannelVisible(channelVisible);
+  applyChannelLines(data, channel);
 
   view.setSmcVisible(smc?.visible ?? false);
 
@@ -2000,6 +2007,32 @@ function applyIndicators(data: ChartResponse | null): void {
     view.setVolume(volume.visible, data.bars);
   } else {
     view.setVolume(false, []);
+  }
+}
+
+function applyChannelLines(
+  data: ChartResponse | null,
+  channel: ActiveIndicator | undefined,
+): void {
+  if (channel === undefined || data === null) {
+    view.removeOverlay("trend_channel_upper");
+    view.removeOverlay("trend_channel_lower");
+    return;
+  }
+  for (const role of ["upper", "lower"] as const) {
+    const id = `trend_channel_${role}`;
+    const line = data.trend_channel.lines.find((item) => item.role === role);
+    if (line === undefined) {
+      view.removeOverlay(id);
+      continue;
+    }
+    view.setOverlayLine(id, channelLinePoints(line, data.bars), {
+      name: role === "upper" ? "通道上沿" : "通道下沿",
+      color: CHANNEL_COLORS[role],
+      lineWidth: toLineWidth(channel.params["lineWidth"] ?? 2),
+      lineStyle: "dashed",
+    });
+    view.setOverlayVisible(id, channel.visible);
   }
 }
 

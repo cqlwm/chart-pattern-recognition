@@ -30,6 +30,7 @@ from ..analysis.snapshot import (
     VolBand,
 )
 from ..analysis.structure_events import StructureEventKind, TrendBias
+from ..analysis.trend_channel import BreakTrigger, ChannelRole, ChannelSide
 from ..analysis.trend_speed import TrendShape
 from ..instruments import Market
 from ..patterns import (
@@ -198,6 +199,39 @@ class TrendSpeedDTO(BaseModel):
     lines: list[TrendSpeedLineDTO]
 
 
+class TrendChannelLineDTO(BaseModel):
+    """趋势通道的一条边；首锚点画到窗口最后一根。"""
+
+    role: ChannelRole
+    start_time: int
+    start_value: float
+    end_time: int
+    end_value: float
+
+
+class TrendChannelBreakDTO(BaseModel):
+    """经 AlphaTrend 确认的顺势破线事件；`time` 为标记时间。"""
+
+    time: int
+    break_time: int
+    side: ChannelSide
+    role: ChannelRole
+    trigger: BreakTrigger
+    price: float
+    line_price: float
+    first_time: int
+    second_time: int
+
+
+class TrendChannelDTO(BaseModel):
+    """图表趋势通道的完整载荷；折点不足时列表为空。"""
+
+    version: str
+    as_of_time: int
+    lines: list[TrendChannelLineDTO]
+    breaks: list[TrendChannelBreakDTO]
+
+
 class ChartResponse(BaseModel):
     """一次请求返回绘图所需的全部数据。"""
 
@@ -210,6 +244,7 @@ class ChartResponse(BaseModel):
     patterns: list[Pattern]
     smc: SmcDTO
     trend_speed: TrendSpeedDTO | None
+    trend_channel: TrendChannelDTO
     stale: bool = False
     last_bar_time: int | None = None
     data_age_seconds: int | None = None

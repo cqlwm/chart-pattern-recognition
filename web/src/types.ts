@@ -173,6 +173,39 @@ export interface TrendSpeed {
   lines: TrendSpeedLine[];
 }
 
+export type ChannelRole = "upper" | "lower";
+
+export type ChannelSide = "long" | "short";
+
+export type BreakTrigger = "break" | "trend_confirm";
+
+export interface TrendChannelLine {
+  role: ChannelRole;
+  start_time: number;
+  start_value: number;
+  end_time: number;
+  end_value: number;
+}
+
+export interface TrendChannelBreak {
+  time: number;
+  break_time: number;
+  side: ChannelSide;
+  role: ChannelRole;
+  trigger: BreakTrigger;
+  price: number;
+  line_price: number;
+  first_time: number;
+  second_time: number;
+}
+
+export interface TrendChannel {
+  version: string;
+  as_of_time: number;
+  lines: TrendChannelLine[];
+  breaks: TrendChannelBreak[];
+}
+
 export interface ChartResponse {
   symbol: string;
   interval: string;
@@ -183,6 +216,7 @@ export interface ChartResponse {
   patterns: Pattern[];
   smc: SmcData;
   trend_speed: TrendSpeed | null;
+  trend_channel: TrendChannel;
   stale: boolean;
   last_bar_time: number | null;
   data_age_seconds: number | null;

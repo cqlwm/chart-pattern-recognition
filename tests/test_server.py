@@ -22,6 +22,11 @@ from chart_pattern_recognition.analysis.structure_events import (
     StructureEventKind,
     TrendBias,
 )
+from chart_pattern_recognition.analysis.trend_channel import (
+    ChannelRole,
+    ChannelSide,
+    build_trend_channel,
+)
 from chart_pattern_recognition.analysis.trend_speed import TrendShape
 from chart_pattern_recognition.instruments import Instrument, Market
 from chart_pattern_recognition.patterns import (
@@ -71,6 +76,23 @@ def _triangle_frame(n: int = 120) -> pd.DataFrame:
             "open": close,
             "high": close + 1.0,
             "low": close - 1.0,
+            "close": close,
+            "volume": np.full(n, 1000.0),
+        }
+    )
+
+
+def _trend_channel_frame(n: int = 300) -> pd.DataFrame:
+    """确定性随机游走：产生多段趋势、两条通道线与至少一次顺势破线。"""
+    rng = np.random.default_rng(0)
+    close = 100.0 + np.cumsum(rng.normal(0.0, 0.35, n))
+    open_ = np.concatenate([[close[0]], close[:-1]])
+    return pd.DataFrame(
+        {
+            "time": np.arange(n, dtype=np.int64) * 3600 + 1_700_000_000,
+            "open": open_,
+            "high": np.maximum(open_, close) + 0.05,
+            "low": np.minimum(open_, close) - 0.05,
             "close": close,
             "volume": np.full(n, 1000.0),
         }
@@ -465,6 +487,51 @@ def test_build_chart_response_maps_bars_alpha_and_pivots() -> None:
                 PivotLabel.EQH,
                 PivotLabel.EQL,
             }, f"确认折点标签异常：{pivot.label}"
+
+
+def test_build_chart_response_includes_trend_channel() -> None:
+    frame = _trend_channel_frame()
+    times = frame["time"].astype("int64").to_numpy()
+    result = api_module.build_chart_response(frame, _SPOT, "1h")
+
+    assert result.trend_channel.version == "trend-channel-v2"
+    assert result.trend_channel.as_of_time == int(times[-2])
+    bar_times = set(times.tolist())
+    assert {line.role for line in result.trend_channel.lines} == {
+        ChannelRole.LOWER,
+        ChannelRole.UPPER,
+    }
+    for line in result.trend_channel.lines:
+        assert line.start_time in bar_times
+        assert line.end_time == int(times[-1]), "通道线应画到窗口最后一根"
+
+    zz = zigzag_indicator(frame)
+    expected = build_trend_channel(
+        zz.pivots,
+        frame["close"],
+        alpha_trend=zz.df["trend"],
+        settled_index=len(frame) - 2,
+    )
+    assert expected.breaks, "夹具必须产生至少一次顺势破线"
+    assert [event.time for event in result.trend_channel.breaks] == [
+        int(times[break_.index]) for break_ in expected.breaks
+    ]
+    assert [
+        (event.side, event.role) for event in result.trend_channel.breaks
+    ] == [(break_.side, break_.role) for break_ in expected.breaks]
+    assert [event.break_time for event in result.trend_channel.breaks] == [
+        int(times[break_.break_index]) for break_ in expected.breaks
+    ]
+    assert [event.trigger for event in result.trend_channel.breaks] == [
+        break_.trigger for break_ in expected.breaks
+    ]
+    for event in result.trend_channel.breaks:
+        assert event.time in bar_times
+        assert event.first_time < event.time
+        assert event.second_time < event.time
+        assert (event.side is ChannelSide.SHORT) == (
+            event.role is ChannelRole.LOWER
+        )
 
 
 def test_build_chart_response_honors_pattern_min_score() -> None:
