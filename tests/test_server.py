@@ -494,7 +494,7 @@ def test_build_chart_response_includes_trend_channel() -> None:
     times = frame["time"].astype("int64").to_numpy()
     result = api_module.build_chart_response(frame, _SPOT, "1h")
 
-    assert result.trend_channel.version == "trend-channel-v2"
+    assert result.trend_channel.version == "trend-channel-v3"
     assert result.trend_channel.as_of_time == int(times[-2])
     bar_times = set(times.tolist())
     assert {line.role for line in result.trend_channel.lines} == {

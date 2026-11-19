@@ -1,6 +1,6 @@
 """由已确认 zigzag 折点构造的两点趋势通道。
 
-规则（`trend-channel-v2`）：
+规则（`trend-channel-v3`）：
 
 - 上沿 = 最近两个已确认 HIGH，下沿 = 最近两个已确认 LOW；
 - 线是两点之间的**线性**价格插值（图表上的直线，不是对数线性）；
@@ -11,7 +11,8 @@
   A. 破线当根 AlphaTrend 已在信号方向（下沿跌破需看跌，上沿升破需看涨）；
   B. 破线时方向不符，但价格一直守在破线外侧，期间 AlphaTrend 转为信号方向；
      确认根才标记。价格先收盘回到线内则本次破线作废；
-- 线在可知时若收盘已在线外，视为「出生即破」，不补发信号。
+- 线在可知时若收盘已在线外，视为「出生即破」：不在出生根发信号，但进入候选；
+  之后 AlphaTrend 转为信号方向且价格仍在线外时，在转向根标记（B 的变体）。
 
 只做图表事实，不产生策略信号、不计算收益、不写证据。
 """
@@ -40,7 +41,7 @@ __all__ = [
     "build_trend_channel",
 ]
 
-TREND_CHANNEL_VERSION = "trend-channel-v2"
+TREND_CHANNEL_VERSION = "trend-channel-v3"
 
 
 class ChannelRole(StrEnum):
@@ -180,8 +181,16 @@ def build_trend_channel(
             while position < len(queue) and queue[position].valid_from <= index:
                 line = queue[position]
                 active[role] = line
-                armed[role] = _inside(role, price, line.value_at(index))
+                line_now = line.value_at(index)
+                inside = _inside(role, price, line_now)
+                armed[role] = inside
                 pending[role] = None
+                if not inside and _is_slope_side(role, line):
+                    # 出生即破不立即发信号，等一次后续同向翻转确认。
+                    pending[role] = _PendingBreak(
+                        break_index=index,
+                        line_price=line_now,
+                    )
                 position += 1
             cursor[role] = position
 

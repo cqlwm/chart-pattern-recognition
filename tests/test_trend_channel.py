@@ -78,7 +78,7 @@ def test_rising_lows_form_lower_line() -> None:
         settled_index=11,
     )
 
-    assert result.version == "trend-channel-v2"
+    assert result.version == "trend-channel-v3"
     assert len(result.lines) == 1
     line = result.lines[0]
     assert line.role is ChannelRole.LOWER
@@ -136,6 +136,75 @@ def test_line_born_outside_does_not_fire() -> None:
     )
 
     assert [event.index for event in result.breaks] == [10]
+
+
+def test_born_broken_confirms_on_later_flip() -> None:
+    # 8 根下沿一出现价格就在线外（110 < 115）：不立即标记；
+    # 9 根仍在线外且 AlphaTrend 转空 → 在 9 根确认做空。
+    close = _closes({8: 110.0, 9: 116.0, 10: 110.0, 11: 110.0})
+
+    result = build_trend_channel(
+        _rising_lows(),
+        close,
+        alpha_trend=_trend({8: 1.0, 9: -1.0, 10: -1.0, 11: -1.0}),
+        settled_index=11,
+    )
+
+    assert len(result.breaks) == 1
+    event = result.breaks[0]
+    assert event.index == 9
+    assert event.break_index == 8
+    assert event.trigger is BreakTrigger.TREND_CONFIRM
+    assert event.price == pytest.approx(116.0)
+    assert event.line_price == pytest.approx(115.0)
+
+
+def test_born_broken_already_bearish_still_needs_flip() -> None:
+    close = _closes({8: 110.0, 9: 116.0, 10: 118.0, 11: 118.0})
+
+    result = build_trend_channel(
+        _rising_lows(),
+        close,
+        alpha_trend=_trend(fill=-1.0),
+        settled_index=11,
+    )
+
+    assert result.breaks == (), "出生即破不在出生根标记，也不因一直同向而补报"
+
+
+def test_born_broken_reentry_invalidates_candidate() -> None:
+    # 8 根出生即破；9 根收盘回到线内 → 候选作废；10 根重新跌破按 break 标记。
+    close = _closes({8: 110.0, 9: 118.0, 10: 119.0, 11: 119.0})
+
+    result = build_trend_channel(
+        _rising_lows(),
+        close,
+        alpha_trend=_trend({8: 1.0, 9: -1.0, 10: -1.0, 11: -1.0}),
+        settled_index=11,
+    )
+
+    assert [event.index for event in result.breaks] == [10]
+    assert result.breaks[0].trigger is BreakTrigger.BREAK
+    assert result.breaks[0].break_index == 10
+
+
+def test_born_broken_upper_confirms_long() -> None:
+    # 上沿出生在 8 根（线值 105），收盘 110 已在线外；9 根仍高于线且转多。
+    close = _closes({8: 110.0, 9: 106.0, 10: 95.0, 11: 90.0})
+
+    result = build_trend_channel(
+        _falling_highs(),
+        close,
+        alpha_trend=_trend({8: -1.0, 9: 1.0, 10: 1.0, 11: 1.0}),
+        settled_index=11,
+    )
+
+    assert len(result.breaks) == 1
+    event = result.breaks[0]
+    assert event.side is ChannelSide.LONG
+    assert event.index == 9
+    assert event.break_index == 8
+    assert event.trigger is BreakTrigger.TREND_CONFIRM
 
 
 def test_break_rearms_after_close_returns_inside() -> None:
@@ -266,9 +335,9 @@ def test_new_line_replaces_pending_confirm() -> None:
         _pivot(6, PivotKind.LOW, 110.0, confirm_index=8),
         _pivot(8, PivotKind.LOW, 115.0, confirm_index=12),
     )
-    # 9 根跌破旧线，12 根新线启用时仍在线外：旧候选被丢弃，后续翻空不再补报。
+    # 9 根跌破旧线，12 根新线启用时旧候选被丢弃；新线出生在线内，后续不再破线。
     close = _closes(
-        {8: 116.0, 9: 114.0, 10: 118.0, 11: 120.0, 12: 124.0, 13: 124.0},
+        {8: 116.0, 9: 114.0, 10: 118.0, 11: 120.0, 12: 126.0, 13: 128.0},
         length=14,
     )
 

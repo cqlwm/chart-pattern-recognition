@@ -841,7 +841,7 @@ P0 只收 **confirmed** 折点与 **confirmed** 形态：未确认折点的价�
 | --- | --- | --- |
 | `ChannelLine` | role, first_index, first_price, second_index, second_price, slope, valid_from | 线性价格/根；`value_at(index)` 给出线上价格 |
 | `ChannelBreak` | side, role, index, price, line_price, first_index, second_index, break_index, trigger | `index` 为标记根；`break_index` 为首次穿越根；`line_price` 为破线根的线值 |
-| `TrendChannel` | lines, breaks, version | 每个角色最多保留当前一条线；version 为 `trend-channel-v2` |
+| `TrendChannel` | lines, breaks, version | 每个角色最多保留当前一条线；version 为 `trend-channel-v3` |
 
 ### 不变式
 
@@ -854,10 +854,12 @@ P0 只收 **confirmed** 折点与 **confirmed** 形态：未确认折点的价�
    - 破线当根已同向 → 标记在突破根，`trigger=break`；同根转向也按此处理。
    - 破线当根方向不符 → 进入候选；只有收盘始终守在破线外侧、期间 AlphaTrend
      转向同向，才在转向根标记，`trigger=trend_confirm`；先回到线内则作废。
+   - 线在 `valid_from` 已在线外（出生即破）→ 出生根不标记，但同样进入候选；
+     之后转向同向才在转向根标记。出生根即使已同向也不补报。
    - 新线启用时丢弃旧线尚未确认的候选；信号方向永远与 AlphaTrend 确认方向一致。
 5. 无 ATR 缓冲、无过期、无最小跨度；破线 = 前一根收盘在线内、当前收盘严格在线外。
-6. 线在 `valid_from` 时收盘已在线外 → 出生即破，不发信号；破线后收盘回到线内
-   （含等于线）重新武装，可再次触发。
+6. 出生即破的候选在收盘回到线内（含等于线）时作废，并重新武装；
+   之后再次收盘在线外可触发新的破线。
 7. 事件只读到 `settled_index`；线端点可以画到窗口最后一根。
 8. 与 `TrendLine` 的区别：线性而非对数、无 ATR 缓冲、无回踩事件、re-arm、
    AlphaTrend 确认、只做图表。
