@@ -16,6 +16,7 @@ from chart_pattern_recognition.server.klines_store import (
     KlineKey,
     KlineStore,
     StoredKlines,
+    continuous_start,
     missing_ranges,
 )
 
@@ -111,6 +112,45 @@ def test_missing_ranges_clips_gap_to_window() -> None:
 
 def test_missing_ranges_returns_none_for_inverted_window() -> None:
     assert missing_ranges(np.array([], dtype=np.int64), 7200, 0, _STEP) == []
+
+
+# ---------------------------------------------------------------------------
+# 无法补齐时自动后移起点
+# ---------------------------------------------------------------------------
+
+
+def test_continuous_start_without_gap_returns_start() -> None:
+    times = np.arange(0, 10_800, _STEP, dtype=np.int64)
+
+    assert continuous_start(times, 0, 7200, _STEP) == 0
+
+
+def test_continuous_start_moves_after_single_gap() -> None:
+    times = np.array([0, 7200], dtype=np.int64)
+
+    assert continuous_start(times, 0, 7200, _STEP) == 7200
+
+
+def test_continuous_start_moves_after_last_gap() -> None:
+    times = np.array([0, 3600, 10_800, 14_400, 21_600], dtype=np.int64)
+
+    assert continuous_start(times, 0, 21_600, _STEP) == 21_600, (
+        "多个空洞时只保留最后一个空洞之后的部分"
+    )
+
+
+def test_continuous_start_moves_to_first_bar_for_head_gap() -> None:
+    times = np.array([7200, 10_800], dtype=np.int64)
+
+    assert continuous_start(times, 0, 10_800, _STEP) == 7200
+
+
+def test_continuous_start_keeps_prefix_when_end_inside_gap() -> None:
+    times = np.array([0, 14_400], dtype=np.int64)
+
+    assert continuous_start(times, 0, 7200, _STEP) == 0, (
+        "窗口结束落在空洞内部时，前缀本身连续，不应整段丢弃"
+    )
 
 
 # ---------------------------------------------------------------------------

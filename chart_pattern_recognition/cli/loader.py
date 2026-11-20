@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+import numpy as np
 from pandas import DataFrame
 
 from ..instruments import (
@@ -26,6 +27,7 @@ from ..server.klines_store import (
     DEFAULT_CACHE_DIR,
     KlineKey,
     KlineStore,
+    continuous_start,
     missing_ranges,
 )
 from .errors import CliError, ExitCode
@@ -196,8 +198,14 @@ def _read_cache(
     stored = store.read(KlineKey.from_instrument(instrument, interval))
     frame = _clean_window(stored.frame)
     if not frame.empty:
+        resume = continuous_start(
+            frame["time"].to_numpy(dtype=np.int64),
+            window.start,
+            window.end,
+            interval_seconds(interval),
+        )
         clipped = frame.loc[
-            frame["time"].between(window.start, window.end)
+            frame["time"].between(resume, window.end)
         ].reset_index(drop=True)
         if not clipped.empty:
             return clipped

@@ -4,7 +4,8 @@
 
 缓存按 `.data/klines/{market}/{symbol}_{interval}.parquet` 一个文件，`time` 为 UTC 秒，
 与全项目口径一致。缓存被当作"已覆盖区间" `[min_time, max_time]`；请求区间超出两端时只补缺口，
-不重复拉取。交易所数据本身连续，因此区间模型成立。
+不重复拉取。本模块不扫描内部空洞；需要连续序列与空洞自动后移起点时，走
+`server.quotes.load_ohlcv_range` 或 `strategy.data.load_corpus`。
 
 从 `server.binance` 引入行情客户端是本层唯一的跨层依赖例外（见 `01-system-architecture.md`）。
 """

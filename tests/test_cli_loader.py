@@ -109,6 +109,27 @@ def test_offline_load_window_reads_cache(tmp_path: Path) -> None:
     assert result.frame["time"].tolist() == [0, 300, 600, 900]
 
 
+def test_offline_load_window_moves_start_after_gap(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    key = KlineKey(Market.SPOT, "ETHUSDT", "5m")
+    frame = _frame().loc[[0, 3]].reset_index(drop=True)
+    store.write(key, frame, earliest_verified=None)
+
+    result = load_window(
+        DataRequest(
+            instrument=Instrument.spot("ETHUSDT"),
+            interval="5m",
+            window=TimeRange(0, 900, 300),
+            offline=True,
+            cache_dir=tmp_path,
+        )
+    )
+
+    assert result.frame["time"].tolist() == [900], (
+        "离线读取遇到空洞时同样后移起点，不返回带洞序列"
+    )
+
+
 def test_offline_missing_cache_raises_data_error(tmp_path: Path) -> None:
     with pytest.raises(CliError) as error:
         load_window(

@@ -279,22 +279,99 @@ def test_unfillable_head_is_marked_and_not_retried(
     second = quotes.load_ohlcv(_SPOT, "1h", 3)
 
     assert first.frame["time"].tolist() == [7200, 10_800], "上市前没有数据时返回可用部分"
+    assert first.trimmed_start == 7200, "头部缺口也应把起点后移到第一根真实 K 线"
     assert len(ranges) == 1, "首次请求核实头部后，第二次不得再发头部请求"
     assert second.frame["time"].tolist() == first.frame["time"].tolist()
     stored = store.read(KlineKey(Market.SPOT, "BTCUSDT", "1h"))
     assert stored.earliest_verified == 0
 
 
-def test_remaining_gap_raises_instead_of_returning_holes(
+def test_unfillable_interior_gap_moves_start_after_it(
     monkeypatch: pytest.MonkeyPatch,
     store: KlineStore,
 ) -> None:
-    store.write(KlineKey(Market.SPOT, "BTCUSDT", "1h"), _frame([0, 7200]), earliest_verified=None)
-    _patch_ranges(monkeypatch, [], _rows([]))
+    key = KlineKey(Market.SPOT, "BTCUSDT", "1h")
+    store.write(key, _frame([0, 7200]), earliest_verified=None)
+    ranges: list[tuple[int, int]] = []
+    _patch_ranges(monkeypatch, ranges, [])
     _patch_tail(monkeypatch, [])
 
-    with pytest.raises(BinanceError, match="缺口"):
-        quotes.load_ohlcv(_SPOT, "1h", 3)
+    result = quotes.load_ohlcv_range(_SPOT, "1h", 0, 7200)
+
+    assert ranges == [(3600, 3600)]
+    assert result.frame["time"].tolist() == [7200], "空洞之前的 K 线应被丢弃"
+    assert result.trimmed_start == 7200
+    assert store.read(key).frame["time"].tolist() == [0, 7200], (
+        "只后移返回窗口，不删除缓存里的历史数据"
+    )
+
+
+def test_unfillable_gaps_move_start_after_last(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    store = KlineStore(cache_dir=tmp_path, clock=lambda: 30_000.0)
+    monkeypatch.setattr(quotes, "_store", store)
+    quotes.clear_cache()
+    store.write(
+        KlineKey(Market.SPOT, "BTCUSDT", "1h"),
+        _frame([0, 3600, 10_800, 14_400, 21_600]),
+        earliest_verified=None,
+    )
+    _patch_ranges(monkeypatch, [], [])
+    _patch_tail(monkeypatch, [], result=OhlcvResult(_SPOT, _frame([])))
+
+    result = quotes.load_ohlcv_range(_SPOT, "1h", 0, 21_600)
+
+    assert result.frame["time"].tolist() == [21_600], (
+        "多个空洞时，只保留最后一个空洞之后的部分"
+    )
+    assert result.trimmed_start == 21_600
+
+
+def test_gap_at_window_end_keeps_continuous_prefix(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    store = KlineStore(cache_dir=tmp_path, clock=lambda: 20_000.0)
+    monkeypatch.setattr(quotes, "_store", store)
+    quotes.clear_cache()
+    store.write(
+        KlineKey(Market.SPOT, "BTCUSDT", "1h"),
+        _frame([0, 14_400]),
+        earliest_verified=None,
+    )
+    _patch_ranges(monkeypatch, [], [])
+    _patch_tail(monkeypatch, [], result=OhlcvResult(_SPOT, _frame([])))
+
+    result = quotes.load_ohlcv_range(_SPOT, "1h", 0, 7200)
+
+    assert result.frame["time"].tolist() == [0], (
+        "窗口结束落在空洞内部时，前缀本身连续，应保留"
+    )
+    assert result.trimmed_start is None
+
+
+def test_four_hour_hole_moves_start_after_it(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """复现 DOGEUSDT 4h 2019-08-15 04:00 的交易所空洞。"""
+    store = KlineStore(cache_dir=tmp_path, clock=lambda: 1_600_000_000.0)
+    monkeypatch.setattr(quotes, "_store", store)
+    quotes.clear_cache()
+    doge = Instrument(Market.SPOT, "DOGEUSDT")
+    key = KlineKey(Market.SPOT, "DOGEUSDT", "4h")
+    before = 1_565_827_200  # 2019-08-15 00:00 UTC
+    after = 1_565_856_000  # 2019-08-15 08:00 UTC
+    store.write(key, _frame([before, after]), earliest_verified=None)
+    _patch_ranges(monkeypatch, [], [])
+    _patch_tail(monkeypatch, [], result=OhlcvResult(doge, _frame([])))
+
+    result = quotes.load_ohlcv_range(doge, "4h", before, after)
+
+    assert result.frame["time"].tolist() == [after]
+    assert result.trimmed_start == after
 
 
 # ---------------------------------------------------------------------------

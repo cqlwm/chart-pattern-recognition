@@ -93,8 +93,8 @@ chart_pattern_recognition/
     binance.py                  # 行情客户端 + 纯解析函数 + 区间分页
     cache.py                    # 进程内 TTL 缓存 + 同 key 单飞
     keepalive.py                # 连接保活：活跃期内定期 ping，空闲超时自动停
-    klines_store.py             # 磁盘缓存：只存已收盘、按间距判缺口、头部核实下界
-    quotes.py                   # 行情读取编排：内存 → 磁盘 → 缺口补拉
+    klines_store.py             # 磁盘缓存：只存已收盘、按间距判缺口、头部核实下界、空洞后移起点
+    quotes.py                   # 行情读取编排：内存 → 磁盘 → 缺口补拉 → 无法补齐时后移起点
     schemas.py                  # API DTO
     app.py                      # FastAPI 应用
 tests/
@@ -145,8 +145,8 @@ tests/
   test_server.py                # 行情解析、区间分页 + API（含行情缓存复用）
   test_cache.py                 # TTL 缓存：过期、容量、单飞
   test_keepalive.py             # 保活：活跃窗口、空闲淘汰、失败吞掉、线程启停
-  test_klines_store.py          # 磁盘缓存：间距缺口、已收盘过滤、原子写、元数据
-  test_quotes.py                # 分层读取：稳态尾部刷新、中间缺口、头部核实、降级
+  test_klines_store.py          # 磁盘缓存：间距缺口、已收盘过滤、原子写、元数据、空洞后移起点
+  test_quotes.py                # 分层读取：稳态尾部刷新、中间缺口、头部核实、空洞后移起点、降级
 web/
   src/                          # Vite + TS 前端
 ```

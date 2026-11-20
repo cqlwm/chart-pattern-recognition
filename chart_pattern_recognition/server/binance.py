@@ -99,7 +99,8 @@ class OhlcvResult:
     """一次行情拉取的结果：实际命中的 instrument 与 OHLCV 数据。
 
     `stale` / `last_bar_time` / `age_seconds` / `warning` 由读取编排层填写；
-    网络层直接返回时保持默认值。
+    `trimmed_start` 是因空洞无法补齐、窗口起点被自动后移后的第一根 K 线时间，
+    未后移时为 None。网络层直接返回时全部保持默认值。
     """
 
     instrument: Instrument
@@ -108,6 +109,7 @@ class OhlcvResult:
     last_bar_time: int | None = None
     age_seconds: int | None = None
     warning: str | None = None
+    trimmed_start: int | None = None
 
 
 def fetch_ohlcv(

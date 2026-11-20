@@ -31,6 +31,9 @@ DEFAULT_CACHE_DIR = Path(".data/klines")
 _DEFAULT_MAX_BARS = 200_000
 _COLUMNS = ("time", "open", "high", "low", "close", "volume")
 
+# 闭区间 [low, high]，两端都是 bar 的 open_time（UTC 秒）。
+GapRange = tuple[int, int]
+
 
 @dataclass(frozen=True, slots=True)
 class KlineKey:
@@ -176,7 +179,7 @@ def missing_ranges(
     start: int,
     end: int,
     step: int,
-) -> list[tuple[int, int]]:
+) -> list[GapRange]:
     """返回 `[start, end]` 内未覆盖的闭区间，按时间升序。
 
     `times` 必须是升序去重的已收盘时间；相邻差 `> step` 即中间缺 K 线，
@@ -187,7 +190,7 @@ def missing_ranges(
     if times.size == 0:
         return [(start, end)]
 
-    gaps: list[tuple[int, int]] = []
+    gaps: list[GapRange] = []
     first = int(times[0])
     if start < first:
         gaps.append((start, min(first - step, end)))
@@ -204,6 +207,26 @@ def missing_ranges(
         gaps.append((max(last + step, start), end))
 
     return [(low, high) for low, high in gaps if low <= high]
+
+
+def continuous_start(
+    times: NDArray[np.int64],
+    start: int,
+    end: int,
+    step: int,
+) -> int:
+    """返回窗口内最后一个空洞之后的第一根 K 线时间。
+
+    缺口无法补齐时，读取层从该时间开始返回，丢弃更早的 K 线，保证序列连续。
+    没有缺口时返回 `start`；`end` 落在空洞内部（尾部不完整）时不后移，因为
+    窗口内的前缀本身连续。
+    """
+    resume = start
+    for _low, high in missing_ranges(times, start, end, step):
+        following = high + step
+        if following <= end:
+            resume = max(resume, following)
+    return resume
 
 
 def empty_frame() -> DataFrame:

@@ -4,11 +4,16 @@
 磁盘只存已收盘 K 线；缺口按相邻 `time` 的间距定位，中间缺失同样补齐；
 头部缺口核实一次后记录下界，不再重复请求。稳态下每次请求只拉 2 根尾部 K 线。
 
+交易所自身的历史空洞（Binance 2018–2020 多次全站停机）补拉必然为空。此时不报错、
+也不合成数据：窗口起点自动后移到最后一个空洞之后，更早的 K 线不再返回，保证序列
+连续。原始缓存仍保留全部真实数据，不做删除。
+
 市场由 `Instrument` 显式指定，不做“先现货后合约”的自动回退。
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -30,6 +35,7 @@ from .klines_store import (
     DEFAULT_CACHE_DIR,
     KlineKey,
     KlineStore,
+    continuous_start,
     drop_forming,
     empty_frame,
     merge_frames,
@@ -76,8 +82,9 @@ def load_ohlcv_range(
     """读取 `[start_ts, end_ts]` 闭区间的已收盘 K 线，缺什么补什么。
 
     与 `load_ohlcv` 共用 `.data/klines/{market}/` 磁盘缓存与缺口补齐逻辑；
-    返回的窗口只含已收盘 K 线，按时间升序。``cache_dir`` 仅用于 CLI/测试注入，
-    缺省仍使用进程级 `.data/klines` 缓存。
+    返回的窗口只含已收盘 K 线，按时间升序。补拉仍为空的历史空洞不报错：
+    起点自动后移到最后一个空洞之后，更早的 K 线被丢弃（实际起点见
+    `trimmed_start`）。``cache_dir`` 仅用于 CLI/测试注入，缺省仍使用进程级缓存。
     """
     store = _store if cache_dir is None else KlineStore(cache_dir=cache_dir)
     step = interval_seconds(interval)
@@ -97,34 +104,38 @@ def load_ohlcv_range(
         end = min(end, _window_end(merged, tail, step, now))
         if start > end:
             raise BinanceError("所选区间内没有已收盘 K 线")
-        gaps = _pending_gaps(merged, start, end, step, stored.earliest_verified)
-        earliest_verified = stored.earliest_verified
-        if gaps:
-            head_pending = (
-                gaps[0][0] == start and _is_listing_head(merged, start)
+        coverage = _ensure_coverage(
+            instrument,
+            interval,
+            merged,
+            start,
+            end,
+            step,
+            now,
+            earliest_verified=stored.earliest_verified,
+        )
+        if (
+            len(coverage.raw) > len(stored.frame)
+            or coverage.earliest_verified != stored.earliest_verified
+        ):
+            store.write(
+                key,
+                coverage.raw,
+                earliest_verified=coverage.earliest_verified,
             )
-            merged = merge_frames(
-                merged,
-                _fetch_gaps(instrument, interval, gaps, step, now),
-            )
-            if head_pending:
-                earliest_verified = start
 
-        remaining = _pending_gaps(merged, start, end, step, earliest_verified)
-        if remaining:
-            raise BinanceError(
-                f"{instrument.key} {interval} 行情缺口无法补齐：{remaining}"
-            )
-
-        if len(merged) > len(stored.frame) or earliest_verified != stored.earliest_verified:
-            store.write(key, merged, earliest_verified=earliest_verified)
-
-        window = merged.loc[merged["time"].between(start, end)]
+        window = coverage.view.loc[
+            coverage.view["time"].between(start, end)
+        ]
         if window.empty:
             raise BinanceError(
                 f"{instrument.key} {interval} 在所选区间内没有已收盘 K 线"
             )
-        return OhlcvResult(instrument, window.reset_index(drop=True))
+        return OhlcvResult(
+            instrument,
+            window.reset_index(drop=True),
+            trimmed_start=coverage.trimmed_start,
+        )
 
 
 def clear_cache() -> None:
@@ -148,40 +159,41 @@ def _load(
         end = _window_end(merged, tail, step, now)
         start = end - (limit - 1) * step
 
-        gaps = _pending_gaps(merged, start, end, step, stored.earliest_verified)
-        earliest_verified = stored.earliest_verified
-        if gaps:
-            head_pending = (
-                gaps[0][0] == start and _is_listing_head(merged, start)
+        coverage = _ensure_coverage(
+            instrument,
+            interval,
+            merged,
+            start,
+            end,
+            step,
+            now,
+            earliest_verified=stored.earliest_verified,
+        )
+        if (
+            len(coverage.raw) > len(stored.frame)
+            or coverage.earliest_verified != stored.earliest_verified
+        ):
+            _store.write(
+                key,
+                coverage.raw,
+                earliest_verified=coverage.earliest_verified,
             )
-            merged = merge_frames(
-                merged,
-                _fetch_gaps(instrument, interval, gaps, step, now),
-            )
-            if head_pending:
-                earliest_verified = start
 
-        remaining = _pending_gaps(merged, start, end, step, earliest_verified)
-        if remaining:
-            raise BinanceError(
-                f"{instrument.key} {interval} 行情缺口无法补齐：{remaining}"
-            )
-
-        if len(merged) > len(stored.frame) or earliest_verified != stored.earliest_verified:
-            _store.write(key, merged, earliest_verified=earliest_verified)
-
-        last_bar_time = int(merged["time"].max()) if not merged.empty else None
+        last_bar_time = (
+            int(coverage.raw["time"].max()) if not coverage.raw.empty else None
+        )
         age_seconds = (
             None if last_bar_time is None else max(now - last_bar_time, 0)
         )
         stale = age_seconds is not None and age_seconds > 2 * step
         return OhlcvResult(
             instrument,
-            _assemble(merged, tail, start, limit),
+            _assemble(coverage.view, tail, start, limit),
             stale=stale,
             last_bar_time=last_bar_time,
             age_seconds=age_seconds,
             warning=_stale_warning(tail, last_bar_time, age_seconds, stale),
+            trimmed_start=coverage.trimmed_start,
         )
 
 
@@ -244,6 +256,52 @@ def _window_end(
         last = int(tail.frame["time"].max())
         return last if last + step <= now else last - step
     raise BinanceError("没有可用的已收盘 K 线")
+
+
+@dataclass(frozen=True, slots=True)
+class _Coverage:
+    """补拉后的覆盖结果：`raw` 落盘，`view` 是从可用起点开始的返回序列。"""
+
+    raw: DataFrame
+    view: DataFrame
+    earliest_verified: int | None
+    trimmed_start: int | None
+
+
+def _ensure_coverage(
+    instrument: Instrument,
+    interval: str,
+    frame: DataFrame,
+    start: int,
+    end: int,
+    step: int,
+    now: int,
+    *,
+    earliest_verified: int | None,
+) -> _Coverage:
+    """补拉缺口；仍补不齐时把起点后移到最后一个空洞之后。"""
+    gaps = _pending_gaps(frame, start, end, step, earliest_verified)
+    if gaps:
+        head_pending = gaps[0][0] == start and _is_listing_head(frame, start)
+        frame = merge_frames(
+            frame, _fetch_gaps(instrument, interval, gaps, step, now)
+        )
+        if head_pending:
+            earliest_verified = start
+
+    times = (
+        frame["time"].to_numpy(dtype=np.int64)
+        if not frame.empty
+        else np.array([], dtype=np.int64)
+    )
+    resume = continuous_start(times, start, end, step)
+    view = frame.loc[frame["time"] >= resume] if resume > start else frame
+    return _Coverage(
+        raw=frame,
+        view=view,
+        earliest_verified=earliest_verified,
+        trimmed_start=resume if resume > start else None,
+    )
 
 
 def _pending_gaps(

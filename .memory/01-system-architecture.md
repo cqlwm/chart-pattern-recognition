@@ -483,7 +483,7 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | `binance.py` | Binance 公共 REST 行情拉取与解析：显式指定 `Instrument`（现货 / U 本位永续），不再自动回退；`fetch_klines_range` 按闭区间分页（单页 ≤1000），统一抛 `BinanceError` |
 | `cache.py` | 进程内 TTL 缓存 `TtlCache`：过期判断、容量上限、同 key 单飞（并发只允许一个调用者执行工厂），时钟可注入 |
 | `keepalive.py` | 连接保活 `ConnectionKeepalive`：活跃期内每 4 秒 ping，`idle_timeout` 后自动停；时钟与 ping 可注入 |
-| `klines_store.py` | 磁盘缓存 `KlineStore`：`.data/klines/{market}/{symbol}_{interval}.parquet`，只存已收盘 K 线，按相邻间距判定缺口，记录头部核实下界 |
+| `klines_store.py` | 磁盘缓存 `KlineStore`：`.data/klines/{market}/{symbol}_{interval}.parquet`，只存已收盘 K 线，按相邻间距判定缺口，记录头部核实下界 `earliest_verified`；`continuous_start` 定位最后一个空洞之后的可用起点 |
 | `quotes.py` | 行情读取编排 `load_ohlcv`：内存 → 磁盘 → 缺口补拉，缓存键为 `(instrument, interval, limit)`；尾部失败时返回 `stale/last_bar_time/age_seconds/warning` |
 | `schemas.py` | API 层 Pydantic DTO（Bar / AlphaPoint / Pivot / Pattern / SmcDTO / TrendSpeedDTO / ChartResponse / AnalysisResponse / 研究面 DTO） |
 | `app.py` | FastAPI 应用，`GET /api/chart`（`start` 单独给出时覆盖到最新；`start`+`end` 按闭区间读取，上限 5000 根）、`GET /api/analysis`、`GET /api/strategies`、`POST /api/backtest`、`GET /api/research/strategies`、`/overview`、`/trials`，参数校验 + 上游异常转 502 |
@@ -503,8 +503,16 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
    才算上市前空档；窗口起点落在已有数据区间内时，起点处的缺口是缓存漏拉的真实空洞，
    必须补拉，否则会返回残缺窗口（limit=1000 只回几根）。
 
+   交易所自身的历史空洞（如 Binance 2018-02-08、2019-08-15、2020-02-19 的全站停机）
+   补拉必然为空。此时不报错、也不合成：窗口起点自动后移到**最后一个**空洞之后的
+   第一根真实 K 线（`continuous_start`），更早的 K 线不再返回，保证序列连续。原始
+   parquet 保留全部真实数据，不做删除；`cache_inventory` 与数据指纹仍按原始 parquet
+   统计，缺口率保留真实空洞。`OhlcvResult.trimmed_start` 暴露后移后的起点（未后移为
+   None）。离线 `--offline` 与 `strategy.data.load_corpus` 使用同一规则。
+
 稳态成本：磁盘已覆盖窗口时，每次请求只拉 2 根（最后一根已收盘 + 当前未收盘），
-而不是每次 500/1000 根。补拉后二次校验仍缺 → 502，不返回带洞数据；显式 `market`
+而不是每次 500/1000 根。补拉后仍缺的内部空洞按上述规则后移起点；窗口内没有任何
+可用 K 线 → 502；显式 `market`
 时尾部请求失败且磁盘完整，降级为纯缓存响应，并在响应中返回
 `stale / last_bar_time / data_age_seconds / warning`。缓存最后一根已收盘 K 线
 滞后超过 2 个周期即标记 `stale=true`，前端在状态栏与错误框提示“缓存数据”，
@@ -698,7 +706,7 @@ server/app.py ──→ strategy/service.py + strategy/registry.py
 strategy/contracts.py ──→ 无（纯值对象）
 strategy/engine.py ──→ strategy/contracts.py
 strategy/stats.py ──→ strategy/contracts.py + evaluation/stats.py
-strategy/data.py ──→ 无（只读 parquet）
+strategy/data.py ──→ server/klines_store.py（仅 continuous_start 纯函数；只读 parquet）
 strategy/service.py ──→ strategy/{engine,registry,data,stats}.py + evaluation/{ledger,evidence}.py
 strategy/money_management.py ──→ 无（纯值对象 + numpy 可选）
 strategy/money_report.py ──→ strategy/{money_management,engine,registry,data}.py + builtins/alpha_double_break.py
@@ -729,9 +737,11 @@ legs.py ──→ structure.py ──→ L4b
 `entries.py` 依赖 `patterns.py` 与 numpy，`exits.py` 可被 `entries.py` 的评估引用；
 反向依赖仍被禁止。
 
-唯一例外：`evaluation/history.py` 可 import `server.binance`（行情客户端），避免 HTTP
+例外一：`evaluation/history.py` 可 import `server.binance`（行情客户端），避免 HTTP
 客户端两份实现；但评估层不得 import `server.app`，L4a / L4b 不得 import `evaluation`——
 模式只能给已算好的 Episode 打标签，不能参与收益计算。
+例外二：`strategy/data.py` 可 import `server.klines_store.continuous_start`（纯时间网格
+函数），让 CLI 离线回测与 API 共用同一套“空洞无法补齐就后移起点”的规则，避免复制逻辑。
 
 L4.7 策略回测：`strategy/` 可 import `evaluation/{stats,ledger,evidence}`、`analysis/`
 的只读检测与状态函数（`barriers.py`、`zone_entry.py`、`snapshot.py` 的

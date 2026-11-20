@@ -17,6 +17,8 @@ import pandas as pd
 from pandas import DataFrame
 
 from ..instruments import Instrument, kline_cache_path
+from ..intervals import interval_seconds
+from ..server.klines_store import continuous_start
 from .errors import CorpusNotFoundError
 
 _CACHE_DIR = Path(".data/klines")
@@ -44,6 +46,9 @@ def load_corpus(
 ) -> DataFrame:
     """读取语料并按 `[start, end]` 裁剪，返回升序去重的 OHLCV。
 
+    窗口内存在无法补齐的空洞时，起点自动后移到最后一个空洞之后，更早的
+    K 线不再返回；与 `server.quotes` 的行情读取规则一致。
+
     Raises
     ------
     CorpusNotFoundError
@@ -69,6 +74,18 @@ def load_corpus(
         frame = frame[frame["time"] >= int(start.timestamp())]
     if end is not None:
         frame = frame[frame["time"] <= int(end.timestamp())]
+    frame = frame.reset_index(drop=True)
+    if frame.empty:
+        return frame
+
+    times = frame["time"].to_numpy(dtype=np.int64)
+    start_sec = int(times[0]) if start is None else int(start.timestamp())
+    end_sec = int(times[-1]) if end is None else int(end.timestamp())
+    resume = continuous_start(
+        times, start_sec, end_sec, interval_seconds(interval)
+    )
+    if resume > start_sec:
+        frame = frame[frame["time"] >= resume]
     return frame.reset_index(drop=True)
 
 
