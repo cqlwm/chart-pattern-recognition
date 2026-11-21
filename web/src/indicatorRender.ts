@@ -36,6 +36,10 @@ export interface OverlayLineSpec {
   lineStyle?: "solid" | "dashed";
   readout: boolean;
   visible: boolean;
+  /** 指标实例 id；用于把读数聚合到对应图例行。 */
+  owner?: string;
+  /** 同一实例多条线时的短标签，如 下沿 / 上沿。 */
+  readoutLabel?: string;
 }
 
 export interface MarkerContribution {
@@ -49,7 +53,11 @@ export interface IndicatorRenderPlan {
   markers: MarkerContribution[];
   smcVisible: boolean;
   session: { visible: boolean; showAsiaRange: boolean };
-  volume: { visible: boolean; bars: readonly Bar[] };
+  volume: {
+    visible: boolean;
+    bars: readonly Bar[];
+    instanceId: string | null;
+  };
 }
 
 /** 趋势通道自带的骨架用独立配色，避免与独立 AlphaTrend/Zigzag 实例混在一起。 */
@@ -80,6 +88,7 @@ function pivotLine(pivots: readonly Pivot[]): IndicatorDatum[] {
   return pivots.map((pivot) => ({
     time: pivot.time,
     value: pivot.value,
+    label: pivot.label,
   }));
 }
 
@@ -141,6 +150,7 @@ function channelOverlays(
   for (const role of ["lower", "upper"] as const) {
     const selected = latestChannelLines(dataset.lines, role, lineCount);
     selected.forEach((line, index) => {
+      const current = line.valid_until_time === null;
       overlays.push({
         id: `ind:${instance.instanceId}:ch:${role}:${index}`,
         points: channelLinePoints(line, bars),
@@ -148,8 +158,14 @@ function channelOverlays(
         color: CHANNEL_COLORS[role],
         lineWidth,
         lineStyle: "dashed",
-        readout: line.valid_until_time === null,
+        readout: current,
         visible: true,
+        owner: current ? instance.instanceId : undefined,
+        readoutLabel: current
+          ? role === "upper"
+            ? "上沿"
+            : "下沿"
+          : undefined,
       });
     });
   }
@@ -186,9 +202,14 @@ export function buildIndicatorRenderPlan(
   const markers: MarkerContribution[] = [];
   let smcVisible = false;
   let session = { visible: false, showAsiaRange: true };
-  let volume: { visible: boolean; bars: readonly Bar[] } = {
+  let volume: {
+    visible: boolean;
+    bars: readonly Bar[];
+    instanceId: string | null;
+  } = {
     visible: false,
     bars: bars ?? [],
+    instanceId: null,
   };
 
   for (const instance of instances) {
@@ -210,9 +231,11 @@ export function buildIndicatorRenderPlan(
       continue;
     }
     if (def.id === "volume") {
-      if (instance.visible && bars !== null) {
-        volume = { visible: true, bars };
-      }
+      volume = {
+        visible: instance.visible && bars !== null,
+        bars: bars ?? [],
+        instanceId: instance.instanceId,
+      };
       continue;
     }
     if (!instance.visible) {
@@ -241,6 +264,7 @@ export function buildIndicatorRenderPlan(
         lineWidth,
         readout: true,
         visible: true,
+        owner: instance.instanceId,
       });
       continue;
     }
@@ -257,6 +281,7 @@ export function buildIndicatorRenderPlan(
         lineWidth,
         readout: true,
         visible: true,
+        owner: instance.instanceId,
       });
       markers.push({
         id: `ind:${instance.instanceId}:pivots`,
@@ -309,6 +334,7 @@ export function buildIndicatorRenderPlan(
         lineWidth,
         readout: true,
         visible: true,
+        owner: instance.instanceId,
       });
     }
   }

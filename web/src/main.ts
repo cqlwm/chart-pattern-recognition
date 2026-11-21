@@ -8,6 +8,7 @@ import { ConfirmDialog } from "./confirmDialog";
 import { DrawingController } from "./drawingController";
 import { FloatingChartWindow } from "./floatingChart";
 import { buildIndicatorRenderPlan } from "./indicatorRender";
+import type { IndicatorReadoutValue } from "./indicatorReadouts";
 import {
   canAddIndicatorInstance,
   createIndicatorInstance,
@@ -239,6 +240,7 @@ const chartSymbol = requireElement<HTMLSpanElement>("#chart-symbol");
 const chartInterval = requireElement<HTMLSpanElement>("#chart-interval");
 const chartMarket = requireElement<HTMLSpanElement>("#chart-market");
 const legendHost = requireElement<HTMLDivElement>("#legend");
+const indicatorValueHosts = new Map<string, HTMLElement>();
 const jumpLatest = requireElement<HTMLButtonElement>("#jump-latest");
 const statusText = requireElement<HTMLSpanElement>("#status-text");
 const statusWrap = requireElement<HTMLDivElement>("#status");
@@ -380,6 +382,7 @@ const view = new ChartView({
   jumpLatest,
   viewStore: createChartViewStateStore(),
   notify: showToast,
+  onReadouts: applyIndicatorReadouts,
 });
 
 const results = new StrategyResultsView({
@@ -1994,7 +1997,7 @@ function applyIndicators(data: ChartResponse | null): void {
     view.syncMarkerContributions("ind:", []);
     view.setSmcVisible(false);
     view.setSessionVisible(false, true);
-    view.setVolume(false, []);
+    view.setVolume(false, [], null);
     return;
   }
   const plan = buildIndicatorRenderPlan(
@@ -2006,7 +2009,11 @@ function applyIndicators(data: ChartResponse | null): void {
   view.syncMarkerContributions("ind:", plan.markers);
   view.setSmcVisible(plan.smcVisible);
   view.setSessionVisible(plan.session.visible, plan.session.showAsiaRange);
-  view.setVolume(plan.volume.visible, plan.volume.bars);
+  view.setVolume(
+    plan.volume.visible,
+    plan.volume.bars,
+    plan.volume.instanceId,
+  );
 }
 
 function chartScopeKey(query: ChartQuery): string {
@@ -2143,6 +2150,7 @@ async function syncStudies(
 
 function renderLegend(): void {
   const rows: HTMLElement[] = [];
+  indicatorValueHosts.clear();
 
   for (const instance of indicatorInstances) {
     const name = instanceDisplayName(
@@ -2157,7 +2165,7 @@ function renderLegend(): void {
         : study && studyWorkspace.error !== null
           ? " · 计算失败"
           : "";
-    const row = legendRow({
+    const { row, valueHost } = legendRow({
       key: `indicator:${instance.instanceId}`,
       color: instance.def.color,
       name,
@@ -2170,6 +2178,7 @@ function renderLegend(): void {
       onSettings: () => openIndicatorSettings(instance),
       onRemove: () => removeIndicator(instance.instanceId),
     });
+    indicatorValueHosts.set(instance.instanceId, valueHost);
     rows.push(row);
   }
 
@@ -2184,7 +2193,7 @@ function renderLegend(): void {
         : strategy.run !== null
           ? `${formatPercent(strategy.run.metrics.total_net)} · ${strategy.run.metrics.n} 笔`
           : "等待运行";
-    const row = legendRow({
+    const { row } = legendRow({
       key: `strategy:${strategy.row.id}`,
       color: strategy.color,
       name: strategy.row.name,
@@ -2211,9 +2220,31 @@ function renderLegend(): void {
     empty.className = "legend-empty";
     empty.textContent = "从右上角添加指标或策略";
     legendHost.replaceChildren(empty);
+    view.refreshReadouts();
     return;
   }
   legendHost.replaceChildren(...rows);
+  view.refreshReadouts();
+}
+
+/** 把 ChartView 推送的实时读数写回各指标实例对应的图例行。 */
+function applyIndicatorReadouts(
+  values: ReadonlyMap<string, readonly IndicatorReadoutValue[]>,
+): void {
+  for (const [instanceId, host] of indicatorValueHosts) {
+    const entries = values.get(instanceId) ?? [];
+    if (entries.length === 0) {
+      host.textContent = "";
+      host.hidden = true;
+      continue;
+    }
+    host.textContent = entries
+      .map((entry) =>
+        entry.label === "" ? entry.text : `${entry.label} ${entry.text}`,
+      )
+      .join(" · ");
+    host.hidden = false;
+  }
 }
 
 function legendRow(config: {
@@ -2228,7 +2259,7 @@ function legendRow(config: {
   onToggle: () => void;
   onSettings: () => void;
   onRemove: () => void;
-}): HTMLElement {
+}): { row: HTMLElement; valueHost: HTMLElement } {
   const row = document.createElement("div");
   row.className = "legend-row";
   if (!config.visible) {
@@ -2254,7 +2285,10 @@ function legendRow(config: {
   const meta = document.createElement("span");
   meta.className = "legend-meta";
   meta.textContent = config.meta;
-  main.append(dot, name, meta);
+  const valueHost = document.createElement("span");
+  valueHost.className = "legend-value";
+  valueHost.hidden = true;
+  main.append(dot, name, meta, valueHost);
   main.addEventListener("click", config.onMain);
 
   const actions = document.createElement("div");
@@ -2266,7 +2300,7 @@ function legendRow(config: {
   );
 
   row.append(main, actions);
-  return row;
+  return { row, valueHost };
 }
 
 function iconButton(

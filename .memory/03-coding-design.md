@@ -1269,10 +1269,11 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
   同一 query 原样发给 `/api/studies`；响应 `window` 必须与 chart 的
   `bars[0].time / bars[-1].time / bars.length` 一致，否则丢弃。窗口变化清空旧 dataset；
   只有 `period`/`atrMultiple` 变化才重新请求，`lineWidth/lineCount/showBreaks` 纯展示。
-- **图例读数**：十字光标读数与默认摘要共用同一段 OHLC 文本，在 C 之后、指标之前追加
-  K 线涨跌幅 `(C-O)/O` 与振幅 `(H-L)/O`（与 Binance K 线口径一致），均基于开盘价；
-  百分比两位小数，涨跌幅带符号且舍入到 0 时省略正负号。悬停时按该根 K 线实时更新，
-  移出图表后回到最新一根；窄屏截断时优先保留这两项。
+- **图例读数**：右上角读数条只保留标的/周期 + OHLC + 涨跌幅/振幅（`(C-O)/O`、`(H-L)/O`，
+  基于开盘价，两位小数）。指标实时值不再进入读数条，而是按 `instanceId` 聚合到左侧
+  对应图例行：连续线取该时点之前最近值，Zigzag 取最近折点并带 HH/HL 标签，趋势通道
+  当前下沿/上沿各一条，成交量显示 Vol。值随十字光标刷新，移出后回到最新一根；
+  纯逻辑在 `indicatorReadouts.ts`，格式化为价格/成交量后再写回 DOM。
 - **绘图子系统**：数据模型只有 `{ id, tool, points: [{ time, price }] }`，锚点存绝对时间
   与价格，缩放/平移/价格轴缩放都由 primitive 重绘时实时换算；右侧留白区没有时间刻度，
   `ChartView.timeToXExtrapolated` / `timeAtXExtrapolated` 负责把任意时间与横坐标互转，

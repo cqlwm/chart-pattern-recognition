@@ -141,6 +141,7 @@ function datasets(): Map<string, StudyDataset> {
   const overlay = plan.overlays[0];
   assertEqual(overlay?.id, "ind:a:alpha", "AlphaTrend id");
   assertEqual(overlay?.readout, true, "AlphaTrend 进入读数");
+  assertEqual(overlay?.owner, "a", "AlphaTrend 读数归属实例");
   assertEqual(overlay?.points.length, 2, "AlphaTrend 点数");
   assertEqual(plan.markers.length, 0, "AlphaTrend 无 marker");
 }
@@ -158,6 +159,7 @@ function datasets(): Map<string, StudyDataset> {
   assertEqual(plan.markers[0]?.id, "ind:z:pivots", "Zigzag marker id");
   assertEqual(plan.markers[0]?.markers.length, 2, "Zigzag 折点数");
   assertEqual(plan.markers[0]?.yieldToPatterns, true, "折点让位形态");
+  assertEqual(plan.overlays[0]?.points[0]?.label, "HL", "Zigzag 折点标签");
 }
 
 // 3. 趋势通道：骨架 + 最近 N 条线 + 折点/破线 marker
@@ -179,6 +181,14 @@ function datasets(): Map<string, StudyDataset> {
   const currentLower = plan.overlays.find((item) => item.id === "ind:c:ch:lower:1");
   assertEqual(historical?.readout, false, "历史线不读数");
   assertEqual(currentLower?.readout, true, "当前线读数");
+  assertEqual(currentLower?.owner, "c", "通道线归属实例");
+  assertEqual(currentLower?.readoutLabel, "下沿", "下沿线标签");
+  assertEqual(
+    plan.overlays.find((item) => item.id === "ind:c:ch:upper:0")?.readoutLabel,
+    "上沿",
+    "上沿线标签",
+  );
+  assertEqual(historical?.owner, undefined, "历史线不归属读数");
   assertEqual(historical?.lineStyle, "dashed", "通道线虚线");
   assertEqual(plan.markers.length, 2, "折点 + 破线两组 marker");
   assertEqual(plan.markers[0]?.yieldToPatterns, true, "折点让位");
@@ -264,6 +274,7 @@ function datasets(): Map<string, StudyDataset> {
     BARS,
   );
   assertEqual(volume.volume.visible, true, "Volume 可见");
+  assertEqual(volume.volume.instanceId, "v", "Volume 读数归属实例");
   assertEqual(volume.volume.bars.length, BARS.length, "Volume 使用 bars");
   const hidden = buildIndicatorRenderPlan(
     [instance("s", "smc", {}, false)],
@@ -296,4 +307,4 @@ function datasets(): Map<string, StudyDataset> {
   assertEqual(hidden.session.visible, false, "交易时段隐藏");
 }
 
-console.log("indicatorRender: 42 checks passed");
+console.log("indicatorRender: 49 checks passed");

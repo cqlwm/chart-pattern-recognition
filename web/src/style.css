@@ -875,6 +875,14 @@ button {
   white-space: nowrap;
 }
 
+.legend-value {
+  flex: 0 0 auto;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
 .legend-actions {
   display: flex;
   align-items: center;

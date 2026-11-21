@@ -46,6 +46,8 @@ export interface IndicatorDatum {
   time: number;
   value: number;
   color?: string;
+  /** 折点标签（HH/HL 等）；仅用于图例实时读数。 */
+  label?: string;
 }
 
 export const INDICATORS: readonly IndicatorDef[] = [

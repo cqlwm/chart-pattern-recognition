@@ -165,10 +165,10 @@ class SessionPrimitive implements ISeriesPrimitive<Time> {
     }
 
     target.useBitmapCoordinateSpace(
-      ({ context, horizontalPixelRatio, verticalPixelRatio }) => {
+      ({ context, bitmapSize, horizontalPixelRatio, verticalPixelRatio }) => {
         context.font = `${Math.round(11 * verticalPixelRatio)}px ${FONT_FAMILY}`;
         context.textAlign = "left";
-        context.textBaseline = "top";
+        context.textBaseline = "bottom";
         context.fillStyle = TEXT_COLOR;
         for (const window of this.windows) {
           const span = this.clampedSpan(window, viewportWidth);
@@ -178,7 +178,7 @@ class SessionPrimitive implements ISeriesPrimitive<Time> {
           context.fillText(
             window.label,
             (span.left + 4) * horizontalPixelRatio,
-            6 * verticalPixelRatio,
+            bitmapSize.height - 6 * verticalPixelRatio,
           );
         }
 

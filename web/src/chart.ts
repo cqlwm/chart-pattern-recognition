@@ -28,7 +28,6 @@ import type {
   Pattern,
   PatternPoint,
   PatternStatus,
-  Pivot,
   VertexRole,
 } from "./types";
 import type { IndicatorDatum } from "./indicators";
@@ -43,6 +42,12 @@ import { ReviewLayer, type ReviewOverlay } from "./reviewLayer";
 import { SmcLayer } from "./smcLayer";
 import { SessionLayer } from "./sessionLayer";
 import type { MarkerContribution, OverlayLineSpec } from "./indicatorRender";
+import {
+  buildIndicatorReadouts,
+  type IndicatorReadoutValue,
+  type ReadoutLine,
+  type ReadoutPoint,
+} from "./indicatorReadouts";
 import { mergeMarkers, type MarkerGroup } from "./markerMerge";
 import { buildStrategyMarkers } from "./strategyMarkers";
 import { mapTimeToX } from "./timeAxis";
@@ -69,16 +74,23 @@ export interface OverlayLineOptions {
   color: string;
   lineWidth: LineWidth;
   lineStyle?: "solid" | "dashed";
-  /** 是否进入十字光标/摘要读数；历史通道线与骨架设为 false。 */
+  /** 是否进入图例实时读数；历史通道线与骨架设为 false。 */
   readout?: boolean;
+  /** 指标实例 id；读数按它聚合到对应图例行。 */
+  owner?: string;
+  /** 同一实例多条线时的短标签，如 下沿 / 上沿。 */
+  readoutLabel?: string;
 }
 
 interface OverlayLine {
   series: ISeriesApi<"Line">;
   name: string;
   data: LineData<Time>[];
+  readoutPoints: IndicatorDatum[];
   visible: boolean;
   readout: boolean;
+  owner?: string;
+  readoutLabel?: string;
 }
 
 /** 切周期/原地重绘时沿用的视野：缩放精度不变，右边缘时间优先。 */
@@ -189,6 +201,10 @@ export interface ChartViewOptions {
   jumpLatest: HTMLButtonElement;
   viewStore: ChartViewStateStore;
   notify: (message: string) => void;
+  /** 指标实时读数的消费者；main.ts 用它更新左侧图例行。 */
+  onReadouts?: (
+    values: ReadonlyMap<string, readonly IndicatorReadoutValue[]>,
+  ) => void;
 }
 
 /** 封装 lightweight-charts 的创建、数据更新、叠加指标与「回到最新」按钮。 */
@@ -205,13 +221,19 @@ export class ChartView {
   private readonly contextMenu: ChartContextMenu;
   private readonly drawingLayer: DrawingLayer;
   private readonly readout: HTMLElement;
+  private readonly onReadouts:
+    | ((
+        values: ReadonlyMap<string, readonly IndicatorReadoutValue[]>,
+      ) => void)
+    | null;
   private readonly jumpLatest: HTMLButtonElement;
   private readonly viewStore: ChartViewStateStore;
   private readonly overlaySeries = new Map<string, OverlayLine>();
   private readonly indicatorMarkers = new Map<string, MarkerContribution>();
   private volumeSeries: ISeriesApi<"Histogram"> | null = null;
+  private volumeOwner: string | null = null;
+  private volumeReadoutPoints: readonly ReadoutPoint[] = [];
   private data: ChartResponse | null = null;
-  private pivotByTime = new Map<number, Pivot>();
   private patternMarkers: SeriesMarker<Time>[] = [];
   private strategyMarkers: SeriesMarker<Time>[] = [];
   private strategyOverlays: StrategyOverlay[] = [];
@@ -228,6 +250,7 @@ export class ChartView {
   constructor(options: ChartViewOptions) {
     const { container, readout, jumpLatest, viewStore } = options;
     this.readout = readout;
+    this.onReadouts = options.onReadouts ?? null;
     this.jumpLatest = jumpLatest;
     this.viewStore = viewStore;
     this.chart = createChart(container, {
@@ -338,8 +361,6 @@ export class ChartView {
         return;
       }
 
-      const seconds = param.time as UTCTimestamp;
-      const pivot = this.pivotByTime.get(seconds);
       const parts = [
         formatTime(param.time),
         `O ${formatPrice(bar.open, this.priceDigits)}`,
@@ -348,30 +369,8 @@ export class ChartView {
         `C ${formatPrice(bar.close, this.priceDigits)}`,
       ];
       appendCandleStats(parts, bar);
-
-      for (const line of this.overlaySeries.values()) {
-        if (!line.visible || !line.readout) {
-          continue;
-        }
-        const point = param.seriesData.get(line.series);
-        if (point !== undefined && "value" in point) {
-          parts.push(`${line.name} ${formatPrice(point.value, this.priceDigits)}`);
-        }
-      }
-      if (this.volumeSeries !== null) {
-        const volume = param.seriesData.get(this.volumeSeries);
-        if (volume !== undefined && "value" in volume) {
-          parts.push(`Vol ${formatVolume(volume.value)}`);
-        }
-      }
-      if (pivot !== undefined) {
-        const label = pivot.kind === "high" ? "高点" : "低点";
-        parts.push(
-          `${label} ${formatPrice(pivot.value, this.priceDigits)}` +
-            (pivot.confirmed ? "" : "（未确认）"),
-        );
-      }
       this.readout.textContent = parts.join("   ");
+      this.publishReadouts(param.time as UTCTimestamp);
     });
   }
 
@@ -391,7 +390,6 @@ export class ChartView {
     );
 
     this.data = data;
-    this.pivotByTime = new Map(data.pivots.map((pivot) => [pivot.time, pivot]));
     this.applyPricePrecision(data.bars);
 
     this.candles.setData(data.bars.map(toCandle));
@@ -587,6 +585,8 @@ export class ChartView {
         lineWidth: spec.lineWidth,
         lineStyle: spec.lineStyle,
         readout: spec.readout,
+        owner: spec.owner,
+        readoutLabel: spec.readoutLabel,
       });
       this.setOverlayVisible(spec.id, spec.visible);
     }
@@ -628,8 +628,11 @@ export class ChartView {
         ...existing,
         name: options.name,
         data: points,
+        readoutPoints: data,
         visible: true,
         readout: options.readout ?? true,
+        owner: options.owner,
+        readoutLabel: options.readoutLabel,
       });
       this.renderSummary();
       return;
@@ -648,8 +651,11 @@ export class ChartView {
       series,
       name: options.name,
       data: points,
+      readoutPoints: data,
       visible: true,
       readout: options.readout ?? true,
+      owner: options.owner,
+      readoutLabel: options.readoutLabel,
     });
     this.renderSummary();
   }
@@ -675,13 +681,19 @@ export class ChartView {
   }
 
   /** 成交量单独占一个 pane；关闭时连同 pane 一起移除。 */
-  setVolume(visible: boolean, bars: readonly Bar[]): void {
+  setVolume(
+    visible: boolean,
+    bars: readonly Bar[],
+    owner: string | null = null,
+  ): void {
+    this.volumeOwner = owner;
     if (!visible) {
       if (this.volumeSeries !== null) {
         this.chart.removeSeries(this.volumeSeries);
         this.volumeSeries = null;
         this.chart.removePane(1);
       }
+      this.volumeReadoutPoints = [];
       this.renderSummary();
       return;
     }
@@ -693,6 +705,10 @@ export class ChartView {
         bar.close >= bar.open
           ? "rgba(38, 166, 154, 0.45)"
           : "rgba(239, 83, 80, 0.45)",
+    }));
+    this.volumeReadoutPoints = bars.map((bar) => ({
+      time: bar.time,
+      value: bar.volume,
     }));
 
     if (this.volumeSeries === null) {
@@ -1069,6 +1085,8 @@ export class ChartView {
     const data = this.data;
     const last = data?.bars.at(-1);
     if (data === null || last === undefined) {
+      this.readout.textContent = "";
+      this.onReadouts?.(new Map());
       return;
     }
 
@@ -1080,18 +1098,58 @@ export class ChartView {
       `C ${formatPrice(last.close, this.priceDigits)}`,
     ];
     appendCandleStats(parts, last);
-    for (const line of this.overlaySeries.values()) {
-      if (!line.visible || !line.readout) {
-        continue;
-      }
-      const point = line.data.at(-1);
-      if (point !== undefined) {
-        parts.push(`${line.name} ${formatPrice(point.value, this.priceDigits)}`);
-      }
-    }
-    if (this.volumeSeries !== null) {
-      parts.push(`Vol ${formatVolume(last.volume)}`);
-    }
     this.readout.textContent = parts.join("   ");
+    this.publishReadouts(last.time);
+  }
+
+  /** 重新向图例推送一次当前读数；图例行重建后调用。 */
+  refreshReadouts(): void {
+    this.renderSummary();
+  }
+
+  /** 把各实例在指定时点的读数格式化为图例文本；时间由十字光标或最新一根决定。 */
+  private publishReadouts(time: number): void {
+    if (this.onReadouts === null) {
+      return;
+    }
+    const lines: ReadoutLine[] = [];
+    for (const line of this.overlaySeries.values()) {
+      lines.push({
+        owner: line.owner,
+        readout: line.readout,
+        visible: line.visible,
+        readoutLabel: line.readoutLabel,
+        points: line.readoutPoints,
+      });
+    }
+    if (this.volumeSeries !== null && this.volumeOwner !== null) {
+      lines.push({
+        owner: this.volumeOwner,
+        readout: true,
+        visible: true,
+        readoutLabel: "Vol",
+        format: "volume",
+        points: this.volumeReadoutPoints,
+      });
+    }
+
+    const raw = buildIndicatorReadouts(lines, time);
+    const formatted = new Map<string, IndicatorReadoutValue[]>();
+    for (const [owner, entries] of raw) {
+      formatted.set(
+        owner,
+        entries.map((entry) => {
+          const value =
+            entry.format === "volume"
+              ? formatVolume(entry.value)
+              : formatPrice(entry.value, this.priceDigits);
+          return {
+            label: entry.label,
+            text: entry.tag === undefined ? value : `${value} ${entry.tag}`,
+          };
+        }),
+      );
+    }
+    this.onReadouts(formatted);
   }
 }
