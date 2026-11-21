@@ -1,15 +1,19 @@
 from __future__ import annotations
 
+from chart_pattern_recognition.instruments import Market
 from chart_pattern_recognition.strategy.alpha_breakout_no_overlap_report import (
     COST,
     INTERVAL,
+    ArmRun,
     ArmSummary,
     EffectSummary,
     NetSummary,
     classify_arm,
     hypothesis_verdict,
     spec_hash,
+    summarize_arm,
 )
+from chart_pattern_recognition.strategy.contracts import ExitKind, StrategyTrade
 
 
 def _net(
@@ -55,7 +59,62 @@ def _arm(
         train_mean_net=0.001,
         holdout_n=60,
         holdout_mean_net=holdout,
+        exit_stop=40,
+        exit_target=20,
+        exit_reverse=10,
+        exit_signal=0,
+        exit_timeout=0,
+        open_entries=2,
     )
+
+
+def _trade(kind: ExitKind) -> StrategyTrade:
+    return StrategyTrade(
+        symbol="BTCUSDT",
+        market=Market.SPOT,
+        direction=1,
+        entry_index=0,
+        exit_index=1,
+        entry_time=0,
+        exit_time=1,
+        entry_price=100.0,
+        exit_price=101.0,
+        bars=1,
+        gross=0.01,
+        net=0.01,
+        mfe=0.01,
+        mae=0.0,
+        risk=None,
+        r_gross=None,
+        r_net=None,
+        exit_kind=kind,
+    )
+
+
+def test_summarize_arm_counts_exit_kinds_and_open_entries() -> None:
+    runs = (
+        ArmRun(
+            trades=(
+                _trade(ExitKind.STOP),
+                _trade(ExitKind.STOP),
+                _trade(ExitKind.TARGET),
+                _trade(ExitKind.REVERSE),
+            ),
+            entries=5,
+            open_entries=1,
+        ),
+    )
+
+    summary = summarize_arm(
+        "f1", invert=0, require_no_overlap=1, runs=runs, split_time=1
+    )
+
+    assert summary.exit_stop == 2
+    assert summary.exit_target == 1
+    assert summary.exit_reverse == 1
+    assert summary.exit_signal == 0
+    assert summary.exit_timeout == 0
+    assert summary.open_entries == 1
 
 
 def _effect(

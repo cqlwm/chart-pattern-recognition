@@ -101,6 +101,7 @@ def test_no_overlap_strategy_is_listed_with_expected_params() -> None:
     assert [param["name"] for param in row["params"]] == [
         "atr_period",
         "atr_multiple",
+        "risk_reward",
         "require_no_overlap",
         "invert",
     ]

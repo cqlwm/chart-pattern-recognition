@@ -11,8 +11,10 @@
 确认窗口：同品种、1h、2021-01-01 → 2024-11-01、14bp（未参与规则选择）。
 1m 零成本诊断：2026-05-18 → 2026-11-18，只为与用户示例/既有 1m 线对齐。
 
-产物：`.data/trade-review/ALPHA_BREAKOUT_NO_OVERLAP*.md/.json`；不写 evidence、不写台账。
-口径见 `.memory/20-preregistration-alpha-breakout-no-overlap.md`。
+产物：`.data/trade-review/ALPHA_BREAKOUT_NO_OVERLAP_V2*.md/.json`；不写 evidence、不写台账。
+口径见 `.memory/22-preregistration-alpha-breakout-no-overlap-v2.md`。
+v2 出场：最近确认折点极值止损 + 可配置盈亏比止盈（本报告固定 3R）；
+v1 产物保留、不覆盖。
 """
 
 from __future__ import annotations
@@ -31,7 +33,7 @@ from pandas import DataFrame
 from ..evaluation.evidence import spec_hash_of
 from ..instruments import Instrument, Market
 from .builtins.alpha_breakout_no_overlap import AlphaBreakoutNoOverlap
-from .contracts import CostModel, Strategy, StrategyTrade
+from .contracts import CostModel, ExitKind, Strategy, StrategyTrade
 from .data import load_corpus
 from .engine import run_backtest
 
@@ -57,7 +59,7 @@ _MIN_SAMPLES = 100
 _MIN_DIRECTION_SAMPLES = 30
 _DATA_DIR = Path(".data/klines")
 _OUTPUT_DIR = Path(".data/trade-review")
-_OUTPUT_NAME = "ALPHA_BREAKOUT_NO_OVERLAP"
+_OUTPUT_NAME = "ALPHA_BREAKOUT_NO_OVERLAP_V2"
 _ARMS: tuple[tuple[str, int, int], ...] = (
     ("f1", 0, 1),
     ("f0", 0, 0),
@@ -67,6 +69,7 @@ _ARMS: tuple[tuple[str, int, int], ...] = (
 _BASE_PARAMS: dict[str, float] = {
     "atr_period": 8.0,
     "atr_multiple": 1.0,
+    "risk_reward": 3.0,
 }
 
 
@@ -114,6 +117,12 @@ class ArmSummary:
     train_mean_net: float
     holdout_n: int
     holdout_mean_net: float
+    exit_stop: int
+    exit_target: int
+    exit_reverse: int
+    exit_signal: int
+    exit_timeout: int
+    open_entries: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,10 +162,11 @@ class Study:
 
 @dataclass(frozen=True, slots=True)
 class ArmRun:
-    """一个品种、一个臂在统计窗口内的成交与入场信号计数。"""
+    """一个品种、一个臂在统计窗口内的成交、入场信号与帧末持仓计数。"""
 
     trades: tuple[StrategyTrade, ...]
     entries: int
+    open_entries: int
 
 
 def run_arm(
@@ -182,14 +192,18 @@ def run_arm(
     entries = int(
         np.count_nonzero((signals.entry_long | signals.entry_short) & in_window)
     )
+    outcome = run_backtest(
+        frame, signals, Instrument(Market.SPOT, symbol), cost=cost
+    )
     trades = tuple(
-        trade
-        for trade in run_backtest(
-            frame, signals, Instrument(Market.SPOT, symbol), cost=cost
-        ).trades
+        trade for trade in outcome.trades
         if start_ts <= trade.entry_time <= end_ts
     )
-    return ArmRun(trades=trades, entries=entries)
+    open_entries = sum(
+        1 for position in outcome.open_positions
+        if start_ts <= position.entry_time <= end_ts
+    )
+    return ArmRun(trades=trades, entries=entries, open_entries=open_entries)
 
 
 def summarize_arm(
@@ -240,6 +254,12 @@ def summarize_arm(
         train_mean_net=float(np.mean(train_nets)) if train_nets else 0.0,
         holdout_n=len(holdout_nets),
         holdout_mean_net=float(np.mean(holdout_nets)) if holdout_nets else 0.0,
+        exit_stop=sum(1 for t in trades if t.exit_kind is ExitKind.STOP),
+        exit_target=sum(1 for t in trades if t.exit_kind is ExitKind.TARGET),
+        exit_reverse=sum(1 for t in trades if t.exit_kind is ExitKind.REVERSE),
+        exit_signal=sum(1 for t in trades if t.exit_kind is ExitKind.SIGNAL),
+        exit_timeout=sum(1 for t in trades if t.exit_kind is ExitKind.TIMEOUT),
+        open_entries=sum(run.open_entries for run in runs),
     )
 
 
@@ -432,12 +452,17 @@ def spec_hash(
     return spec_hash_of(
         {
             "kind": "alpha_breakout_no_overlap_2x2",
-            "version": "1.0.0",
+            "version": "2.0.0",
             "matching": "close-fill-v1",
             "strategy": {
                 "id": "alpha_breakout_no_overlap",
                 "params": {**_BASE_PARAMS, "legs": 3},
                 "range": "pivot-to-pivot",
+            },
+            "exit": {
+                "stop": "latest-opposite-confirmed-pivot",
+                "reward_risk": _BASE_PARAMS["risk_reward"],
+                "reverse_exit": False,
             },
             "arms": [
                 {
@@ -580,7 +605,8 @@ def render_markdown(study: Study) -> str:
         (f"- 窗口：{study.start} → {study.end}（{study.interval}，预热 "
          f"{study.warmup_days} 天）"),
         f"- 品种：{', '.join(study.symbols)}",
-        (f"- 成本：往返 {round_trip * 100:.2f}%；无价格止损，主口径为净百分比；"
+        (f"- 成本：往返 {round_trip * 100:.2f}%；折点极值止损 + "
+         f"{_BASE_PARAMS['risk_reward']:g}R 止盈，主口径为净百分比；"
          "CI 按入场日聚类 bootstrap"),
         "",
         "## 四臂",
@@ -599,6 +625,20 @@ def render_markdown(study: Study) -> str:
             f"{arm.net.total:+.1%} | {arm.median_bars:.0f} | "
             f"{arm.positive_symbols}/{len(arm.symbols)} | "
             f"{arm.holdout_mean_net:+.3%} | {study.status[arm.name]} |"
+        )
+
+    lines += [
+        "",
+        "## 出场构成",
+        "",
+        "| 臂 | 止损 | 止盈 | 反手 | 信号 | 超时 | 帧末持仓 |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for arm in study.arms:
+        lines.append(
+            f"| {arm.name} | {arm.exit_stop} | {arm.exit_target} | "
+            f"{arm.exit_reverse} | {arm.exit_signal} | {arm.exit_timeout} | "
+            f"{arm.open_entries} |"
         )
 
     lines += [
@@ -677,11 +717,11 @@ def render_markdown(study: Study) -> str:
         "```",
         "",
         ("确认窗口：`--start 2021-01-01 --end 2024-11-01 "
-         "--output-name ALPHA_BREAKOUT_NO_OVERLAP_2021_2024`。"),
+         "--output-name ALPHA_BREAKOUT_NO_OVERLAP_V2_2021_2024`。"),
         "",
         ("1m 零成本：`--interval 1m --start 2026-05-18 --end 2026-11-18 "
          "--fee 0 --slippage 0 --warmup-days 0 --data-dir .data/klines-halfyear "
-         "--output-name ALPHA_BREAKOUT_NO_OVERLAP_1M`。"),
+         "--output-name ALPHA_BREAKOUT_NO_OVERLAP_V2_1M`。"),
         "",
     ]
     return "\n".join(lines)
