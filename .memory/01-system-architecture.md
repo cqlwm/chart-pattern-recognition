@@ -442,6 +442,8 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | `money_report.py` | 资金管理对比报告：固定 vs 阶梯 × 并发 1/3/5 × 70-30 切分 × 打乱对照，写 `.data/trade-review/MONEY_MANAGEMENT.md` |
 | `alpha_double_break_fvg_report.py` | 2×2 预注册回测：5m→15m、4h FVG、四臂汇总；写 `.data/trade-review/ALPHA_DOUBLE_BREAK_FVG.md/.json`，不写 evidence |
 | `alpha_zigzag_fvg_pullback_report.py` | 2×2 预注册回测：AlphaTrend 段确认后回撤到段内首个 FVG 的限价入场 × 回调段首个 FVG 止盈；四臂、净百分比口径；写 `.data/trade-review/ALPHA_ZIGZAG_FVG_PULLBACK.md/.json`，不写 evidence |
+| `alpha_breakout_no_overlap_report.py` | 2×2 诊断：正向/反向 × 三线无重叠过滤开/关；1h/14bp 主检验 + 2021–2024 确认窗口 + 1m 零成本诊断；写 `.data/trade-review/ALPHA_BREAKOUT_NO_OVERLAP*.md/.json`，不写 evidence |
+| `alpha_breakout_no_overlap_levels_report.py` | 描述性水平位研究：无重叠确认后中间腿 `P1` 的触及/收盘突破生存率、趋势时长与 MFE/MAE，按距离分层对比 f1/f0；写 `.data/trade-review/ALPHA_BREAKOUT_NO_OVERLAP_LEVELS*.md/.json`，不写 evidence |
 | `builtins/alpha_flip.py` | `alpha_breakout_flip`（`is_breakout` 翻转，单仓） |
 | `builtins/alpha_fade.py` | `alpha_fade_flip`（S1 结构趋势下逆翻转信号；止损取最近已确认前高/前低，无效跳过；反向翻转根平仓，单仓） |
 | `builtins/alpha_double_break.py` | `alpha_double_break`（段内 alpha 棘轮二次跌破/升破；alpha 须严格同向推进；止损取段极值，反向突破平仓，单仓）；`alpha_double_break_v2`（同一状态机 + 事件须仍处于段起点有利一侧：多头段 `close > 起点收盘`、空头段 `close <`，不合格事件不计数）；`alpha_double_break_v3`（V2 + `risk_reward=3.0`，按入场到段极值止损的距离定义 1R，止盈放 3R；`exit_on_reversal=False` 关闭 V2 的反向突破出场）；`alpha_double_break_v4`（V2 入场/止损 + 无止盈 + 1R 保本移动止损，关闭反向突破出场） |
@@ -453,6 +455,7 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | `builtins/trendline.py` | 趋势线突破关键位：确认 Zigzag 趋势线收盘突破；止损破线 ±0.5 ATR，目标最近对侧关键位，要求 min_rr；不固定 R |
 | `builtins/breakout_trend.py` | `breakout_trend_long`：1h 收盘破前 20 根高点 + 收盘 > EMA200 且 EMA200 上行；止损/追踪 = 最近确认 swing low − 0.5 ATR；48 根到期；单仓 + 冷却 24 根；只做多 |
 | `builtins/alpha_zigzag_fvg_pullback.py` | `alpha_zigzag_fvg_pullback`：线段确认后做已确认段方向（base `invert=1`）；段内首个同向 FVG 近端边缘挂限价，首触成交；止盈放回调段首个反向 FVG；无 FVG 回退到反转根收盘；下一反转收盘出场、无价格止损；单仓 |
+| `builtins/alpha_breakout_no_overlap.py` | `alpha_breakout_no_overlap`：折点确认根做新段方向；仅当最近三条折点腿（折点价格区间）没有共同价格区域时入场；反向突破平仓、单仓、无价格止损；`require_no_overlap=0` 退化为 base；`invert=1` 为镜像 |
 
 策略是**向量化布尔信号**而不是 `on_bar` 对象：可纯函数测试、与指标层同构、天然无前视；
 持仓状态机只在 `engine.py` 出现一次。
@@ -542,6 +545,10 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
 - SMC 结构标注：`/api/chart` 的 `smc` 字段提供 BOS/CHoCH、dealing range 与未扫流动性池；
   `web/src/smcLayer.ts` 用 series primitive 绘制，作为「SMC 结构」指标可显隐；
   只做结构标注，不产生交易信号
+- 交易时段：`web/src/sessions.ts` 按纽约时钟生成 ICT killzone 窗口（亚洲 20–00、
+  伦敦 02–05、纽约 07–10、伦敦收盘 10–12），自动处理夏令时；`web/src/sessionLayer.ts`
+  用 series primitive 绘制背景色带与最近亚洲区间高低点。作为「交易时段」单例指标可显隐，
+  `showAsiaRange` 只影响展示；不产生交易信号
 - 趋势速度：`/api/chart` 的 `trend_speed` 字段提供最近一段高低点的速度事实；
   `web/src/trendSpeedLayer.ts` 绘制高点/低点两条拟合轨道线，右侧「趋势速度」抽屉
   展示结构分类、速度、累计幅度、通道宽度与 R²。轨道线随抽屉开合显隐，不进入指标系统

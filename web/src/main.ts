@@ -1993,6 +1993,7 @@ function applyIndicators(data: ChartResponse | null): void {
     view.syncOverlays("ind:", []);
     view.syncMarkerContributions("ind:", []);
     view.setSmcVisible(false);
+    view.setSessionVisible(false, true);
     view.setVolume(false, []);
     return;
   }
@@ -2004,6 +2005,7 @@ function applyIndicators(data: ChartResponse | null): void {
   view.syncOverlays("ind:", plan.overlays);
   view.syncMarkerContributions("ind:", plan.markers);
   view.setSmcVisible(plan.smcVisible);
+  view.setSessionVisible(plan.session.visible, plan.session.showAsiaRange);
   view.setVolume(plan.volume.visible, plan.volume.bars);
 }
 

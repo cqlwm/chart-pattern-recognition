@@ -7,6 +7,7 @@ export type IndicatorId =
   | "zigzag"
   | "trend_channel"
   | "smc"
+  | "session"
   | "ema"
   | "volume";
 
@@ -198,6 +199,28 @@ export const INDICATORS: readonly IndicatorDef[] = [
     source: "layer",
     allowMultiple: false,
     params: [],
+  },
+  {
+    id: "session",
+    name: "交易时段",
+    description:
+      "ICT killzone 背景色带（纽约时间）：亚洲 20–00、伦敦 02–05、纽约 07–10、伦敦收盘 10–12；附最近亚洲区间高低点。",
+    kind: "overlay",
+    color: "#58a6ff",
+    defaultVisible: false,
+    source: "layer",
+    allowMultiple: false,
+    params: [
+      {
+        name: "showAsiaRange",
+        label: "亚洲区间高低点",
+        kind: "bool",
+        default: 1,
+        min: 0,
+        max: 1,
+        step: 1,
+      },
+    ],
   },
   {
     id: "ema",

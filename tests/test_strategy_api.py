@@ -59,6 +59,7 @@ def test_strategies_endpoint_lists_flip_strategy() -> None:
     rows = response.json()["strategies"]
     assert [row["id"] for row in rows] == [
         "alpha_breakout_flip",
+        "alpha_breakout_no_overlap",
         "alpha_ema200_pyramid",
         "alpha_htf_pyramid",
         "alpha_segment_filter",
@@ -87,6 +88,20 @@ def test_strategies_endpoint_lists_flip_strategy() -> None:
     assert [param["name"] for param in rows[0]["params"]] == [
         "atr_period",
         "atr_multiple",
+        "invert",
+    ]
+
+
+def test_no_overlap_strategy_is_listed_with_expected_params() -> None:
+    response = TestClient(api_module.app).get("/api/strategies")
+
+    assert response.status_code == 200
+    rows = response.json()["strategies"]
+    row = next(item for item in rows if item["id"] == "alpha_breakout_no_overlap")
+    assert [param["name"] for param in row["params"]] == [
+        "atr_period",
+        "atr_multiple",
+        "require_no_overlap",
         "invert",
     ]
 

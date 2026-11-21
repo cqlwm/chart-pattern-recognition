@@ -48,6 +48,7 @@ export interface IndicatorRenderPlan {
   overlays: OverlayLineSpec[];
   markers: MarkerContribution[];
   smcVisible: boolean;
+  session: { visible: boolean; showAsiaRange: boolean };
   volume: { visible: boolean; bars: readonly Bar[] };
 }
 
@@ -184,6 +185,7 @@ export function buildIndicatorRenderPlan(
   const overlays: OverlayLineSpec[] = [];
   const markers: MarkerContribution[] = [];
   let smcVisible = false;
+  let session = { visible: false, showAsiaRange: true };
   let volume: { visible: boolean; bars: readonly Bar[] } = {
     visible: false,
     bars: bars ?? [],
@@ -194,6 +196,16 @@ export function buildIndicatorRenderPlan(
     if (def.id === "smc") {
       if (instance.visible) {
         smcVisible = true;
+      }
+      continue;
+    }
+    if (def.id === "session") {
+      if (instance.visible) {
+        session = {
+          visible: true,
+          showAsiaRange:
+            finiteParam(instance.params, "showAsiaRange", 1) !== 0,
+        };
       }
       continue;
     }
@@ -301,5 +313,5 @@ export function buildIndicatorRenderPlan(
     }
   }
 
-  return { overlays, markers, smcVisible, volume };
+  return { overlays, markers, smcVisible, session, volume };
 }

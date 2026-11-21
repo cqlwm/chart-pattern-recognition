@@ -41,6 +41,7 @@ import { PriceAxisCrosshairTip } from "./priceAxisTip";
 import { chartViewKey, type ChartViewStateStore } from "./prefs";
 import { ReviewLayer, type ReviewOverlay } from "./reviewLayer";
 import { SmcLayer } from "./smcLayer";
+import { SessionLayer } from "./sessionLayer";
 import type { MarkerContribution, OverlayLineSpec } from "./indicatorRender";
 import { mergeMarkers, type MarkerGroup } from "./markerMerge";
 import { buildStrategyMarkers } from "./strategyMarkers";
@@ -198,6 +199,7 @@ export class ChartView {
   private readonly patternLayer: PatternLayer;
   private readonly reviewLayer: ReviewLayer;
   private readonly smcLayer: SmcLayer;
+  private readonly sessionLayer: SessionLayer;
   private readonly trendSpeedLayer: TrendSpeedLayer;
   private readonly priceAxisTip: PriceAxisCrosshairTip;
   private readonly contextMenu: ChartContextMenu;
@@ -215,6 +217,8 @@ export class ChartView {
   private strategyOverlays: StrategyOverlay[] = [];
   private selectedTrade: BacktestTrade | null = null;
   private smcVisible = true;
+  private sessionVisible = false;
+  private sessionShowAsiaRange = true;
   private trendSpeedVisible = false;
   private viewKey: string | null = null;
   private persistTimer: number | null = null;
@@ -277,6 +281,7 @@ export class ChartView {
     this.patternLayer = new PatternLayer(this.chart, this.candles);
     this.reviewLayer = new ReviewLayer(this.candles, () => this.priceDigits);
     this.smcLayer = new SmcLayer(this.candles);
+    this.sessionLayer = new SessionLayer(this.candles);
     this.trendSpeedLayer = new TrendSpeedLayer(this.chart);
     this.drawingLayer = new DrawingLayer(this.candles, {
       timeToX: (time) => this.timeToXExtrapolated(time),
@@ -402,6 +407,9 @@ export class ChartView {
       data.bars.at(-1)?.time ?? null,
     );
     this.smcLayer.setVisible(this.smcVisible);
+    this.sessionLayer.setData(data.bars, intervalSeconds(data.interval));
+    this.sessionLayer.setVisible(this.sessionVisible);
+    this.sessionLayer.setShowAsiaRange(this.sessionShowAsiaRange);
     this.trendSpeedLayer.setData(data.trend_speed ?? null);
     this.trendSpeedLayer.setVisible(this.trendSpeedVisible);
     this.refreshMarkers();
@@ -550,6 +558,13 @@ export class ChartView {
     this.smcVisible = visible;
     this.smcLayer.setVisible(visible);
     this.renderSummary();
+  }
+
+  setSessionVisible(visible: boolean, showAsiaRange: boolean): void {
+    this.sessionVisible = visible;
+    this.sessionShowAsiaRange = showAsiaRange;
+    this.sessionLayer.setVisible(visible);
+    this.sessionLayer.setShowAsiaRange(showAsiaRange);
   }
 
   setTrendSpeedVisible(visible: boolean): void {

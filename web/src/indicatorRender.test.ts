@@ -273,4 +273,27 @@ function datasets(): Map<string, StudyDataset> {
   assertEqual(hidden.smcVisible, false, "SMC 隐藏");
 }
 
-console.log("indicatorRender: 35 checks passed");
+// 10. 交易时段单例开关与亚洲区间参数
+{
+  const plan = buildIndicatorRenderPlan(
+    [instance("t", "session")],
+    datasets(),
+    BARS,
+  );
+  assertEqual(plan.session.visible, true, "交易时段可见");
+  assertEqual(plan.session.showAsiaRange, true, "默认显示亚洲区间");
+  const off = buildIndicatorRenderPlan(
+    [instance("t", "session", { showAsiaRange: 0 })],
+    datasets(),
+    BARS,
+  );
+  assertEqual(off.session.showAsiaRange, false, "关闭亚洲区间");
+  const hidden = buildIndicatorRenderPlan(
+    [instance("t", "session", {}, false)],
+    datasets(),
+    BARS,
+  );
+  assertEqual(hidden.session.visible, false, "交易时段隐藏");
+}
+
+console.log("indicatorRender: 42 checks passed");

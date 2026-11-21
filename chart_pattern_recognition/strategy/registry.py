@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from math import isfinite
 
+from .builtins.alpha_breakout_no_overlap import AlphaBreakoutNoOverlap
 from .builtins.alpha_double_break import (
     AlphaDoubleBreak,
     AlphaDoubleBreakV2,
@@ -35,6 +36,7 @@ from .errors import InvalidParamsError, UnknownStrategyError
 
 _BUILTINS: tuple[Strategy, ...] = (
     AlphaBreakoutFlip(),
+    AlphaBreakoutNoOverlap(),
     AlphaEma200Pyramid(),
     AlphaHtfPyramid(),
     AlphaSegmentFilter(),

@@ -1659,7 +1659,7 @@ L4c 交易计划全部手工构造 `PatternMatch / bars / atr / pivots / alpha`�
 前端不引入单测框架：以 `tsc --noEmit`、`vite build` 与浏览器冒烟（K 线/曲线/marker 可见、
 无 console error）作为验收。纯逻辑（如 `tradeReport.ts` / `strategyMarkers.ts` /
 `indicatorInstances.ts` / `indicatorStudies.ts` / `indicatorRender.ts` / `markerMerge.ts` /
-`trendChannel.ts`）用 `npm --prefix web run test` 的零依赖 Node 断言脚本锁定输出，不新增依赖；
+`sessions.ts` / `trendChannel.ts`）用 `npm --prefix web run test` 的零依赖 Node 断言脚本锁定输出，不新增依赖；
 新增脚本必须加入 `web/package.json` 的显式测试链，否则不会执行。
 
 全部测试为内存计算，目标运行时间 < 1 秒（网络请求全部 mock）。
