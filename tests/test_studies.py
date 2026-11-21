@@ -1,0 +1,273 @@
+"""study 组装层测试：独立参数、去重、骨架与最近 N 条通道线。"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from math import isfinite
+
+import numpy as np
+import pandas as pd
+import pytest
+from numpy.typing import ArrayLike
+
+from chart_pattern_recognition.alpha_trend_indicator import alpha_trend_indicator
+from chart_pattern_recognition.analysis.labels import PivotLabel
+from chart_pattern_recognition.analysis.trend_channel import (
+    TREND_CHANNEL_VERSION,
+    TrendChannel,
+    build_trend_channel,
+    latest_channel_lines,
+)
+from chart_pattern_recognition.server import studies as studies_module
+from chart_pattern_recognition.server.studies import (
+    ALPHA_TREND_STUDY_VERSION,
+    STUDY_MAX_CHANNEL_LINES,
+    ZIGZAG_STUDY_VERSION,
+    AlphaTrendStudy,
+    StudyKind,
+    StudySpec,
+    TrendChannelStudy,
+    ZigzagStudy,
+    build_study_datasets,
+)
+from chart_pattern_recognition.zigzag import (
+    ZigzagPivot,
+    ZigzagResult,
+    zigzag_indicator,
+)
+
+
+def _frame(n: int = 300) -> pd.DataFrame:
+    """与 test_server 的通道夹具一致：确定性随机游走，含多段趋势与破线。"""
+    rng = np.random.default_rng(0)
+    close = 100.0 + np.cumsum(rng.normal(0.0, 0.35, n))
+    open_ = np.concatenate([[close[0]], close[:-1]])
+    return pd.DataFrame(
+        {
+            "time": np.arange(n, dtype=np.int64) * 3600 + 1_700_000_000,
+            "open": open_,
+            "high": np.maximum(open_, close) + 0.05,
+            "low": np.minimum(open_, close) - 0.05,
+            "close": close,
+            "volume": np.full(n, 1000.0),
+        }
+    )
+
+
+def _spec(
+    kind: StudyKind,
+    period: int = 8,
+    atr_multiple: float = 1.0,
+) -> StudySpec:
+    return StudySpec(kind=kind, period=period, atr_multiple=atr_multiple)
+
+
+def _alpha_samples(
+    df: pd.DataFrame, *, period: int, atr_multiple: float
+) -> list[tuple[int, float]]:
+    frame = alpha_trend_indicator(
+        df, atr_multiple=atr_multiple, period=period
+    )
+    values = frame["alpha_value"].to_numpy(dtype=np.float64)
+    return [
+        (index, float(value))
+        for index, value in enumerate(values)
+        if isfinite(value)
+    ]
+
+
+def test_study_keys_are_stable_and_param_sensitive() -> None:
+    assert _spec(StudyKind.ALPHA_TREND).key == "alpha_trend:8:1.000000"
+    assert _spec(StudyKind.ZIGZAG, 5, 1.05).key == "zigzag:5:1.050000"
+    assert _spec(StudyKind.TREND_CHANNEL, 8, 2.0).key != _spec(
+        StudyKind.TREND_CHANNEL, 8, 1.0
+    ).key
+
+
+def test_alpha_study_matches_indicator_with_custom_params() -> None:
+    df = _frame()
+    [built] = build_study_datasets(
+        df, [_spec(StudyKind.ALPHA_TREND, 5, 2.0)]
+    )
+
+    dataset = built.dataset
+    assert isinstance(dataset, AlphaTrendStudy)
+    assert dataset.version == ALPHA_TREND_STUDY_VERSION
+    assert [(sample.index, sample.value) for sample in dataset.samples] == (
+        _alpha_samples(df, period=5, atr_multiple=2.0)
+    )
+
+
+def test_zigzag_study_uses_custom_params_and_labels() -> None:
+    df = _frame()
+    [built] = build_study_datasets(df, [_spec(StudyKind.ZIGZAG, 5, 2.0)])
+    dataset = built.dataset
+    assert isinstance(dataset, ZigzagStudy)
+    assert dataset.version == ZIGZAG_STUDY_VERSION
+
+    expected = zigzag_indicator(df, period=5, atr_multiple=2.0)
+    assert [
+        (pivot.index, pivot.price, pivot.kind, pivot.confirmed)
+        for pivot in dataset.pivots
+    ] == [
+        (pivot.index, pivot.price, pivot.kind, pivot.confirmed)
+        for pivot in expected.pivots
+    ]
+    assert len(dataset.pivots) >= 3, "夹具必须产生多个折点"
+    assert dataset.pivots[0].label is PivotLabel.NA
+    assert any(pivot.label is not PivotLabel.NA for pivot in dataset.pivots[1:])
+
+
+def test_zigzag_labels_match_chart_for_default_params() -> None:
+    from chart_pattern_recognition.instruments import Instrument, Market
+    from chart_pattern_recognition.server.app import build_chart_response
+
+    df = _frame()
+    [built] = build_study_datasets(df, [_spec(StudyKind.ZIGZAG)])
+    dataset = built.dataset
+    assert isinstance(dataset, ZigzagStudy)
+
+    chart = build_chart_response(df, Instrument(Market.SPOT, "BTCUSDT"), "1h")
+    index_by_time = {
+        int(time): index for index, time in enumerate(df["time"])
+    }
+    labels = {
+        index_by_time[pivot.time]: pivot.label for pivot in chart.pivots
+    }
+    assert {
+        pivot.index: pivot.label for pivot in dataset.pivots
+    } == labels
+
+
+def test_channel_study_includes_skeleton_and_last_lines() -> None:
+    df = _frame()
+    [built] = build_study_datasets(
+        df,
+        [_spec(StudyKind.TREND_CHANNEL)],
+        max_channel_lines=2,
+    )
+    dataset = built.dataset
+    assert isinstance(dataset, TrendChannelStudy)
+    assert dataset.version == TREND_CHANNEL_VERSION
+
+    expected_alpha = _alpha_samples(df, period=8, atr_multiple=1.0)
+    assert [(sample.index, sample.value) for sample in dataset.alpha] == (
+        expected_alpha
+    )
+
+    expected = zigzag_indicator(df, period=8, atr_multiple=1.0)
+    channel = build_trend_channel(
+        expected.pivots,
+        df["close"],
+        alpha_trend=expected.df["trend"],
+        settled_index=len(df) - 2,
+    )
+    assert dataset.lines == latest_channel_lines(channel.lines, per_role=2)
+    assert dataset.breaks == channel.breaks
+    assert dataset.pivots, "骨架必须带自己的 zigzag 折点"
+    assert dataset.breaks, "夹具必须产生至少一次破线"
+
+
+def test_channel_line_limit_does_not_change_breaks() -> None:
+    df = _frame()
+    specs = [_spec(StudyKind.TREND_CHANNEL)]
+    [narrow] = build_study_datasets(df, specs, max_channel_lines=1)
+    [wide] = build_study_datasets(df, specs, max_channel_lines=10)
+    narrow_dataset = narrow.dataset
+    wide_dataset = wide.dataset
+    assert isinstance(narrow_dataset, TrendChannelStudy)
+    assert isinstance(wide_dataset, TrendChannelStudy)
+
+    assert narrow_dataset.breaks == wide_dataset.breaks
+    assert len(narrow_dataset.lines) <= 2
+    assert len(wide_dataset.lines) >= len(narrow_dataset.lines)
+    assert len(wide_dataset.lines) <= STUDY_MAX_CHANNEL_LINES * 2
+
+
+def test_duplicate_specs_compute_zigzag_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    df = _frame()
+    calls: list[tuple[int, float]] = []
+    real = studies_module.zigzag_indicator
+
+    def counted(
+        frame: pd.DataFrame,
+        atr_multiple: float = 1.0,
+        period: int = 8,
+    ) -> ZigzagResult:
+        calls.append((period, atr_multiple))
+        return real(frame, atr_multiple=atr_multiple, period=period)
+
+    monkeypatch.setattr(studies_module, "zigzag_indicator", counted)
+    built = build_study_datasets(
+        df,
+        [
+            _spec(StudyKind.ALPHA_TREND, 8, 1.0),
+            _spec(StudyKind.ZIGZAG, 8, 1.0),
+            _spec(StudyKind.TREND_CHANNEL, 8, 1.0),
+            _spec(StudyKind.ALPHA_TREND, 8, 1.0),
+        ],
+    )
+
+    assert len(built) == 3, "同 key 的重复 spec 只保留一份"
+    assert calls == [(8, 1.0)], "同参的不同 kind 必须共用一次 zigzag 计算"
+
+
+def test_builder_uses_last_closed_bar_as_settled_index(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    df = _frame()
+    captured: list[int] = []
+    real = studies_module.build_trend_channel
+
+    def spy(
+        pivots: Sequence[ZigzagPivot],
+        close: ArrayLike,
+        *,
+        alpha_trend: ArrayLike,
+        settled_index: int,
+    ) -> TrendChannel:
+        captured.append(settled_index)
+        return real(
+            pivots,
+            close,
+            alpha_trend=alpha_trend,
+            settled_index=settled_index,
+        )
+
+    monkeypatch.setattr(studies_module, "build_trend_channel", spy)
+    build_study_datasets(df, [_spec(StudyKind.TREND_CHANNEL)])
+
+    assert captured == [len(df) - 2]
+
+
+def test_builder_rejects_short_frame() -> None:
+    with pytest.raises(ValueError, match="2 根"):
+        build_study_datasets(_frame().iloc[:1], [_spec(StudyKind.ZIGZAG)])
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [
+        StudySpec(kind=StudyKind.ZIGZAG, period=1, atr_multiple=1.0),
+        StudySpec(kind=StudyKind.ZIGZAG, period=8, atr_multiple=0.0),
+        StudySpec(kind=StudyKind.ZIGZAG, period=8, atr_multiple=float("nan")),
+    ],
+)
+def test_builder_rejects_invalid_spec(spec: StudySpec) -> None:
+    with pytest.raises(ValueError):
+        build_study_datasets(_frame(), [spec])
+
+
+def test_builder_does_not_mutate_input_frame() -> None:
+    df = _frame()
+    before = df.copy(deep=True)
+    build_study_datasets(
+        df,
+        [
+            _spec(StudyKind.ALPHA_TREND, 5, 2.0),
+            _spec(StudyKind.TREND_CHANNEL, 8, 1.0),
+        ],
+    )
+    pd.testing.assert_frame_equal(df, before)

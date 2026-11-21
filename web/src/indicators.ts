@@ -1,6 +1,6 @@
 /** 图表叠加指标：只负责展示层的元数据与轻量计算，不参与策略/回测判定。 */
 
-import type { Bar } from "./types";
+import type { StudyKind } from "./types.ts";
 
 export type IndicatorId =
   | "alpha_trend"
@@ -12,7 +12,10 @@ export type IndicatorId =
 
 export type IndicatorKind = "line" | "histogram" | "overlay";
 
-export type IndicatorParamKind = "int" | "float";
+export type IndicatorParamKind = "int" | "float" | "bool";
+
+/** 指标数据的来源：study 走后端，local 前端计算，layer 是全局单例图层。 */
+export type IndicatorSource = "study" | "local" | "layer";
 
 export interface IndicatorParam {
   name: string;
@@ -31,6 +34,10 @@ export interface IndicatorDef {
   kind: IndicatorKind;
   color: string;
   defaultVisible: boolean;
+  source: IndicatorSource;
+  studyKind?: StudyKind;
+  /** 是否允许同一类型添加多个实例；false 为单例（SMC / Volume）。 */
+  allowMultiple: boolean;
   params: IndicatorParam[];
 }
 
@@ -48,7 +55,28 @@ export const INDICATORS: readonly IndicatorDef[] = [
     kind: "line",
     color: "#58a6ff",
     defaultVisible: true,
+    source: "study",
+    studyKind: "alpha_trend",
+    allowMultiple: true,
     params: [
+      {
+        name: "period",
+        label: "周期",
+        kind: "int",
+        default: 8,
+        min: 2,
+        max: 200,
+        step: 1,
+      },
+      {
+        name: "atrMultiple",
+        label: "ATR 倍数",
+        kind: "float",
+        default: 1,
+        min: 0.1,
+        max: 10,
+        step: 0.1,
+      },
       {
         name: "lineWidth",
         label: "线宽",
@@ -67,7 +95,28 @@ export const INDICATORS: readonly IndicatorDef[] = [
     kind: "line",
     color: "#f0b90b",
     defaultVisible: true,
+    source: "study",
+    studyKind: "zigzag",
+    allowMultiple: true,
     params: [
+      {
+        name: "period",
+        label: "周期",
+        kind: "int",
+        default: 8,
+        min: 2,
+        max: 200,
+        step: 1,
+      },
+      {
+        name: "atrMultiple",
+        label: "ATR 倍数",
+        kind: "float",
+        default: 1,
+        min: 0.1,
+        max: 10,
+        step: 0.1,
+      },
       {
         name: "lineWidth",
         label: "线宽",
@@ -87,7 +136,46 @@ export const INDICATORS: readonly IndicatorDef[] = [
     kind: "overlay",
     color: "#f97316",
     defaultVisible: false,
+    source: "study",
+    studyKind: "trend_channel",
+    allowMultiple: true,
     params: [
+      {
+        name: "period",
+        label: "周期",
+        kind: "int",
+        default: 8,
+        min: 2,
+        max: 200,
+        step: 1,
+      },
+      {
+        name: "atrMultiple",
+        label: "ATR 倍数",
+        kind: "float",
+        default: 1,
+        min: 0.1,
+        max: 10,
+        step: 0.1,
+      },
+      {
+        name: "lineCount",
+        label: "显示最近线数",
+        kind: "int",
+        default: 2,
+        min: 1,
+        max: 10,
+        step: 1,
+      },
+      {
+        name: "showBreaks",
+        label: "多空标记",
+        kind: "bool",
+        default: 1,
+        min: 0,
+        max: 1,
+        step: 1,
+      },
       {
         name: "lineWidth",
         label: "线宽",
@@ -107,6 +195,8 @@ export const INDICATORS: readonly IndicatorDef[] = [
     kind: "overlay",
     color: "#c297ff",
     defaultVisible: true,
+    source: "layer",
+    allowMultiple: false,
     params: [],
   },
   {
@@ -116,6 +206,8 @@ export const INDICATORS: readonly IndicatorDef[] = [
     kind: "line",
     color: "#a371f7",
     defaultVisible: false,
+    source: "local",
+    allowMultiple: true,
     params: [
       {
         name: "period",
@@ -144,6 +236,8 @@ export const INDICATORS: readonly IndicatorDef[] = [
     kind: "histogram",
     color: "#8b98a9",
     defaultVisible: false,
+    source: "local",
+    allowMultiple: false,
     params: [],
   },
 ];
@@ -184,6 +278,9 @@ export function indicatorParamSummary(
 }
 
 export function formatParam(param: IndicatorParam, value: number): string {
+  if (param.kind === "bool") {
+    return value !== 0 ? "显示" : "隐藏";
+  }
   if (param.kind === "int") {
     return String(Math.round(value));
   }
@@ -214,39 +311,4 @@ export function emaSeries(values: number[], period: number): Array<number | null
     result[index] = (value - (previous ?? value)) * multiplier + (previous ?? value);
   }
   return result;
-}
-
-/** 从已加载 K 线计算展示型指标；AlphaTrend/Zigzag 使用服务端已算好的序列。 */
-export function computeIndicator(
-  id: IndicatorId,
-  params: Record<string, number>,
-  bars: Bar[],
-): IndicatorDatum[] {
-  if (id === "smc") {
-    // SMC 标注由服务端算好，经 ChartView 的 SmcLayer 绘制，不走叠加线。
-    return [];
-  }
-  if (id === "ema") {
-    const period = Math.max(1, Math.round(params.period ?? 200));
-    const closes = bars.map((bar) => bar.close);
-    const ema = emaSeries(closes, period);
-    return ema.flatMap((value, index) => {
-      if (value === null) {
-        return [];
-      }
-      const bar = bars[index];
-      return bar === undefined ? [] : [{ time: bar.time, value }];
-    });
-  }
-  if (id === "volume") {
-    return bars.map((bar) => ({
-      time: bar.time,
-      value: bar.volume,
-      color:
-        bar.close >= bar.open
-          ? "rgba(38, 166, 154, 0.45)"
-          : "rgba(239, 83, 80, 0.45)",
-    }));
-  }
-  return [];
 }

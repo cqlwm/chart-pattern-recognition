@@ -10,6 +10,7 @@ from chart_pattern_recognition.analysis.trend_channel import (
     ChannelRole,
     ChannelSide,
     build_trend_channel,
+    latest_channel_lines,
 )
 from chart_pattern_recognition.zigzag import PivotKind, ZigzagPivot
 
@@ -78,7 +79,7 @@ def test_rising_lows_form_lower_line() -> None:
         settled_index=11,
     )
 
-    assert result.version == "trend-channel-v3"
+    assert result.version == "trend-channel-v4"
     assert len(result.lines) == 1
     line = result.lines[0]
     assert line.role is ChannelRole.LOWER
@@ -86,6 +87,7 @@ def test_rising_lows_form_lower_line() -> None:
     assert (line.second_index, line.second_price) == (6, 110.0)
     assert line.slope == pytest.approx(2.5)
     assert line.valid_from == 8
+    assert line.valid_until is None
     assert line.value_at(9) == pytest.approx(117.5)
 
 
@@ -349,6 +351,93 @@ def test_new_line_replaces_pending_confirm() -> None:
     )
 
     assert result.breaks == ()
+
+
+def test_all_epoch_lines_are_returned_with_valid_until() -> None:
+    pivots = (
+        _pivot(2, PivotKind.LOW, 100.0, confirm_index=5),
+        _pivot(6, PivotKind.LOW, 110.0, confirm_index=8),
+        _pivot(8, PivotKind.LOW, 115.0, confirm_index=12),
+    )
+    close = _closes(
+        {8: 116.0, 9: 124.0, 10: 126.0, 11: 128.0, 12: 126.0, 13: 128.0},
+        length=14,
+    )
+
+    result = build_trend_channel(
+        pivots,
+        close,
+        alpha_trend=_trend(fill=1.0, length=14),
+        settled_index=13,
+    )
+
+    assert len(result.lines) == 2, "两个低点对产生两条 epoch，都应返回"
+    first, second = result.lines
+    assert (first.first_index, first.second_index) == (2, 6)
+    assert (first.valid_from, first.valid_until) == (8, 11)
+    assert (second.first_index, second.second_index) == (6, 8)
+    assert (second.valid_from, second.valid_until) == (12, None)
+
+
+def test_latest_channel_lines_truncates_per_role_only() -> None:
+    pivots = (
+        _pivot(1, PivotKind.LOW, 100.0, confirm_index=4),
+        _pivot(2, PivotKind.HIGH, 120.0, confirm_index=5),
+        _pivot(3, PivotKind.LOW, 105.0, confirm_index=6),
+        _pivot(4, PivotKind.HIGH, 118.0, confirm_index=7),
+        _pivot(5, PivotKind.LOW, 108.0, confirm_index=8),
+        _pivot(6, PivotKind.HIGH, 116.0, confirm_index=9),
+    )
+    close = _closes(length=12)
+    result = build_trend_channel(
+        pivots,
+        close,
+        alpha_trend=_trend(fill=1.0),
+        settled_index=11,
+    )
+
+    assert len(result.lines) == 4
+    latest = latest_channel_lines(result.lines, per_role=1)
+    assert tuple(line.role for line in latest) == (
+        ChannelRole.LOWER,
+        ChannelRole.UPPER,
+    )
+    assert (latest[0].first_index, latest[0].second_index) == (3, 5)
+    assert (latest[1].first_index, latest[1].second_index) == (4, 6)
+
+    two = latest_channel_lines(result.lines, per_role=2)
+    assert len(two) == 4
+    assert tuple(line.role for line in two) == (
+        ChannelRole.LOWER,
+        ChannelRole.LOWER,
+        ChannelRole.UPPER,
+        ChannelRole.UPPER,
+    )
+
+
+def test_breaks_from_replaced_lines_are_still_reported() -> None:
+    pivots = (
+        _pivot(2, PivotKind.LOW, 100.0, confirm_index=5),
+        _pivot(6, PivotKind.LOW, 110.0, confirm_index=8),
+        _pivot(8, PivotKind.LOW, 115.0, confirm_index=12),
+    )
+    # 9 根跌破第一条线（117.5）→ 空头破线；12 根新线启用后旧线不再当前，
+    # 但历史破线事件必须保留。
+    close = _closes(
+        {8: 116.0, 9: 114.0, 10: 118.0, 11: 120.0, 12: 126.0, 13: 128.0},
+        length=14,
+    )
+
+    result = build_trend_channel(
+        pivots,
+        close,
+        alpha_trend=_trend(fill=-1.0, length=14),
+        settled_index=13,
+    )
+
+    assert [event.index for event in result.breaks] == [9]
+    assert result.breaks[0].second_index == 6
+    assert latest_channel_lines(result.lines, per_role=1)[0].second_index == 8
 
 
 def test_same_bar_flip_counts_as_break_trigger() -> None:

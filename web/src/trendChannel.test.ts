@@ -4,24 +4,29 @@ import {
   CHANNEL_COLORS,
   buildChannelMarkers,
   channelLinePoints,
+  latestChannelLines,
 } from "./trendChannel.ts";
 import type {
   Bar,
+  StudyChannelLine,
   TrendChannelBreak,
-  TrendChannelLine,
 } from "./types.ts";
 
 function bar(time: number): Bar {
   return { time, open: 100, high: 101, low: 99, close: 100, volume: 1 };
 }
 
-function line(overrides: Partial<TrendChannelLine> = {}): TrendChannelLine {
+function line(overrides: Partial<StudyChannelLine> = {}): StudyChannelLine {
   return {
     role: "lower",
-    start_time: 200,
-    start_value: 110,
-    end_time: 500,
-    end_value: 140,
+    first_time: 200,
+    first_value: 110,
+    second_time: 300,
+    second_value: 120,
+    valid_from_time: 300,
+    valid_until_time: null,
+    draw_end_time: 500,
+    draw_end_value: 140,
     ...overrides,
   };
 }
@@ -80,18 +85,73 @@ const BARS = [100, 200, 300, 400, 500].map(bar);
 
 // 2. 首锚点不在窗口内时不画（避免用外推伪造历史）
 {
-  const points = channelLinePoints(line({ start_time: 50 }), BARS);
+  const points = channelLinePoints(line({ first_time: 50 }), BARS);
   assertEqual(points.length, 0, "缺失首锚点");
 }
 
 // 3. 单根线仍返回一个点
 {
   const points = channelLinePoints(
-    line({ start_time: 300, end_time: 300, start_value: 123, end_value: 123 }),
+    line({
+      first_time: 300,
+      second_time: 300,
+      valid_from_time: 300,
+      draw_end_time: 300,
+      first_value: 123,
+      second_value: 123,
+      draw_end_value: 123,
+    }),
     BARS,
   );
   assertEqual(points.length, 1, "零跨度线");
   assertEqual(points[0]?.value, 123, "零跨度线取值");
+}
+
+// 4. 历史线止于 valid_until 对应的 draw_end，不延伸到当前
+{
+  const points = channelLinePoints(
+    line({
+      valid_until_time: 400,
+      draw_end_time: 400,
+      draw_end_value: 130,
+    }),
+    BARS,
+  );
+  assertDeepEqual(
+    points.map((point) => point.time),
+    [200, 300, 400],
+    "历史线时间范围",
+  );
+  assertDeepEqual(
+    points.map((point) => point.value),
+    [110, 120, 130],
+    "历史线取值",
+  );
+}
+
+// 5. 最近 N 条线只按角色截断并保持 valid_from 顺序
+{
+  const lines: StudyChannelLine[] = [
+    line({ first_time: 100, second_time: 200, valid_from_time: 200, draw_end_time: 300 }),
+    line({ first_time: 200, second_time: 300, valid_from_time: 300, draw_end_time: 400 }),
+    line({ role: "upper", first_time: 150, second_time: 250, valid_from_time: 250, draw_end_time: 500 }),
+  ];
+  assertDeepEqual(
+    latestChannelLines(lines, "lower", 1).map((item) => item.first_time),
+    [200],
+    "最近一条下沿",
+  );
+  assertDeepEqual(
+    latestChannelLines(lines, "lower", 2).map((item) => item.first_time),
+    [100, 200],
+    "最近两条下沿",
+  );
+  assertDeepEqual(
+    latestChannelLines(lines, "upper", 1).map((item) => item.first_time),
+    [150],
+    "最近一条上沿",
+  );
+  assertEqual(latestChannelLines(lines, "lower", 0).length, 0, "N=0");
 }
 
 // 4. 破线 marker：方向、位置、颜色、文案，且过滤窗口外与重复项
@@ -132,4 +192,4 @@ const BARS = [100, 200, 300, 400, 500].map(bar);
   assertEqual(buildChannelMarkers([], new Set()).length, 0, "空事件");
 }
 
-console.log("trendChannel: 19 checks passed");
+console.log("trendChannel: 31 checks passed");

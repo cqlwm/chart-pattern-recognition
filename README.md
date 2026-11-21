@@ -13,8 +13,10 @@
 - **API**：FastAPI 从 Binance 公共接口（现货 / U 本位合约）拉取 K 线，服务端计算指标、折点与形态后返回 JSON；
   `/api/analysis` 额外返回 as-of 快照与 P1 最小指导。
 - **页面**：Vite + TypeScript + lightweight-charts v5，展示 K 线、AlphaTrend、zigzag 与折点标记；
-  顶部可添加指标（AlphaTrend / Zigzag / EMA / 成交量）与策略，图例区支持显隐、参数设置与移除；
-  右侧保留「自选 / 决策 / 形态」三个可收起抽屉。策略回测结果在图下方抽屉展示。
+  顶部可添加指标（AlphaTrend / Zigzag / 趋势通道 / EMA / 成交量）与策略。同一指标可多次添加，
+  每个实例独立设置参数；趋势通道自带自己的 AlphaTrend + Zigzag 骨架，可与独立 Zigzag 同时显示。
+  图例区支持显隐、参数设置与移除；右侧保留「自选 / 决策 / 形态」三个可收起抽屉。
+  策略回测结果在图下方抽屉展示。
 
 ## 环境
 
@@ -47,8 +49,9 @@ USDT 交易对的最新价与 24h 涨跌幅，点击行直接切换图表 symbol
 不交易理由与上下行情景；「形态」列出当前行情识别到的形态，可按中文名称或类型搜索，点击条目
 会跳转到形态区间，并用蓝色背景、颈线/轨道与关键点 marker 标出结构。标记为「形成中」的条目
 可能随新 K 线变化。指标与策略通过顶部按钮添加，在图例区管理；策略结果在图下方抽屉展示。
-指标的显隐/参数与策略的参数、回测窗口、成本、显隐和选中项持久化在 localStorage，
-刷新后自动恢复并重跑策略；回测结果本身不落盘。
+指标实例（`cpr.indicators.v2`，含参数与显隐）与策略的参数、回测窗口、成本、显隐和选中项
+持久化在 localStorage，刷新后自动恢复并重跑策略；旧 `cpr.indicators.v1` 首次读取时自动迁移。
+回测结果本身不落盘。
 策略结果抽屉新增「研究记录」页签：展示本次回测口径、本族 Holdout 尝试预算进度和本族历史
 记录；只有 holdout 会写入研究记录，full/train 仅用于观察和调参。
 交易清单每行右侧提供「复制」：一键复制该笔交易的完整信息（策略、标的/周期、统计段、参数、
@@ -128,7 +131,6 @@ GET /api/chart?symbol=BTCUSDT&market=spot&interval=1h&limit=500
   "interval": "1h",
   "market": "spot",
   "bars": [{ "time": 1791756000, "open": 83529.48, "high": 83697.58, "low": 83456.0, "close": 83652.01, "volume": 176.5 }],
-  "alpha_trend": [{ "time": 1791784800, "value": 83334.56 }],
   "pivots": [{ "time": 1791792000, "value": 83991.52, "kind": "high", "confirmed": true }],
   "patterns": [
     {
@@ -244,8 +246,9 @@ GET /api/chart?symbol=BTCUSDT&market=spot&interval=1h&limit=500
 ```
 
 - `time` 一律为 UTC 秒，页面按 UTC+0 展示。
-- `alpha_trend` 已剔除 warmup 的 NaN。
-- `pivots` 按时间升序，`kind` 交替；最后一个折点的 `confirmed` 为 `false` 时表示该段尚未闭合。
+- 指标实例数据（AlphaTrend / Zigzag / 趋势通道）不在这里返回，改由 `POST /api/studies` 按实例参数计算。
+- `pivots` 是全局默认 `period=8 / atr_multiple=1.0` 的结构事实，供形态、复制折点与浮窗使用；
+  指标实例可以有自己的 `period/atr_multiple`，互不影响。
 - `patterns` 为空数组表示当前区间未识别到形态；`status` 为 `forming` 时
   `forming_reason` 说明是末折点未确认还是等待突破。
 - `smc` 是分析/可视化层：`structure` 为 BOS/CHoCH，`dealing_range` 为延续最近确认高/低点的
@@ -268,6 +271,84 @@ GET /api/chart?symbol=BTCUSDT&market=spot&interval=1h&limit=500
   文字全部在卡片里。
 
 上游失败返回 502，参数非法返回 422。
+
+### `POST /api/studies`
+
+一次请求计算多个指标实例的数据集。窗口参数与 `/api/chart` 完全一致，服务端复用同一套
+窗口解析与行情 loader，保证指标与 K 线来自同一帧。
+
+| 字段 | 约束 | 说明 |
+| --- | --- | --- |
+| `market` / `symbol` / `interval` | 同 `/api/chart` | 必填 |
+| `limit` / `start` / `end` | 同 `/api/chart` | 与产生当前图表的请求保持一致 |
+| `studies` | 最多 32 个 | `{kind, period, atr_multiple}`；`kind` 为 `alpha_trend` / `zigzag` / `trend_channel` |
+| `period` | 2-200 | AlphaTrend 的 ATR/MFI 周期与折点标签 ATR 周期 |
+| `atr_multiple` | 0.1-10.0 | AlphaTrend 通道倍数 |
+
+```json
+{
+  "market": "spot",
+  "symbol": "BTCUSDT",
+  "interval": "1h",
+  "limit": 1000,
+  "studies": [
+    { "kind": "alpha_trend", "period": 8, "atr_multiple": 1.0 },
+    { "kind": "zigzag", "period": 20, "atr_multiple": 2.0 },
+    { "kind": "trend_channel", "period": 8, "atr_multiple": 1.0 }
+  ]
+}
+```
+
+响应：
+
+```json
+{
+  "symbol": "BTCUSDT",
+  "interval": "1h",
+  "market": "spot",
+  "window": { "first_time": 1791756000, "last_time": 1795233600, "bars": 1000, "settled_time": 1795230000 },
+  "datasets": [
+    {
+      "key": "alpha_trend:8:1.000000",
+      "kind": "alpha_trend",
+      "period": 8,
+      "atr_multiple": 1.0,
+      "version": "alpha-trend-v1",
+      "points": [{ "time": 1791784800, "value": 83334.56 }]
+    },
+    {
+      "key": "trend_channel:8:1.000000",
+      "kind": "trend_channel",
+      "period": 8,
+      "atr_multiple": 1.0,
+      "version": "trend-channel-v4",
+      "alpha_trend": [{ "time": 1791784800, "value": 83334.56 }],
+      "pivots": [{ "time": 1791792000, "value": 83991.52, "kind": "high", "confirmed": true, "label": "HH" }],
+      "lines": [
+        {
+          "role": "upper",
+          "first_time": 1791792000,
+          "first_value": 83991.52,
+          "second_time": 1791820800,
+          "second_value": 83800.0,
+          "valid_from_time": 1791828000,
+          "valid_until_time": null,
+          "draw_end_time": 1795233600,
+          "draw_end_value": 83000.0
+        }
+      ],
+      "breaks": []
+    }
+  ]
+}
+```
+
+- `key` 固定为 `kind:period:atr_multiple`（6 位小数），前端按 key 把 dataset 映射到实例。
+- 同一 `(period, atr_multiple)` 只计算一次 zigzag，AlphaTrend / Zigzag / 趋势通道共享；
+  不同参数的实例各自独立。
+- `trend_channel` 的 `lines` 最多返回每边最近 10 条：`valid_until_time=null` 是当前线，
+  历史线画到 `draw_end_time`。前端 `lineCount` 只截取展示，不会重新计算或改变 `breaks`。
+- `window` 必须与 `/api/chart` 的首/末 K 线时间与根数一致；不一致时前端丢弃本次结果。
 
 ### `GET /api/analysis`
 
@@ -890,7 +971,7 @@ chart_pattern_recognition/
   analysis/                  # 快照 / setup / 假设 / paper 卡 / 监控 / 回放 / 日志
   evaluation/                # Episode / 证据行 / 台账 / 生成器 / 各报告 CLI
   paper_demo.py              # H1 ETH case: P3-paper + P4 monitor CLI
-  server/                    # FastAPI + Binance 客户端 + 研究面只读 API
+  server/                    # FastAPI + Binance 客户端 + studies/研究面只读 API
 tests/                       # zigzag、形态、入场、出场、setup 与 API 测试（不触网）
 web/                         # Vite + TypeScript：图表终端（指标/策略叠加）
 evidence/                    # 统一证据 JSON + trials.jsonl 台账

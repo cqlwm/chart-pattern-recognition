@@ -5,7 +5,7 @@
  * `/api/review`。键盘只在复盘模式激活且焦点不在输入控件时接管。
  */
 
-import { fetchChart } from "./api";
+import { fetchChart, type ChartQuery } from "./api";
 import type { ChartView } from "./chart";
 import {
   fetchReviewDatasets,
@@ -47,7 +47,7 @@ interface StoredUi {
 export interface ReviewControllerOptions {
   workspace: HTMLElement;
   chartView: ChartView;
-  renderChart: (data: ChartResponse) => void;
+  renderChart: (data: ChartResponse, query: ChartQuery) => void;
   enter: () => void;
   exit: () => void;
   notify: (message: string) => void;
@@ -501,12 +501,13 @@ export class ReviewController {
     const seq = ++this.seq;
     const resolved = this.resolveInterval(trade);
     let chart: ChartResponse | null = null;
+    let chartQuery: ChartQuery | null = null;
     let usedInterval = resolved;
     let chartError = "";
     for (const interval of this.intervalCandidates(resolved)) {
       const [start, end] = this.windowFor(trade, interval);
       try {
-        const data = await fetchChart({
+        const query: ChartQuery = {
           market: "usdm",
           symbol: trade.symbol,
           interval,
@@ -514,11 +515,13 @@ export class ReviewController {
           start,
           end,
           patternMinScore: this.options.patternMinScore(),
-        });
+        };
+        const data = await fetchChart(query);
         if (seq !== this.seq) {
           return;
         }
         chart = data;
+        chartQuery = query;
         usedInterval = interval;
         break;
       } catch (error) {
@@ -532,9 +535,12 @@ export class ReviewController {
     if (chart === null) {
       this.options.chartView.setReviewOverlay(null);
       this.showChartBanner(`行情缺失：${chartError || "无法加载 K 线"}`, "bad");
+    } else if (chartQuery === null) {
+      this.options.chartView.setReviewOverlay(null);
+      this.showChartBanner("行情窗口缺失", "bad");
     } else {
       snapped = this.snapOverlayTimes(chart, trade);
-      this.options.renderChart(chart);
+      this.options.renderChart(chart, chartQuery);
       this.options.chartView.focusReviewWindow(
         snapped.entryTime,
         snapped.exitTime,

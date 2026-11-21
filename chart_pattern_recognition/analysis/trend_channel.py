@@ -1,11 +1,13 @@
 """由已确认 zigzag 折点构造的两点趋势通道。
 
-规则（`trend-channel-v3`）：
+规则（`trend-channel-v4`）：
 
 - 上沿 = 最近两个已确认 HIGH，下沿 = 最近两个已确认 LOW；
 - 线是两点之间的**线性**价格插值（图表上的直线，不是对数线性）；
 - 第二个锚点确认后才可知，`valid_from = second.confirm_index`；
-- 每个角色只展示 `valid_from <= settled_index` 的最新一条线，不看到期与跨度；
+- 每条线带 `valid_until`：被同角色下一条线替换的前一根，最新线为 `None`；
+- `lines` 返回 `valid_from <= settled_index` 的全部 epoch；
+  `latest_channel_lines(per_role=N)` 只做展示截断，不影响破线扫描；
 - 破线只报首次穿越；收盘回到线内（含等于线）后重新武装，可再次触发；
 - 破线必须得到 AlphaTrend 同向确认，否则不标记：
   A. 破线当根 AlphaTrend 已在信号方向（下沿跌破需看跌，上沿升破需看涨）；
@@ -20,7 +22,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from itertools import pairwise
 from math import isfinite
@@ -39,9 +41,10 @@ __all__ = [
     "ChannelSide",
     "TrendChannel",
     "build_trend_channel",
+    "latest_channel_lines",
 ]
 
-TREND_CHANNEL_VERSION = "trend-channel-v3"
+TREND_CHANNEL_VERSION = "trend-channel-v4"
 
 
 class ChannelRole(StrEnum):
@@ -76,6 +79,7 @@ class ChannelLine:
     second_price: float
     slope: float
     valid_from: int
+    valid_until: int | None
 
     def value_at(self, index: int) -> float:
         """趋势线在 `index` 处的价格。"""
@@ -99,7 +103,7 @@ class ChannelBreak:
 
 @dataclass(frozen=True, slots=True)
 class TrendChannel:
-    """当前通道线与窗口内全部破线事件。"""
+    """窗口内全部通道 epoch 与破线事件。"""
 
     lines: tuple[ChannelLine, ...]
     breaks: tuple[ChannelBreak, ...]
@@ -143,7 +147,7 @@ def build_trend_channel(
     Returns
     -------
     TrendChannel
-        每个角色最多一条当前线，`breaks` 按标记时间排列。
+        `lines` 为全部可见 epoch（先 lower 后 upper），`breaks` 按标记时间排列。
 
     Raises
     ------
@@ -252,12 +256,23 @@ def build_trend_channel(
                 )
                 armed[role] = False
 
-    lines = tuple(
-        line
-        for line in (active[ChannelRole.LOWER], active[ChannelRole.UPPER])
-        if line is not None
-    )
+    lines = tuple(epochs[ChannelRole.LOWER]) + tuple(epochs[ChannelRole.UPPER])
     return TrendChannel(lines=lines, breaks=tuple(breaks))
+
+
+def latest_channel_lines(
+    lines: Sequence[ChannelLine],
+    *,
+    per_role: int,
+) -> tuple[ChannelLine, ...]:
+    """按角色保留最近 `per_role` 条线；只做展示截断，不影响破线事件。"""
+    if per_role < 1:
+        raise ValueError("per_role 必须 >= 1")
+    result: list[ChannelLine] = []
+    for role in (ChannelRole.LOWER, ChannelRole.UPPER):
+        role_lines = [line for line in lines if line.role is role]
+        result.extend(role_lines[-per_role:])
+    return tuple(result)
 
 
 def _break_event(
@@ -312,8 +327,15 @@ def _build_epochs(
                 second_price=second.price,
                 slope=(second.price - first.price) / span,
                 valid_from=valid_from,
+                valid_until=None,
             )
         )
+    for index in range(len(epochs) - 1):
+        epoch = epochs[index]
+        following = epochs[index + 1]
+        if following.valid_from <= epoch.valid_from:
+            raise ValueError("通道 epoch 的 valid_from 必须严格递增")
+        epochs[index] = replace(epoch, valid_until=following.valid_from - 1)
     return epochs
 
 

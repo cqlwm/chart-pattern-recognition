@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -25,7 +25,7 @@ from ..analysis.structure_events import (
     structure_events_visible_at,
 )
 from ..analysis.swings import detect_swings
-from ..analysis.trend_channel import TrendChannel, build_trend_channel
+from ..analysis.trend_channel import ChannelBreak, ChannelLine
 from ..analysis.trend_speed import (
     DEFAULT_TREND_SPEED_SPEC,
     TrendSpeed,
@@ -60,6 +60,7 @@ from ..zigzag import PivotKind, zigzag_indicator
 from .audit import router as audit_router
 from .binance import (
     BinanceError,
+    OhlcvResult,
     close_shared_client,
     start_keepalive,
     stop_keepalive,
@@ -75,6 +76,7 @@ from .review import router as review_router
 from .schemas import (
     AccountStatsDTO,
     AlphaPoint,
+    AlphaTrendStudyDTO,
     AnalysisResponse,
     BacktestOpenPositionDTO,
     BacktestRequest,
@@ -101,14 +103,27 @@ from .schemas import (
     StrategyListResponse,
     StrategyParamDTO,
     StrategyRowDTO,
+    StudiesRequest,
+    StudiesResponse,
+    StudyChannelLineDTO,
+    StudyDatasetDTO,
+    StudyWindowDTO,
     TrendChannelBreakDTO,
-    TrendChannelDTO,
-    TrendChannelLineDTO,
+    TrendChannelStudyDTO,
     TrendSpeedDTO,
     TrendSpeedLineDTO,
     TrialRowDTO,
+    ZigzagStudyDTO,
     guidance_dto,
     snapshot_dto,
+)
+from .studies import (
+    AlphaTrendStudy,
+    BuiltStudy,
+    StudyPivot,
+    StudySpec,
+    ZigzagStudy,
+    build_study_datasets,
 )
 
 _LEDGER_PATH = Path("evidence/trials.jsonl")
@@ -151,6 +166,53 @@ def _start_bars(start_ts: int, interval: str, *, now: int | None = None) -> int:
     return max(_MIN_CHART_BARS, min(_MAX_CHART_BARS, bars))
 
 
+def _validate_range(
+    start: int,
+    end: int,
+    interval: str,
+    *,
+    max_bars: int,
+) -> None:
+    """校验闭区间；`/api/chart` 与 `/api/studies` 共用。"""
+    if end <= start:
+        raise HTTPException(status_code=422, detail="end 必须大于 start")
+    step = interval_seconds(interval)
+    estimated = (end - start) // step + 1
+    if estimated > max_bars:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"区间过大：{interval} 约 {estimated} 根，"
+                f"上限 {max_bars}；请缩小选区"
+            ),
+        )
+
+
+def _load_chart_window(
+    instrument: Instrument,
+    interval: str,
+    *,
+    limit: int,
+    start: int | None,
+    end: int | None,
+) -> OhlcvResult:
+    """按 `/api/chart` 的窗口语义读取同一帧，供 chart 与 studies 共用。"""
+    if end is not None:
+        if start is None:
+            raise HTTPException(
+                status_code=422, detail="end 需要与 start 一起使用"
+            )
+        _validate_range(
+            start,
+            end,
+            interval,
+            max_bars=_MAX_RANGE_BARS,
+        )
+        return load_ohlcv_range(instrument, interval, start, end)
+    requested = _start_bars(start, interval) if start is not None else limit
+    return load_ohlcv(instrument, interval, requested)
+
+
 @app.get("/api/chart", response_model=ChartResponse)
 def get_chart(
     market: Annotated[Market, Query()],
@@ -163,7 +225,7 @@ def get_chart(
         default=DEFAULT_PATTERN_SPEC.min_score, ge=0.0, le=1.0
     ),
 ) -> ChartResponse:
-    """返回指定交易对的 K 线、AlphaTrend 曲线与 zigzag 折点。
+    """返回指定交易对的 K 线、zigzag 折点、形态、SMC 与趋势速度。
 
     `market` 必填；`symbol` 必须是 Binance 官方 symbol，不接受 `.P` 别名。
     `start` 单独给出时忽略 `limit`，自动换算覆盖 `[start, 最新]` 的根数
@@ -171,36 +233,19 @@ def get_chart(
     `start` + `end` 一起给出时按闭区间读取，供跨周期浮窗取选区行情；
     `end` 必须大于 `start`，且目标区间不超过 `_MAX_RANGE_BARS` 根。
     `pattern_min_score` 是形态最低评分（0..1），越大越严格。
+    指标实例数据（AlphaTrend / Zigzag / 趋势通道）由 `POST /api/studies` 提供。
     """
     instrument = _instrument_from_request(symbol, market)
     _validate_interval(interval)
 
     try:
-        if end is not None:
-            if start is None:
-                raise HTTPException(
-                    status_code=422, detail="end 需要与 start 一起使用"
-                )
-            if end <= start:
-                raise HTTPException(
-                    status_code=422, detail="end 必须大于 start"
-                )
-            step = interval_seconds(interval)
-            estimated = (end - start) // step + 1
-            if estimated > _MAX_RANGE_BARS:
-                raise HTTPException(
-                    status_code=422,
-                    detail=(
-                        f"区间过大：{interval} 约 {estimated} 根，"
-                        f"上限 {_MAX_RANGE_BARS}；请缩小选区"
-                    ),
-                )
-            result = load_ohlcv_range(
-                instrument, interval, start, end
-            )
-        else:
-            requested = _start_bars(start, interval) if start is not None else limit
-            result = load_ohlcv(instrument, interval, requested)
+        result = _load_chart_window(
+            instrument,
+            interval,
+            limit=limit,
+            start=start,
+            end=end,
+        )
     except BinanceError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
@@ -213,6 +258,48 @@ def get_chart(
         last_bar_time=result.last_bar_time,
         data_age_seconds=result.age_seconds,
         warning=result.warning,
+    )
+
+
+@app.post("/api/studies", response_model=StudiesResponse)
+def post_studies(request: StudiesRequest) -> StudiesResponse:
+    """批量计算指标实例的数据集。
+
+    窗口参数与 `/api/chart` 完全一致；同一 `(period, atr_multiple)` 只算一次，
+    不同 kind 共享。返回的 `window` 必须与 chart 的 bars 对齐，前端据此校验。
+    """
+    instrument = _instrument_from_request(request.symbol, request.market)
+    _validate_interval(request.interval)
+
+    try:
+        result = _load_chart_window(
+            instrument,
+            request.interval,
+            limit=request.limit,
+            start=request.start,
+            end=request.end,
+        )
+    except BinanceError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    specs = [
+        StudySpec(
+            kind=item.kind,
+            period=item.period,
+            atr_multiple=item.atr_multiple,
+        )
+        for item in request.studies
+    ]
+    try:
+        built = build_study_datasets(result.frame, specs)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    return _studies_payload(
+        built,
+        result.frame,
+        instrument=instrument,
+        interval=request.interval,
     )
 
 
@@ -505,13 +592,6 @@ def build_chart_response(
         )
     ]
 
-    alpha_values = enriched["alpha_value"].to_numpy(dtype=np.float64)
-    alpha_trend = [
-        AlphaPoint(time=int(t), value=float(v))
-        for t, v in zip(times, alpha_values)
-        if not np.isnan(v)
-    ]
-
     atr = atr_series(
         enriched["high"],
         enriched["low"],
@@ -560,24 +640,16 @@ def build_chart_response(
     )
     settled_index = max(len(enriched) - 2, 0)
     speed = trend_speed(result.pivots, as_of_index=settled_index)
-    channel = build_trend_channel(
-        result.pivots,
-        enriched["close"],
-        alpha_trend=enriched["trend"],
-        settled_index=settled_index,
-    )
 
     return ChartResponse(
         symbol=instrument.symbol,
         interval=interval,
         market=instrument.market,
         bars=bars,
-        alpha_trend=alpha_trend,
         pivots=pivots,
         patterns=patterns,
         smc=smc,
         trend_speed=_trend_speed_payload(speed, times),
-        trend_channel=_trend_channel_payload(channel, times, settled_index),
         stale=stale,
         last_bar_time=last_bar_time,
         data_age_seconds=data_age_seconds,
@@ -795,40 +867,144 @@ def _trend_speed_payload(
     )
 
 
-def _trend_channel_payload(
-    channel: TrendChannel,
+def _studies_payload(
+    built: Sequence[BuiltStudy],
+    df: DataFrame,
+    *,
+    instrument: Instrument,
+    interval: str,
+) -> StudiesResponse:
+    """把 study dataclass 的下标映射为 UTC 秒，并打包成 API 响应。"""
+    times = df["time"].to_numpy(dtype=np.int64)
+    if len(times) == 0:
+        raise HTTPException(status_code=422, detail="区间内没有可用的 K 线")
+    settled_index = max(len(times) - 2, 0)
+
+    datasets: list[StudyDatasetDTO] = []
+    for item in built:
+        dataset = item.dataset
+        if isinstance(dataset, AlphaTrendStudy):
+            datasets.append(
+                AlphaTrendStudyDTO(
+                    key=item.key,
+                    kind="alpha_trend",
+                    period=item.spec.period,
+                    atr_multiple=item.spec.atr_multiple,
+                    version=dataset.version,
+                    points=[
+                        AlphaPoint(
+                            time=int(times[sample.index]),
+                            value=sample.value,
+                        )
+                        for sample in dataset.samples
+                    ],
+                )
+            )
+        elif isinstance(dataset, ZigzagStudy):
+            datasets.append(
+                ZigzagStudyDTO(
+                    key=item.key,
+                    kind="zigzag",
+                    period=item.spec.period,
+                    atr_multiple=item.spec.atr_multiple,
+                    version=dataset.version,
+                    pivots=_study_pivot_payload(dataset.pivots, times),
+                )
+            )
+        else:
+            datasets.append(
+                TrendChannelStudyDTO(
+                    key=item.key,
+                    kind="trend_channel",
+                    period=item.spec.period,
+                    atr_multiple=item.spec.atr_multiple,
+                    version=dataset.version,
+                    alpha_trend=[
+                        AlphaPoint(
+                            time=int(times[sample.index]),
+                            value=sample.value,
+                        )
+                        for sample in dataset.alpha
+                    ],
+                    pivots=_study_pivot_payload(dataset.pivots, times),
+                    lines=[
+                        _study_line_payload(line, times)
+                        for line in dataset.lines
+                    ],
+                    breaks=[
+                        _channel_break_payload(event, times)
+                        for event in dataset.breaks
+                    ],
+                )
+            )
+
+    return StudiesResponse(
+        symbol=instrument.symbol,
+        interval=interval,
+        market=instrument.market,
+        window=StudyWindowDTO(
+            first_time=int(times[0]),
+            last_time=int(times[-1]),
+            bars=len(times),
+            settled_time=int(times[settled_index]),
+        ),
+        datasets=datasets,
+    )
+
+
+def _study_pivot_payload(
+    pivots: Sequence[StudyPivot],
     times: NDArray[np.int64],
-    settled_index: int,
-) -> TrendChannelDTO:
-    """把通道线的下标映射为 UTC 秒；线画到窗口最后一根，事件截止 as-of。"""
-    end_index = len(times) - 1
-    return TrendChannelDTO(
-        version=channel.version,
-        as_of_time=int(times[settled_index]),
-        lines=[
-            TrendChannelLineDTO(
-                role=line.role,
-                start_time=int(times[line.first_index]),
-                start_value=line.first_price,
-                end_time=int(times[end_index]),
-                end_value=line.value_at(end_index),
-            )
-            for line in channel.lines
-        ],
-        breaks=[
-            TrendChannelBreakDTO(
-                time=int(times[event.index]),
-                break_time=int(times[event.break_index]),
-                side=event.side,
-                role=event.role,
-                trigger=event.trigger,
-                price=event.price,
-                line_price=event.line_price,
-                first_time=int(times[event.first_index]),
-                second_time=int(times[event.second_index]),
-            )
-            for event in channel.breaks
-        ],
+) -> list[Pivot]:
+    return [
+        Pivot(
+            time=int(times[pivot.index]),
+            value=pivot.price,
+            kind="high" if pivot.kind is PivotKind.HIGH else "low",
+            confirmed=pivot.confirmed,
+            label=pivot.label,
+        )
+        for pivot in pivots
+    ]
+
+
+def _study_line_payload(
+    line: ChannelLine,
+    times: NDArray[np.int64],
+) -> StudyChannelLineDTO:
+    if line.valid_until is None:
+        draw_end_index = len(times) - 1
+        valid_until_time: int | None = None
+    else:
+        draw_end_index = line.valid_until
+        valid_until_time = int(times[line.valid_until])
+    return StudyChannelLineDTO(
+        role=line.role,
+        first_time=int(times[line.first_index]),
+        first_value=line.first_price,
+        second_time=int(times[line.second_index]),
+        second_value=line.second_price,
+        valid_from_time=int(times[line.valid_from]),
+        valid_until_time=valid_until_time,
+        draw_end_time=int(times[draw_end_index]),
+        draw_end_value=line.value_at(draw_end_index),
+    )
+
+
+def _channel_break_payload(
+    event: ChannelBreak,
+    times: NDArray[np.int64],
+) -> TrendChannelBreakDTO:
+    return TrendChannelBreakDTO(
+        time=int(times[event.index]),
+        break_time=int(times[event.break_index]),
+        side=event.side,
+        role=event.role,
+        trigger=event.trigger,
+        price=event.price,
+        line_price=event.line_price,
+        first_time=int(times[event.first_index]),
+        second_time=int(times[event.second_index]),
     )
 
 

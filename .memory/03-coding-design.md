@@ -1228,28 +1228,47 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
    内部函数不再重复校验。
 5. **不在服务端拼折线**：只返回 `pivots`，折线由前端连线，避免同一语义两处实现。
 6. **依赖注入点最小**：`app` 只依赖模块级 `fetch_ohlcv`，测试 monkeypatch 这一处即可。
-7. **ATR 周期单一常量**：`_ATR_PERIOD = 8` 同时显式传给 `zigzag_indicator` 与
-   `atr_series`，禁止两处默认值各自漂移。
+7. **默认 ATR 周期单一常量**：`_ATR_PERIOD = 8` 是图表全局结构（pivots/形态/SMC/趋势速度）
+   的默认周期，同时显式传给 `zigzag_indicator` 与 `atr_series`；指标实例的 `period`
+   由 `POST /api/studies` 显式传入，不得回退到 `_ATR_PERIOD`。
 8. **形态 index→time 映射**：与 `pivots` 同口径，用 `times[pivot.index]`，不依赖
    DataFrame 标签；`patterns` 必填，空数组表示未命中。
 9. **`/api/analysis` 只读**：复用参数校验与 `fetch_ohlcv`，调用
    `snapshot_from_frame` + `build_guidance`；不写决策日志、不产生副作用。
    DTO 在 `schemas.py` 显式转换，不把 domain dataclass 直接暴露为 API 契约。
-10. **图表与分析解耦**：`/api/chart` 继续只负责绘图数据；前端并行请求两个端点，
-    分析失败不能阻断图表渲染。
+10. **图表与分析解耦**：`/api/chart` 只负责 bars/pivots/patterns/smc/trend_speed 等绘图事实；
+    指标实例数据走 `/api/studies`，两者共用同一窗口解析与 loader；前端并行请求，分析或
+    study 失败不能阻断 K 线与形态渲染。
 11. **策略端点**：`GET /api/strategies` 只读注册表；`POST /api/backtest` 是**唯一会写盘**
     的端点（仅 holdout 写台账），请求体走 Pydantic 校验，业务错误在 `app.py` 显式映射：
     缺语料 404、holdout 已消费/预算耗尽 409、参数非法 422。
+12. **study 批量计算**：`POST /api/studies` 的窗口参数必须与 `/api/chart` 完全相同，
+    `server/studies.py` 只做纯组装：按 `(period, atr_multiple)` 去重计算一次 zigzag，
+    不同 kind 共享；输入 DataFrame 不得原地修改。响应按 dataset 返回，
+    `key = kind:period:atr_multiple`，前端按 key 映射到实例。
 
 ## 前端设计
 
 - `web/src/types.ts` 手写 API 类型，与 `schemas.py` 一一对应；不做代码生成，字段少且稳定。
 - `web/src/api.ts` 只负责 fetch 与错误提取（FastAPI 的 `detail`）。
 - `web/src/chart.ts` 封装 lightweight-charts：创建图表、设置数据、更新 markers、十字光标图例。
-  买卖点由 `ChartView` 持有 `trades + openPositions + selectedTrade`：点击交易清单行时
-  重算策略 markers，选中笔放大并标「入 / 出」，其余笔降透明度；帧末未平仓持仓额外画
-  入场箭头 + 最后一根「持」标记，`exit_kind=open` 的成交不画出场方块；折点与形态 markers 不受影响。
-  marker 生成逻辑抽到 `web/src/strategyMarkers.ts`，由 Node 测试脚本覆盖已平仓/未平仓/DROP/空头镜像。
+  **只做图表适配**：指标实例的线/标记由 `web/src/indicatorRender.ts` 生成描述，
+  `ChartView.syncOverlays(prefix, specs)` / `syncMarkerContributions(prefix, contributions)`
+  按实例 id upsert 与清理；不再持有单例 AlphaTrend/Zigzag series，也不从 `ChartResponse`
+  直接画指标。买卖点由 `ChartView` 持有 `trades + openPositions + selectedTrade`：点击交易
+  清单行时重算策略 markers，选中笔放大并标「入 / 出」，其余笔降透明度；帧末未平仓持仓
+  额外画入场箭头 + 最后一根「持」标记，`exit_kind=open` 的成交不画出场方块；折点与形态
+  markers 不受影响。marker 生成逻辑抽到 `web/src/strategyMarkers.ts`，由 Node 测试脚本覆盖
+  已平仓/未平仓/DROP/空头镜像；多来源合并/去重抽到 `web/src/markerMerge.ts`。
+- **指标实例模型**：`web/src/indicatorInstances.ts` 负责 `{instanceId, def, params, visible}`
+  的创建、命名、参数清洗与 v1→v2 迁移；`web/src/indicatorStudies.ts` 负责 study key、
+  请求构造与 dataset 索引；`web/src/studiesApi.ts` 是唯一 `POST /api/studies` I/O；
+  `web/src/indicatorRender.ts` 把实例 + dataset 转成 overlay/marker 描述。上述模块不得
+  import `chart.ts`，必须可在 Node 零依赖测试中直接运行。
+- **study 窗口一致性**：`applyChart(data, rerun, query)` 携带产生该 chart 的 `ChartQuery`，
+  同一 query 原样发给 `/api/studies`；响应 `window` 必须与 chart 的
+  `bars[0].time / bars[-1].time / bars.length` 一致，否则丢弃。窗口变化清空旧 dataset；
+  只有 `period`/`atrMultiple` 变化才重新请求，`lineWidth/lineCount/showBreaks` 纯展示。
 - **图例读数**：十字光标读数与默认摘要共用同一段 OHLC 文本，在 C 之后、指标之前追加
   K 线涨跌幅 `(C-O)/O` 与振幅 `(H-L)/O`（与 Binance K 线口径一致），均基于开盘价；
   百分比两位小数，涨跌幅带符号且舍入到 0 时省略正负号。悬停时按该根 K 线实时更新，
@@ -1303,10 +1322,13 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
 - `web/src/main.ts` 只做 DOM 事件与状态编排（加载中 / 错误 / 数据 / 搜索过滤 / 列表选中）。
 - `web/src/prefs.ts` 只负责 localStorage 读写与校验：symbol/interval 偏好、按
   `symbol:interval` 分 key 的时间轴视图（`barSpacing` + `rightOffset`）、
-  指标工作区 `cpr.indicators.v1` 与策略工作区 `cpr.strategies.v1`。读取失败的
+  指标工作区 `cpr.indicators.v2` 与策略工作区 `cpr.strategies.v1`。读取失败的
   缓存一律当作不存在，写入失败（隐私模式/配额）静默忽略，不影响主流程。
-- **指标/策略工作区持久化**：只存配置，不存回测结果。指标按顺序保存 `{id, params, visible}`，
-  从未保存用默认集合、保存过则严格按用户选择（含空集合）恢复；策略保存
+- **指标/策略工作区持久化**：只存配置，不存回测结果。指标按顺序保存
+  `{instanceId, defId, params, visible}`，同类型可多条；从未保存用默认集合、保存过则严格
+  按用户选择（含空集合）恢复。旧 `cpr.indicators.v1` 的 `{id, params, visible}` 懒迁移：
+  分配 `instanceId`、未知类型丢弃、单例去重、参数按当前目录补默认/夹取，写入 v2 成功后再
+  删除 v1。策略保存
   `{selectedId, strategies: [...]}`，恢复后按当前 symbol/interval 重跑，Holdout 仍由
   `rerunStrategies` 拦截为「不自动重跑」。策略目录是后端异步返回的，恢复必须等目录就绪，
   且在目录返回前禁止写策略缓存，避免启动竞态用空列表覆盖旧配置；参数按当前目录
@@ -1630,11 +1652,15 @@ L4c 交易计划全部手工构造 `PatternMatch / bars / atr / pivots / alpha`�
   非法 symbol/interval（422）、上游 `BinanceError`（502）。
 - `/api/analysis` 额外断言 `guidance.action == no_trade`、快照 `as_of_index` 与
   `quality.bars` 一致、理由含 `no_validated_setup`，且响应不含 entry/stop/target。
-- API 载荷直接与 `alpha_trend_indicator` 结果比对，确认服务端没有二次实现指标。
+- API 载荷直接与 `alpha_trend_indicator` / `zigzag_indicator` / `build_trend_channel` 结果比对，
+  确认服务端没有二次实现指标；`POST /api/studies` 额外覆盖同参去重、实例 period 标签、
+  通道 N 条线不影响 breaks、窗口参数校验与不修改输入 DataFrame。
 
 前端不引入单测框架：以 `tsc --noEmit`、`vite build` 与浏览器冒烟（K 线/曲线/marker 可见、
-无 console error）作为验收。纯逻辑（如 `tradeReport.ts` / `strategyMarkers.ts`）用
-`npm --prefix web run test` 的零依赖 Node 断言脚本锁定输出，不新增依赖。
+无 console error）作为验收。纯逻辑（如 `tradeReport.ts` / `strategyMarkers.ts` /
+`indicatorInstances.ts` / `indicatorStudies.ts` / `indicatorRender.ts` / `markerMerge.ts` /
+`trendChannel.ts`）用 `npm --prefix web run test` 的零依赖 Node 断言脚本锁定输出，不新增依赖；
+新增脚本必须加入 `web/package.json` 的显式测试链，否则不会执行。
 
 全部测试为内存计算，目标运行时间 < 1 秒（网络请求全部 mock）。
 

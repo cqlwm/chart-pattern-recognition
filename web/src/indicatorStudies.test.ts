@@ -1,0 +1,242 @@
+/** studies 纯逻辑：key、规格收集、请求构造、dataset 索引与窗口校验。 */
+
+import type { ChartQuery } from "./api.ts";
+import { getIndicator, type IndicatorDef } from "./indicators.ts";
+import {
+  buildStudiesRequest,
+  collectStudySpecs,
+  datasetFor,
+  indexStudyDatasets,
+  studiesIdentityMatches,
+  studiesWindowMatches,
+  studyKey,
+  studySpecFor,
+} from "./indicatorStudies.ts";
+import type { IndicatorInstance } from "./indicatorInstances.ts";
+import type {
+  AlphaPoint,
+  ChartResponse,
+  StudiesResponse,
+  StudyDataset,
+  StudyWindow,
+} from "./types.ts";
+
+function assertEqual<T>(actual: T, expected: T, label: string): void {
+  if (actual !== expected) {
+    throw new Error(`${label}: 期望 ${String(expected)}，实际 ${String(actual)}`);
+  }
+}
+
+function assertDeepEqual(actual: unknown, expected: unknown, label: string): void {
+  if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+    throw new Error(
+      `${label}: 期望 ${JSON.stringify(expected)}，实际 ${JSON.stringify(actual)}`,
+    );
+  }
+}
+
+function indicatorDef(id: string): IndicatorDef {
+  const def = getIndicator(id);
+  if (def === null) {
+    throw new Error(`测试指标不存在：${id}`);
+  }
+  return def;
+}
+
+function instance(
+  id: string,
+  defId: string,
+  params: Record<string, number> = {},
+  visible = true,
+): IndicatorInstance {
+  return {
+    instanceId: id,
+    def: indicatorDef(defId),
+    params,
+    visible,
+  };
+}
+
+function alphaStudy(key: string): StudyDataset {
+  const points: AlphaPoint[] = [
+    { time: 100, value: 1 },
+    { time: 200, value: 2 },
+  ];
+  return {
+    key,
+    kind: "alpha_trend",
+    period: 8,
+    atr_multiple: 1,
+    version: "alpha-trend-v1",
+    points,
+  };
+}
+
+function window(): StudyWindow {
+  return { first_time: 100, last_time: 200, bars: 2, settled_time: 100 };
+}
+
+function chart(): ChartResponse {
+  return {
+    symbol: "BTCUSDT",
+    interval: "1h",
+    market: "spot",
+    bars: [
+      { time: 100, open: 1, high: 2, low: 0.5, close: 1.5, volume: 10 },
+      { time: 200, open: 2, high: 3, low: 1.5, close: 2.5, volume: 20 },
+    ],
+    pivots: [],
+    patterns: [],
+    smc: { version: "v", as_of_time: 100, structure: [], dealing_range: null, liquidity: [] },
+    trend_speed: null,
+    stale: false,
+    last_bar_time: 100,
+    data_age_seconds: 0,
+    warning: null,
+  };
+}
+
+function response(): StudiesResponse {
+  return {
+    symbol: "BTCUSDT",
+    interval: "1h",
+    market: "spot",
+    window: window(),
+    datasets: [alphaStudy("alpha_trend:8:1.000000")],
+  };
+}
+
+// 1. key 与服务端格式一致
+{
+  assertEqual(
+    studyKey("alpha_trend", 8, 1),
+    "alpha_trend:8:1.000000",
+    "整数 ATR 倍数",
+  );
+  assertEqual(
+    studyKey("zigzag", 5, 1.05),
+    "zigzag:5:1.050000",
+    "小数 ATR 倍数",
+  );
+  assertEqual(
+    studyKey("trend_channel", 8.4, 2),
+    "trend_channel:8:2.000000",
+    "period 取整",
+  );
+}
+
+// 2. 只有 study 指标生成规格；local/layer 返回 null
+{
+  const spec = studySpecFor(instance("a", "alpha_trend", { period: 8, atrMultiple: 1 }));
+  assertDeepEqual(spec, { kind: "alpha_trend", period: 8, atrMultiple: 1 }, "AlphaTrend 规格");
+  assertEqual(studySpecFor(instance("e", "ema", { period: 20 })), null, "EMA 本地计算");
+  assertEqual(studySpecFor(instance("s", "smc")), null, "SMC 全局图层");
+  assertEqual(
+    studySpecFor(instance("v", "volume")),
+    null,
+    "Volume 本地计算",
+  );
+}
+
+// 3. 规格按 key 去重，隐藏实例仍保留（切换显隐不需要重新请求）
+{
+  const specs = collectStudySpecs([
+    instance("a1", "alpha_trend", { period: 8, atrMultiple: 1 }),
+    instance("a2", "alpha_trend", { period: 8, atrMultiple: 1 }, false),
+    instance("z", "zigzag", { period: 8, atrMultiple: 1 }),
+    instance("c", "trend_channel", { period: 5, atrMultiple: 2 }),
+    instance("e", "ema", { period: 20 }),
+  ]);
+  assertDeepEqual(
+    specs,
+    [
+      { kind: "alpha_trend", period: 8, atrMultiple: 1 },
+      { kind: "zigzag", period: 8, atrMultiple: 1 },
+      { kind: "trend_channel", period: 5, atrMultiple: 2 },
+    ],
+    "study specs 去重与顺序",
+  );
+}
+
+// 4. 请求体原样复用 chart 窗口，且只带 studies 需要的字段
+{
+  const query: ChartQuery = {
+    market: "usdm",
+    symbol: "ETHUSDT",
+    interval: "4h",
+    limit: 800,
+    start: 1_700_000_000,
+    end: 1_700_003_000,
+    patternMinScore: 0.7,
+  };
+  const request = buildStudiesRequest(query, [
+    instance("c", "trend_channel", { period: 8, atrMultiple: 1 }),
+  ]);
+  assertDeepEqual(
+    request,
+    {
+      market: "usdm",
+      symbol: "ETHUSDT",
+      interval: "4h",
+      limit: 800,
+      start: 1_700_000_000,
+      end: 1_700_003_000,
+      studies: [{ kind: "trend_channel", period: 8, atr_multiple: 1 }],
+    },
+    "studies 请求体",
+  );
+  assertEqual(
+    "patternMinScore" in (request ?? {}),
+    false,
+    "不发送图表专用参数",
+  );
+  assertEqual(buildStudiesRequest(query, [instance("e", "ema")]), null, "无 study 指标不请求");
+}
+
+// 5. dataset 索引与实例映射
+{
+  const datasets = indexStudyDatasets([
+    alphaStudy("alpha_trend:8:1.000000"),
+  ]);
+  assertEqual(datasets.size, 1, "索引大小");
+  const alpha = instance("a", "alpha_trend", { period: 8, atrMultiple: 1 });
+  assertEqual(
+    datasetFor(datasets, alpha)?.key,
+    "alpha_trend:8:1.000000",
+    "实例映射 dataset",
+  );
+  const missing = instance("a2", "alpha_trend", { period: 5, atrMultiple: 1 });
+  assertEqual(datasetFor(datasets, missing), null, "缺 dataset 返回 null");
+  assertEqual(datasetFor(datasets, instance("e", "ema")), null, "local 实例不映射");
+}
+
+// 6. 窗口/身份校验
+{
+  assertEqual(studiesWindowMatches(window(), chart().bars), true, "窗口一致");
+  assertEqual(
+    studiesWindowMatches(window(), [
+      chart().bars[0]!,
+      { time: 300, open: 2, high: 3, low: 1.5, close: 2.5, volume: 20 },
+    ]),
+    false,
+    "末根不一致",
+  );
+  assertEqual(
+    studiesWindowMatches({ ...window(), bars: 3 }, chart().bars),
+    false,
+    "根数不一致",
+  );
+  assertEqual(studiesIdentityMatches(response(), chart()), true, "身份一致");
+  assertEqual(
+    studiesIdentityMatches({ ...response(), symbol: "ETHUSDT" }, chart()),
+    false,
+    "symbol 不一致",
+  );
+  assertEqual(
+    studiesIdentityMatches({ ...response(), interval: "4h" }, chart()),
+    false,
+    "interval 不一致",
+  );
+}
+
+console.log("indicatorStudies: 24 checks passed");

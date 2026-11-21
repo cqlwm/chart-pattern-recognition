@@ -701,7 +701,13 @@ Binance `GET /api/v3/klines` 每行字段映射（只取前 6 个）：
 | TrendSpeedLine | role, start_time, start_value, end_time, end_value | 高点/低点的拟合轨道线；role 为 `"high"` / `"low"` |
 | TrendSpeedDTO | version, shape, high_speed_pct, low_speed_pct, high_change_pct, low_change_pct, width_speed_pct, width_change_pct, high_r2, low_r2, high_count, low_count, span_bars, start_time, end_time, lines | 最近一段高低点速度；百分比字段以 100 表示 100% |
 | AnalysisResponse | symbol, interval, market, snapshot, guidance | `/api/analysis`；`market` 必填且回显请求市场 |
-| ChartResponse | symbol, interval, market, bars, alpha_trend, pivots, patterns, smc, trend_speed, trend_channel, stale, last_bar_time, data_age_seconds, warning | 前端一次请求拿全量；`market` 为 `spot` / `usdm`；`trend_speed` 可为 null；`trend_channel` 始终存在，折点不足时 `lines` / `breaks` 为空；尾部行情拉取失败且缓存滞后 >2 个周期时 `stale=true`，`warning` 给出最后一根已收盘 K 线与滞后时长 |
+| ChartResponse | symbol, interval, market, bars, pivots, patterns, smc, trend_speed, stale, last_bar_time, data_age_seconds, warning | 图表一次请求拿全量；`market` 为 `spot` / `usdm`；`trend_speed` 可为 null；`alpha_trend` / `trend_channel` 已移出，改由 `POST /api/studies` 按指标实例返回；尾部行情拉取失败且缓存滞后 >2 个周期时 `stale=true`，`warning` 给出最后一根已收盘 K 线与滞后时长 |
+| StudyComputeSpec | kind, period, atr_multiple | kind 为 `alpha_trend` / `zigzag` / `trend_channel`；period 2..200，atr_multiple 0.1..10 |
+| StudiesRequest | market, symbol, interval, limit, start, end, studies | 窗口语义与 `/api/chart` 完全一致；一次最多 32 个 spec |
+| StudyWindow | first_time, last_time, bars, settled_time | 实际计算的同一帧；前端必须与 chart bars 逐项一致才接受 |
+| StudyChannelLine | role, first_time, first_value, second_time, second_value, valid_from_time, valid_until_time, draw_end_time, draw_end_value | `valid_until_time=null` 表示当前线；历史线画到 valid_until，当前线画到窗口末根 |
+| StudyDataset | key, kind, period, atr_multiple, version, `points/pivots/lines/breaks` | 按 `kind:period:atr_multiple` 去重；trend_channel 同时带自己的 alpha_trend 与 pivots 骨架 |
+| StudiesResponse | symbol, interval, market, window, datasets | `/api/studies`；数据集按首次出现顺序返回 |
 | StrategyParamDTO | name, label, kind, default, min, max, step | 策略参数元数据 |
 | StrategyRowDTO | id, name, description, version, family, intervals, params | `/api/strategies` 的一项 |
 | BacktestRequest | strategy_id, symbol, interval, market, params, bars, segment, start, end, marker_start, marker_end, acknowledge_holdout, fee, slippage | `market` 必填；`bars` 默认 5000；给出 `start/end` 时按闭区间读取并忽略 `bars`；`fee/slippage` 为单边比例，默认 0.0005/0.0002，填 0 即不计成本 |
@@ -852,8 +858,8 @@ P0 只收 **confirmed** 折点与 **confirmed** 形态：未确认折点的价�
 
 ## TrendChannel / ChannelLine / ChannelBreak（L4.5b，图表事实）
 
-由已确认 zigzag 折点构造的**线性**两点通道，只进入 `/api/chart` 的 `trend_channel`
-字段，不产生交易信号、不计算收益、不写证据。
+由已确认 zigzag 折点构造的**线性**两点通道，只进入 `POST /api/studies` 的
+`trend_channel` 数据集，不产生交易信号、不计算收益、不写证据。
 
 ### 枚举
 
@@ -867,9 +873,9 @@ P0 只收 **confirmed** 折点与 **confirmed** 形态：未确认折点的价�
 
 | 对象 | 字段 | 说明 |
 | --- | --- | --- |
-| `ChannelLine` | role, first_index, first_price, second_index, second_price, slope, valid_from | 线性价格/根；`value_at(index)` 给出线上价格 |
+| `ChannelLine` | role, first_index, first_price, second_index, second_price, slope, valid_from, valid_until | 线性价格/根；`value_at(index)` 给出线上价格；`valid_until` 为被同角色下一条线替换的前一根，最新线为 `None` |
 | `ChannelBreak` | side, role, index, price, line_price, first_index, second_index, break_index, trigger | `index` 为标记根；`break_index` 为首次穿越根；`line_price` 为破线根的线值 |
-| `TrendChannel` | lines, breaks, version | 每个角色最多保留当前一条线；version 为 `trend-channel-v3` |
+| `TrendChannel` | lines, breaks, version | `lines` 为全部可见 epoch（先 lower 后 upper）；version 为 `trend-channel-v4`；展示层用 `latest_channel_lines(per_role=N)` 截断 |
 
 ### 不变式
 
@@ -889,6 +895,7 @@ P0 只收 **confirmed** 折点与 **confirmed** 形态：未确认折点的价�
 6. 出生即破的候选在收盘回到线内（含等于线）时作废，并重新武装；
    之后再次收盘在线外可触发新的破线。
 7. 事件只读到 `settled_index`；线端点可以画到窗口最后一根。
+   展示截断只影响 `lines` 的输出，不得在破线扫描前截断 epoch。
 8. 与 `TrendLine` 的区别：线性而非对数、无 ATR 缓冲、无回踩事件、re-arm、
    AlphaTrend 确认、只做图表。
 

@@ -1,0 +1,291 @@
+"""图表 study 的纯组装层：同一窗口批量计算指标实例数据。
+
+只做组装，不 import FastAPI：输入 OHLCV DataFrame 与 `StudySpec` 列表，输出按
+`kind:period:atr_multiple` 去重的数据集。同参的 AlphaTrend / Zigzag / 趋势通道
+共享一次 `zigzag_indicator` 计算；趋势通道的破线仍从窗口起点扫描全部 epoch，
+最近 N 条只在输出层截断。
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from enum import StrEnum
+from math import isfinite
+
+import numpy as np
+from numpy.typing import NDArray
+from pandas import DataFrame
+
+from ..analysis.labels import PivotLabel, pivot_label
+from ..analysis.snapshot import DEFAULT_SNAPSHOT_SPEC
+from ..analysis.trend_channel import (
+    TREND_CHANNEL_VERSION,
+    ChannelBreak,
+    ChannelLine,
+    build_trend_channel,
+    latest_channel_lines,
+)
+from ..atr import atr_series
+from ..zigzag import PivotKind, ZigzagPivot, ZigzagResult, zigzag_indicator
+
+__all__ = [
+    "ALPHA_TREND_STUDY_VERSION",
+    "STUDY_MAX_CHANNEL_LINES",
+    "TREND_CHANNEL_STUDY_VERSION",
+    "ZIGZAG_STUDY_VERSION",
+    "AlphaSample",
+    "AlphaTrendStudy",
+    "BuiltStudy",
+    "StudyKind",
+    "StudyPivot",
+    "StudySpec",
+    "TrendChannelStudy",
+    "ZigzagStudy",
+    "build_study_datasets",
+]
+
+ALPHA_TREND_STUDY_VERSION = "alpha-trend-v1"
+ZIGZAG_STUDY_VERSION = "zigzag-v1"
+TREND_CHANNEL_STUDY_VERSION = TREND_CHANNEL_VERSION
+STUDY_MAX_CHANNEL_LINES = 10
+
+
+class StudyKind(StrEnum):
+    """前端指标实例对应的 study 类型。"""
+
+    ALPHA_TREND = "alpha_trend"
+    ZIGZAG = "zigzag"
+    TREND_CHANNEL = "trend_channel"
+
+
+@dataclass(frozen=True, slots=True)
+class StudySpec:
+    """一个指标实例的计算规格。"""
+
+    kind: StudyKind
+    period: int = 8
+    atr_multiple: float = 1.0
+
+    @property
+    def key(self) -> str:
+        """稳定的 dataset key，前端必须用同一格式生成。"""
+        return f"{self.kind.value}:{self.period}:{self.atr_multiple:.6f}"
+
+
+@dataclass(frozen=True, slots=True)
+class AlphaSample:
+    """AlphaTrend 曲线上的一个非 NaN 点。"""
+
+    index: int
+    value: float
+
+
+@dataclass(frozen=True, slots=True)
+class StudyPivot:
+    """带结构标签的 zigzag 折点。"""
+
+    index: int
+    price: float
+    kind: PivotKind
+    confirmed: bool
+    label: PivotLabel
+
+
+@dataclass(frozen=True, slots=True)
+class AlphaTrendStudy:
+    """AlphaTrend 实例的数据集。"""
+
+    version: str
+    samples: tuple[AlphaSample, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ZigzagStudy:
+    """Zigzag 实例的数据集。"""
+
+    version: str
+    pivots: tuple[StudyPivot, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class TrendChannelStudy:
+    """趋势通道实例的数据集：自己的骨架、最近 N 条线与全部破线。"""
+
+    version: str
+    alpha: tuple[AlphaSample, ...]
+    pivots: tuple[StudyPivot, ...]
+    lines: tuple[ChannelLine, ...]
+    breaks: tuple[ChannelBreak, ...]
+
+
+StudyDataset = AlphaTrendStudy | ZigzagStudy | TrendChannelStudy
+
+
+@dataclass(frozen=True, slots=True)
+class BuiltStudy:
+    """一个已计算的数据集及其规格。"""
+
+    key: str
+    spec: StudySpec
+    dataset: StudyDataset
+
+
+def build_study_datasets(
+    df: DataFrame,
+    specs: Sequence[StudySpec],
+    *,
+    max_channel_lines: int = STUDY_MAX_CHANNEL_LINES,
+) -> tuple[BuiltStudy, ...]:
+    """按 specs 计算数据集；同参 zigzag 只算一次，重复 key 只保留首次。
+
+    Parameters
+    ----------
+    df : DataFrame
+        与图表同一窗口的 OHLCV；必须含 `high/low/close/volume`。
+    specs : Sequence[StudySpec]
+        计算规格；重复 `spec.key` 会被静默去重。
+    max_channel_lines : int, optional
+        趋势通道每个角色最多返回的最近线数，只影响输出，不影响破线。
+
+    Raises
+    ------
+    ValueError
+        窗口少于 2 根、period/atr_multiple 非法、或 max_channel_lines 非正。
+    """
+    if max_channel_lines < 1:
+        raise ValueError("max_channel_lines 必须 >= 1")
+    if len(df) < 2:
+        raise ValueError("study 至少需要 2 根 K 线")
+
+    unique: list[StudySpec] = []
+    seen: set[str] = set()
+    for spec in specs:
+        _validate_spec(spec)
+        if spec.key not in seen:
+            seen.add(spec.key)
+            unique.append(spec)
+
+    zigzag_cache: dict[tuple[int, float], ZigzagResult] = {}
+    built: list[BuiltStudy] = []
+    for spec in unique:
+        cache_key = (spec.period, spec.atr_multiple)
+        result = zigzag_cache.get(cache_key)
+        if result is None:
+            result = zigzag_indicator(
+                df,
+                period=spec.period,
+                atr_multiple=spec.atr_multiple,
+            )
+            zigzag_cache[cache_key] = result
+
+        if spec.kind is StudyKind.ALPHA_TREND:
+            dataset: StudyDataset = AlphaTrendStudy(
+                version=ALPHA_TREND_STUDY_VERSION,
+                samples=_alpha_samples(result.df),
+            )
+        elif spec.kind is StudyKind.ZIGZAG:
+            dataset = ZigzagStudy(
+                version=ZIGZAG_STUDY_VERSION,
+                pivots=_study_pivots(result.pivots, spec=spec, df=df),
+            )
+        else:
+            dataset = _trend_channel_study(
+                result,
+                df,
+                spec=spec,
+                max_channel_lines=max_channel_lines,
+            )
+        built.append(BuiltStudy(key=spec.key, spec=spec, dataset=dataset))
+    return tuple(built)
+
+
+def _trend_channel_study(
+    result: ZigzagResult,
+    df: DataFrame,
+    *,
+    spec: StudySpec,
+    max_channel_lines: int,
+) -> TrendChannelStudy:
+    settled_index = max(len(df) - 2, 0)
+    channel = build_trend_channel(
+        result.pivots,
+        df["close"],
+        alpha_trend=result.df["trend"],
+        settled_index=settled_index,
+    )
+    return TrendChannelStudy(
+        version=TREND_CHANNEL_STUDY_VERSION,
+        alpha=_alpha_samples(result.df),
+        pivots=_study_pivots(result.pivots, spec=spec, df=df),
+        lines=latest_channel_lines(
+            channel.lines,
+            per_role=max_channel_lines,
+        ),
+        breaks=channel.breaks,
+    )
+
+
+def _alpha_samples(df: DataFrame) -> tuple[AlphaSample, ...]:
+    values = df["alpha_value"].to_numpy(dtype=np.float64)
+    return tuple(
+        AlphaSample(index=index, value=float(value))
+        for index, value in enumerate(values)
+        if isfinite(float(value))
+    )
+
+
+def _study_pivots(
+    pivots: Sequence[ZigzagPivot],
+    *,
+    spec: StudySpec,
+    df: DataFrame,
+) -> tuple[StudyPivot, ...]:
+    atr = atr_series(
+        df["high"],
+        df["low"],
+        df["close"],
+        period=spec.period,
+    )
+    return _label_pivots(pivots, atr=atr)
+
+
+def _label_pivots(
+    pivots: Sequence[ZigzagPivot],
+    *,
+    atr: NDArray[np.float64],
+) -> tuple[StudyPivot, ...]:
+    last_confirmed: dict[PivotKind, float] = {}
+    labelled: list[StudyPivot] = []
+    for pivot in pivots:
+        label = PivotLabel.NA
+        if pivot.confirmed:
+            previous = last_confirmed.get(pivot.kind)
+            if previous is not None:
+                label = pivot_label(
+                    pivot.price,
+                    previous,
+                    float(atr[pivot.index]),
+                    "high" if pivot.kind is PivotKind.HIGH else "low",
+                    DEFAULT_SNAPSHOT_SPEC.epsilon_atr,
+                )
+            last_confirmed[pivot.kind] = pivot.price
+        labelled.append(
+            StudyPivot(
+                index=pivot.index,
+                price=pivot.price,
+                kind=pivot.kind,
+                confirmed=pivot.confirmed,
+                label=label,
+            )
+        )
+    return tuple(labelled)
+
+
+def _validate_spec(spec: StudySpec) -> None:
+    if spec.period < 2:
+        raise ValueError(f"period 必须 >= 2，实际 {spec.period}")
+    if not isfinite(spec.atr_multiple) or spec.atr_multiple <= 0.0:
+        raise ValueError(
+            f"atr_multiple 必须为正的有限数，实际 {spec.atr_multiple}"
+        )

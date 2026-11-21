@@ -6,8 +6,8 @@ import type { IndicatorDatum } from "./indicators.ts";
 import type {
   Bar,
   ChannelRole,
+  StudyChannelLine,
   TrendChannelBreak,
-  TrendChannelLine,
 } from "./types.ts";
 
 export const CHANNEL_COLORS: Record<ChannelRole, string> = {
@@ -18,16 +18,16 @@ export const CHANNEL_COLORS: Record<ChannelRole, string> = {
 const SHORT_COLOR = "#ef5350";
 const LONG_COLOR = "#26a69a";
 
-/** 把两点线展开为逐根价格；按 bar index 线性插值，与服务端 `value_at` 一致。 */
+/** 把 study 通道线展开为逐根价格；历史线止于 draw_end，当前线到窗口末根。 */
 export function channelLinePoints(
-  line: TrendChannelLine,
+  line: StudyChannelLine,
   bars: readonly Bar[],
 ): IndicatorDatum[] {
-  const startIndex = bars.findIndex((bar) => bar.time === line.start_time);
+  const startIndex = bars.findIndex((bar) => bar.time === line.first_time);
   if (startIndex < 0) {
     return [];
   }
-  const endIndex = bars.findIndex((bar) => bar.time === line.end_time);
+  const endIndex = bars.findIndex((bar) => bar.time === line.draw_end_time);
   const lastIndex = endIndex >= 0 ? endIndex : bars.length - 1;
   if (lastIndex < startIndex) {
     return [];
@@ -44,10 +44,27 @@ export function channelLinePoints(
     points.push({
       time: bar.time,
       value:
-        line.start_value + (line.end_value - line.start_value) * ratio,
+        line.first_value +
+        (line.draw_end_value - line.first_value) * ratio,
     });
   }
   return points;
+}
+
+/** 按角色取最近 N 条线；历史线按 valid_from 排序后截断。 */
+export function latestChannelLines(
+  lines: readonly StudyChannelLine[],
+  role: ChannelRole,
+  count: number,
+): StudyChannelLine[] {
+  const limit = Math.max(0, Math.round(count));
+  if (limit === 0) {
+    return [];
+  }
+  return lines
+    .filter((line) => line.role === role)
+    .sort((left, right) => left.valid_from_time - right.valid_from_time)
+    .slice(-limit);
 }
 
 /** 顺势破线 marker：空头在根上方、红色下箭头；多头在根下方、绿色上箭头。 */

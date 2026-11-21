@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 import itertools
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 
 import numpy as np
@@ -16,16 +16,10 @@ from fastapi.testclient import TestClient
 from httpx import Client, MockTransport, Request, Response
 
 import chart_pattern_recognition.server.app as api_module
-from chart_pattern_recognition.alpha_trend_indicator import alpha_trend_indicator
 from chart_pattern_recognition.analysis.labels import PivotLabel
 from chart_pattern_recognition.analysis.structure_events import (
     StructureEventKind,
     TrendBias,
-)
-from chart_pattern_recognition.analysis.trend_channel import (
-    ChannelRole,
-    ChannelSide,
-    build_trend_channel,
 )
 from chart_pattern_recognition.analysis.trend_speed import TrendShape
 from chart_pattern_recognition.instruments import Instrument, Market
@@ -140,6 +134,14 @@ def _stub_fetch(
     limit: int,
 ) -> OhlcvResult:
     return OhlcvResult(instrument, _triangle_frame())
+
+
+def _stub_channel_fetch(
+    instrument: Instrument,
+    interval: str,
+    limit: int,
+) -> OhlcvResult:
+    return OhlcvResult(instrument, _trend_channel_frame())
 
 
 @pytest.fixture(autouse=True)
@@ -441,7 +443,7 @@ def test_fetch_ohlcv_raises_for_unknown_symbol_in_explicit_market() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_build_chart_response_maps_bars_alpha_and_pivots() -> None:
+def test_build_chart_response_maps_bars_and_pivots() -> None:
     frame = _triangle_frame()
     result = api_module.build_chart_response(frame, _SPOT, "1h")
 
@@ -451,12 +453,6 @@ def test_build_chart_response_maps_bars_alpha_and_pivots() -> None:
     assert len(result.bars) == len(frame)
     assert result.bars[0].time == int(frame["time"].iloc[0])
     assert result.bars[0].high == float(frame["high"].iloc[0])
-
-    valid_alpha = alpha_trend_indicator(frame)["alpha_value"].dropna()
-    assert [point.value for point in result.alpha_trend] == valid_alpha.tolist()
-    assert [point.time for point in result.alpha_trend] == [
-        int(frame["time"].iloc[i]) for i in valid_alpha.index
-    ]
 
     zz = zigzag_indicator(frame)
     assert len(result.pivots) == len(zz.pivots) >= 2
@@ -487,51 +483,6 @@ def test_build_chart_response_maps_bars_alpha_and_pivots() -> None:
                 PivotLabel.EQH,
                 PivotLabel.EQL,
             }, f"确认折点标签异常：{pivot.label}"
-
-
-def test_build_chart_response_includes_trend_channel() -> None:
-    frame = _trend_channel_frame()
-    times = frame["time"].astype("int64").to_numpy()
-    result = api_module.build_chart_response(frame, _SPOT, "1h")
-
-    assert result.trend_channel.version == "trend-channel-v3"
-    assert result.trend_channel.as_of_time == int(times[-2])
-    bar_times = set(times.tolist())
-    assert {line.role for line in result.trend_channel.lines} == {
-        ChannelRole.LOWER,
-        ChannelRole.UPPER,
-    }
-    for line in result.trend_channel.lines:
-        assert line.start_time in bar_times
-        assert line.end_time == int(times[-1]), "通道线应画到窗口最后一根"
-
-    zz = zigzag_indicator(frame)
-    expected = build_trend_channel(
-        zz.pivots,
-        frame["close"],
-        alpha_trend=zz.df["trend"],
-        settled_index=len(frame) - 2,
-    )
-    assert expected.breaks, "夹具必须产生至少一次顺势破线"
-    assert [event.time for event in result.trend_channel.breaks] == [
-        int(times[break_.index]) for break_ in expected.breaks
-    ]
-    assert [
-        (event.side, event.role) for event in result.trend_channel.breaks
-    ] == [(break_.side, break_.role) for break_ in expected.breaks]
-    assert [event.break_time for event in result.trend_channel.breaks] == [
-        int(times[break_.break_index]) for break_ in expected.breaks
-    ]
-    assert [event.trigger for event in result.trend_channel.breaks] == [
-        break_.trigger for break_ in expected.breaks
-    ]
-    for event in result.trend_channel.breaks:
-        assert event.time in bar_times
-        assert event.first_time < event.time
-        assert event.second_time < event.time
-        assert (event.side is ChannelSide.SHORT) == (
-            event.role is ChannelRole.LOWER
-        )
 
 
 def test_build_chart_response_honors_pattern_min_score() -> None:
@@ -706,9 +657,10 @@ def test_chart_endpoint_returns_payload(monkeypatch: pytest.MonkeyPatch) -> None
     assert payload["symbol"] == "BTCUSDT"
     assert payload["market"] == "spot"
     assert len(payload["bars"]) == 120
-    assert payload["alpha_trend"]
     assert len(payload["pivots"]) >= 2
     assert isinstance(payload["patterns"], list)
+    assert "alpha_trend" not in payload, "指标数据改由 /api/studies 提供"
+    assert "trend_channel" not in payload, "指标数据改由 /api/studies 提供"
 
 
 def test_chart_endpoint_without_start_keeps_limit(
@@ -1141,6 +1093,273 @@ def test_chart_endpoint_rejects_limit_out_of_range(monkeypatch: pytest.MonkeyPat
     )
 
     assert response.status_code == 422
+
+
+# ---------------------------------------------------------------------------
+# /api/studies
+# ---------------------------------------------------------------------------
+
+
+def _studies_body(
+    studies: Sequence[Mapping[str, object]] | None = None,
+    **overrides: object,
+) -> dict[str, object]:
+    body: dict[str, object] = {
+        "market": "spot",
+        "symbol": "BTCUSDT",
+        "interval": "1h",
+        "limit": 500,
+        "studies": studies
+        if studies is not None
+        else [
+            {"kind": "alpha_trend", "period": 8, "atr_multiple": 1.0},
+            {"kind": "zigzag", "period": 5, "atr_multiple": 2.0},
+            {"kind": "trend_channel", "period": 8, "atr_multiple": 1.0},
+        ],
+    }
+    body.update(overrides)
+    return body
+
+
+def test_studies_endpoint_returns_window_and_datasets(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    frame = _trend_channel_frame()
+    monkeypatch.setattr(api_module, "load_ohlcv", _stub_channel_fetch)
+
+    response = TestClient(api_module.app).post(
+        "/api/studies", json=_studies_body()
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    times = frame["time"].astype("int64").to_numpy()
+    assert payload["symbol"] == "BTCUSDT"
+    assert payload["interval"] == "1h"
+    assert payload["market"] == "spot"
+    assert payload["window"] == {
+        "first_time": int(times[0]),
+        "last_time": int(times[-1]),
+        "bars": len(frame),
+        "settled_time": int(times[-2]),
+    }
+
+    datasets = {item["key"]: item for item in payload["datasets"]}
+    assert set(datasets) == {
+        "alpha_trend:8:1.000000",
+        "zigzag:5:2.000000",
+        "trend_channel:8:1.000000",
+    }
+    alpha = datasets["alpha_trend:8:1.000000"]
+    assert alpha["kind"] == "alpha_trend"
+    assert alpha["version"] == "alpha-trend-v1"
+    assert alpha["points"]
+
+    zigzag = datasets["zigzag:5:2.000000"]
+    assert zigzag["kind"] == "zigzag"
+    assert zigzag["version"] == "zigzag-v1"
+    assert zigzag["pivots"]
+
+    channel = datasets["trend_channel:8:1.000000"]
+    assert channel["kind"] == "trend_channel"
+    assert channel["version"] == "trend-channel-v4"
+    assert channel["alpha_trend"], "趋势通道自带 AlphaTrend 骨架"
+    assert channel["pivots"], "趋势通道自带 Zigzag 骨架"
+    assert channel["breaks"], "夹具必须产生至少一次破线"
+    bar_times = set(times.tolist())
+    for line in channel["lines"]:
+        assert line["first_time"] in bar_times
+        assert line["second_time"] in bar_times
+        assert line["first_time"] < line["second_time"]
+        assert line["valid_from_time"] >= line["second_time"]
+        if line["valid_until_time"] is None:
+            assert line["draw_end_time"] == int(times[-1])
+        else:
+            assert line["draw_end_time"] == line["valid_until_time"]
+            assert line["valid_until_time"] >= line["valid_from_time"]
+    for event in channel["breaks"]:
+        assert event["time"] in bar_times
+        assert event["break_time"] in bar_times
+        assert event["first_time"] < event["time"]
+        assert event["second_time"] < event["time"]
+
+
+def test_studies_endpoint_uses_same_limit_as_chart(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[int] = []
+
+    def fake_load(
+        instrument: Instrument,
+        interval: str,
+        limit: int,
+    ) -> OhlcvResult:
+        seen.append(limit)
+        return OhlcvResult(instrument, _triangle_frame())
+
+    monkeypatch.setattr(api_module, "load_ohlcv", fake_load)
+
+    response = TestClient(api_module.app).post(
+        "/api/studies", json=_studies_body(limit=321)
+    )
+
+    assert response.status_code == 200
+    assert seen == [321], "studies 必须原样复用 chart 的窗口参数"
+
+
+def test_studies_endpoint_accepts_range(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[tuple[int, int]] = []
+
+    def fake_range(
+        instrument: Instrument,
+        interval: str,
+        start: int,
+        end: int,
+    ) -> OhlcvResult:
+        seen.append((start, end))
+        return OhlcvResult(instrument, _triangle_frame())
+
+    monkeypatch.setattr(api_module, "load_ohlcv_range", fake_range)
+
+    response = TestClient(api_module.app).post(
+        "/api/studies",
+        json=_studies_body(start=1_700_000_000, end=1_700_003_000),
+    )
+
+    assert response.status_code == 200
+    assert seen == [(1_700_000_000, 1_700_003_000)]
+
+
+def test_studies_endpoint_rejects_oversized_range_before_loading(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    called = False
+
+    def fake_range(
+        instrument: Instrument,
+        interval: str,
+        start: int,
+        end: int,
+    ) -> OhlcvResult:
+        nonlocal called
+        called = True
+        return OhlcvResult(instrument, _triangle_frame())
+
+    monkeypatch.setattr(api_module, "load_ohlcv_range", fake_range)
+
+    response = TestClient(api_module.app).post(
+        "/api/studies",
+        json=_studies_body(
+            interval="1m",
+            start=1_700_000_000,
+            end=1_700_000_000 + 5000 * 60 + 60,
+        ),
+    )
+
+    assert response.status_code == 422
+    assert "区间过大" in response.json()["detail"]
+    assert called is False
+
+
+def test_studies_endpoint_dedupes_duplicate_specs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(api_module, "load_ohlcv", _stub_fetch)
+    duplicate = {"kind": "alpha_trend", "period": 8, "atr_multiple": 1.0}
+
+    response = TestClient(api_module.app).post(
+        "/api/studies", json=_studies_body([duplicate, duplicate])
+    )
+
+    assert response.status_code == 200
+    datasets = response.json()["datasets"]
+    assert len(datasets) == 1
+    assert datasets[0]["key"] == "alpha_trend:8:1.000000"
+
+
+def test_studies_endpoint_allows_empty_specs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(api_module, "load_ohlcv", _stub_fetch)
+
+    response = TestClient(api_module.app).post(
+        "/api/studies", json=_studies_body([])
+    )
+
+    assert response.status_code == 200
+    assert response.json()["datasets"] == []
+
+
+@pytest.mark.parametrize(
+    "study",
+    [
+        {"kind": "alpha_trend", "period": 1, "atr_multiple": 1.0},
+        {"kind": "alpha_trend", "period": 8, "atr_multiple": 0.0},
+        {"kind": "alpha_trend", "period": 8, "atr_multiple": 11.0},
+        {"kind": "bogus", "period": 8, "atr_multiple": 1.0},
+    ],
+)
+def test_studies_endpoint_rejects_invalid_specs(
+    monkeypatch: pytest.MonkeyPatch,
+    study: dict[str, object],
+) -> None:
+    monkeypatch.setattr(api_module, "load_ohlcv", _stub_fetch)
+
+    response = TestClient(api_module.app).post(
+        "/api/studies", json=_studies_body([study])
+    )
+
+    assert response.status_code == 422
+
+
+def test_studies_endpoint_rejects_too_many_specs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(api_module, "load_ohlcv", _stub_fetch)
+    studies = [
+        {"kind": "zigzag", "period": 8, "atr_multiple": 1.0}
+        for _ in range(33)
+    ]
+
+    response = TestClient(api_module.app).post(
+        "/api/studies", json=_studies_body(studies)
+    )
+
+    assert response.status_code == 422
+
+
+def test_studies_endpoint_rejects_invalid_symbol(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(api_module, "load_ohlcv", _stub_fetch)
+
+    response = TestClient(api_module.app).post(
+        "/api/studies", json=_studies_body(symbol="BTC/USDT")
+    )
+
+    assert response.status_code == 422
+
+
+def test_studies_endpoint_returns_502_on_upstream_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def boom(
+        instrument: Instrument,
+        interval: str,
+        limit: int,
+    ) -> OhlcvResult:
+        raise BinanceError("studies 行情不可用")
+
+    monkeypatch.setattr(api_module, "load_ohlcv", boom)
+
+    response = TestClient(api_module.app).post(
+        "/api/studies", json=_studies_body()
+    )
+
+    assert response.status_code == 502
+    assert "studies 行情不可用" in response.json()["detail"]
 
 
 # ---------------------------------------------------------------------------

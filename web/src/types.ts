@@ -179,14 +179,6 @@ export type ChannelSide = "long" | "short";
 
 export type BreakTrigger = "break" | "trend_confirm";
 
-export interface TrendChannelLine {
-  role: ChannelRole;
-  start_time: number;
-  start_value: number;
-  end_time: number;
-  end_value: number;
-}
-
 export interface TrendChannelBreak {
   time: number;
   break_time: number;
@@ -199,11 +191,68 @@ export interface TrendChannelBreak {
   second_time: number;
 }
 
-export interface TrendChannel {
+export type StudyKind = "alpha_trend" | "zigzag" | "trend_channel";
+
+export interface StudyWindow {
+  first_time: number;
+  last_time: number;
+  bars: number;
+  settled_time: number;
+}
+
+export interface StudyChannelLine {
+  role: ChannelRole;
+  first_time: number;
+  first_value: number;
+  second_time: number;
+  second_value: number;
+  valid_from_time: number;
+  valid_until_time: number | null;
+  draw_end_time: number;
+  draw_end_value: number;
+}
+
+export interface AlphaTrendStudyDataset {
+  key: string;
+  kind: "alpha_trend";
+  period: number;
+  atr_multiple: number;
   version: string;
-  as_of_time: number;
-  lines: TrendChannelLine[];
+  points: AlphaPoint[];
+}
+
+export interface ZigzagStudyDataset {
+  key: string;
+  kind: "zigzag";
+  period: number;
+  atr_multiple: number;
+  version: string;
+  pivots: Pivot[];
+}
+
+export interface TrendChannelStudyDataset {
+  key: string;
+  kind: "trend_channel";
+  period: number;
+  atr_multiple: number;
+  version: string;
+  alpha_trend: AlphaPoint[];
+  pivots: Pivot[];
+  lines: StudyChannelLine[];
   breaks: TrendChannelBreak[];
+}
+
+export type StudyDataset =
+  | AlphaTrendStudyDataset
+  | ZigzagStudyDataset
+  | TrendChannelStudyDataset;
+
+export interface StudiesResponse {
+  symbol: string;
+  interval: string;
+  market: Market;
+  window: StudyWindow;
+  datasets: StudyDataset[];
 }
 
 export interface ChartResponse {
@@ -211,12 +260,10 @@ export interface ChartResponse {
   interval: string;
   market: Market;
   bars: Bar[];
-  alpha_trend: AlphaPoint[];
   pivots: Pivot[];
   patterns: Pattern[];
   smc: SmcData;
   trend_speed: TrendSpeed | null;
-  trend_channel: TrendChannel;
   stale: boolean;
   last_bar_time: number | null;
   data_age_seconds: number | null;

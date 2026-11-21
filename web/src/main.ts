@@ -1,21 +1,38 @@
 import "./style.css";
 
-import { fetchAnalysis, fetchChart } from "./api";
+import { fetchAnalysis, fetchChart, type ChartQuery } from "./api";
 import { AddMenu } from "./addMenu";
 import { fetchStrategies, runBacktest } from "./backtestApi";
 import { ChartView, type StrategyOverlay } from "./chart";
 import { ConfirmDialog } from "./confirmDialog";
 import { DrawingController } from "./drawingController";
 import { FloatingChartWindow } from "./floatingChart";
+import { buildIndicatorRenderPlan } from "./indicatorRender";
+import {
+  canAddIndicatorInstance,
+  createIndicatorInstance,
+  instanceDisplayName,
+  migrateLegacyIndicatorStates,
+  parseStoredIndicatorInstances,
+  restoreIndicatorInstances,
+  sanitizeIndicatorParams,
+  serializeIndicatorInstances,
+  type IndicatorInstance,
+} from "./indicatorInstances";
+import {
+  buildStudiesRequest,
+  collectStudySpecs,
+  indexStudyDatasets,
+  studiesIdentityMatches,
+  studiesWindowMatches,
+  studyKey,
+} from "./indicatorStudies";
 import {
   INDICATORS,
   STRATEGY_COLORS,
-  computeIndicator,
-  defaultIndicatorParams,
   getIndicator,
   indicatorParamSummary,
   type IndicatorDef,
-  type IndicatorId,
 } from "./indicators";
 import {
   displayAlias,
@@ -31,7 +48,7 @@ import {
   drawingScopeKey,
   loadAutoRefresh,
   loadDrawingMagnet,
-  loadIndicatorStates,
+  loadIndicatorStorage,
   loadPatternMinScore,
   loadPrefs,
   loadStrategyWorkspace,
@@ -39,7 +56,7 @@ import {
   MAX_WATCHLIST,
   saveAutoRefresh,
   saveDrawingMagnet,
-  saveIndicatorStates,
+  saveIndicatorInstances,
   savePatternMinScore,
   savePrefs,
   saveStrategyWorkspace,
@@ -52,7 +69,7 @@ import {
 import { fetchTrials } from "./researchApi";
 import { ReviewController } from "./review";
 import { SelectionOverlay } from "./selectionOverlay";
-import { CHANNEL_COLORS, channelLinePoints } from "./trendChannel";
+import { fetchStudies } from "./studiesApi";
 import {
   BARS_OPTIONS,
   DEFAULT_FEE_PERCENT,
@@ -79,6 +96,7 @@ import type {
   RangeShape,
   StrategyRow,
   StructureState,
+  StudyDataset,
   TrendShape,
   TrendSpeed,
   TrialRow,
@@ -187,12 +205,6 @@ const ICONS = {
 } as const;
 
 type IconName = keyof typeof ICONS;
-
-interface ActiveIndicator {
-  def: IndicatorDef;
-  params: Record<string, number>;
-  visible: boolean;
-}
 
 interface ActiveStrategy {
   row: StrategyRow;
@@ -434,8 +446,32 @@ const settings = new SettingsDialog({
 });
 
 let strategies: StrategyRow[] = [];
-let activeIndicators: ActiveIndicator[] = restoreActiveIndicators();
+let indicatorInstances: IndicatorInstance[] = restoreIndicatorInstancesFromStorage();
 const activeStrategies: ActiveStrategy[] = [];
+
+interface StudyWorkspace {
+  scopeKey: string | null;
+  frameKey: string | null;
+  datasets: Map<string, StudyDataset>;
+  loading: boolean;
+  error: string | null;
+  seq: number;
+}
+
+function createStudyWorkspace(): StudyWorkspace {
+  return {
+    scopeKey: null,
+    frameKey: null,
+    datasets: new Map<string, StudyDataset>(),
+    loading: false,
+    error: null,
+    seq: 0,
+  };
+}
+
+let studyWorkspace = createStudyWorkspace();
+let studyAbort: AbortController | null = null;
+let currentQuery: ChartQuery | null = null;
 /**
  * 策略目录来自后端；在目录返回前不写 localStorage，避免用空列表覆盖上次保存的配置。
  * 指标目录是静态的，可以同步恢复。
@@ -473,7 +509,8 @@ const addMenu = new AddMenu({
   close: requireElement<HTMLButtonElement>("#picker-close"),
   isActive: (kind, id) => {
     if (kind === "indicator") {
-      return activeIndicators.some((item) => item.def.id === id);
+      const def = getIndicator(id);
+      return def === null || !canAddIndicatorInstance(def, indicatorInstances);
     }
     return activeStrategies.some((item) => item.row.id === id);
   },
@@ -635,7 +672,7 @@ let preReviewPrefs: (Instrument & { interval: string }) | null = null;
 const review = new ReviewController({
   workspace: requireElement<HTMLElement>(".workspace"),
   chartView: view,
-  renderChart: (data) => applyChart(data, false),
+  renderChart: (data, query) => applyChart(data, false, query),
   enter: () => {
     reviewActive = true;
     preReviewPrefs =
@@ -755,51 +792,27 @@ function mergeParamValues(
   return merged;
 }
 
-function defaultActiveIndicators(): ActiveIndicator[] {
-  return INDICATORS.filter((indicator) => indicator.defaultVisible).map(
-    (indicator) => ({
-      def: indicator,
-      params: defaultIndicatorParams(indicator),
-      visible: true,
-    }),
-  );
-}
-
-/** 从未保存过指标时使用默认集合；保存过则严格按用户选择恢复（含空集合）。 */
-function restoreActiveIndicators(): ActiveIndicator[] {
-  const stored = loadIndicatorStates();
-  if (stored === null) {
-    return defaultActiveIndicators();
-  }
-  const restored: ActiveIndicator[] = [];
-  const seen = new Set<IndicatorId>();
-  for (const item of stored) {
-    const def = getIndicator(item.id);
-    if (def === null || seen.has(def.id)) {
-      continue;
+/** v2 优先；没有 v2 时懒迁移 v1，写成功后再删旧 key。 */
+function restoreIndicatorInstancesFromStorage(): IndicatorInstance[] {
+  const storage = loadIndicatorStorage();
+  if (storage.current !== null) {
+    const parsed = parseStoredIndicatorInstances(storage.current);
+    if (parsed !== null) {
+      return restoreIndicatorInstances(parsed);
     }
-    seen.add(def.id);
-    restored.push({
-      def,
-      params: mergeParamValues(def.params, item.params),
-      visible: item.visible,
-    });
   }
-  // 缓存里全是已下线的指标：视为无效缓存，回到默认集合。
-  if (stored.length > 0 && restored.length === 0) {
-    return defaultActiveIndicators();
+  if (storage.legacy !== null) {
+    const migrated = migrateLegacyIndicatorStates(storage.legacy, INDICATORS);
+    if (migrated !== null) {
+      saveIndicatorInstances(migrated);
+      return restoreIndicatorInstances(migrated);
+    }
   }
-  return restored;
+  return restoreIndicatorInstances(null);
 }
 
 function persistIndicators(): void {
-  saveIndicatorStates(
-    activeIndicators.map((indicator) => ({
-      id: indicator.def.id,
-      params: indicator.params,
-      visible: indicator.visible,
-    })),
-  );
+  saveIndicatorInstances(serializeIndicatorInstances(indicatorInstances));
 }
 
 function clampPercentValue(value: number, fallback: number): number {
@@ -1604,7 +1617,7 @@ async function load(): Promise<void> {
       );
     }
 
-    applyChart(chartResult.value, true);
+    applyChart(chartResult.value, true, query);
   } catch (error) {
     setStatus("加载失败", true);
     showError(errorMessage(error));
@@ -1629,7 +1642,7 @@ async function reloadPatterns(): Promise<void> {
     patternMinScore,
   };
   try {
-    applyChart(await fetchChart(query), false);
+    applyChart(await fetchChart(query), false, query);
   } catch (error) {
     showToast(errorMessage(error));
   }
@@ -1692,14 +1705,15 @@ async function refreshChart(): Promise<void> {
   }
   autoRefreshRunning = true;
   try {
-    const next = await fetchChart({
+    const query: ChartQuery = {
       market: data.market,
       symbol: data.symbol,
       interval: data.interval,
       limit: LIMIT,
       start,
       patternMinScore,
-    });
+    };
+    const next = await fetchChart(query);
     // 请求期间手动加载/切换标的/切换周期都会替换 currentData，此时丢弃这次结果。
     if (currentData !== data) {
       return;
@@ -1711,7 +1725,7 @@ async function refreshChart(): Promise<void> {
     ) {
       return;
     }
-    applyChart(next, false);
+    applyChart(next, false, query);
     refreshWindow = { start, data: next };
   } catch {
     // 后台轮询失败保持静默：下一轮继续重试，不打断正在看图的用户
@@ -1729,7 +1743,18 @@ function setAutoRefresh(enabled: boolean): void {
 }
 
 /** 渲染图表与依赖它的形态清单、叠加指标；补齐历史时 `rerun=false`。 */
-function applyChart(data: ChartResponse, rerun: boolean): void {
+function applyChart(
+  data: ChartResponse,
+  rerun: boolean,
+  query: ChartQuery,
+): void {
+  const nextScopeKey = chartScopeKey(query);
+  if (currentQuery === null || chartScopeKey(currentQuery) !== nextScopeKey) {
+    studyAbort?.abort();
+    studyAbort = null;
+    studyWorkspace = createStudyWorkspace();
+  }
+  currentQuery = query;
   const sameScope =
     currentData !== null &&
     currentData.market === data.market &&
@@ -1780,6 +1805,7 @@ function applyChart(data: ChartResponse, rerun: boolean): void {
     showError(data.warning ?? "行情源不可用，当前显示缓存数据。");
   }
   applyIndicators(data);
+  void syncStudies(data, query);
   renderPatterns(data.patterns, sameScope);
   renderTrendSpeed(data.trend_speed);
   if (reviewActive) {
@@ -1924,138 +1950,223 @@ function removeStrategy(id: string): void {
 }
 
 function addIndicator(def: IndicatorDef): void {
-  if (activeIndicators.some((item) => item.def.id === def.id)) {
+  const instance = createIndicatorInstance(def, indicatorInstances);
+  if (instance === null) {
     return;
   }
-  activeIndicators.push({
-    def,
-    params: defaultIndicatorParams(def),
-    visible: true,
-  });
+  indicatorInstances.push(instance);
   persistIndicators();
   applyIndicators(currentData);
   renderLegend();
+  void syncStudies(currentData, currentQuery);
 }
 
-function removeIndicator(id: IndicatorId): void {
-  const index = activeIndicators.findIndex((item) => item.def.id === id);
+function removeIndicator(instanceId: string): void {
+  const index = indicatorInstances.findIndex(
+    (item) => item.instanceId === instanceId,
+  );
   if (index < 0) {
     return;
   }
-  activeIndicators.splice(index, 1);
+  indicatorInstances.splice(index, 1);
   persistIndicators();
   applyIndicators(currentData);
   renderLegend();
+  void syncStudies(currentData, currentQuery);
 }
 
-function toggleIndicator(id: IndicatorId): void {
-  const indicator = activeIndicators.find((item) => item.def.id === id);
-  if (indicator === undefined) {
+function toggleIndicator(instanceId: string): void {
+  const instance = indicatorInstances.find(
+    (item) => item.instanceId === instanceId,
+  );
+  if (instance === undefined) {
     return;
   }
-  indicator.visible = !indicator.visible;
+  instance.visible = !instance.visible;
   persistIndicators();
   applyIndicators(currentData);
   renderLegend();
-}
-
-function indicatorById(id: IndicatorId): ActiveIndicator | undefined {
-  return activeIndicators.find((item) => item.def.id === id);
 }
 
 function applyIndicators(data: ChartResponse | null): void {
-  const alpha = indicatorById("alpha_trend");
-  const zigzag = indicatorById("zigzag");
-  const channel = indicatorById("trend_channel");
-  const smc = indicatorById("smc");
-  const ema = indicatorById("ema");
-  const volume = indicatorById("volume");
-  const channelVisible = channel?.visible ?? false;
-
-  // 趋势通道包含 AlphaTrend + Zigzag：一个开关点亮整套骨架，但不新建重复 series。
-  view.setAlphaVisible((alpha?.visible ?? false) || channelVisible);
-  if (alpha !== undefined) {
-    view.setAlphaLineWidth(alpha.params["lineWidth"] ?? 2);
-  }
-
-  view.setZigzagVisible((zigzag?.visible ?? false) || channelVisible);
-  if (zigzag !== undefined) {
-    view.setZigzagLineWidth(zigzag.params["lineWidth"] ?? 2);
-  }
-
-  view.setTrendChannelVisible(channelVisible);
-  applyChannelLines(data, channel);
-
-  view.setSmcVisible(smc?.visible ?? false);
-
-  if (ema !== undefined && data !== null) {
-    view.setOverlayLine(
-      "ema",
-      computeIndicator("ema", ema.params, data.bars),
-      {
-        name: "EMA",
-        color: ema.def.color,
-        lineWidth: toLineWidth(ema.params["lineWidth"] ?? 2),
-      },
-    );
-    view.setOverlayVisible("ema", ema.visible);
-  } else {
-    view.removeOverlay("ema");
-  }
-
-  if (volume !== undefined && data !== null) {
-    view.setVolume(volume.visible, data.bars);
-  } else {
+  if (data === null) {
+    view.syncOverlays("ind:", []);
+    view.syncMarkerContributions("ind:", []);
+    view.setSmcVisible(false);
     view.setVolume(false, []);
-  }
-}
-
-function applyChannelLines(
-  data: ChartResponse | null,
-  channel: ActiveIndicator | undefined,
-): void {
-  if (channel === undefined || data === null) {
-    view.removeOverlay("trend_channel_upper");
-    view.removeOverlay("trend_channel_lower");
     return;
   }
-  for (const role of ["upper", "lower"] as const) {
-    const id = `trend_channel_${role}`;
-    const line = data.trend_channel.lines.find((item) => item.role === role);
-    if (line === undefined) {
-      view.removeOverlay(id);
-      continue;
-    }
-    view.setOverlayLine(id, channelLinePoints(line, data.bars), {
-      name: role === "upper" ? "通道上沿" : "通道下沿",
-      color: CHANNEL_COLORS[role],
-      lineWidth: toLineWidth(channel.params["lineWidth"] ?? 2),
-      lineStyle: "dashed",
-    });
-    view.setOverlayVisible(id, channel.visible);
-  }
+  const plan = buildIndicatorRenderPlan(
+    indicatorInstances,
+    studyWorkspace.datasets,
+    data.bars,
+  );
+  view.syncOverlays("ind:", plan.overlays);
+  view.syncMarkerContributions("ind:", plan.markers);
+  view.setSmcVisible(plan.smcVisible);
+  view.setVolume(plan.volume.visible, plan.volume.bars);
 }
 
-function toLineWidth(value: number): 1 | 2 | 3 | 4 {
-  const rounded = Math.round(value);
-  return Math.min(4, Math.max(1, rounded)) as 1 | 2 | 3 | 4;
+function chartScopeKey(query: ChartQuery): string {
+  return [
+    query.market,
+    query.symbol,
+    query.interval,
+    query.limit,
+    query.start ?? "",
+    query.end ?? "",
+  ].join("|");
+}
+
+function chartFrameKey(data: ChartResponse): string {
+  const first = data.bars[0];
+  const last = data.bars[data.bars.length - 1];
+  return [
+    data.market,
+    data.symbol,
+    data.interval,
+    data.bars.length,
+    first?.time ?? "",
+    last?.time ?? "",
+    last?.open ?? "",
+    last?.high ?? "",
+    last?.low ?? "",
+    last?.close ?? "",
+  ].join("|");
+}
+
+/** 批量拉取当前窗口的指标 study；显示参数变化不会走到这里。 */
+async function syncStudies(
+  data: ChartResponse | null,
+  query: ChartQuery | null,
+): Promise<void> {
+  if (data === null || query === null) {
+    studyAbort?.abort();
+    studyAbort = null;
+    studyWorkspace = createStudyWorkspace();
+    applyIndicators(data);
+    renderLegend();
+    return;
+  }
+
+  const specs = collectStudySpecs(indicatorInstances);
+  if (specs.length === 0) {
+    studyAbort?.abort();
+    studyAbort = null;
+    studyWorkspace = createStudyWorkspace();
+    applyIndicators(data);
+    renderLegend();
+    return;
+  }
+
+  const request = buildStudiesRequest(query, indicatorInstances);
+  if (request === null) {
+    return;
+  }
+  const scopeKey = chartScopeKey(query);
+  const frameKey = chartFrameKey(data);
+  if (
+    studyWorkspace.scopeKey !== null &&
+    studyWorkspace.scopeKey !== scopeKey
+  ) {
+    studyAbort?.abort();
+    studyAbort = null;
+    studyWorkspace = createStudyWorkspace();
+  }
+
+  const complete =
+    studyWorkspace.scopeKey === scopeKey &&
+    studyWorkspace.frameKey === frameKey &&
+    studyWorkspace.error === null &&
+    specs.every((spec) =>
+      studyWorkspace.datasets.has(
+        studyKey(spec.kind, spec.period, spec.atrMultiple),
+      ),
+    );
+  if (complete) {
+    return;
+  }
+
+  studyAbort?.abort();
+  const controller = new AbortController();
+  studyAbort = controller;
+  const seq = studyWorkspace.seq + 1;
+  studyWorkspace = {
+    ...studyWorkspace,
+    scopeKey,
+    frameKey,
+    loading: true,
+    error: null,
+    seq,
+  };
+  renderLegend();
+
+  try {
+    const response = await fetchStudies(request, controller.signal);
+    if (seq !== studyWorkspace.seq || currentData !== data) {
+      return;
+    }
+    if (
+      !studiesIdentityMatches(response, data) ||
+      !studiesWindowMatches(response.window, data.bars)
+    ) {
+      throw new Error("指标窗口与行情窗口不一致，请重新加载");
+    }
+    studyWorkspace = {
+      scopeKey,
+      frameKey,
+      datasets: indexStudyDatasets(response.datasets),
+      loading: false,
+      error: null,
+      seq,
+    };
+    applyIndicators(data);
+    renderLegend();
+  } catch (error) {
+    if (controller.signal.aborted || seq !== studyWorkspace.seq) {
+      return;
+    }
+    studyWorkspace = {
+      ...studyWorkspace,
+      loading: false,
+      error: errorMessage(error),
+    };
+    applyIndicators(data);
+    renderLegend();
+    if (!autoRefreshRunning) {
+      showToast(`指标计算失败：${errorMessage(error)}`);
+    }
+  }
 }
 
 function renderLegend(): void {
   const rows: HTMLElement[] = [];
 
-  for (const indicator of activeIndicators) {
+  for (const instance of indicatorInstances) {
+    const name = instanceDisplayName(
+      instance.def,
+      indicatorInstances,
+      instance.instanceId,
+    );
+    const study = instance.def.source === "study";
+    const status =
+      study && studyWorkspace.loading
+        ? " · 计算中"
+        : study && studyWorkspace.error !== null
+          ? " · 计算失败"
+          : "";
     const row = legendRow({
-      key: `indicator:${indicator.def.id}`,
-      color: indicator.def.color,
-      name: indicator.def.name,
-      meta: indicatorParamSummary(indicator.def, indicator.params),
-      visible: indicator.visible,
+      key: `indicator:${instance.instanceId}`,
+      color: instance.def.color,
+      name,
+      meta: indicatorParamSummary(instance.def, instance.params) + status,
+      visible: instance.visible,
       active: false,
-      onMain: () => openIndicatorSettings(indicator),
-      onToggle: () => toggleIndicator(indicator.def.id),
-      onSettings: () => openIndicatorSettings(indicator),
-      onRemove: () => removeIndicator(indicator.def.id),
+      warning: study && studyWorkspace.error !== null,
+      onMain: () => openIndicatorSettings(instance),
+      onToggle: () => toggleIndicator(instance.instanceId),
+      onSettings: () => openIndicatorSettings(instance),
+      onRemove: () => removeIndicator(instance.instanceId),
     });
     rows.push(row);
   }
@@ -2174,18 +2285,23 @@ function iconButton(
   return button;
 }
 
-function openIndicatorSettings(indicator: ActiveIndicator): void {
+function openIndicatorSettings(instance: IndicatorInstance): void {
   settings.open({
     kind: "indicator",
-    title: indicator.def.name,
-    description: indicator.def.description,
-    params: indicator.def.params,
-    values: indicator.params,
+    title: instanceDisplayName(
+      instance.def,
+      indicatorInstances,
+      instance.instanceId,
+    ),
+    description: instance.def.description,
+    params: instance.def.params,
+    values: instance.params,
     onSubmit: (values) => {
-      indicator.params = values;
+      instance.params = sanitizeIndicatorParams(instance.def, values);
       persistIndicators();
       applyIndicators(currentData);
       renderLegend();
+      void syncStudies(currentData, currentQuery);
     },
   });
 }
@@ -2304,13 +2420,14 @@ async function focusTrade(trade: BacktestTrade): Promise<void> {
   const start = target - CONTEXT_BARS * intervalSeconds(interval);
   const seq = ++focusSeq;
   try {
-    const data = await fetchChart({
+    const query: ChartQuery = {
       market: instrument.market,
       symbol: instrument.symbol,
       interval,
       limit: LIMIT,
       start,
-    });
+    };
+    const data = await fetchChart(query);
     if (
       seq !== focusSeq ||
       data.market !== instrument.market ||
@@ -2319,7 +2436,7 @@ async function focusTrade(trade: BacktestTrade): Promise<void> {
     ) {
       return;
     }
-    applyChart(data, false);
+    applyChart(data, false, query);
     if (view.hasBarTime(trade.entry_time)) {
       view.focusTrade(trade);
     } else {

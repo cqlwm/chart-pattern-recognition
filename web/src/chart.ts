@@ -41,10 +41,11 @@ import { PriceAxisCrosshairTip } from "./priceAxisTip";
 import { chartViewKey, type ChartViewStateStore } from "./prefs";
 import { ReviewLayer, type ReviewOverlay } from "./reviewLayer";
 import { SmcLayer } from "./smcLayer";
+import type { MarkerContribution, OverlayLineSpec } from "./indicatorRender";
+import { mergeMarkers, type MarkerGroup } from "./markerMerge";
 import { buildStrategyMarkers } from "./strategyMarkers";
 import { mapTimeToX } from "./timeAxis";
 import { intervalSeconds } from "./timeframes";
-import { buildChannelMarkers } from "./trendChannel";
 import { TrendSpeedLayer } from "./trendSpeedLayer";
 
 /** 滚轮缩放会连续触发事件，等手势停下来再写 localStorage。 */
@@ -67,6 +68,8 @@ export interface OverlayLineOptions {
   color: string;
   lineWidth: LineWidth;
   lineStyle?: "solid" | "dashed";
+  /** 是否进入十字光标/摘要读数；历史通道线与骨架设为 false。 */
+  readout?: boolean;
 }
 
 interface OverlayLine {
@@ -74,6 +77,7 @@ interface OverlayLine {
   name: string;
   data: LineData<Time>[];
   visible: boolean;
+  readout: boolean;
 }
 
 /** 切周期/原地重绘时沿用的视野：缩放精度不变，右边缘时间优先。 */
@@ -144,25 +148,6 @@ function toLine(point: { time: number; value: number }): LineData<Time> {
   return { time: point.time as UTCTimestamp, value: point.value };
 }
 
-function toMarker(pivot: Pivot): SeriesMarker<Time> {
-  const color = pivot.confirmed
-    ? pivot.kind === "high"
-      ? "#ff7b72"
-      : "#3fb950"
-    : "#8b949e";
-
-  const marker: SeriesMarker<Time> = {
-    time: pivot.time as UTCTimestamp,
-    position: pivot.kind === "high" ? "aboveBar" : "belowBar",
-    shape: "circle",
-    color,
-  };
-  if (!pivot.confirmed) {
-    marker.text = "?";
-  }
-  return marker;
-}
-
 const ROLE_LABELS: Record<VertexRole, string> = {
   left_shoulder: "左肩",
   head: "头",
@@ -193,12 +178,6 @@ function toPatternMarker(
   return marker;
 }
 
-
-function toLineWidth(value: number): LineWidth {
-  const rounded = Math.round(value);
-  return Math.min(4, Math.max(1, rounded)) as LineWidth;
-}
-
 function toLineStyle(style: "solid" | "dashed" | undefined): LineStyle {
   return style === "dashed" ? LineStyle.Dashed : LineStyle.Solid;
 }
@@ -215,8 +194,6 @@ export interface ChartViewOptions {
 export class ChartView {
   private readonly chart: IChartApi;
   private readonly candles: ISeriesApi<"Candlestick">;
-  private readonly alpha: ISeriesApi<"Line">;
-  private readonly zigzag: ISeriesApi<"Line">;
   private readonly markers: ISeriesMarkersPluginApi<Time>;
   private readonly patternLayer: PatternLayer;
   private readonly reviewLayer: ReviewLayer;
@@ -229,19 +206,16 @@ export class ChartView {
   private readonly jumpLatest: HTMLButtonElement;
   private readonly viewStore: ChartViewStateStore;
   private readonly overlaySeries = new Map<string, OverlayLine>();
+  private readonly indicatorMarkers = new Map<string, MarkerContribution>();
   private volumeSeries: ISeriesApi<"Histogram"> | null = null;
   private data: ChartResponse | null = null;
   private pivotByTime = new Map<number, Pivot>();
-  private pivotMarkers: SeriesMarker<Time>[] = [];
   private patternMarkers: SeriesMarker<Time>[] = [];
   private strategyMarkers: SeriesMarker<Time>[] = [];
   private strategyOverlays: StrategyOverlay[] = [];
   private selectedTrade: BacktestTrade | null = null;
-  private alphaVisible = true;
-  private zigzagVisible = true;
   private smcVisible = true;
   private trendSpeedVisible = false;
-  private trendChannelVisible = false;
   private viewKey: string | null = null;
   private persistTimer: number | null = null;
   /** 价格轴/读数共用的小数位；默认与 lightweight-charts 一致为 2。 */
@@ -298,21 +272,6 @@ export class ChartView {
       wickUpColor: "#26a69a",
       wickDownColor: "#ef5350",
       priceLineVisible: false,
-    });
-    this.alpha = this.chart.addSeries(LineSeries, {
-      color: "#58a6ff",
-      lineWidth: 2,
-      priceLineVisible: false,
-      lastValueVisible: false,
-      crosshairMarkerVisible: false,
-    });
-    this.zigzag = this.chart.addSeries(LineSeries, {
-      color: "#f0b90b",
-      lineWidth: 2,
-      lineStyle: LineStyle.Solid,
-      priceLineVisible: false,
-      lastValueVisible: false,
-      crosshairMarkerVisible: false,
     });
     this.markers = createSeriesMarkers(this.candles, []);
     this.patternLayer = new PatternLayer(this.chart, this.candles);
@@ -385,14 +344,8 @@ export class ChartView {
       ];
       appendCandleStats(parts, bar);
 
-      if (this.alphaVisible) {
-        const alpha = param.seriesData.get(this.alpha);
-        if (alpha !== undefined && "value" in alpha) {
-          parts.push(`Alpha ${formatPrice(alpha.value, this.priceDigits)}`);
-        }
-      }
       for (const line of this.overlaySeries.values()) {
-        if (!line.visible) {
+        if (!line.visible || !line.readout) {
           continue;
         }
         const point = param.seriesData.get(line.series);
@@ -437,11 +390,9 @@ export class ChartView {
     this.applyPricePrecision(data.bars);
 
     this.candles.setData(data.bars.map(toCandle));
-    this.alpha.setData(data.alpha_trend.map(toLine));
-    this.zigzag.setData(data.pivots.map(toLine));
-    this.pivotMarkers = data.pivots.map(toMarker);
     this.patternMarkers = [];
     this.strategyMarkers = [];
+    this.indicatorMarkers.clear();
     this.strategyOverlays = [];
     this.selectedTrade = null;
     this.patternLayer.clear();
@@ -595,27 +546,6 @@ export class ChartView {
     );
   }
 
-  setAlphaVisible(visible: boolean): void {
-    this.alphaVisible = visible;
-    this.alpha.applyOptions({ visible });
-    this.renderSummary();
-  }
-
-  setAlphaLineWidth(width: number): void {
-    this.alpha.applyOptions({ lineWidth: toLineWidth(width) });
-  }
-
-  setZigzagVisible(visible: boolean): void {
-    this.zigzagVisible = visible;
-    this.zigzag.applyOptions({ visible });
-    this.refreshMarkers();
-    this.renderSummary();
-  }
-
-  setZigzagLineWidth(width: number): void {
-    this.zigzag.applyOptions({ lineWidth: toLineWidth(width) });
-  }
-
   setSmcVisible(visible: boolean): void {
     this.smcVisible = visible;
     this.smcLayer.setVisible(visible);
@@ -627,8 +557,39 @@ export class ChartView {
     this.trendSpeedLayer.setVisible(visible);
   }
 
-  setTrendChannelVisible(visible: boolean): void {
-    this.trendChannelVisible = visible;
+  /** 按前缀同步指标叠加层：删除计划外的旧 id，再 upsert 计划内的线。 */
+  syncOverlays(prefix: string, specs: readonly OverlayLineSpec[]): void {
+    const expected = new Set(specs.map((spec) => spec.id));
+    for (const id of [...this.overlaySeries.keys()]) {
+      if (id.startsWith(prefix) && !expected.has(id)) {
+        this.removeOverlay(id);
+      }
+    }
+    for (const spec of specs) {
+      this.setOverlayLine(spec.id, spec.points, {
+        name: spec.name,
+        color: spec.color,
+        lineWidth: spec.lineWidth,
+        lineStyle: spec.lineStyle,
+        readout: spec.readout,
+      });
+      this.setOverlayVisible(spec.id, spec.visible);
+    }
+  }
+
+  /** 按前缀同步指标 marker 组；`refreshMarkers` 会与形态/策略一起合并。 */
+  syncMarkerContributions(
+    prefix: string,
+    contributions: readonly MarkerContribution[],
+  ): void {
+    for (const id of [...this.indicatorMarkers.keys()]) {
+      if (id.startsWith(prefix)) {
+        this.indicatorMarkers.delete(id);
+      }
+    }
+    for (const contribution of contributions) {
+      this.indicatorMarkers.set(contribution.id, contribution);
+    }
     this.refreshMarkers();
   }
 
@@ -653,6 +614,7 @@ export class ChartView {
         name: options.name,
         data: points,
         visible: true,
+        readout: options.readout ?? true,
       });
       this.renderSummary();
       return;
@@ -672,6 +634,7 @@ export class ChartView {
       name: options.name,
       data: points,
       visible: true,
+      readout: options.readout ?? true,
     });
     this.renderSummary();
   }
@@ -686,12 +649,6 @@ export class ChartView {
     this.renderSummary();
   }
 
-  setOverlayLineWidth(id: string, width: number): void {
-    this.overlaySeries.get(id)?.series.applyOptions({
-      lineWidth: toLineWidth(width),
-    });
-  }
-
   removeOverlay(id: string): void {
     const line = this.overlaySeries.get(id);
     if (line === undefined) {
@@ -703,7 +660,7 @@ export class ChartView {
   }
 
   /** 成交量单独占一个 pane；关闭时连同 pane 一起移除。 */
-  setVolume(visible: boolean, bars: Bar[]): void {
+  setVolume(visible: boolean, bars: readonly Bar[]): void {
     if (!visible) {
       if (this.volumeSeries !== null) {
         this.chart.removeSeries(this.volumeSeries);
@@ -1022,26 +979,20 @@ export class ChartView {
     const patternTimes = new Set(
       this.patternMarkers.map((marker) => Number(marker.time)),
     );
-    const pivots = this.zigzagVisible
-      ? this.pivotMarkers.filter(
-          (marker) => !patternTimes.has(Number(marker.time)),
-        )
-      : [];
-    const channelMarkers =
-      this.trendChannelVisible && this.data !== null
-        ? buildChannelMarkers(
-            this.data.trend_channel.breaks,
-            new Set(this.data.bars.map((bar) => bar.time)),
-          )
-        : [];
-    const merged = [
-      ...pivots,
-      ...this.patternMarkers,
-      ...this.strategyMarkers,
-      ...channelMarkers,
+    const groups: MarkerGroup[] = [
+      ...this.indicatorMarkers.values(),
+      {
+        id: "patterns",
+        markers: this.patternMarkers,
+        yieldToPatterns: false,
+      },
+      {
+        id: "strategy",
+        markers: this.strategyMarkers,
+        yieldToPatterns: false,
+      },
     ];
-    merged.sort((left, right) => Number(left.time) - Number(right.time));
-    this.markers.setMarkers(merged);
+    this.markers.setMarkers(mergeMarkers(groups, patternTimes));
   }
 
   /** 按钮贴在价格轴左侧、时间轴上方；两者尺寸随数据和窗口变化，所以动态计算。 */
@@ -1114,20 +1065,8 @@ export class ChartView {
       `C ${formatPrice(last.close, this.priceDigits)}`,
     ];
     appendCandleStats(parts, last);
-    if (this.alphaVisible) {
-      const alpha = data.alpha_trend.at(-1);
-      if (alpha !== undefined) {
-        parts.push(`Alpha ${formatPrice(alpha.value, this.priceDigits)}`);
-      }
-    }
-    if (this.zigzagVisible) {
-      const pivot = data.pivots.at(-1);
-      if (pivot !== undefined) {
-        parts.push(`Zigzag ${formatPrice(pivot.value, this.priceDigits)}`);
-      }
-    }
     for (const line of this.overlaySeries.values()) {
-      if (!line.visible) {
+      if (!line.visible || !line.readout) {
         continue;
       }
       const point = line.data.at(-1);

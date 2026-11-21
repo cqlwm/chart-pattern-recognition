@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -50,6 +50,7 @@ from ..review.enums import (
 )
 from ..strategy.contracts import DEFAULT_COST, ExitKind
 from ..zigzag import PivotKind
+from .studies import StudyKind
 
 
 class Bar(BaseModel):
@@ -199,16 +200,6 @@ class TrendSpeedDTO(BaseModel):
     lines: list[TrendSpeedLineDTO]
 
 
-class TrendChannelLineDTO(BaseModel):
-    """趋势通道的一条边；首锚点画到窗口最后一根。"""
-
-    role: ChannelRole
-    start_time: int
-    start_value: float
-    end_time: int
-    end_value: float
-
-
 class TrendChannelBreakDTO(BaseModel):
     """经 AlphaTrend 确认的顺势破线事件；`time` 为标记时间。"""
 
@@ -223,28 +214,115 @@ class TrendChannelBreakDTO(BaseModel):
     second_time: int
 
 
-class TrendChannelDTO(BaseModel):
-    """图表趋势通道的完整载荷；折点不足时列表为空。"""
+class StudyWindowDTO(BaseModel):
+    """studies 实际计算的同一帧；前端必须与 chart bars 逐项一致才接受。"""
 
+    first_time: int
+    last_time: int
+    bars: int
+    settled_time: int
+
+
+class StudyComputeSpecDTO(BaseModel):
+    """一个指标实例的计算规格。"""
+
+    kind: StudyKind
+    period: int = Field(default=8, ge=2, le=200)
+    atr_multiple: float = Field(default=1.0, ge=0.1, le=10.0)
+
+
+class StudiesRequest(BaseModel):
+    """批量 study 请求；窗口语义与 `/api/chart` 完全一致。"""
+
+    market: Market
+    symbol: str = Field(min_length=5, max_length=20)
+    interval: str
+    limit: int = Field(default=500, ge=50, le=1000)
+    start: int | None = None
+    end: int | None = None
+    studies: list[StudyComputeSpecDTO] = Field(
+        default_factory=list[StudyComputeSpecDTO],
+        max_length=32,
+    )
+
+
+class StudyChannelLineDTO(BaseModel):
+    """趋势通道的一条 epoch；`valid_until_time=null` 表示当前线。"""
+
+    role: ChannelRole
+    first_time: int
+    first_value: float
+    second_time: int
+    second_value: float
+    valid_from_time: int
+    valid_until_time: int | None
+    draw_end_time: int
+    draw_end_value: float
+
+
+class AlphaTrendStudyDTO(BaseModel):
+    """AlphaTrend 实例数据集。"""
+
+    key: str
+    kind: Literal["alpha_trend"]
+    period: int
+    atr_multiple: float
     version: str
-    as_of_time: int
-    lines: list[TrendChannelLineDTO]
+    points: list[AlphaPoint]
+
+
+class ZigzagStudyDTO(BaseModel):
+    """Zigzag 实例数据集，折点带结构标签。"""
+
+    key: str
+    kind: Literal["zigzag"]
+    period: int
+    atr_multiple: float
+    version: str
+    pivots: list[Pivot]
+
+
+class TrendChannelStudyDTO(BaseModel):
+    """趋势通道实例数据集：自己的骨架、最近 N 条线与全部破线。"""
+
+    key: str
+    kind: Literal["trend_channel"]
+    period: int
+    atr_multiple: float
+    version: str
+    alpha_trend: list[AlphaPoint]
+    pivots: list[Pivot]
+    lines: list[StudyChannelLineDTO]
     breaks: list[TrendChannelBreakDTO]
 
 
+StudyDatasetDTO = Annotated[
+    AlphaTrendStudyDTO | ZigzagStudyDTO | TrendChannelStudyDTO,
+    Field(discriminator="kind"),
+]
+
+
+class StudiesResponse(BaseModel):
+    """批量 study 响应；datasets 按首次出现顺序返回。"""
+
+    symbol: str
+    interval: str
+    market: Market
+    window: StudyWindowDTO
+    datasets: list[StudyDatasetDTO]
+
+
 class ChartResponse(BaseModel):
-    """一次请求返回绘图所需的全部数据。"""
+    """一次请求返回绘图所需的行情与结构事实。"""
 
     symbol: str
     interval: str
     market: Market
     bars: list[Bar]
-    alpha_trend: list[AlphaPoint]
     pivots: list[Pivot]
     patterns: list[Pattern]
     smc: SmcDTO
     trend_speed: TrendSpeedDTO | None
-    trend_channel: TrendChannelDTO
     stale: bool = False
     last_bar_time: int | None = None
     data_age_seconds: int | None = None

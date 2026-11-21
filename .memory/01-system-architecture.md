@@ -276,10 +276,12 @@ P2 不接 `/api/analysis`、不改前端；它只回答“哪些 setup 有资格
 
 - 上沿 = 最近两个已确认 HIGH，下沿 = 最近两个已确认 LOW；**线性**价格插值，
   只用 `confirmed` 折点，`valid_from = second.confirm_index`。
-- 每个角色只画当前一条：取 `valid_from <= settled_index` 的最新线，不论斜率。
+- `TrendChannel.lines` 返回 `valid_from <= settled_index` 的**全部 epoch**（先 lower 后 upper），
+  每条线带 `valid_until`（被同角色下一条线替换的前一根；最新线为 `None`）。
+  展示层用 `latest_channel_lines(per_role=N)` 取最近 N 条，破线仍从窗口起点遍历全部 epoch。
 - 破线只看顺势：下沿斜率 > 0 才允许收盘跌破做空；上沿斜率 < 0 才允许收盘升破做多；
   无 ATR 缓冲、无过期、无回踩。
-- 破线还必须得到 AlphaTrend 同向确认（`trend-channel-v3`）：
+- 破线还必须得到 AlphaTrend 同向确认（`trend-channel-v4`）：
   A. 破线当根方向已同向 → 突破根标记（`trigger=break`）；
   B. 破线时方向不符，但收盘一直守在破线外侧，期间 AlphaTrend 转向同向 →
      确认根标记（`trigger=trend_confirm`）；先回到线内则本次破线作废。
@@ -289,8 +291,10 @@ P2 不接 `/api/analysis`、不改前端；它只回答“哪些 setup 有资格
 - 状态机：线在 `valid_from` 时若收盘已在线外 → 出生即破，开候选而非 armed；
   否则 armed；armed 且前收在线内、当根收盘严格在线外 → 进入破线候选；
   收盘回到线内再武装；新线启用时丢弃旧线尚未确认的候选。
-- 只供 `/api/chart` 展示，不产生策略信号、不计算收益、不写证据；与
+- 只供图表 study 展示，不产生策略信号、不计算收益、不写证据；与
   `analysis/trendline.py`（`trendline-v1` 对数线性 + ATR 缓冲研究对象）互不复用。
+- `server/studies.py` 以 `settled_index = len(df) - 2` 构造通道（与图表默认口径一致），
+  返回该实例自己的 AlphaTrend 点、Zigzag 折点、最近 N 条上下沿线与全部破线事件。
 
 ### evaluation/evidence.py（L4.5c 统一证据）
 
@@ -485,8 +489,9 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | `keepalive.py` | 连接保活 `ConnectionKeepalive`：活跃期内每 4 秒 ping，`idle_timeout` 后自动停；时钟与 ping 可注入 |
 | `klines_store.py` | 磁盘缓存 `KlineStore`：`.data/klines/{market}/{symbol}_{interval}.parquet`，只存已收盘 K 线，按相邻间距判定缺口，记录头部核实下界 `earliest_verified`；`continuous_start` 定位最后一个空洞之后的可用起点 |
 | `quotes.py` | 行情读取编排 `load_ohlcv`：内存 → 磁盘 → 缺口补拉，缓存键为 `(instrument, interval, limit)`；尾部失败时返回 `stale/last_bar_time/age_seconds/warning` |
-| `schemas.py` | API 层 Pydantic DTO（Bar / AlphaPoint / Pivot / Pattern / SmcDTO / TrendSpeedDTO / ChartResponse / AnalysisResponse / 研究面 DTO） |
-| `app.py` | FastAPI 应用，`GET /api/chart`（`start` 单独给出时覆盖到最新；`start`+`end` 按闭区间读取，上限 5000 根）、`GET /api/analysis`、`GET /api/strategies`、`POST /api/backtest`、`GET /api/research/strategies`、`/overview`、`/trials`，参数校验 + 上游异常转 502 |
+| `schemas.py` | API 层 Pydantic DTO（Bar / AlphaPoint / Pivot / Pattern / SmcDTO / TrendSpeedDTO / ChartResponse / Study 系列 / AnalysisResponse / 研究面 DTO） |
+| `studies.py` | 纯组装层：给定同一窗口的 DataFrame 与 `{kind, period, atr_multiple}` 列表，按参数去重计算 AlphaTrend/Zigzag/趋势通道，输出带标签折点与最近 N 条通道线；不 import FastAPI |
+| `app.py` | FastAPI 应用，`GET /api/chart`（bars/pivots/patterns/smc/trend_speed；`start` 单独给出时覆盖到最新，`start`+`end` 闭区间上限 5000 根）、`POST /api/studies`（与 chart 同窗口，批量计算指标实例数据）、`GET /api/analysis`、`GET /api/strategies`、`POST /api/backtest`、`GET /api/research/strategies`、`/overview`、`/trials`，参数校验 + 上游异常转 502 |
 | `research.py` | 只读 `evidence/*.json`、`trials.jsonl` 与 `evidence/samples/*.jsonl`；整理看板/台账/样本，并按样本切行情窗口；不做统计 |
 
 只读公开行情接口，不需要 API Key。行情源可替换：`app` 通过模块级 `load_ohlcv`
@@ -529,19 +534,22 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲染图表终端：
 
 - 顶部：symbol、周期分段、加载按钮，「指标 / 策略 / 复盘」入口，以及「自动刷新」开关
-- 图例区：已添加指标/策略行，支持显隐、参数弹窗、移除；策略行显示运行状态与总损益
-- 指标：AlphaTrend、Zigzag、EMA、成交量。AlphaTrend/Zigzag 使用 `/api/chart` 的服务端序列；
-  EMA/成交量由前端从已加载 K 线计算，仅用于图表展示，不参与策略/研究判定
+- 图例区：一行一个指标实例/策略，支持显隐、参数弹窗、移除；策略行显示运行状态与总损益
+- 指标实例：每个实例有稳定 `instanceId`，同类型可添加多次，参数互不影响（TradingView 模型）。
+  AlphaTrend / Zigzag / 趋势通道走 `POST /api/studies` 的服务端 study 数据；
+  EMA/成交量由前端从已加载 K 线计算。`SMC` / `Volume` 是单例，其余可多实例。
+  实例状态存 `cpr.indicators.v2`，旧 `cpr.indicators.v1` 读取后迁移并删除
 - SMC 结构标注：`/api/chart` 的 `smc` 字段提供 BOS/CHoCH、dealing range 与未扫流动性池；
   `web/src/smcLayer.ts` 用 series primitive 绘制，作为「SMC 结构」指标可显隐；
   只做结构标注，不产生交易信号
 - 趋势速度：`/api/chart` 的 `trend_speed` 字段提供最近一段高低点的速度事实；
   `web/src/trendSpeedLayer.ts` 绘制高点/低点两条拟合轨道线，右侧「趋势速度」抽屉
   展示结构分类、速度、累计幅度、通道宽度与 R²。轨道线随抽屉开合显隐，不进入指标系统
-- 趋势通道：`/api/chart` 的 `trend_channel` 字段提供上/下沿端点与顺势破线事件；
-  `web/src/trendChannel.ts` 把端点展开为逐根线值，`web/src/chart.ts` 用虚线叠加层与
-  markers 绘制。添加该指标会同时点亮 AlphaTrend 与 Zigzag（复用现有 series，不新建），
-  隐藏/移除时线与标记一起消失；只做图表展示，不产生交易信号
+- 趋势通道：复合 study，自带自己的 AlphaTrend + Zigzag 计算与骨架。study 返回该实例的
+  AlphaTrend 点、带 HH/HL 标签的 Zigzag 折点、最近 N 条上/下沿线与顺势破线事件；
+  `web/src/indicatorRender.ts` 生成骨架、通道线与 marker 描述，`web/src/chart.ts` 按实例 id
+  upsert 叠加层。与独立 Zigzag/AlphaTrend 实例互不影响，可同时显示多套折点结构；
+  `lineCount`（默认 2）与 `showBreaks` 只影响展示，不触发重新计算；只做图表展示，不产生交易信号
 - 策略：`/api/strategies` 读取注册表；添加后按当前 symbol/interval 调 `/api/backtest`，
   交易标记按策略颜色叠加；帧末仍未平仓的持仓单独返回 `open_positions`，图上画入场箭头
   与最后一根的「持」标记，`exit_kind=open` 的估值成交不再画伪造的出场方块；
@@ -656,6 +664,7 @@ CLI 只读；唯一允许的写操作是 `data fetch` 通过 `load_ohlcv_range` 
 web (TypeScript) ──HTTP──→ server/app.py ──→ patterns.py ──→ zigzag.py ──→ alpha_trend_indicator.py
                                   │                                │
                                   └──→ atr.py ─────────────────────┘
+server/studies.py ──→ zigzag.py + analysis/trend_channel.py + analysis/snapshot.py + atr.py
 
 patterns.py ──→ entries.py ──→ exits.py ──→ evaluation/entry_exit_matrix.py
                               └──→ evaluation/pattern_exits.py（单入场 × 多出场）
