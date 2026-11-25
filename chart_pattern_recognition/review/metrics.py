@@ -11,7 +11,13 @@ from __future__ import annotations
 import numpy as np
 from pandas import DataFrame
 
-from ..intervals import interval_seconds
+from ..intervals import (
+    bar_open,
+    bars_between,
+    interval_seconds,
+    is_calendar_interval,
+    shift_open,
+)
 from .enums import MetricsSource, ReviewSide
 from .models import ReviewMetrics, ReviewTrade
 
@@ -40,9 +46,14 @@ def window_for_trade(
 ) -> tuple[int, int]:
     """返回图表/指标所需的 UTC 秒闭区间：入场前 pre_bars、出场后 post_bars。"""
 
-    step = interval_seconds(interval)
     opened = trade.opened_ms // 1000
     closed = trade.closed_ms // 1000
+    if is_calendar_interval(interval):
+        return (
+            shift_open(interval, bar_open(interval, opened), -pre_bars),
+            shift_open(interval, bar_open(interval, closed), post_bars),
+        )
+    step = interval_seconds(interval)
     return opened - pre_bars * step, closed + post_bars * step
 
 
@@ -55,10 +66,9 @@ def compute_metrics(
 ) -> ReviewMetrics:
     """计算单笔 MAE/MFE、捕获率、MAE 倍数、入场效率与出场后漂移。"""
 
-    step = interval_seconds(interval)
     opened = trade.opened_ms // 1000
     closed = trade.closed_ms // 1000
-    expected = max(1, (closed - opened) // step + 1)
+    expected = max(1, bars_between(interval, opened, closed))
 
     if bars.empty:
         return _missing(trade, interval, expected, "行情窗口为空")
@@ -82,7 +92,8 @@ def compute_metrics(
     if trade.entry_px <= 0 or trade.exit_px <= 0:
         return _missing(trade, interval, expected, "开仓价或平仓价非法")
 
-    mask = (times >= opened) & (times <= closed)
+    first = bar_open(interval, opened) if is_calendar_interval(interval) else opened
+    mask = (times >= first) & (times <= closed)
     actual = int(np.count_nonzero(mask))
     if actual == 0:
         return _missing(trade, interval, expected, "窗口内无已收盘 K 线")

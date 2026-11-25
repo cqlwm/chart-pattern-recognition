@@ -17,7 +17,7 @@ import numpy as np
 from pandas import DataFrame
 
 from ..instruments import Instrument
-from ..intervals import interval_seconds
+from ..intervals import bar_close
 from ..strategy.contracts import (
     CostModel,
     ExitKind,
@@ -143,8 +143,7 @@ class TradingRuntime:
                 f"至少需要 {self._min_bars} 根",
             )
         last_time = int(frame["time"].iloc[-1])
-        step = interval_seconds(run.interval)
-        if last_time + step > now:
+        if bar_close(run.interval, last_time) > now:
             return None
         if run.last_bar_time is not None and last_time <= run.last_bar_time:
             return None

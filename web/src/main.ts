@@ -93,7 +93,7 @@ import {
 } from "./settingsDialog";
 import { StrategyResultsView, type StrategyResultTab } from "./strategyResults";
 import { TimeframeMenu } from "./timeframeMenu";
-import { MAX_RANGE_BARS, intervalSeconds } from "./timeframes";
+import { MAX_RANGE_BARS, INTERVALS, intervalSeconds } from "./timeframes";
 import { enhanceSelects, observeThemedSelects } from "./themedSelect";
 import { TradingPanel } from "./tradingPanel";
 import { TrendChartView } from "./trendChart";
@@ -249,7 +249,7 @@ function requireElement<T extends Element>(selector: string): T {
 
 const form = requireElement<HTMLFormElement>("#controls");
 const symbolInput = requireElement<HTMLInputElement>("#symbol");
-const intervalSwitch = requireElement<HTMLElement>("#interval-switch");
+const intervalSelect = requireElement<HTMLSelectElement>("#interval-select");
 const submitButton = requireElement<HTMLButtonElement>("#load");
 const chartContainer = requireElement<HTMLDivElement>("#chart");
 const trendContainer = requireElement<HTMLDivElement>("#trend-chart");
@@ -1601,9 +1601,7 @@ function openFloatingChart(interval: string): void {
 
 function setActiveInterval(interval: string): void {
   currentInterval = interval;
-  for (const button of intervalSwitch.querySelectorAll<HTMLButtonElement>("button")) {
-    button.classList.toggle("active", button.dataset["interval"] === interval);
-  }
+  intervalSelect.value = interval;
 }
 
 function getTrendView(): TrendChartView {
@@ -1853,9 +1851,7 @@ function restorePrefs(): void {
     return;
   }
   symbolInput.value = displayAlias(prefs);
-  const available = Array.from(
-    intervalSwitch.querySelectorAll<HTMLButtonElement>("button"),
-  ).map((button) => button.dataset["interval"] ?? "");
+  const available = Array.from(intervalSelect.options, (option) => option.value);
   if (available.includes(prefs.interval)) {
     setActiveInterval(prefs.interval);
   }
@@ -2878,19 +2874,25 @@ form.addEventListener("submit", (event) => {
   void load();
 });
 
-for (const button of intervalSwitch.querySelectorAll<HTMLButtonElement>("button")) {
-  button.addEventListener("click", () => {
-    if (reviewActive) {
-      return;
-    }
-    const interval = button.dataset["interval"] ?? "1h";
-    if (interval === currentInterval) {
-      return;
-    }
-    setActiveInterval(interval);
-    void load();
-  });
+for (const interval of INTERVALS) {
+  const option = document.createElement("option");
+  option.value = interval;
+  option.textContent = interval;
+  intervalSelect.append(option);
 }
+
+intervalSelect.addEventListener("change", () => {
+  if (reviewActive) {
+    intervalSelect.value = currentInterval;
+    return;
+  }
+  const interval = intervalSelect.value;
+  if (interval === currentInterval) {
+    return;
+  }
+  setActiveInterval(interval);
+  void load();
+});
 
 for (const button of viewSwitch.querySelectorAll<HTMLButtonElement>("button")) {
   button.addEventListener("click", () => {

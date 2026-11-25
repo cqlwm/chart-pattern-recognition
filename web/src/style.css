@@ -2840,7 +2840,9 @@ body.trend-mode .price-axis-tip {
   display: flex;
   flex-direction: column;
   gap: 3px;
+  max-height: 300px;
   padding: 4px 8px 8px;
+  overflow-y: auto;
 }
 
 .timeframe-option {
@@ -5062,5 +5064,34 @@ body.trend-mode .price-axis-tip {
 @media (max-width: 720px) {
   .settings-field .themed-select {
     width: 150px;
+  }
+}
+
+.interval-select-field {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  width: 92px;
+}
+
+.interval-select-field .themed-select {
+  width: 100%;
+}
+
+.interval-select-field .themed-select-trigger {
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 9px;
+  font-size: 12px;
+}
+
+@media (max-width: 720px) {
+  .interval-select-field {
+    width: 76px;
+  }
+
+  .interval-select-field .themed-select-trigger {
+    padding: 0 7px;
+    font-size: 11px;
   }
 }

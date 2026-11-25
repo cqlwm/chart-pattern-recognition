@@ -1818,3 +1818,30 @@ uv run ruff check .
 - 只运行 `requires_htf=False` 的策略；HTF 与限价成交在 P1；
 - 运行器每轮用完整缓存历史（上限 `max_bars`）重放，保证与回测同源；
   `max_bars` 不足时拒绝创建 run，避免 warmup 不足导致信号漂移。
+
+## 周期清单与月线缓存（2026-11-25）
+
+- `chart_pattern_recognition/intervals.py::SUPPORTED_INTERVALS` 是后端唯一周期清单，
+  与 Binance 对齐：1m/3m/5m/15m/30m/1h/2h/4h/6h/8h/12h/1d/3d/1w/1M；前端
+  `web/src/timeframes.ts::INTERVALS` 必须同步。
+- 固定周期用 `interval_seconds`；`1M` 是日历月，禁止用固定秒数。未收盘过滤、
+  缺口检测、分页、窗口平移与运行时推进统一使用 `bar_open` / `next_open` /
+  `bar_close` / `shift_open` / `bars_between`；复盘窗口、趋势 K 线段时长与 CLI
+  时间窗口（`TimeRange` / `EpisodeRange` 直接保存 interval）同样必须走这组函数。
+- 缓存按 `{market}/{symbol}_{interval_slug}.parquet` 分文件，bar 以交易所 `openTime`
+  存储；月线不会与日线/周线共用文件。缺口判断比较相邻 open 是否等于
+  `next_open(interval, prev)`，因此 28/30/31 天的月份不会被误报缺口。
+- **月线缓存 slug**：`instruments.py::interval_slug` 把 `1M` 写成 `1month`，
+  `interval_from_slug` 负责还原。macOS 默认大小写不敏感，`1m` 与 `1M` 会落到同一个
+  `BTCUSDT_1m.parquet`，同一文件混入分钟线与月线后所有读取都会错乱；因此
+  `kline_cache_path`、`KlineStore._path`、CLI 缓存盘点与 `evaluation/corpus.py`
+  glob 必须统一走 slug，禁止手写 `{symbol}_{interval}.parquet`。
+- 月线长度变化只影响**时间轴语义**，不影响 parquet 结构：每根 bar 仍是一行、
+  `time` 仍是该月 1 日 00:00 UTC 的 openTime。缓存层不做定长切片，也不按
+  “月=30 天”推算下一根；任何需要相邻关系的计算都必须用日历函数。
+- 前端 `intervalSeconds("1M")` 仅用于 UI 估算/间距（31 天近似）；真实边界以交易所
+  openTime 与后端日历函数为准。
+- 前端所有周期下拉（顶栏、浮窗、交易台、复盘）都由 `INTERVALS` 派生；复盘额外提供
+  「自动周期」，自动阶梯固定为 5m/15m/1h/4h，显式选择时按 `INTERVALS` 顺序向更粗周期回退。
+- 交易台允许全部 `SUPPORTED_INTERVALS`；研究/回测仍以策略 `intervals` 为证据范围，
+  两者解耦。

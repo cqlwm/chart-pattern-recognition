@@ -134,6 +134,26 @@ def parse_alias(text: str) -> Instrument:
     return Instrument(Market.SPOT, normalized)
 
 
+def interval_slug(interval: str) -> str:
+    """缓存文件名使用的周期 slug。
+
+    macOS 默认大小写不敏感，`1M` 与 `1m` 会落到同一个文件；月线固定写成
+    `1month`，确保缓存文件不互相覆盖。其余周期保持原样。
+    """
+    return "1month" if interval == "1M" else interval
+
+
+def interval_from_slug(slug: str) -> str | None:
+    """把缓存文件名中的 slug 还原为周期；未知 slug 返回 None。"""
+    if slug == "1month":
+        return "1M"
+    return slug
+
+
 def kline_cache_path(cache_dir: Path, instrument: Instrument, interval: str) -> Path:
-    """`{cache_dir}/{market}/{symbol}_{interval}.parquet` 的唯一拼接入口。"""
-    return cache_dir / instrument.market.value / f"{instrument.symbol}_{interval}.parquet"
+    """`{cache_dir}/{market}/{symbol}_{interval_slug}.parquet` 的唯一拼接入口。"""
+    return (
+        cache_dir
+        / instrument.market.value
+        / f"{instrument.symbol}_{interval_slug(interval)}.parquet"
+    )

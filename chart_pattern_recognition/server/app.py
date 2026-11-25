@@ -34,7 +34,12 @@ from ..analysis.trend_speed import (
 from ..atr import atr_series
 from ..evaluation.ledger import DEFAULT_FAMILY_BUDGET, LedgerBudgetExceeded
 from ..instruments import Instrument, InstrumentError, Market, UnsupportedMarketError
-from ..intervals import SUPPORTED_INTERVALS, interval_seconds
+from ..intervals import (
+    SUPPORTED_INTERVALS,
+    bars_between,
+    interval_approx_seconds,
+    next_open,
+)
 from ..patterns import (
     DEFAULT_PATTERN_SPEC,
     PATTERN_NAMES,
@@ -165,9 +170,8 @@ def _start_bars(start_ts: int, interval: str, *, now: int | None = None) -> int:
     上限 `_MAX_CHART_BARS` 与回测面板的最大窗口一致；起点太近时保底
     `_MIN_CHART_BARS` 根，避免极限请求。
     """
-    step = interval_seconds(interval)
     current = int(time.time()) if now is None else int(now)
-    bars = max(0, (current - int(start_ts)) // step) + 2
+    bars = max(0, bars_between(interval, int(start_ts), current) - 1) + 2
     return max(_MIN_CHART_BARS, min(_MAX_CHART_BARS, bars))
 
 
@@ -181,8 +185,7 @@ def _validate_range(
     """校验闭区间；`/api/chart` 与 `/api/studies` 共用。"""
     if end <= start:
         raise HTTPException(status_code=422, detail="end 必须大于 start")
-    step = interval_seconds(interval)
-    estimated = (end - start) // step + 1
+    estimated = bars_between(interval, start, end)
     if estimated > max_bars:
         raise HTTPException(
             status_code=422,
@@ -478,7 +481,7 @@ def _resolve_htf_interval(execution: str, minutes: int) -> str:
             status_code=422,
             detail=f"htf_minutes 必须是 {allowed} 之一（0=自动），实际 {minutes}",
         )
-    if interval_seconds(htf_interval) <= interval_seconds(execution):
+    if interval_approx_seconds(htf_interval) <= interval_approx_seconds(execution):
         raise HTTPException(
             status_code=422,
             detail=f"上位周期 {htf_interval} 必须大于执行周期 {execution}",
@@ -503,7 +506,11 @@ def _load_htf_frame(
         return load_ohlcv_range(
             instrument, htf_interval, int(start.timestamp()), int(end.timestamp())
         ).frame
-    ratio = max(1, interval_seconds(htf_interval) // interval_seconds(request.interval))
+    ratio = max(
+        1,
+        interval_approx_seconds(htf_interval)
+        // interval_approx_seconds(request.interval),
+    )
     limit = max(260, request.bars // ratio + 200)
     return load_ohlcv(instrument, htf_interval, limit).frame
 
@@ -619,8 +626,7 @@ def build_trend_bars_response(
         atr_multiple=atr_multiple,
     )
     times = df["time"].to_numpy(dtype=np.int64)
-    step = interval_seconds(interval)
-    payload = [_trend_bar_payload(bar, times, step) for bar in bars]
+    payload = [_trend_bar_payload(bar, times, interval) for bar in bars]
     warmup_bars = bars[0].anchor_index if bars else len(times)
 
     return TrendBarsResponse(
@@ -642,13 +648,17 @@ def build_trend_bars_response(
 def _trend_bar_payload(
     bar: TrendBar,
     times: NDArray[np.int64],
-    step: int,
+    interval: str,
 ) -> TrendBarDTO:
     """趋势段 → DTO；时间统一用 UTC 秒，`has_gap` 只做数据质量提示。"""
-    start_time = int(times[bar.anchor_index]) + step
-    end_time = int(times[bar.end_index]) + step
+    anchor_time = int(times[bar.anchor_index])
+    end_time_raw = int(times[bar.end_index])
+    start_time = next_open(interval, anchor_time)
+    end_time = next_open(interval, end_time_raw)
     duration_sec = max(0, end_time - start_time)
-    expected_bars = max(1, (duration_sec + step - 1) // step)
+    expected_bars = max(
+        1, bars_between(interval, anchor_time, end_time_raw) - 1
+    )
     return TrendBarDTO(
         index=bar.index,
         start_time=start_time,

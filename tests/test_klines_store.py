@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
@@ -17,6 +18,7 @@ from chart_pattern_recognition.server.klines_store import (
     KlineStore,
     StoredKlines,
     continuous_start,
+    drop_forming,
     missing_ranges,
 )
 
@@ -58,18 +60,18 @@ def key() -> KlineKey:
 
 
 def test_missing_ranges_empty_cache_returns_whole_window() -> None:
-    assert missing_ranges(np.array([], dtype=np.int64), 0, 7200, _STEP) == [(0, 7200)]
+    assert missing_ranges(np.array([], dtype=np.int64), 0, 7200, "1h") == [(0, 7200)]
 
 
 def test_missing_ranges_returns_empty_when_contiguous() -> None:
     times = np.arange(0, 10_800, _STEP, dtype=np.int64)
-    assert missing_ranges(times, 0, 7200, _STEP) == []
+    assert missing_ranges(times, 0, 7200, "1h") == []
 
 
 def test_missing_ranges_detects_single_interior_gap() -> None:
     times = np.array([0, 3600, 10_800], dtype=np.int64)
 
-    assert missing_ranges(times, 0, 10_800, _STEP) == [(7200, 7200)], (
+    assert missing_ranges(times, 0, 10_800, "1h") == [(7200, 7200)], (
         "中间缺一根必须只报那一根，不能用 min/max 当成已覆盖"
     )
 
@@ -77,7 +79,7 @@ def test_missing_ranges_detects_single_interior_gap() -> None:
 def test_missing_ranges_detects_multiple_interior_gaps_in_order() -> None:
     times = np.array([0, 10_800, 21_600, 28_800], dtype=np.int64)
 
-    assert missing_ranges(times, 0, 28_800, _STEP) == [
+    assert missing_ranges(times, 0, 28_800, "1h") == [
         (3600, 7200),
         (14_400, 18_000),
         (25_200, 25_200),
@@ -87,19 +89,19 @@ def test_missing_ranges_detects_multiple_interior_gaps_in_order() -> None:
 def test_missing_ranges_covers_head_gap() -> None:
     times = np.array([7200, 10_800], dtype=np.int64)
 
-    assert missing_ranges(times, 0, 10_800, _STEP) == [(0, 3600)]
+    assert missing_ranges(times, 0, 10_800, "1h") == [(0, 3600)]
 
 
 def test_missing_ranges_covers_tail_gap() -> None:
     times = np.array([0, 3600], dtype=np.int64)
 
-    assert missing_ranges(times, 0, 10_800, _STEP) == [(7200, 10_800)]
+    assert missing_ranges(times, 0, 10_800, "1h") == [(7200, 10_800)]
 
 
 def test_missing_ranges_ignores_gaps_outside_window() -> None:
     times = np.array([0, 3600, 14_400], dtype=np.int64)
 
-    assert missing_ranges(times, 3600, 3600, _STEP) == [], (
+    assert missing_ranges(times, 3600, 3600, "1h") == [], (
         "窗口外的中间缺口不得触发补拉"
     )
 
@@ -107,11 +109,59 @@ def test_missing_ranges_ignores_gaps_outside_window() -> None:
 def test_missing_ranges_clips_gap_to_window() -> None:
     times = np.array([0, 21_600], dtype=np.int64)
 
-    assert missing_ranges(times, 3600, 10_800, _STEP) == [(3600, 10_800)]
+    assert missing_ranges(times, 3600, 10_800, "1h") == [(3600, 10_800)]
 
 
 def test_missing_ranges_returns_none_for_inverted_window() -> None:
-    assert missing_ranges(np.array([], dtype=np.int64), 7200, 0, _STEP) == []
+    assert missing_ranges(np.array([], dtype=np.int64), 7200, 0, "1h") == []
+
+
+def test_missing_ranges_handles_month_lengths() -> None:
+    january = int(datetime(2025, 1, 1, tzinfo=UTC).timestamp())
+    february = int(datetime(2025, 2, 1, tzinfo=UTC).timestamp())
+    march = int(datetime(2025, 3, 1, tzinfo=UTC).timestamp())
+
+    assert missing_ranges(
+        np.array([january, february, march], dtype=np.int64),
+        january,
+        march,
+        "1M",
+    ) == [], "28 天的 2 月不能被误判成缺口"
+    assert missing_ranges(
+        np.array([january, march], dtype=np.int64),
+        january,
+        march,
+        "1M",
+    ) == [(february, february)]
+
+
+def test_drop_forming_month_uses_calendar_close() -> None:
+    january = int(datetime(2025, 1, 1, tzinfo=UTC).timestamp())
+    february = int(datetime(2025, 2, 1, tzinfo=UTC).timestamp())
+    march = int(datetime(2025, 3, 1, tzinfo=UTC).timestamp())
+    frame = _frame([january, february])
+
+    assert len(drop_forming(frame, "1M", march - 1)) == 1, "2 月未收盘"
+    assert len(drop_forming(frame, "1M", march)) == 2, "3 月开盘后 2 月已收盘"
+
+
+def test_month_cache_path_does_not_collide_with_minute(tmp_path: Path) -> None:
+    store = KlineStore(cache_dir=tmp_path, clock=lambda: 1_800_000_000.0)
+    minute = KlineKey(Market.USDM, "BTCUSDT", "1m")
+    month = KlineKey(Market.USDM, "BTCUSDT", "1M")
+    january = int(datetime(2025, 1, 1, tzinfo=UTC).timestamp())
+
+    store.write(minute, _frame([0, 60, 120]), earliest_verified=None)
+    store.write(month, _frame([january]), earliest_verified=None)
+
+    assert len(store.read(minute).frame) == 3, "1m 缓存不应被 1M 覆盖"
+    assert len(store.read(month).frame) == 1, "1M 缓存应独立存在"
+    assert (
+        tmp_path / "usdm" / "BTCUSDT_1m.parquet"
+    ).exists()
+    assert (
+        tmp_path / "usdm" / "BTCUSDT_1month.parquet"
+    ).exists()
 
 
 # ---------------------------------------------------------------------------
@@ -122,19 +172,19 @@ def test_missing_ranges_returns_none_for_inverted_window() -> None:
 def test_continuous_start_without_gap_returns_start() -> None:
     times = np.arange(0, 10_800, _STEP, dtype=np.int64)
 
-    assert continuous_start(times, 0, 7200, _STEP) == 0
+    assert continuous_start(times, 0, 7200, "1h") == 0
 
 
 def test_continuous_start_moves_after_single_gap() -> None:
     times = np.array([0, 7200], dtype=np.int64)
 
-    assert continuous_start(times, 0, 7200, _STEP) == 7200
+    assert continuous_start(times, 0, 7200, "1h") == 7200
 
 
 def test_continuous_start_moves_after_last_gap() -> None:
     times = np.array([0, 3600, 10_800, 14_400, 21_600], dtype=np.int64)
 
-    assert continuous_start(times, 0, 21_600, _STEP) == 21_600, (
+    assert continuous_start(times, 0, 21_600, "1h") == 21_600, (
         "多个空洞时只保留最后一个空洞之后的部分"
     )
 
@@ -142,13 +192,13 @@ def test_continuous_start_moves_after_last_gap() -> None:
 def test_continuous_start_moves_to_first_bar_for_head_gap() -> None:
     times = np.array([7200, 10_800], dtype=np.int64)
 
-    assert continuous_start(times, 0, 10_800, _STEP) == 7200
+    assert continuous_start(times, 0, 10_800, "1h") == 7200
 
 
 def test_continuous_start_keeps_prefix_when_end_inside_gap() -> None:
     times = np.array([0, 14_400], dtype=np.int64)
 
-    assert continuous_start(times, 0, 7200, _STEP) == 0, (
+    assert continuous_start(times, 0, 7200, "1h") == 0, (
         "窗口结束落在空洞内部时，前缀本身连续，不应整段丢弃"
     )
 

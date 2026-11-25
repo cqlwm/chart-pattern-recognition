@@ -21,6 +21,7 @@ import {
   type TradingPosition,
   type TradingRun,
 } from "./tradingApi.ts";
+import { INTERVALS } from "./timeframes";
 import {
   buildEquitySparkline,
   buildTradingOverlay,
@@ -246,6 +247,14 @@ export class TradingPanel {
     this.statusEl = requireElement<HTMLElement>(root, "#trading-status");
     this.strategySelect = requireElement<HTMLSelectElement>(root, "#trading-strategy");
     this.intervalSelect = requireElement<HTMLSelectElement>(root, "#trading-interval");
+    this.intervalSelect.replaceChildren(
+      ...INTERVALS.map((interval) => {
+        const option = document.createElement("option");
+        option.value = interval;
+        option.textContent = interval;
+        return option;
+      }),
+    );
     this.notionalInput = requireElement<HTMLInputElement>(root, "#trading-notional");
     this.runForm = requireElement<HTMLFormElement>(root, "#trading-run-form");
     this.runSubmit = requireElement<HTMLButtonElement>(root, "#trading-run-submit");
@@ -368,9 +377,7 @@ export class TradingPanel {
     try {
       const response = await fetchStrategies();
       this.strategies = response.strategies.filter(
-        (row) =>
-          !row.requires_htf &&
-          (row.intervals.includes("1h") || row.intervals.includes("4h")),
+        (row) => !row.requires_htf,
       );
       this.renderStrategies();
       this.renderParams();

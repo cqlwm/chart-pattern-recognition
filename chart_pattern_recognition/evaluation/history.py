@@ -19,7 +19,7 @@ import pandas as pd
 from pandas import DataFrame
 
 from ..instruments import Instrument, kline_cache_path
-from ..intervals import interval_seconds
+from ..intervals import next_open, shift_open
 from ..server.binance import KlineRow, fetch_klines
 
 DEFAULT_CACHE_DIR = Path(".data/klines")
@@ -85,7 +85,6 @@ def load_history(
     if page_limit < 1 or page_limit > _MAX_PAGE_LIMIT:
         raise ValueError(f"page_limit 必须在 1~{_MAX_PAGE_LIMIT}，实际 {page_limit}")
 
-    step = interval_seconds(interval)
     start_sec = _to_seconds(start)
     end_sec = _to_seconds(end)
     if start_sec > end_sec:
@@ -96,7 +95,9 @@ def load_history(
     cached = _read_cache(cache_path)
 
     fetched: list[KlineRow] = []
-    for range_start, range_end in _missing_ranges(cached, start_sec, end_sec, step):
+    for range_start, range_end in _missing_ranges(
+        cached, start_sec, end_sec, interval
+    ):
         fetched.extend(
             _fetch_range(
                 fetcher,
@@ -105,7 +106,6 @@ def load_history(
                 range_start,
                 range_end,
                 page_limit,
-                step,
             )
         )
 
@@ -155,7 +155,7 @@ def _missing_ranges(
     cached: DataFrame,
     start_sec: int,
     end_sec: int,
-    step: int,
+    interval: str,
 ) -> list[tuple[int, int]]:
     """返回需要补拉的闭区间列表。"""
     if cached.empty:
@@ -166,9 +166,13 @@ def _missing_ranges(
 
     ranges: list[tuple[int, int]] = []
     if start_sec < covered_start:
-        ranges.append((start_sec, min(covered_start - step, end_sec)))
+        ranges.append(
+            (start_sec, min(shift_open(interval, covered_start, -1), end_sec))
+        )
     if end_sec > covered_end:
-        ranges.append((max(covered_end + step, start_sec), end_sec))
+        ranges.append(
+            (max(next_open(interval, covered_end), start_sec), end_sec)
+        )
     return [(lo, hi) for lo, hi in ranges if lo <= hi]
 
 
@@ -179,12 +183,10 @@ def _fetch_range(
     start_sec: int,
     end_sec: int,
     page_limit: int,
-    step: int,
 ) -> list[KlineRow]:
     rows: list[KlineRow] = []
     cursor_ms = start_sec * 1000
     end_ms = end_sec * 1000
-    step_ms = step * 1000
 
     while cursor_ms <= end_ms:
         page = fetch_page(instrument, interval, cursor_ms, end_ms, page_limit)
@@ -197,7 +199,7 @@ def _fetch_range(
             break
         if len(page) < page_limit:
             break
-        cursor_ms = last_ms + step_ms
+        cursor_ms = next_open(interval, last_ms // 1000) * 1000
 
     return rows
 

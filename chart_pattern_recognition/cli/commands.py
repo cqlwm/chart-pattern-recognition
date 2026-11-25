@@ -515,7 +515,7 @@ def run_episode(args: Any, context: CommandContext) -> int:
         DataRequest(
             instrument=instrument,
             interval=interval,
-            window=TimeRange(episode.start, episode.end, episode.step),
+            window=TimeRange(episode.start, episode.end, episode.interval),
             offline=context.offline,
             cache_dir=context.cache_dir,
         )

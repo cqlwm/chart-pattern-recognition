@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 import threading
 import time
@@ -24,8 +25,15 @@ import pandas as pd
 from numpy.typing import NDArray
 from pandas import DataFrame
 
-from ..instruments import Instrument, Market
-from ..intervals import interval_seconds
+from ..instruments import Instrument, Market, interval_slug
+from ..intervals import (
+    bar_close,
+    interval_seconds,
+    is_calendar_interval,
+    next_open,
+    shift_open,
+    validate_interval,
+)
 
 DEFAULT_CACHE_DIR = Path(".data/klines")
 _DEFAULT_MAX_BARS = 200_000
@@ -115,7 +123,7 @@ class KlineStore:
         except (OSError, ValueError):
             return StoredKlines(empty_frame(), earliest_verified)
         return StoredKlines(
-            _clean(frame, interval_seconds(key.interval), int(self._clock())),
+            _clean(frame, key.interval, int(self._clock())),
             earliest_verified,
         )
 
@@ -128,7 +136,7 @@ class KlineStore:
     ) -> None:
         """写入已收盘 K 线；未收盘行被丢弃，超出容量时保留最新 `max_bars` 根。"""
         cleaned = _clean(
-            frame, interval_seconds(key.interval), int(self._clock())
+            frame, key.interval, int(self._clock())
         ).tail(self._max_bars).reset_index(drop=True)
 
         if not cleaned.empty:
@@ -144,8 +152,12 @@ class KlineStore:
     def _path(self, key: KlineKey) -> Path:
         if not key.symbol.isalnum():
             raise ValueError(f"symbol 只能包含字母和数字：{key.symbol!r}")
-        interval_seconds(key.interval)
-        return self.cache_dir / key.market.value / f"{key.symbol}_{key.interval}.parquet"
+        validate_interval(key.interval)
+        return (
+            self.cache_dir
+            / key.market.value
+            / f"{key.symbol}_{interval_slug(key.interval)}.parquet"
+        )
 
     def _meta_path(self, key: KlineKey) -> Path:
         return self._path(key).with_suffix(".meta.json")
@@ -178,12 +190,13 @@ def missing_ranges(
     times: NDArray[np.int64],
     start: int,
     end: int,
-    step: int,
+    interval: str,
 ) -> list[GapRange]:
     """返回 `[start, end]` 内未覆盖的闭区间，按时间升序。
 
-    `times` 必须是升序去重的已收盘时间；相邻差 `> step` 即中间缺 K 线，
-    因此中间空洞会被逐段定位，而不是被 `min/max` 掩盖。
+    `times` 必须是升序去重的已收盘 open_time；相邻值不等于
+    `next_open(interval, prev)` 即中间缺 K 线。该规则对固定周期与
+    `1M` 日历月都成立，不会把 28/30/31 天的月份误判成缺口。
     """
     if start > end:
         return []
@@ -193,27 +206,34 @@ def missing_ranges(
     gaps: list[GapRange] = []
     first = int(times[0])
     if start < first:
-        gaps.append((start, min(first - step, end)))
+        head_end = min(shift_open(interval, first, -1), end)
+        if start <= head_end:
+            gaps.append((start, head_end))
 
-    for index in np.flatnonzero(np.diff(times) > step):
-        low = int(times[int(index)]) + step
-        high = int(times[int(index) + 1]) - step
-        if high < start or low > end:
+    for previous, current in itertools.pairwise(times):
+        expected = next_open(interval, int(previous))
+        current_time = int(current)
+        if current_time <= expected:
             continue
-        gaps.append((max(low, start), min(high, end)))
+        low = max(expected, start)
+        high = min(shift_open(interval, current_time, -1), end)
+        if low <= high:
+            gaps.append((low, high))
 
     last = int(times[-1])
     if end > last:
-        gaps.append((max(last + step, start), end))
+        low = max(next_open(interval, last), start)
+        if low <= end:
+            gaps.append((low, end))
 
-    return [(low, high) for low, high in gaps if low <= high]
+    return gaps
 
 
 def continuous_start(
     times: NDArray[np.int64],
     start: int,
     end: int,
-    step: int,
+    interval: str,
 ) -> int:
     """返回窗口内最后一个空洞之后的第一根 K 线时间。
 
@@ -222,8 +242,8 @@ def continuous_start(
     窗口内的前缀本身连续。
     """
     resume = start
-    for _low, high in missing_ranges(times, start, end, step):
-        following = high + step
+    for _low, high in missing_ranges(times, start, end, interval):
+        following = next_open(interval, high)
         if following <= end:
             resume = max(resume, following)
     return resume
@@ -243,14 +263,18 @@ def empty_frame() -> DataFrame:
     )
 
 
-def drop_forming(frame: DataFrame, step: int, now: int) -> DataFrame:
-    """丢弃未收盘行（`open_time + step > now`）。"""
+def drop_forming(frame: DataFrame, interval: str, now: int) -> DataFrame:
+    """丢弃未收盘行；月线按真实月末收盘时刻判断。"""
     if frame.empty:
         return empty_frame()
-    mask = pd.Series(
-        frame["time"].to_numpy(dtype=np.int64) + step <= now,
-        index=frame.index,
-    )
+    times = frame["time"].to_numpy(dtype=np.int64)
+    if is_calendar_interval(interval):
+        mask = np.array(
+            [bar_close(interval, int(value)) <= now for value in times],
+            dtype=bool,
+        )
+    else:
+        mask = times + interval_seconds(interval) <= now
     return frame.loc[mask].reset_index(drop=True)
 
 
@@ -269,8 +293,8 @@ def merge_frames(*frames: DataFrame) -> DataFrame:
     )
 
 
-def _clean(frame: DataFrame, step: int, now: int) -> DataFrame:
-    closed = drop_forming(frame, step, now)
+def _clean(frame: DataFrame, interval: str, now: int) -> DataFrame:
+    closed = drop_forming(frame, interval, now)
     if closed.empty:
         return empty_frame()
     return merge_frames(closed)

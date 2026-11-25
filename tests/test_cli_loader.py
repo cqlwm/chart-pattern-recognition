@@ -98,7 +98,7 @@ def test_offline_load_window_reads_cache(tmp_path: Path) -> None:
         DataRequest(
             instrument=Instrument.spot("ETHUSDT"),
             interval="5m",
-            window=TimeRange(0, 900, 300),
+            window=TimeRange(0, 900, "5m"),
             offline=True,
             cache_dir=tmp_path,
         )
@@ -119,7 +119,7 @@ def test_offline_load_window_moves_start_after_gap(tmp_path: Path) -> None:
         DataRequest(
             instrument=Instrument.spot("ETHUSDT"),
             interval="5m",
-            window=TimeRange(0, 900, 300),
+            window=TimeRange(0, 900, "5m"),
             offline=True,
             cache_dir=tmp_path,
         )
@@ -136,7 +136,7 @@ def test_offline_missing_cache_raises_data_error(tmp_path: Path) -> None:
             DataRequest(
                 instrument=Instrument.spot("ETHUSDT"),
                 interval="5m",
-                window=TimeRange(0, 900, 300),
+                window=TimeRange(0, 900, "5m"),
                 offline=True,
                 cache_dir=tmp_path,
             )
@@ -152,7 +152,7 @@ def test_offline_respects_explicit_market(tmp_path: Path) -> None:
         DataRequest(
             instrument=Instrument.usdm("ETHUSDT"),
             interval="5m",
-            window=TimeRange(0, 900, 300),
+            window=TimeRange(0, 900, "5m"),
             offline=True,
             cache_dir=tmp_path,
         )
@@ -185,7 +185,7 @@ def test_online_load_window_calls_range_loader(
         DataRequest(
             instrument=Instrument.spot("ETHUSDT"),
             interval="5m",
-            window=TimeRange(0, 900, 300),
+            window=TimeRange(0, 900, "5m"),
             offline=False,
             cache_dir=tmp_path,
         )

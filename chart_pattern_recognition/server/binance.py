@@ -16,7 +16,7 @@ import httpx
 import pandas as pd
 
 from ..instruments import Instrument, Market
-from ..intervals import interval_seconds
+from ..intervals import next_open
 from .keepalive import ConnectionKeepalive
 
 _TIMEOUT_SECONDS = 10.0
@@ -215,7 +215,6 @@ def _fetch_range_pages(
     end_sec: int,
     page_limit: int,
 ) -> list[KlineRow]:
-    step_ms = interval_seconds(interval) * 1000
     end_ms = end_sec * 1000
     cursor_ms = start_sec * 1000
     rows: list[KlineRow] = []
@@ -238,7 +237,7 @@ def _fetch_range_pages(
             break
         if len(page) < page_limit:
             break
-        cursor_ms = last_ms + step_ms
+        cursor_ms = next_open(interval, last_ms // 1000) * 1000
 
     return rows
 

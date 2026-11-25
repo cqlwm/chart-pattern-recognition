@@ -434,6 +434,66 @@ def test_tail_failure_with_empty_disk_raises(
         quotes.load_ohlcv(_SPOT, "1h", 3)
 
 
+def test_monthly_limit_never_requests_negative_start(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """复现 1M × limit=1000 把起点推到 1943 年，Binance 拒绝负时间戳。
+
+    月线只有一百多根历史，前端默认 `limit=1000` 时不能用"当前月往前推 999 个月"
+    生成请求起点；负的秒级时间戳转成毫秒后带 `-`，Binance 直接返回 HTTP 400。
+    """
+    store = KlineStore(cache_dir=tmp_path, clock=lambda: 1_795_564_800.0)
+    monkeypatch.setattr(quotes, "_store", store)
+    quotes.clear_cache()
+    october = 1_790_812_800
+    forming = 1_793_491_200
+    _patch_tail(
+        monkeypatch,
+        [],
+        result=OhlcvResult(_SPOT, _frame([october, forming])),
+    )
+    calls: list[tuple[int, int]] = []
+    _patch_ranges(monkeypatch, calls, [])
+
+    quotes.load_ohlcv(_SPOT, "1M", 1000)
+
+    assert calls, "缓存为空时必须补拉历史"
+    assert calls[0][0] >= 0, (
+        f"请求起点不得为负，否则 Binance 返回 HTTP 400；实际 {calls[0][0]}"
+    )
+
+
+def test_range_start_before_epoch_is_clamped_to_zero(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """区间读取同样不得把 1970 年前的负时间戳发给 Binance。
+
+    复盘面板允许选 1M，前端按 31 天近似算 1000 根窗口，起点会落在 1940 年代；
+    Binance 只接受非负 `startTime`，必须收敛到 0（从上市首根开始返回）。
+    """
+    store = KlineStore(cache_dir=tmp_path, clock=lambda: 1_795_564_800.0)
+    monkeypatch.setattr(quotes, "_store", store)
+    quotes.clear_cache()
+    october = 1_790_812_800
+    forming = 1_793_491_200
+    _patch_tail(
+        monkeypatch,
+        [],
+        result=OhlcvResult(_SPOT, _frame([october, forming])),
+    )
+    calls: list[tuple[int, int]] = []
+    _patch_ranges(monkeypatch, calls, [])
+
+    quotes.load_ohlcv_range(_SPOT, "1M", -833_760_000, october)
+
+    assert calls, "缓存为空时必须补拉历史"
+    assert calls[0][0] >= 0, (
+        f"请求起点不得为负，否则 Binance 返回 HTTP 400；实际 {calls[0][0]}"
+    )
+
+
 def test_memory_cache_reuses_result(monkeypatch: pytest.MonkeyPatch) -> None:
     tail_calls: list[int] = []
     _patch_tail(monkeypatch, tail_calls)

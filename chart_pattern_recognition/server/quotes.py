@@ -21,7 +21,12 @@ import numpy as np
 from pandas import DataFrame
 
 from ..instruments import Instrument
-from ..intervals import interval_seconds
+from ..intervals import (
+    bar_close,
+    bar_open,
+    interval_approx_seconds,
+    shift_open,
+)
 from .binance import (
     BinanceError,
     KlineRow,
@@ -87,11 +92,10 @@ def load_ohlcv_range(
     `trimmed_start`）。``cache_dir`` 仅用于 CLI/测试注入，缺省仍使用进程级缓存。
     """
     store = _store if cache_dir is None else KlineStore(cache_dir=cache_dir)
-    step = interval_seconds(interval)
     now = int(store.now())
-    end = min(int(end_ts), now)
-    end -= end % step
-    start = int(start_ts) - int(start_ts) % step
+    end = bar_open(interval, min(int(end_ts), now))
+    # 月线等长窗口的起点可能早于 1970 年；Binance 拒绝负 startTime。
+    start = max(0, bar_open(interval, int(start_ts)))
     if start > end:
         raise BinanceError("回测区间为空：起始时间晚于结束时间")
 
@@ -99,9 +103,9 @@ def load_ohlcv_range(
     key = KlineKey.from_instrument(instrument, interval)
     with store.session(key):
         stored = store.read(key)
-        merged = merge_frames(stored.frame, _closed_rows(tail, step, now))
+        merged = merge_frames(stored.frame, _closed_rows(tail, interval, now))
         # 结束时间可能落在未收盘的那根上，裁到最后一根已收盘 K 线
-        end = min(end, _window_end(merged, tail, step, now))
+        end = min(end, _window_end(merged, tail, interval, now))
         if start > end:
             raise BinanceError("所选区间内没有已收盘 K 线")
         coverage = _ensure_coverage(
@@ -110,7 +114,6 @@ def load_ohlcv_range(
             merged,
             start,
             end,
-            step,
             now,
             earliest_verified=stored.earliest_verified,
         )
@@ -148,16 +151,18 @@ def _load(
     interval: str,
     limit: int,
 ) -> OhlcvResult:
-    step = interval_seconds(interval)
+    step = interval_approx_seconds(interval)
     now = int(_store.now())
     tail = _fetch_tail(instrument, interval)
 
     key = KlineKey.from_instrument(instrument, interval)
     with _store.session(key):
         stored = _store.read(key)
-        merged = merge_frames(stored.frame, _closed_rows(tail, step, now))
-        end = _window_end(merged, tail, step, now)
-        start = end - (limit - 1) * step
+        merged = merge_frames(stored.frame, _closed_rows(tail, interval, now))
+        end = _window_end(merged, tail, interval, now)
+        # 月线等周期历史不足 limit 根时，往前推会落到 1970 年前；
+        # Binance 只接受非负时间戳，负值请求会直接 HTTP 400。
+        start = max(0, shift_open(interval, end, -(limit - 1)))
 
         coverage = _ensure_coverage(
             instrument,
@@ -165,7 +170,6 @@ def _load(
             merged,
             start,
             end,
-            step,
             now,
             earliest_verified=stored.earliest_verified,
         )
@@ -208,10 +212,12 @@ def _fetch_tail(
         return None
 
 
-def _closed_rows(tail: OhlcvResult | None, step: int, now: int) -> DataFrame:
+def _closed_rows(
+    tail: OhlcvResult | None, interval: str, now: int
+) -> DataFrame:
     if tail is None:
         return empty_frame()
-    return drop_forming(tail.frame, step, now)
+    return drop_forming(tail.frame, interval, now)
 
 
 def _stale_warning(
@@ -246,7 +252,7 @@ def _format_age(seconds: int) -> str:
 def _window_end(
     merged: DataFrame,
     tail: OhlcvResult | None,
-    step: int,
+    interval: str,
     now: int,
 ) -> int:
     """窗口上界取实际已收盘 bar 的时间，避免依赖周期对齐假设。"""
@@ -254,7 +260,11 @@ def _window_end(
         return int(merged["time"].max())
     if tail is not None:
         last = int(tail.frame["time"].max())
-        return last if last + step <= now else last - step
+        return (
+            last
+            if bar_close(interval, last) <= now
+            else shift_open(interval, last, -1)
+        )
     raise BinanceError("没有可用的已收盘 K 线")
 
 
@@ -274,17 +284,16 @@ def _ensure_coverage(
     frame: DataFrame,
     start: int,
     end: int,
-    step: int,
     now: int,
     *,
     earliest_verified: int | None,
 ) -> _Coverage:
     """补拉缺口；仍补不齐时把起点后移到最后一个空洞之后。"""
-    gaps = _pending_gaps(frame, start, end, step, earliest_verified)
+    gaps = _pending_gaps(frame, start, end, interval, earliest_verified)
     if gaps:
         head_pending = gaps[0][0] == start and _is_listing_head(frame, start)
         frame = merge_frames(
-            frame, _fetch_gaps(instrument, interval, gaps, step, now)
+            frame, _fetch_gaps(instrument, interval, gaps, now)
         )
         if head_pending:
             earliest_verified = start
@@ -294,7 +303,7 @@ def _ensure_coverage(
         if not frame.empty
         else np.array([], dtype=np.int64)
     )
-    resume = continuous_start(times, start, end, step)
+    resume = continuous_start(times, start, end, interval)
     view = frame.loc[frame["time"] >= resume] if resume > start else frame
     return _Coverage(
         raw=frame,
@@ -308,7 +317,7 @@ def _pending_gaps(
     frame: DataFrame,
     start: int,
     end: int,
-    step: int,
+    interval: str,
     earliest_verified: int | None,
 ) -> list[tuple[int, int]]:
     times = (
@@ -316,7 +325,7 @@ def _pending_gaps(
         if not frame.empty
         else np.array([], dtype=np.int64)
     )
-    gaps = missing_ranges(times, start, end, step)
+    gaps = missing_ranges(times, start, end, interval)
     if not gaps or gaps[0][0] != start or not _is_listing_head(frame, start):
         return gaps
     if earliest_verified is not None and start >= earliest_verified:
@@ -337,7 +346,6 @@ def _fetch_gaps(
     instrument: Instrument,
     interval: str,
     gaps: list[tuple[int, int]],
-    step: int,
     now: int,
 ) -> DataFrame:
     rows: list[KlineRow] = []
@@ -347,7 +355,7 @@ def _fetch_gaps(
         )
     if not rows:
         return empty_frame()
-    return drop_forming(klines_to_frame(rows), step, now)
+    return drop_forming(klines_to_frame(rows), interval, now)
 
 
 def _assemble(

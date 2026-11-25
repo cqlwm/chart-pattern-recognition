@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ..instruments import Instrument, Market, kline_cache_path
+from ..instruments import Instrument, Market, interval_slug, kline_cache_path
 
 DEFAULT_DATA_DIR = Path(".data")
 
@@ -47,7 +47,11 @@ def spot_files(
     data_dir: Path = DEFAULT_DATA_DIR,
 ) -> list[Path]:
     directory = data_dir / "klines" / Market.SPOT.value
-    pattern = f"*_{interval}.parquet" if interval is not None else "*.parquet"
+    pattern = (
+        f"*_{interval_slug(interval)}.parquet"
+        if interval is not None
+        else "*.parquet"
+    )
     return sorted(directory.glob(pattern))
 
 
@@ -57,5 +61,9 @@ def usdm_files(
     data_dir: Path = DEFAULT_DATA_DIR,
 ) -> list[Path]:
     directory = data_dir / "klines" / Market.USDM.value
-    pattern = f"*_{interval}.parquet" if interval is not None else "*.parquet"
+    pattern = (
+        f"*_{interval_slug(interval)}.parquet"
+        if interval is not None
+        else "*.parquet"
+    )
     return sorted(directory.glob(pattern))

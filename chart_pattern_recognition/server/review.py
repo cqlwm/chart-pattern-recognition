@@ -18,7 +18,7 @@ from pandas import DataFrame
 from pydantic import ValidationError
 
 from ..instruments import Instrument, Market
-from ..intervals import SUPPORTED_INTERVALS, interval_seconds
+from ..intervals import SUPPORTED_INTERVALS, bars_between
 from ..review.annotations import AnnotationStore
 from ..review.dataset import (
     ReviewDatasetError,
@@ -359,10 +359,9 @@ def _metrics_dto(metrics: ReviewMetrics) -> ReviewMetricsDTO:
 def _missing_metrics(
     trade: ReviewTrade, interval: str, warning: str
 ) -> ReviewMetricsDTO:
-    step = interval_seconds(interval)
     opened = trade.opened_ms // 1000
     closed = trade.closed_ms // 1000
-    expected = max(1, (closed - opened) // step + 1)
+    expected = max(1, bars_between(interval, opened, closed))
     return ReviewMetricsDTO(
         trade_id=trade.id,
         interval=interval,

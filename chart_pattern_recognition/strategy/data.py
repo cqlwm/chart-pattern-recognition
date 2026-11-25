@@ -17,7 +17,6 @@ import pandas as pd
 from pandas import DataFrame
 
 from ..instruments import Instrument, kline_cache_path
-from ..intervals import interval_seconds
 from ..server.klines_store import continuous_start
 from .errors import CorpusNotFoundError
 
@@ -81,9 +80,7 @@ def load_corpus(
     times = frame["time"].to_numpy(dtype=np.int64)
     start_sec = int(times[0]) if start is None else int(start.timestamp())
     end_sec = int(times[-1]) if end is None else int(end.timestamp())
-    resume = continuous_start(
-        times, start_sec, end_sec, interval_seconds(interval)
-    )
+    resume = continuous_start(times, start_sec, end_sec, interval)
     if resume > start_sec:
         frame = frame[frame["time"] >= resume]
     return frame.reset_index(drop=True)

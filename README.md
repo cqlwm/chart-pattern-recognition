@@ -104,7 +104,7 @@ GET /api/chart?symbol=BTCUSDT&market=spot&interval=1h&limit=500
 | 参数 | 约束 | 默认 |
 | --- | --- | --- |
 | `symbol` | Binance 官方 symbol（5-20 位字母数字，自动转大写） | `BTCUSDT` |
-| `interval` | `1m/3m/5m/15m/30m/1h/2h/4h/6h/8h/12h/1d/3d/1w` | `1h` |
+| `interval` | `1m/3m/5m/15m/30m/1h/2h/4h/6h/8h/12h/1d/3d/1w/1M` | `1h` |
 | `limit` | 50-1000 | `500` |
 | `start` | epoch 秒；单独给出时忽略 `limit`，覆盖 `[start, 最新]` | 无 |
 | `end` | epoch 秒；必须与 `start` 一起给出，按闭区间读取，最多 5000 根 | 无 |
@@ -120,7 +120,9 @@ GET /api/chart?symbol=BTCUSDT&market=spot&interval=1h&limit=500
 > 每次请求只拉 2 根尾部（最后一根已收盘 + 当前未收盘）。交易所确认无数据的历史空洞
 > （如 Binance 2018–2020 的全站停机）补拉为空后，返回窗口的起点自动后移到最后一个
 > 空洞之后，更早的 K 线不再返回；原始 parquet 保留全部真实数据。并发的同 key 请求共用一次上游调用；
-> 拉取失败不写缓存，下次请求立即重试。服务启动后每 4 秒 ping 一次活跃市场，保持连接池
+> 拉取失败不写缓存，下次请求立即重试。磁盘文件名为 `{symbol}_{interval}.parquet`，其中月线
+> 写作 `1month`（macOS 大小写不敏感，避免与 `1m` 落到同一文件）；月线按交易所 `openTime`
+> 存储，缺口判断按日历月而非固定 30 天。服务启动后每 4 秒 ping 一次活跃市场，保持连接池
 > 的 TCP/TLS 连接不被 Binance 的 5 秒空闲回收；持续 5 分钟无请求则自动停止 ping。
 
 响应：
@@ -965,7 +967,8 @@ uv run cpr trader run
 使用流程：
 
 1. 图表顶栏点击「交易」，在交易台创建模拟账户（初始 USDT）。
-2. 图表交易对输入 `BTCUSDT.P`（USDT-M 永续），周期选 1h 或 4h。
+2. 图表交易对输入 `BTCUSDT.P`（USDT-M 永续），周期可选 Binance 全部周期
+   （1m/3m/5m/15m/30m/1h/2h/4h/6h/8h/12h/1d/3d/1w/1M）。
 3. 在交易台选择策略、周期与单次名义，点击「在当前标的创建运行」。
 4. 运行器每个已收盘 bar 用完整缓存历史重跑
    `strategy.signals + run_backtest`，把最后一根的目标持仓状态落到模拟账户；
@@ -978,7 +981,7 @@ uv run cpr trader run
 P0 口径：
 
 - 账户：`paper`，1x，USDT-M；同一账户同一标的只允许一个活跃运行；
-- 周期：1h / 4h；不支持 `requires_htf=True` 的策略；
+- 周期：`SUPPORTED_INTERVALS` 全部周期；不支持 `requires_htf=True` 的策略；
 - 成交：市价、bar 级，单边手续费 + 滑点，默认 14bp 往返；
 - 暂不支持：实盘/测试网、资金费、强平、杠杆 > 1、挂单簿与部分成交。
 

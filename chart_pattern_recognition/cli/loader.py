@@ -16,9 +16,11 @@ from ..instruments import (
     Instrument,
     InstrumentError,
     Market,
+    interval_from_slug,
+    kline_cache_path,
     parse_alias,
 )
-from ..intervals import SUPPORTED_INTERVALS, interval_seconds
+from ..intervals import SUPPORTED_INTERVALS, bars_between
 from ..server.binance import (
     BinanceError,
     OhlcvResult,
@@ -202,14 +204,14 @@ def _read_cache(
             frame["time"].to_numpy(dtype=np.int64),
             window.start,
             window.end,
-            interval_seconds(interval),
+            interval,
         )
         clipped = frame.loc[
             frame["time"].between(resume, window.end)
         ].reset_index(drop=True)
         if not clipped.empty:
             return clipped
-    path = cache_dir / instrument.market.value / f"{instrument.symbol}_{interval}.parquet"
+    path = kline_cache_path(cache_dir, instrument, interval)
     raise CliError(
         f"缓存中没有 {instrument.key} {interval} 的可用 K 线：{path}；"
         "去掉 --offline 可在线补齐",
@@ -241,8 +243,13 @@ def cache_inventory(
         parts = path.stem.rsplit("_", 1)
         if len(parts) != 2:
             continue
-        file_symbol, file_interval = parts
-        if not file_symbol.isalnum() or file_interval not in SUPPORTED_INTERVALS:
+        file_symbol, file_slug = parts
+        file_interval = interval_from_slug(file_slug)
+        if (
+            file_interval is None
+            or not file_symbol.isalnum()
+            or file_interval not in SUPPORTED_INTERVALS
+        ):
             continue
         if instrument is not None and (
             market is not instrument.market or file_symbol != instrument.symbol
@@ -257,12 +264,11 @@ def cache_inventory(
             continue
         first = int(frame["time"].iloc[0])
         last = int(frame["time"].iloc[-1])
-        step = interval_seconds(file_interval)
         gaps = missing_ranges(
             frame["time"].to_numpy(dtype="int64"),
             first,
             last,
-            step,
+            file_interval,
         )
         entries.append(
             CacheEntry(
@@ -273,7 +279,10 @@ def cache_inventory(
                 first_time=first,
                 last_time=last,
                 gaps=len(gaps),
-                missing_bars=sum((high - low) // step + 1 for low, high in gaps),
+                missing_bars=sum(
+                    bars_between(file_interval, low, high)
+                    for low, high in gaps
+                ),
                 file_bytes=path.stat().st_size,
                 earliest_verified=stored.earliest_verified,
                 path=path,

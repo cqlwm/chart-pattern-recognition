@@ -13,7 +13,12 @@ import {
   fetchReviewTrades,
   saveReviewAnnotation,
 } from "./reviewApi";
-import { intervalSeconds } from "./timeframes";
+import { INTERVALS, intervalSeconds } from "./timeframes";
+import {
+  parseReviewInterval,
+  reviewIntervalCandidates,
+} from "./reviewIntervals";
+import type { ReviewIntervalChoice } from "./reviewIntervals";
 import type {
   ChartResponse,
   ReviewAnnotation,
@@ -26,8 +31,6 @@ import type {
   ReviewTab,
   ReviewTrade,
 } from "./types";
-
-export type ReviewIntervalChoice = "auto" | "5m" | "15m" | "1h" | "4h";
 
 interface CohortFilter {
   kind: "side" | "hold" | "symbol" | "size" | "top";
@@ -298,6 +301,10 @@ export class ReviewController {
 
   constructor(options: ReviewControllerOptions) {
     this.options = options;
+    this.intervalSelect.replaceChildren(
+      new Option("自动周期", "auto"),
+      ...INTERVALS.map((interval) => new Option(interval, interval)),
+    );
     this.toggle.addEventListener("click", () => {
       void this.toggleMode();
     });
@@ -317,9 +324,7 @@ export class ReviewController {
       this.renderList();
     });
     this.intervalSelect.addEventListener("change", () => {
-      this.intervalChoice =
-        (this.intervalSelect.value as ReviewIntervalChoice | undefined) ??
-        "auto";
+      this.intervalChoice = parseReviewInterval(this.intervalSelect.value);
       this.saveUi();
       if (this.current !== null) {
         void this.select(this.current.id);
@@ -504,7 +509,7 @@ export class ReviewController {
     let chartQuery: ChartQuery | null = null;
     let usedInterval = resolved;
     let chartError = "";
-    for (const interval of this.intervalCandidates(resolved)) {
+    for (const interval of reviewIntervalCandidates(resolved)) {
       const [start, end] = this.windowFor(trade, interval);
       try {
         const query: ChartQuery = {
@@ -597,15 +602,6 @@ export class ReviewController {
     return this.intervalChoice === "auto"
       ? autoInterval(trade.hold_hours)
       : this.intervalChoice;
-  }
-
-  private intervalCandidates(base: ReviewIntervalChoice): ReviewIntervalChoice[] {
-    if (base === "auto") {
-      return ["5m", "15m", "1h", "4h"];
-    }
-    const order: ReviewIntervalChoice[] = ["5m", "15m", "1h", "4h"];
-    const index = order.indexOf(base);
-    return order.slice(Math.max(0, index));
   }
 
   private windowFor(
@@ -1330,10 +1326,11 @@ export class ReviewController {
     this.filter = stored.filter;
     this.sortMode = stored.sort;
     this.tab = stored.tab;
-    this.intervalChoice = stored.interval;
+    const interval = parseReviewInterval(stored.interval);
+    this.intervalChoice = interval;
     this.search.value = "";
     this.sort.value = stored.sort;
-    this.intervalSelect.value = stored.interval;
+    this.intervalSelect.value = interval;
     for (const button of this.filterButtons) {
       button.classList.toggle(
         "active",

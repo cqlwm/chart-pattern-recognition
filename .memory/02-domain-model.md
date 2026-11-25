@@ -1469,7 +1469,7 @@ bar 级成交；实盘 / 测试网在 P1 接入。
 | `strategy_id` / `strategy_version` | str | 注册表策略与版本 |
 | `instrument` | str | `binance:usdm:BTCUSDT` |
 | `market` / `symbol` | `Market` / str | 冗余便于查询 |
-| `interval` | str | 执行周期；P0 允许 1h / 4h |
+| `interval` | str | 执行周期；允许 `SUPPORTED_INTERVALS` 全部周期（1m…1M） |
 | `params_json` | str | 已解析并补默认值的参数 |
 | `per_order_notional` | float | 每次开仓名义价值（USDT） |
 | `qty_step` | float | 数量步长；P0 默认 0.001 |

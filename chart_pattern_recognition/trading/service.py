@@ -9,6 +9,7 @@ import math
 from collections.abc import Mapping
 
 from ..instruments import Instrument, Market
+from ..intervals import SUPPORTED_INTERVALS
 from ..strategy.contracts import Strategy
 from ..strategy.errors import InvalidParamsError, UnknownStrategyError
 from ..strategy.registry import get_strategy, resolve_params
@@ -17,7 +18,6 @@ from .errors import TradingConflict, TradingNotFound, TradingValidationError
 from .ledger import TradingLedger
 from .models import Account, Command, StrategyRun
 
-_P0_INTERVALS = ("1h", "4h")
 _P0_MARKET = Market.USDM
 _MAX_COST = 0.1
 
@@ -84,21 +84,18 @@ class TradingService:
             raise TradingValidationError(
                 "MARKET_UNSUPPORTED", "P0 只支持 USDT-M 永续（usdm）"
             )
-        if interval not in _P0_INTERVALS:
+        if interval not in SUPPORTED_INTERVALS:
             raise TradingValidationError(
                 "INTERVAL_UNSUPPORTED",
-                f"P0 只支持 {' / '.join(_P0_INTERVALS)}，实际 {interval}",
+                f"不支持的周期 {interval}，可选 {' / '.join(SUPPORTED_INTERVALS)}",
             )
         strategy = self._resolve_strategy(strategy_id)
         if strategy.requires_htf:
             raise TradingValidationError(
                 "HTF_UNSUPPORTED", f"P0 不支持需要上位周期的策略：{strategy.id}"
             )
-        if interval not in strategy.intervals:
-            raise TradingValidationError(
-                "INTERVAL_UNSUPPORTED",
-                f"策略 {strategy.id} 不支持周期 {interval}",
-            )
+        # 交易能力与研究工作台解耦：交易台允许全部 Binance 周期；
+        # strategy.intervals 仍用于回测与证据范围。
         resolved = self._resolve_params(strategy, params or {})
         self._validate_sizing(
             per_order_notional=per_order_notional,

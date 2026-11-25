@@ -23,6 +23,7 @@ from chart_pattern_recognition.analysis.structure_events import (
 )
 from chart_pattern_recognition.analysis.trend_speed import TrendShape
 from chart_pattern_recognition.instruments import Instrument, Market
+from chart_pattern_recognition.intervals import next_open, shift_open
 from chart_pattern_recognition.patterns import (
     GuideRole,
     PatternDirection,
@@ -685,6 +686,53 @@ def test_trend_bars_endpoint_returns_payload(
         assert bar["high"] >= max(bar["open"], bar["close"])
         assert bar["direction"] in {"up", "down"}
         assert bar["has_gap"] is False
+
+
+def test_trend_bars_supports_month_interval(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """月线趋势 K 线必须按日历月计算段时长，不能假定每根 30/31 天。"""
+    times = np.array(
+        [shift_open("1M", 1_700_000_000, index) for index in range(120)],
+        dtype=np.int64,
+    )
+    frame = _triangle_frame(120)
+    frame["time"] = times
+
+    def fake_load(
+        instrument: Instrument, interval: str, limit: int
+    ) -> OhlcvResult:
+        return OhlcvResult(instrument, frame)
+
+    monkeypatch.setattr(api_module, "load_ohlcv", fake_load)
+
+    response = TestClient(api_module.app).get(
+        "/api/trend-bars",
+        params={
+            "symbol": "BTCUSDT",
+            "market": "spot",
+            "interval": "1M",
+            "limit": 120,
+            "atr_period": 8,
+            "atr_multiple": 1.0,
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    bars = response.json()["bars"]
+    assert bars, "三角波应产生至少一个趋势段"
+    for previous, current in itertools.pairwise(bars):
+        assert current["start_time"] == previous["end_time"], (
+            "趋势段必须首尾相接"
+        )
+    for bar in bars:
+        assert bar["has_gap"] is False, "连续月线不应被误报缺口"
+        assert bar["start_time"] == next_open(
+            "1M", int(times[bar["start_bar_index"] - 1])
+        )
+        assert bar["end_time"] == next_open(
+            "1M", int(times[bar["end_bar_index"]])
+        )
 
 
 def test_trend_bars_endpoint_rejects_invalid_params(

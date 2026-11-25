@@ -218,6 +218,23 @@ def test_htf_pullback_rejects_htf_not_above_execution(
     assert "大于" in response.json()["detail"]
 
 
+def test_htf_rejects_month_execution_with_clear_validation(
+    corpus: Path,
+) -> None:
+    """月线没有更粗的上位周期；必须返回 422 而不是固定秒数报错。"""
+    response = _post(
+        {
+            "strategy_id": "htf_pullback",
+            "symbol": "BTCUSDT",
+            "interval": "1M",
+            "params": {"htf_minutes": 240},
+        }
+    )
+
+    assert response.status_code == 422, response.text
+    assert "大于" in response.json()["detail"]
+
+
 def test_htf_pullback_rejects_unsupported_htf_minutes(
     corpus: Path,
 ) -> None:

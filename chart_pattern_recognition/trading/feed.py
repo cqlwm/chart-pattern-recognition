@@ -4,13 +4,11 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
-from typing import cast
 
-import numpy as np
 from pandas import DataFrame
 
 from ..instruments import Instrument
-from ..intervals import interval_seconds
+from ..server.klines_store import drop_forming
 from ..server.quotes import load_ohlcv
 
 
@@ -24,12 +22,4 @@ class QuotesFeed:
         self, instrument: Instrument, interval: str, limit: int
     ) -> DataFrame:
         result = load_ohlcv(instrument, interval, limit)
-        frame = result.frame
-        if frame.empty:
-            return frame.reset_index(drop=True)
-        times = frame["time"].to_numpy(dtype=np.int64)
-        step = interval_seconds(interval)
-        now = self._clock()
-        keep = times + step <= now
-        filtered = cast(DataFrame, frame.loc[keep])
-        return filtered.reset_index(drop=True)
+        return drop_forming(result.frame, interval, self._clock())

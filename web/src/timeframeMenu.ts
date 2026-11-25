@@ -172,7 +172,7 @@ export class TimeframeMenu {
       window.innerWidth - width - 12,
       Math.max(12, left),
     );
-    const maxTop = Math.max(12, window.innerHeight - 330);
+    const maxTop = Math.max(12, window.innerHeight - 440);
     const top = Math.min(maxTop, Math.max(72, anchor.top + 84));
     this.options.root.style.left = `${Math.round(left)}px`;
     this.options.root.style.top = `${Math.round(top)}px`;

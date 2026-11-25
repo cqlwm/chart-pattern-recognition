@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from ..intervals import interval_seconds
+from ..intervals import bar_open, bars_between, shift_open, validate_interval
 from .errors import CliError, ExitCode
 
 DEFAULT_BARS = 500
@@ -25,12 +25,12 @@ class TimeRange:
 
     start: int
     end: int
-    step: int
+    interval: str
 
     @property
     def bars(self) -> int:
         """区间内按周期计算的 K 线根数（至少 1）。"""
-        return max(1, (self.end - self.start) // self.step + 1)
+        return max(1, bars_between(self.interval, self.start, self.end))
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,15 +40,15 @@ class EpisodeRange:
     start: int
     end: int
     as_of: int
-    step: int
+    interval: str
 
     @property
     def before(self) -> int:
-        return (self.as_of - self.start) // self.step
+        return max(0, bars_between(self.interval, self.start, self.as_of) - 1)
 
     @property
     def after(self) -> int:
-        return (self.end - self.as_of) // self.step
+        return max(0, bars_between(self.interval, self.as_of, self.end) - 1)
 
 
 def parse_utc(value: str) -> int:
@@ -79,17 +79,25 @@ def is_date_only(value: str) -> bool:
     return len(text) == 10 and text[4] == "-" and text[7] == "-"
 
 
-def interval_step(interval: str) -> int:
+def _require_interval(interval: str) -> None:
     """CLI 周期校验；未知周期转为参数错误。"""
     try:
-        return interval_seconds(interval)
+        validate_interval(interval)
     except ValueError as exc:
         raise CliError(f"不支持的周期：{interval}", ExitCode.USAGE) from exc
 
 
-def align_floor(seconds: int, step: int) -> int:
-    """向下对齐到周期起点。"""
-    return seconds - seconds % step
+def _last_closed_open(interval: str, now: int) -> int:
+    """最新一根已收盘 K 线的 open_time；月线按日历月回退。"""
+    return shift_open(interval, bar_open(interval, now), -1)
+
+
+def _aligned_end(interval: str, text: str) -> int:
+    """`--end` 对齐：只给日期时取当天最后一根，否则取包含该时刻的 K 线。"""
+    stamp = parse_utc(text)
+    if is_date_only(text):
+        stamp += 86_399
+    return bar_open(interval, stamp)
 
 
 def resolve_range(
@@ -105,48 +113,44 @@ def resolve_range(
 
     `--last N` 取最近 N 根已收盘 K 线；`--end` 只给日期时取到当天最后一根。
     """
-    step = interval_step(interval)
+    _require_interval(interval)
     if last is not None and last <= 0:
         raise CliError("--last 必须为正整数", ExitCode.USAGE)
     if last is not None and (start is not None or end is not None):
         raise CliError("--last 不能与 --start/--end 同时使用", ExitCode.USAGE)
 
-    latest_closed = align_floor(now, step) - step
+    latest_closed = _last_closed_open(interval, now)
     if last is not None:
-        if last < 1:
-            raise CliError("--last 至少为 1", ExitCode.USAGE)
-        end_sec = latest_closed
-        start_sec = end_sec - (last - 1) * step
-        return TimeRange(align_floor(start_sec, step), align_floor(end_sec, step), step)
+        return TimeRange(
+            max(0, shift_open(interval, latest_closed, -(last - 1))),
+            latest_closed,
+            interval,
+        )
 
     if start is None and end is None:
-        end_sec = latest_closed
-        start_sec = end_sec - (default_bars - 1) * step
-        return TimeRange(align_floor(start_sec, step), align_floor(end_sec, step), step)
+        return TimeRange(
+            max(0, shift_open(interval, latest_closed, -(default_bars - 1))),
+            latest_closed,
+            interval,
+        )
 
     if end is None:
         assert start is not None
-        start_sec = align_floor(parse_utc(start), step)
+        start_sec = bar_open(interval, parse_utc(start))
         end_sec = latest_closed
     elif start is None:
-        end_sec = parse_utc(end)
-        if is_date_only(end):
-            end_sec += 86_400 - step
-        end_sec = align_floor(end_sec, step)
-        start_sec = end_sec - (default_bars - 1) * step
+        end_sec = _aligned_end(interval, end)
+        start_sec = max(0, shift_open(interval, end_sec, -(default_bars - 1)))
     else:
-        start_sec = align_floor(parse_utc(start), step)
-        end_sec = parse_utc(end)
-        if is_date_only(end):
-            end_sec += 86_400 - step
-        end_sec = align_floor(end_sec, step)
+        start_sec = bar_open(interval, parse_utc(start))
+        end_sec = _aligned_end(interval, end)
 
     if start_sec > end_sec:
         raise CliError(
             f"起始时间晚于结束时间：{start_sec} > {end_sec}",
             ExitCode.USAGE,
         )
-    return TimeRange(align_floor(start_sec, step), align_floor(end_sec, step), step)
+    return TimeRange(start_sec, end_sec, interval)
 
 
 def resolve_episode(
@@ -163,13 +167,13 @@ def resolve_episode(
     """
     if before < 0 or after < 0:
         raise CliError("--before/--after 不能为负", ExitCode.USAGE)
-    step = interval_step(interval)
-    as_of = align_floor(parse_utc(at), step)
+    _require_interval(interval)
+    as_of = bar_open(interval, parse_utc(at))
     return EpisodeRange(
-        start=as_of - before * step,
-        end=as_of + after * step,
+        start=max(0, shift_open(interval, as_of, -before)),
+        end=shift_open(interval, as_of, after),
         as_of=as_of,
-        step=step,
+        interval=interval,
     )
 
 

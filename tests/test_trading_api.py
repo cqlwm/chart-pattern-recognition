@@ -112,7 +112,7 @@ def test_create_run_persists_custom_params(client: TestClient) -> None:
     assert params["atr_period"] == pytest.approx(8.0)
 
 
-def test_create_run_rejects_unsupported_market_and_interval(
+def test_create_run_rejects_unsupported_market_and_bad_symbol(
     client: TestClient,
 ) -> None:
     account = _create_account(client)
@@ -129,17 +129,6 @@ def test_create_run_rejects_unsupported_market_and_interval(
     )
     assert spot.status_code == 422
 
-    five_minutes = client.post(
-        "/api/trading/runs",
-        json={
-            "account_id": account["id"],
-            "strategy_id": "alpha_breakout_no_overlap",
-            "symbol": "BTCUSDT",
-            "interval": "5m",
-        },
-    )
-    assert five_minutes.status_code == 422
-
     bad_symbol = client.post(
         "/api/trading/runs",
         json={
@@ -150,6 +139,33 @@ def test_create_run_rejects_unsupported_market_and_interval(
         },
     )
     assert bad_symbol.status_code == 422
+
+
+def test_create_run_accepts_all_binance_intervals(client: TestClient) -> None:
+    account_a = _create_account(client, label="模拟 A")
+    five_minutes = client.post(
+        "/api/trading/runs",
+        json={
+            "account_id": account_a["id"],
+            "strategy_id": "alpha_breakout_no_overlap",
+            "symbol": "BTCUSDT",
+            "interval": "5m",
+        },
+    )
+    assert five_minutes.status_code == 200, five_minutes.text
+
+    account_b = _create_account(client, label="模拟 B")
+    monthly = client.post(
+        "/api/trading/runs",
+        json={
+            "account_id": account_b["id"],
+            "strategy_id": "alpha_breakout_no_overlap",
+            "symbol": "ETHUSDT",
+            "interval": "1M",
+        },
+    )
+    assert monthly.status_code == 200, monthly.text
+    assert monthly.json()["interval"] == "1M"
 
 
 def test_submit_pause_command_is_idempotent(client: TestClient) -> None:
