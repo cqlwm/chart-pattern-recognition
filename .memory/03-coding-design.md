@@ -25,6 +25,7 @@ chart_pattern_recognition/
   alpha_trend_indicator.py      # L1 指标（项目自有，唯一 L1 事实来源）
   alpha_trend_indicator_v2.py   # L1 + L2 遗留：无生产引用，待删除
   zigzag.py                     # L3 结构
+  trend_bars.py                 # L3.7 趋势 K 线聚合（展示事实）
   atr.py                        # ATR 叶子工具（L3.5 / L4.0 / L4a 共用）
   patterns.py                   # L4a 规则形态：折点窗口 + ATR + 收盘价
   entries.py                    # L4c 入场变体：突破/回抽/延续/AlphaTrend
@@ -99,6 +100,7 @@ chart_pattern_recognition/
     app.py                      # FastAPI 应用
 tests/
   test_zigzag.py                # 纯函数核心 + 包装器 + 折点特征化
+  test_trend_bars.py            # 趋势 K 线：翻转归属、OHLC 夹取、未完成段、量能守恒
   test_signals.py               # L2 遗留测试：V2 唯一引用，随其删除
   test_patterns.py              # L4a 形态识别：规则、状态、时点、去重
   test_entries.py               # L4c 入场变体
@@ -553,6 +555,57 @@ def detect_trend_events(pivots, high, low, close, atr, *, spec) -> tuple[TrendEv
 | 替换 | 新同类折点确认后旧线不再触发 |
 | 过期 | `valid_from + max_line_age_bars` 之后不触发 |
 | 报告 | 2R/3R、成本/R、随机对照、breadth 与 PASS/FAIL/INSUFFICIENT 门槛 |
+
+## L3.7 趋势 K 线聚合设计（展示事实）
+
+```python
+@dataclass(frozen=True, slots=True)
+class TrendBar:
+    index: int
+    anchor_index: int
+    end_index: int
+    bar_count: int
+    open: float
+    high: float
+    low: float
+    close: float
+    volume: float
+    is_complete: bool
+
+def build_trend_bars(high, low, close, volume, is_breakout, *, settled_index) -> tuple[TrendBar, ...]: ...
+def trend_bars_indicator(df, *, period=8, atr_multiple=1.0, settled_index=None) -> tuple[TrendBar, ...]: ...
+```
+
+1. **纯核心与包装器分离**：`build_trend_bars` 只吃数组；`trend_bars_indicator` 调用
+   `alpha_trend_indicator`，不重复指标逻辑。测试全部手工构造数组，不跑 TA-Lib。
+2. **翻转根归前一段**：段区间为 `(anchor, end]`；open = `close[anchor]`，
+   close = `close[end]`，bar_count = `end - anchor`。
+3. **只认已确认翻转**：只有 `settled_index` 及之前的 `is_breakout` 才切段；最后一根
+   未收盘 K 线不能产生确认翻转。未完成段仍延伸到最新一根，`is_complete=False`。
+4. **OHLC 合法**：high/low 取段内原始极值，再用 open/close 夹取。新段的 open 来自
+   翻转根收盘价，可能落在段内 high/low 之外，夹取只纳入该价格点，不纳入翻转根整根范围。
+5. **成交量守恒**：从首个 anchor 之后，`Σ segment.volume` 等于原始成交量之和；
+   anchor 根本身的范围与量能不计入任何段。
+6. **与 `TrendSegment` 相差一根**：`TrendSegment` 是 `[f_k, f_{k+1}-1]`，`TrendBar`
+   是 `(f_{k-1}, f_k]`；两者不得互相替换，API 只暴露 `TrendBar`。
+7. **展示边界**：`/api/trend-bars` 只做展示；不产生交易信号、不写证据、不改变 Tier。
+   `has_gap` 用真实时间跨度反推应有根数，只做数据质量提示，不改变切分。
+
+### 趋势 K 线测试清单
+
+| 场景 | 用例 |
+| --- | --- |
+| 正常路径 | 两段完成 + 一个未完成段；o/c/h/l/v 与手算一致 |
+| 边界：翻转根归属 | 翻转根的 high/low 计入前一段，不计入新段 |
+| 边界：open 夹取 | 锚点收盘价高于段内 high / 低于段内 low 时进入影线 |
+| 边界：未确认翻转 | `settled_index` 之后的 `is_breakout` 不冻结段 |
+| 边界：连续翻转 | 相邻翻转产生 1 根 bar 的段 |
+| 空值 | 无翻转、全 warmup、空输入 → 空列表 |
+| 异常 | 数组长度不一致、`settled_index` 越界 → `ValueError` |
+| 量能守恒 | 段成交量之和 = 首个 anchor 之后的原始成交量之和 |
+| 幂等 | 同一输入重复调用结果一致 |
+| 包装器 | 三角波行情：OHLC 合法、至少一个完成段、末尾为未完成段 |
+| API | 段首尾相接、duration/bar_count、缺口标记、参数 422、上游 502 |
 
 ## L4.5b SMC 结构标注设计（analysis-only）
 
@@ -1251,6 +1304,11 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
 
 - `web/src/types.ts` 手写 API 类型，与 `schemas.py` 一一对应；不做代码生成，字段少且稳定。
 - `web/src/api.ts` 只负责 fetch 与错误提取（FastAPI 的 `detail`）。
+- `web/src/trendChart.ts` 是独立的趋势 K 线视图，不复用主图实例：
+  `trendAxis.ts` 把段序号映射成固定步长的合成时间戳，保证等宽；`tickMarkFormatter`
+  与 `timeFormatter` 只输出段号，真实时间由 `TrendBar.start_time/end_time` 在读数里展示。
+  未完成段用空心蜡烛 + LIVE 标记；成交量独立 pane；`trendReadout.ts` 生成两行读数。
+  模式与 `period/multiple/showIncomplete` 存 prefs，切回时间图不改变任何指标或策略。
 - `web/src/chart.ts` 封装 lightweight-charts：创建图表、设置数据、更新 markers、十字光标图例。
   **只做图表适配**：指标实例的线/标记由 `web/src/indicatorRender.ts` 生成描述，
   `ChartView.syncOverlays(prefix, specs)` / `syncMarkerContributions(prefix, contributions)`
@@ -1660,8 +1718,12 @@ L4c 交易计划全部手工构造 `PatternMatch / bars / atr / pivots / alpha`�
 前端不引入单测框架：以 `tsc --noEmit`、`vite build` 与浏览器冒烟（K 线/曲线/marker 可见、
 无 console error）作为验收。纯逻辑（如 `tradeReport.ts` / `strategyMarkers.ts` /
 `indicatorInstances.ts` / `indicatorStudies.ts` / `indicatorRender.ts` / `markerMerge.ts` /
-`sessions.ts` / `trendChannel.ts`）用 `npm --prefix web run test` 的零依赖 Node 断言脚本锁定输出，不新增依赖；
+`sessions.ts` / `trendChannel.ts` / `trendAxis.ts` / `trendReadout.ts`）用
+`npm --prefix web run test` 的零依赖 Node 断言脚本锁定输出，不新增依赖；
 新增脚本必须加入 `web/package.json` 的显式测试链，否则不会执行。
+
+趋势 K 线前端验收额外覆盖：时间/趋势模式往返切换、序数轴刻度只显示段号、
+十字光标读数、未完成段空心 + LIVE、成交量 pane、窄屏读数可见。
 
 全部测试为内存计算，目标运行时间 < 1 秒（网络请求全部 mock）。
 
@@ -1684,3 +1746,75 @@ uv run ruff check .
   把可选开关塞回 `build_zigzag`。
 - 编码特征增删只改 `structure.py` 并提升 `encoder_version`；不同版本的窗口与语料库严禁混用。
 - 若未来增加语料库 / 回测层，按 `as_of_index` 分区与查询，不得按 `end_index`。
+
+## 交易执行层（L6，P0）
+
+### 设计原则
+
+1. **不新增第二套信号实现**：运行器只调用 `strategy.signals` 与
+   `engine.run_backtest`。P0 用「完整历史重放 → 取最后一根目标状态」作为执行意图，
+   这是 paper 与回测一致性的唯一保证；P1 接实盘时再引入订单级执行与对账，
+   但信号函数不变。
+2. **账本即事实**：paper 账户没有交易所真相，账本是唯一事实来源。所有写入走
+   `TradingLedger` 的单个事务；`PaperBroker` 不直接操作 SQL，只发领域意图。
+3. **纯领域 + 薄适配**：`paper.py` 只做保证金、成本、持仓与盈亏计算，不读行情、
+   不写文件；`runtime.py` 负责行情、回放、调度与命令；`server/trading.py` 只做
+   DTO 转换与只读查询。
+4. **单写者**：`trading/runner.py` 是订单/成交/持仓/权益的唯一写者；API 只写
+   `accounts` 与 `commands`。SQLite 开 WAL + `busy_timeout=5000`。
+5. **幂等优先**：运行按 `last_bar_time` 幂等推进；命令按 `idempotency_key` 去重；
+   同一 bar 的同一方向开仓只允许一次。
+6. **不引入新依赖**：账本用标准库 `sqlite3`，领域对象用 dataclass；API DTO 复用
+   FastAPI 自带的 Pydantic。不引入 SQLAlchemy / ccxt（P1 接币安时再引入 ccxt）。
+
+### 实现顺序（TDD）
+
+| 顺序 | 模块 | 先写的测试 |
+| --- | --- | --- |
+| 1 | `trading/ledger.py` | 建库、账户隔离、订单/成交/持仓事务、命令幂等、重启恢复 |
+| 2 | `trading/paper.py` | 开多/开空、平仓盈亏、手续费/滑点、保证金不足、最小名义价值、重复平仓 |
+| 3 | `trading/runtime.py` | 回放一致性黄金测试、bar 幂等、暂停/恢复、close_all、数据缺口、运行唯一性 |
+| 4 | `trading/service.py` + `server/trading.py` | 创建账户/运行、参数校验、只读接口、命令提交 |
+| 5 | `cli` + `web` | 入口参数、前端纯逻辑（账户/运行/仓位格式化） |
+
+### 回放一致性黄金测试
+
+给定同一段已收盘 K 线：
+
+1. 一次性跑 `strategy.signals + run_backtest`，记录成交序列（方向、入场/出场时间与价格、`ExitKind`）。
+2. 从第 `warmup` 根开始，逐根截断行情并调用运行器的 `step(frame[:i+1])`，
+   用内存账本与 `PaperBroker` 产出成交序列。
+3. 断言：方向、入场/出场 bar 时间、止损/止盈/超时价格、平仓顺序完全一致；
+   净盈亏与回测 `net` 的差异只允许来自数量取整与浮点误差。
+
+测试不触网：行情用构造的 DataFrame；策略用测试内定义的 `Strategy` 实现，
+信号与屏障显式给出；账本用 `tmp_path` 下的 SQLite 文件。
+
+### 必须覆盖的 7 类场景
+
+| 场景 | 用例 |
+| --- | --- |
+| 正常路径 | 开多 → 止盈；开空 → 止损；信号翻空（reverse） |
+| 边界条件 | 刚好达到最小名义价值；可用保证金刚好等于开仓成本；`last_bar_time` 边界 |
+| 隔离机制 | 两个模拟账户同标的同方向，持仓与余额互不影响 |
+| 事务一致性 | 开仓事务中任一步失败，账户余额、订单、成交、持仓全部回滚 |
+| 优先级 | 同一 bar 同时触及止损与止盈，按止损；同一账户同标的第二个 run 被拒绝 |
+| 幂等性 | 同一 bar 重复 `step` 不产生新成交；重复命令不重复执行 |
+| 空值/零值 | 空账户、无持仓、空订单列表、零成交返回空数组而非错误 |
+
+### 错误与日志
+
+- 领域错误统一 `TradingError(code, message)`；API 映射 422/404/409；
+  运行器捕获单 run 异常，写 `last_error` 并继续其它 run，不终止进程。
+- 行情缺口/未收盘：跳过本轮并保留 `last_bar_time`，下一 tick 重试；
+  连续失败超过阈值才把 run 置 `error`。
+- 拒单原因写入 `orders.reason`（保证金不足、最小名义价值、数量取整为零、账户归档等），
+  不静默丢弃。
+
+### P0 边界
+
+- paper 采用 1x、全仓式可用保证金（`available = balance - Σmargin`），不模拟资金费与强平；
+- 只产生市价单，成交价 = 参考价 × (1 ± slippage)，手续费按成交名义价值单边计；
+- 只运行 `requires_htf=False` 的策略；HTF 与限价成交在 P1；
+- 运行器每轮用完整缓存历史（上限 `max_bars`）重放，保证与回测同源；
+  `max_bars` 不足时拒绝创建 run，避免 warmup 不足导致信号漂移。

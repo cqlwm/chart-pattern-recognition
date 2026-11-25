@@ -43,8 +43,34 @@
             <button type="button" data-interval="4h">4h</button>
             <button type="button" data-interval="1d">1d</button>
           </div>
+          <div id="view-switch" class="interval-switch view-switch" role="group" aria-label="图表模式">
+            <button type="button" data-view="time" class="active">时间</button>
+            <button type="button" data-view="trend">趋势</button>
+          </div>
           <button id="load" class="primary-btn" type="submit">加载</button>
         </form>
+
+        <div id="trend-controls" class="trend-controls" hidden>
+          <label class="trend-field" title="AlphaTrend ATR 周期">
+            ATR
+            <input id="trend-period" type="number" min="2" max="200" step="1" value="8" />
+          </label>
+          <label class="trend-field" title="AlphaTrend ATR 倍数">
+            ×
+            <input
+              id="trend-multiple"
+              type="number"
+              min="0.1"
+              max="10"
+              step="0.1"
+              value="1"
+            />
+          </label>
+          <label class="trend-incomplete" title="显示实时更新的未完成段">
+            <input id="trend-incomplete" type="checkbox" checked />
+            <span>未完成段</span>
+          </label>
+        </div>
 
         <div class="workspace-actions">
           <button id="range-tool" class="tool-btn" type="button" title="框选时间区间">
@@ -75,6 +101,14 @@
             </svg>
             复盘
           </button>
+          <button id="trading-toggle" class="tool-btn" type="button" title="模拟盘交易台">
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M3 6.5h14v9H3z" />
+              <path d="M7.5 6.5V4.5h5v2" />
+              <path d="M3 11h14" />
+            </svg>
+            交易
+          </button>
           <label
             id="auto-refresh"
             class="auto-refresh"
@@ -103,6 +137,7 @@
         <div class="chart-wrap">
           <div class="chart-canvas">
             <div id="chart" class="chart"></div>
+            <div id="trend-chart" class="chart trend-chart" hidden></div>
             <div id="range-selection" class="range-selection" hidden>
               <span class="range-handle tl"></span>
               <span class="range-handle tr"></span>
@@ -119,11 +154,15 @@
                 <span id="chart-symbol" class="chart-symbol">—</span>
                 <span id="chart-interval" class="chart-interval"></span>
                 <span id="chart-market" class="chart-market"></span>
+                <span id="chart-mode" class="chart-mode" hidden>趋势 K 线</span>
               </div>
               <div id="legend" class="legend" aria-label="已添加的指标与策略"></div>
             </div>
 
             <div id="chart-readout" class="chart-readout">加载中…</div>
+            <div id="trend-readout" class="chart-readout trend-readout" hidden>
+              加载中…
+            </div>
             <div id="review-chart-banner" class="review-chart-banner" hidden></div>
             <div id="range-hint" class="range-hint" hidden>
               单击选择第一个角点，移动鼠标，再次单击完成 · Esc 取消
@@ -135,6 +174,19 @@
               type="button"
               title="回到最新 K 线"
               aria-label="回到最新 K 线"
+              hidden
+            >
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M3.5 3.5 8 8l-4.5 4.5" />
+                <path d="M8.5 3.5 13 8l-4.5 4.5" />
+              </svg>
+            </button>
+            <button
+              id="trend-jump-latest"
+              class="jump-latest"
+              type="button"
+              title="回到最新趋势段"
+              aria-label="回到最新趋势段"
               hidden
             >
               <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -617,6 +669,150 @@
             <ul id="pattern-list" class="pattern-list"></ul>
             <p id="pattern-empty" class="pattern-empty">加载后显示当前行情的形态</p>
           </section>
+
+          <section
+            id="panel-trading"
+            class="side-panel trading-panel"
+            role="tabpanel"
+            aria-labelledby="rail-trading"
+            hidden
+          >
+            <header class="drawer-head">
+              <div>
+                <span class="drawer-eyebrow">模拟盘 · USDT-M</span>
+                <h2>交易台</h2>
+              </div>
+              <button class="ghost-icon side-close" type="button" aria-label="关闭交易台">
+                ×
+              </button>
+            </header>
+
+            <div class="trading-toolbar">
+              <label class="trading-field">
+                <span>账户</span>
+                <select id="trading-account"></select>
+              </label>
+              <button id="trading-account-new" class="ghost-btn" type="button">
+                + 模拟账户
+              </button>
+              <button id="trading-refresh" class="ghost-btn" type="button">刷新</button>
+            </div>
+
+            <form id="trading-account-form" class="trading-form" hidden>
+              <label class="trading-field">
+                <span>名称</span>
+                <input id="trading-account-label" type="text" maxlength="64" placeholder="如 模拟 A" />
+              </label>
+              <label class="trading-field">
+                <span>初始 USDT</span>
+                <input id="trading-account-balance" type="number" min="100" step="100" value="10000" />
+              </label>
+              <div class="trading-form-actions">
+                <button class="primary-btn" type="submit">创建账户</button>
+                <button id="trading-account-cancel" class="ghost-btn" type="button">取消</button>
+              </div>
+            </form>
+
+            <p id="trading-error" class="trading-error" hidden></p>
+            <p id="trading-status" class="trading-status" hidden></p>
+            <div id="trading-runtime-warning" class="trading-warning" hidden></div>
+
+            <div id="trading-list-view">
+              <section class="trading-section">
+              <div class="trading-section-head">
+                <h3>运行</h3>
+                <span id="trading-run-count" class="trading-count"></span>
+              </div>
+              <form id="trading-run-form" class="trading-form">
+                <label class="trading-field">
+                  <span>策略</span>
+                  <select id="trading-strategy"></select>
+                </label>
+                <div id="trading-params-block" class="trading-params" hidden>
+                  <div class="trading-params-head">
+                    <span>策略参数</span>
+                    <button
+                      id="trading-params-reset"
+                      class="ghost-btn trading-params-reset"
+                      type="button"
+                    >
+                      重置
+                    </button>
+                  </div>
+                  <div id="trading-params" class="trading-param-grid"></div>
+                </div>
+                <div class="trading-form-row">
+                  <label class="trading-field">
+                    <span>周期</span>
+                    <select id="trading-interval">
+                      <option value="1h">1h</option>
+                      <option value="4h">4h</option>
+                    </select>
+                  </label>
+                  <label class="trading-field">
+                    <span>单次名义</span>
+                    <input id="trading-notional" type="number" min="5" step="1" value="100" />
+                  </label>
+                </div>
+                <button id="trading-run-submit" class="primary-btn" type="submit">
+                  在当前标的创建运行
+                </button>
+                <p id="trading-run-hint" class="trading-hint"></p>
+              </form>
+              <ul id="trading-runs" class="trading-runs"></ul>
+              <p id="trading-runs-empty" class="pattern-empty trading-empty">暂无运行</p>
+            </section>
+
+            <section class="trading-section">
+              <div class="trading-section-head">
+                <h3>持仓</h3>
+                <span id="trading-position-count" class="trading-count"></span>
+              </div>
+              <div id="trading-positions" class="trading-table-wrap"></div>
+              <p id="trading-positions-empty" class="pattern-empty trading-empty">暂无持仓</p>
+            </section>
+
+            <section class="trading-section">
+              <div class="trading-section-head">
+                <h3>订单</h3>
+                <span id="trading-order-count" class="trading-count"></span>
+              </div>
+              <div id="trading-orders" class="trading-table-wrap"></div>
+              <p id="trading-orders-empty" class="pattern-empty trading-empty">暂无订单</p>
+            </section>
+            </div>
+
+            <section id="trading-detail" class="trading-detail" hidden>
+              <div class="trading-detail-head">
+                <button id="trading-detail-back" class="ghost-btn trading-back" type="button">
+                  ← 返回运行
+                </button>
+                <div class="trading-detail-title-wrap">
+                  <div id="trading-detail-title" class="trading-detail-title"></div>
+                  <div id="trading-detail-meta" class="trading-detail-meta"></div>
+                </div>
+                <span id="trading-detail-status" class="trading-run-badge"></span>
+              </div>
+              <div class="trading-detail-actions">
+                <button id="trading-detail-toggle" class="ghost-btn" type="button"></button>
+                <button id="trading-detail-close" class="ghost-btn" type="button">全平</button>
+              </div>
+              <p id="trading-detail-error" class="trading-run-error" hidden></p>
+              <div id="trading-detail-metrics" class="trading-detail-metrics"></div>
+              <div id="trading-detail-tabs" class="trading-tabs" role="tablist">
+                <button class="ghost-btn active" type="button" data-detail-tab="config">配置</button>
+                <button class="ghost-btn" type="button" data-detail-tab="positions">持仓</button>
+                <button class="ghost-btn" type="button" data-detail-tab="orders">订单</button>
+                <button class="ghost-btn" type="button" data-detail-tab="equity">权益</button>
+                <button class="ghost-btn" type="button" data-detail-tab="commands">命令</button>
+              </div>
+              <div id="trading-detail-content" class="trading-detail-content"></div>
+            </section>
+
+            <button id="trading-kill" class="danger-btn trading-kill" type="button">
+              账户全平并暂停
+            </button>
+          </section>
         </aside>
 
         <nav class="side-rail" aria-label="侧栏开关">
@@ -676,6 +872,21 @@
               <path d="M9 2.5 15.2 6.2 9 9.9 2.8 6.2z" />
               <path d="M2.8 9.4 9 13.1l6.2-3.7" />
               <path d="M2.8 12.4 9 16.1l6.2-3.7" />
+            </svg>
+          </button>
+          <button
+            id="rail-trading"
+            class="rail-btn"
+            type="button"
+            title="交易台"
+            aria-label="交易台"
+            aria-expanded="false"
+            aria-controls="panel-trading"
+          >
+            <svg viewBox="0 0 18 18" aria-hidden="true">
+              <path d="M2.8 6h12.4v8.2H2.8z" />
+              <path d="M6.8 6V4.2h4.4V6" />
+              <path d="M2.8 9.8h12.4" />
             </svg>
           </button>
         </nav>

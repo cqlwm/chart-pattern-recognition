@@ -100,6 +100,27 @@ def make_context(args: Any) -> CommandContext:
     )
 
 
+def run_trader(args: Any, context: CommandContext) -> int:
+    """启动交易运行时（独立进程，交易账本唯一写者）。"""
+    del context
+    from ..trading.feed import QuotesFeed
+    from ..trading.ledger import TradingLedger
+    from ..trading.runtime import TradingRuntime
+
+    db_path = cast(Path, args.db)
+    poll = cast(float, args.poll)
+    ledger = TradingLedger(db_path)
+    runtime = TradingRuntime(ledger, feed=QuotesFeed(), poll_seconds=poll)
+    print(f"cpr trader: runtime started (db={db_path})", file=sys.stderr)
+    try:
+        runtime.run_forever()
+    except KeyboardInterrupt:
+        print("cpr trader: stopped", file=sys.stderr)
+    finally:
+        ledger.close()
+    return int(ExitCode.OK)
+
+
 def run_study_triangle(args: Any, context: CommandContext) -> int:
     """对称三角形跌破统计：多品种、缓存优先、只读。"""
     spec = TriangleSpec(

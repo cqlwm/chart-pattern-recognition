@@ -20,6 +20,7 @@ from .commands import (
     run_episode,
     run_patterns,
     run_study_triangle,
+    run_trader,
 )
 from .errors import CliError, ExitCode
 
@@ -39,6 +40,7 @@ def build_parser() -> argparse.ArgumentParser:
             "  cpr episode ETHUSDT 5m --at '2026-11-02 15:55' --before 300 --after 120\n"
             "  cpr chart ETHUSDT 5m --last 300 --engine plotext --color always\n"
             "  cpr study triangle ETHUSDT BTCUSDT --interval 5m --last 5000\n"
+            "  cpr trader run --db .data/trading/trading.db\n"
         ),
     )
     _add_global_options(parser)
@@ -108,6 +110,25 @@ def build_parser() -> argparse.ArgumentParser:
     episode.add_argument("--pattern-limit", type=int, default=8)
     episode.add_argument("--no-volume", action="store_true", help="不显示成交量")
     episode.set_defaults(handler=run_episode)
+
+    trader = sub.add_parser("trader", help="交易运行时（模拟盘）")
+    _add_global_options(trader, suppress=True)
+    trader_sub = trader.add_subparsers(dest="trader_command", required=True)
+    trader_run = trader_sub.add_parser("run", help="启动交易运行时（账本唯一写者）")
+    _add_global_options(trader_run, suppress=True)
+    trader_run.add_argument(
+        "--db",
+        type=Path,
+        default=Path(".data/trading/trading.db"),
+        help="交易账本路径（默认 .data/trading/trading.db）",
+    )
+    trader_run.add_argument(
+        "--poll",
+        type=float,
+        default=2.0,
+        help="轮询间隔秒数（默认 2）",
+    )
+    trader_run.set_defaults(handler=run_trader)
 
     study = sub.add_parser("study", help="样本统计（只读，不写证据）")
     _add_global_options(study, suppress=True)

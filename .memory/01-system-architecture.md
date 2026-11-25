@@ -16,6 +16,7 @@
 | L3 结构 | 趋势段 → zigzag 折点 | `zigzag.py` |
 | L3.5 腿 | 折点 → 量化腿（过滤、合并、ATR 归一化） | `legs.py`（规划中） |
 | L3.6 编码 | 腿序列 → 结构窗口（特征向量 + 符号串） | `structure.py`（规划中） |
+| L3.7 趋势K线 | AlphaTrend 翻转切段 → 每段聚合为一根 OHLCV；仅展示事实 | `trend_bars.py` |
 | L4.0 评估 | 段 → Episode（三重屏障、MFE/MAE、regime），基线、lift、闸门 | `evaluation/` |
 | L4a 规则形态 | 基于折点 + ATR + 收盘价的确定性几何谓词（头肩/双顶/三角/楔形） | `patterns.py` |
 | L4b 相似性 | 结构窗口 → kNN 历史类比与概率输出，需要语料库 | —（规划中） |
@@ -426,6 +427,20 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 - `zigzag_indicator(df, atr_multiple=1.0, period=8) -> ZigzagResult`
   包装器：调用 `alpha_trend_indicator`，在副本上追加 `zigzag` 折线列，返回折点列表与段列表。
 
+### trend_bars.py（L3.7，展示事实）
+
+`build_trend_bars(high, low, close, volume, is_breakout, *, settled_index) -> tuple[TrendBar, ...]`
+
+- 纯核心：只吃数组；包装器 `trend_bars_indicator(df, period=8, atr_multiple=1.0,
+  settled_index=None)` 调用 `alpha_trend_indicator` 作为唯一事实来源。
+- 翻转根归前一段，段区间为 `(anchor, end]`；open/close 取两端翻转根的收盘价，
+  high/low 取段内原始极值并用 open/close 夹取，volume 为段内求和。
+- 只有 `settled_index` 及之前的 `is_breakout` 才确认；最后一个未完成段延伸到最新一根，
+  `is_complete=False`。不产生交易信号、不写证据。
+- **与 `zigzag.TrendSegment` 相差一根**：`TrendSegment` 是 `[f_k, f_{k+1}-1]`
+  （突破根归新段，供 zigzag/策略）；`TrendBar` 是 `(f_{k-1}, f_k]`
+  （翻转根归旧段，供展示）。两者不得互相替换。
+
 ### strategy/（L4.7）
 
 | 模块 | 职责 |
@@ -492,9 +507,9 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | `keepalive.py` | 连接保活 `ConnectionKeepalive`：活跃期内每 4 秒 ping，`idle_timeout` 后自动停；时钟与 ping 可注入 |
 | `klines_store.py` | 磁盘缓存 `KlineStore`：`.data/klines/{market}/{symbol}_{interval}.parquet`，只存已收盘 K 线，按相邻间距判定缺口，记录头部核实下界 `earliest_verified`；`continuous_start` 定位最后一个空洞之后的可用起点 |
 | `quotes.py` | 行情读取编排 `load_ohlcv`：内存 → 磁盘 → 缺口补拉，缓存键为 `(instrument, interval, limit)`；尾部失败时返回 `stale/last_bar_time/age_seconds/warning` |
-| `schemas.py` | API 层 Pydantic DTO（Bar / AlphaPoint / Pivot / Pattern / SmcDTO / TrendSpeedDTO / ChartResponse / Study 系列 / AnalysisResponse / 研究面 DTO） |
+| `schemas.py` | API 层 Pydantic DTO（Bar / TrendBar / AlphaPoint / Pivot / Pattern / SmcDTO / TrendSpeedDTO / ChartResponse / Study 系列 / AnalysisResponse / 研究面 DTO） |
 | `studies.py` | 纯组装层：给定同一窗口的 DataFrame 与 `{kind, period, atr_multiple}` 列表，按参数去重计算 AlphaTrend/Zigzag/趋势通道，输出带标签折点与最近 N 条通道线；不 import FastAPI |
-| `app.py` | FastAPI 应用，`GET /api/chart`（bars/pivots/patterns/smc/trend_speed；`start` 单独给出时覆盖到最新，`start`+`end` 闭区间上限 5000 根）、`POST /api/studies`（与 chart 同窗口，批量计算指标实例数据）、`GET /api/analysis`、`GET /api/strategies`、`POST /api/backtest`、`GET /api/research/strategies`、`/overview`、`/trials`，参数校验 + 上游异常转 502 |
+| `app.py` | FastAPI 应用，`GET /api/chart`（bars/pivots/patterns/smc/trend_speed；`start` 单独给出时覆盖到最新，`start`+`end` 闭区间上限 5000 根）、`GET /api/trend-bars`（AlphaTrend 翻转切段后的趋势 K 线，横轴为段序号）、`POST /api/studies`（与 chart 同窗口，批量计算指标实例数据）、`GET /api/analysis`、`GET /api/strategies`、`POST /api/backtest`、`GET /api/research/strategies`、`/overview`、`/trials`，参数校验 + 上游异常转 502 |
 | `research.py` | 只读 `evidence/*.json`、`trials.jsonl` 与 `evidence/samples/*.jsonl`；整理看板/台账/样本，并按样本切行情窗口；不做统计 |
 
 只读公开行情接口，不需要 API Key。行情源可替换：`app` 通过模块级 `load_ohlcv`
@@ -536,7 +551,7 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 
 Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲染图表终端：
 
-- 顶部：symbol、周期分段、加载按钮，「指标 / 策略 / 复盘」入口，以及「自动刷新」开关
+- 顶部：symbol、周期分段、时间/趋势模式切换、加载按钮，「指标 / 策略 / 复盘」入口，以及「自动刷新」开关
 - 图例区：一行一个指标实例/策略，支持显隐、参数弹窗、移除；指标行右侧显示该实例的
   实时读数（跟随十字光标，移出后回到最新一根），策略行显示运行状态与总损益
 - 读数条：右上角只保留标的/周期 + OHLC + 涨跌幅/振幅；指标值按 `instanceId` 聚合到
@@ -546,6 +561,11 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
   AlphaTrend / Zigzag / 趋势通道走 `POST /api/studies` 的服务端 study 数据；
   EMA/成交量由前端从已加载 K 线计算。`SMC` / `Volume` 是单例，其余可多实例。
   实例状态存 `cpr.indicators.v2`，旧 `cpr.indicators.v1` 读取后迁移并删除
+- 趋势 K 线模式：图表页顶部的「时间 / 趋势」切换复用同一份 symbol/interval 上下文；
+  趋势模式只读展示 `/api/trend-bars`，`ChartView` 与 `TrendChartView` 实例分开，
+  横轴用固定步长合成时间戳实现等宽序数轴，刻度/十字光标只显示段号，真实时间在读数里；
+  未完成段用空心蜡烛 + LIVE 标记，`period` / `multiple` 与「未完成段」开关持久化；
+  点击「时间」切回主图，趋势模式不改变任何指标、策略或证据。
 - SMC 结构标注：`/api/chart` 的 `smc` 字段提供 BOS/CHoCH、dealing range 与未扫流动性池；
   `web/src/smcLayer.ts` 用 series primitive 绘制，作为「SMC 结构」指标可显隐；
   只做结构标注，不产生交易信号
@@ -743,6 +763,7 @@ cli/loader.py ──→ server/{quotes,klines_store,binance}.py
 cli/view.py ──→ analysis/snapshot.py + patterns.py + zigzag.py
 cli/triangle.py ──→ patterns.py + zigzag.py + atr.py
 legs.py ──→ structure.py ──→ L4b
+trend_bars.py ──→ alpha_trend_indicator.py（只读指标输出，不反向依赖）
 ```
 
 反向依赖被禁止：L1/L2 不得 import zigzag，L1~L3.6 不得 import L4 与 server；
@@ -894,3 +915,80 @@ server/review.py
 - `MarketSnapshot` 的 as-of 边界是 `as_of_index`（最后一根已收盘 K 线）。任何字段
   在 `as_of_index` 处都必须与“把未来 K 线替换成极端值”后的结果完全一致；这条由
   `analysis/replay.py` 的逐点审计强制。
+
+## 交易执行（L6，P0：模拟盘闭环）
+
+> 状态：P0 落地中。只支持本地模拟账户与币安 USDT-M 永续行情；
+> 实盘 / 测试网、挂单簿级撮合、资金费、杠杆 > 1、HTF 策略与 WS 驱动均不在 P0。
+
+### 定位
+
+在现有研究、回测与图表之上增加受控执行层。研究层保持只读；交易层只消费已确认的
+策略信号与已收盘 K 线，不修改 `evidence/`、`trials.jsonl` 与决策日志。
+
+### 分层与依赖方向
+
+```
+web 交易抽屉 ──HTTP──▶ server/trading.py ──▶ trading.reader（只读）
+                                          └──▶ commands 表（唯一写入口）
+
+trading/runner.py（独立进程，交易账本唯一写者）
+        ├──▶ MarketDataFeed（server.quotes.load_ohlcv，仅已收盘 K 线）
+        ├──▶ StrategyReplay（strategy.signals + strategy.engine.run_backtest）
+        ├──▶ PaperBroker（1x 保证金、手续费、滑点、最小名义价值）
+        └──▶ TradingLedger（sqlite：accounts / runs / orders / fills / positions / commands / equity）
+```
+
+强制规则：
+
+1. **账户是一等公民**：账户、运行、订单、成交、持仓、命令与权益快照全部携带
+   `account_id`；禁止跨账户复用订单或持仓。
+2. **一个账户同一标的只允许一个活跃运行**：`(account_id, instrument)` 在
+   `running / paused` 状态下唯一；SINGLE 策略会在同标的内翻多翻空，无法按
+   `position_side` 隔离。
+3. **运行器是唯一写者**：订单、成交、持仓、权益只由 `trading/runner.py` 写入；
+   `server/trading.py` 只读账本，控制动作只写 `commands` 表。
+4. **信号同源**：P0 在每个已收盘 bar 用完整可用历史重跑
+   `strategy.signals + run_backtest`，取最后一根的目标持仓状态作为执行意图；
+   paper 成交价与 `ExitKind` 直接来自回测结果，保证与回测口径一致。
+5. **只用已收盘 K 线**：`last_bar_time` 幂等推进；同一 bar 重复评估不得产生新成交。
+6. **成本口径**：沿用 `CostModel` 默认单边 5bp 手续费 + 2bp 滑点；账本记录毛价、
+   滑点调整后的成交价、手续费与已实现盈亏。
+7. **时区**：所有时间戳 UTC+0；接口输出 epoch 秒与 ISO UTC。
+8. **研究门禁**：P0 只允许模拟账户；`live` / `testnet` 账户在 P1 接入时必须绑定
+   evidence Tier A/B 的 run，执行层拒绝无证据的实盘运行。
+
+### 模块职责（P0）
+
+| 模块 | 职责 |
+| --- | --- |
+| `trading/enums.py` | 账户、运行、订单、成交、持仓、命令、出场原因枚举 |
+| `trading/models.py` | 领域 dataclass：Account / StrategyRun / Order / Fill / Position / EquitySnapshot / Command |
+| `trading/ledger.py` | SQLite schema、事务化写入、只读查询；WAL + busy_timeout |
+| `trading/paper.py` | PaperBroker：1x 保证金、余额与可用保证金、手续费/滑点、最小名义价值、开平仓 |
+| `trading/runtime.py` | closed-bar 调度、全历史重放、目标持仓对账、命令轮询、心跳 |
+| `trading/service.py` | 账户/运行创建、参数校验、看板聚合；不触网 |
+| `server/trading.py` | `/api/trading/*` 只读接口 + commands 提交 |
+| `cli/commands.py` | `cpr trader run` 入口（独立进程） |
+| `web/` | 交易抽屉：账户切换、运行启停、持仓/订单、图上成交标记 |
+
+### 进程形态
+
+```
+# 研究/图表服务：trading 账本只读 + commands 写入
+uv run uvicorn chart_pattern_recognition.server.app:app --port 8000
+
+# 交易运行时：交易账本唯一写者
+uv run cpr trader run
+```
+
+两者共享 `.data/trading/trading.db`（WAL）。研究服务崩溃不应中断交易运行时；
+交易运行时崩溃后，下次启动按账本恢复运行与持仓，并从最新已收盘 bar 继续。
+
+### P0 非目标
+
+- 不接币安实盘或测试网；`AccountKind.TESTNET / LIVE` 只保留枚举与创建校验。
+- 不模拟挂单簿、部分成交、资金费、强平与杠杆 > 1；这些在 P1 与真实适配器一起实现。
+- 不支持 `requires_htf=True` 的策略；P0 只运行执行周期策略。
+- 不新增第二套信号实现；实盘/模拟与回测必须共用 `strategy.signals` 与
+  `engine.run_backtest`。

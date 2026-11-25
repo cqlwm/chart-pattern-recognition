@@ -237,6 +237,7 @@ export class ChartView {
   private patternMarkers: SeriesMarker<Time>[] = [];
   private strategyMarkers: SeriesMarker<Time>[] = [];
   private strategyOverlays: StrategyOverlay[] = [];
+  private tradingOverlay: StrategyOverlay | null = null;
   private selectedTrade: BacktestTrade | null = null;
   private smcVisible = true;
   private sessionVisible = false;
@@ -732,6 +733,12 @@ export class ChartView {
     this.renderStrategyMarkers();
   }
 
+  /** 交易台 overlay：与回测策略分开保存，互不覆盖。 */
+  setTradingOverlay(overlay: StrategyOverlay | null): void {
+    this.tradingOverlay = overlay;
+    this.renderStrategyMarkers();
+  }
+
   /** 复盘模式：持仓区间、入/出场与 MAE/MFE；传 null 清除。 */
   setReviewOverlay(overlay: ReviewOverlay | null): void {
     this.reviewLayer.setOverlay(overlay);
@@ -998,8 +1005,12 @@ export class ChartView {
       return;
     }
     const barTimes = new Set(data.bars.map((bar) => bar.time));
+    const overlays =
+      this.tradingOverlay === null
+        ? this.strategyOverlays
+        : [...this.strategyOverlays, this.tradingOverlay];
     this.strategyMarkers = buildStrategyMarkers(
-      this.strategyOverlays,
+      overlays,
       barTimes,
       this.selectedTrade,
     );
@@ -1105,6 +1116,13 @@ export class ChartView {
   /** 重新向图例推送一次当前读数；图例行重建后调用。 */
   refreshReadouts(): void {
     this.renderSummary();
+  }
+
+  /** 从趋势模式切回或容器尺寸变化后，恢复按钮位置、读数与「回到最新」显隐。 */
+  refreshLayout(): void {
+    this.syncLayout();
+    this.syncJumpLatest();
+    this.refreshReadouts();
   }
 
   /** 把各实例在指定时点的读数格式化为图例文本；时间由十字光标或最新一根决定。 */

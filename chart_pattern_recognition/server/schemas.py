@@ -64,6 +64,43 @@ class Bar(BaseModel):
     volume: float
 
 
+class TrendBarDTO(BaseModel):
+    """一根趋势 K 线：一段 AlphaTrend 方向段的 OHLCV 聚合。"""
+
+    index: int
+    start_time: int
+    end_time: int
+    bar_count: int
+    duration_sec: int
+    open: float
+    high: float
+    low: float
+    close: float
+    volume: float
+    direction: Literal["up", "down"]
+    is_complete: bool
+    has_gap: bool
+    start_bar_index: int
+    end_bar_index: int
+
+
+class TrendBarsResponse(BaseModel):
+    """趋势 K 线集合；横轴按 `index` 等宽排列，时间只作为元数据。"""
+
+    symbol: str
+    interval: str
+    market: Market
+    atr_period: int
+    atr_multiple: float
+    generated_at: int
+    warmup_bars: int
+    bars: list[TrendBarDTO]
+    stale: bool = False
+    last_bar_time: int | None = None
+    data_age_seconds: int | None = None
+    warning: str | None = None
+
+
 class AlphaPoint(BaseModel):
     """AlphaTrend 棘轮线采样点，已剔除 NaN。"""
 
@@ -682,6 +719,7 @@ class StrategyRowDTO(BaseModel):
     version: str
     family: str
     intervals: list[str]
+    requires_htf: bool
     params: list[StrategyParamDTO]
 
 

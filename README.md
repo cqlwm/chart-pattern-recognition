@@ -946,6 +946,56 @@ uv run python -m chart_pattern_recognition.evaluation.zone_entry_report
 86% 的样本 R:R ≥2，但胜率只有 26%，2.6R 的盈亏比不足以覆盖低胜率。
 **R:R > 2 不是充分条件。**
 
+## 交易台（P0 模拟盘）
+
+在图表终端内接入受控执行层。P0 只支持本地模拟账户与币安 USDT-M 永续，
+不接实盘/测试网。
+
+```bash
+# 1) 研究/图表服务（交易账本只读 + commands 写入）
+uv run uvicorn chart_pattern_recognition.server.app:app --port 8000
+
+# 2) 前端
+cd web && npm run dev
+
+# 3) 交易运行时（交易账本唯一写者，另开一个终端）
+uv run cpr trader run
+```
+
+使用流程：
+
+1. 图表顶栏点击「交易」，在交易台创建模拟账户（初始 USDT）。
+2. 图表交易对输入 `BTCUSDT.P`（USDT-M 永续），周期选 1h 或 4h。
+3. 在交易台选择策略、周期与单次名义，点击「在当前标的创建运行」。
+4. 运行器每个已收盘 bar 用完整缓存历史重跑
+   `strategy.signals + run_backtest`，把最后一根的目标持仓状态落到模拟账户；
+   持仓、订单与权益在交易台查看，图表叠加成交标记。
+5. 点击运行行的「详情」查看配置、持仓、订单、权益曲线与命令历史。
+
+`pause` / `resume` / `close_all` 由交易运行时消费；运行时离线时命令会排队，
+交易台顶部会提示「交易运行时离线」，启动 `uv run cpr trader run` 后自动执行。
+
+P0 口径：
+
+- 账户：`paper`，1x，USDT-M；同一账户同一标的只允许一个活跃运行；
+- 周期：1h / 4h；不支持 `requires_htf=True` 的策略；
+- 成交：市价、bar 级，单边手续费 + 滑点，默认 14bp 往返；
+- 暂不支持：实盘/测试网、资金费、强平、杠杆 > 1、挂单簿与部分成交。
+
+主要 API：
+
+| 方法 | 端点 | 说明 |
+| --- | --- | --- |
+| GET | `/api/trading/overview` | 账户/运行/活跃持仓/最近订单 |
+| GET/POST | `/api/trading/accounts` | 账户列表 / 创建模拟账户 |
+| GET/POST | `/api/trading/runs` | 运行列表 / 创建运行 |
+| POST | `/api/trading/runs/{id}/commands` | pause / resume / close_all |
+| POST | `/api/trading/accounts/{id}/kill-switch` | 账户全平并暂停 |
+| GET | `/api/trading/positions` `/orders` `/equity` `/commands` | 账本查询 |
+
+账本路径 `.data/trading/trading.db`（WAL）。研究服务只读账本，控制动作只写
+`commands`；交易运行时是订单、成交、持仓与权益的唯一写者。
+
 ## 验证
 
 ```bash

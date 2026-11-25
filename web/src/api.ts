@@ -1,4 +1,9 @@
-import type { AnalysisResponse, ChartResponse, Market } from "./types";
+import type {
+  AnalysisResponse,
+  ChartResponse,
+  Market,
+  TrendBarsResponse,
+} from "./types";
 
 export interface ChartQuery {
   market: Market;
@@ -13,6 +18,15 @@ export interface ChartQuery {
   patternMinScore?: number;
 }
 
+export interface TrendBarsQuery {
+  market: Market;
+  symbol: string;
+  interval: string;
+  limit: number;
+  atrPeriod: number;
+  atrMultiple: number;
+}
+
 /** 请求后端图表数据，失败时抛出可直接展示的中文错误。 */
 export async function fetchChart(query: ChartQuery): Promise<ChartResponse> {
   const response = await fetch(`/api/chart?${queryString(query)}`);
@@ -20,6 +34,25 @@ export async function fetchChart(query: ChartQuery): Promise<ChartResponse> {
     throw new Error(await readError(response));
   }
   return (await response.json()) as ChartResponse;
+}
+
+/** 请求趋势 K 线；横轴是段序号，时间只作为元数据。 */
+export async function fetchTrendBars(
+  query: TrendBarsQuery,
+): Promise<TrendBarsResponse> {
+  const params = new URLSearchParams({
+    market: query.market,
+    symbol: query.symbol,
+    interval: query.interval,
+    limit: String(query.limit),
+    atr_period: String(query.atrPeriod),
+    atr_multiple: String(query.atrMultiple),
+  });
+  const response = await fetch(`/api/trend-bars?${params.toString()}`);
+  if (!response.ok) {
+    throw new Error(await readError(response));
+  }
+  return (await response.json()) as TrendBarsResponse;
 }
 
 /** 请求 as-of 快照与 P1 指导；与图表请求相互独立。 */

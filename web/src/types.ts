@@ -7,6 +7,40 @@ export interface Bar {
   volume: number;
 }
 
+/** 一根趋势 K 线：一段 AlphaTrend 方向段的 OHLCV 聚合。 */
+export interface TrendBar {
+  index: number;
+  start_time: number;
+  end_time: number;
+  bar_count: number;
+  duration_sec: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+  direction: "up" | "down";
+  is_complete: boolean;
+  has_gap: boolean;
+  start_bar_index: number;
+  end_bar_index: number;
+}
+
+export interface TrendBarsResponse {
+  symbol: string;
+  interval: string;
+  market: Market;
+  atr_period: number;
+  atr_multiple: number;
+  generated_at: number;
+  warmup_bars: number;
+  bars: TrendBar[];
+  stale: boolean;
+  last_bar_time: number | null;
+  data_age_seconds: number | null;
+  warning: string | null;
+}
+
 export interface AlphaPoint {
   time: number;
   value: number;
@@ -442,6 +476,7 @@ export interface StrategyRow {
   version: string;
   family: string;
   intervals: string[];
+  requires_htf: boolean;
   params: StrategyParam[];
 }
 

@@ -18,6 +18,20 @@ export interface ChartPrefs extends Instrument {
   interval: string;
 }
 
+export type ChartMode = "time" | "trend";
+
+export interface TrendParams {
+  period: number;
+  multiple: number;
+  showIncomplete: boolean;
+}
+
+export const DEFAULT_TREND_PARAMS: TrendParams = {
+  period: 8,
+  multiple: 1,
+  showIncomplete: true,
+};
+
 /** 时间轴视图：barSpacing 是缩放精度（每根 K 线占的像素），rightOffset 是相对最新 K 线的横向滚动位置。 */
 export interface ChartViewState {
   barSpacing: number;
@@ -37,6 +51,8 @@ const DRAWINGS_KEY_PREFIX = "cpr.drawings.v2:";
 const LEGACY_DRAWINGS_KEY_PREFIX = "cpr.drawings.v1:";
 const DRAWING_MAGNET_KEY = "cpr.drawing-magnet.v1";
 const AUTO_REFRESH_KEY = "cpr.auto-refresh.v1";
+const CHART_MODE_KEY = "cpr.chart-mode.v1";
+const TREND_PARAMS_KEY = "cpr.trend-params.v1";
 const INDICATORS_KEY_V2 = "cpr.indicators.v2";
 const LEGACY_INDICATORS_KEY_V1 = "cpr.indicators.v1";
 const STRATEGIES_KEY = "cpr.strategies.v1";
@@ -480,4 +496,42 @@ export function loadStrategyWorkspace(): StoredStrategyWorkspace | null {
 
 export function saveStrategyWorkspace(workspace: StoredStrategyWorkspace): void {
   writeJson(STRATEGIES_KEY, workspace);
+}
+
+/** 图表模式：默认时间 K 线；缓存缺失或损坏时回到默认。 */
+export function loadChartMode(): ChartMode {
+  return readJson(CHART_MODE_KEY) === "trend" ? "trend" : "time";
+}
+
+export function saveChartMode(mode: ChartMode): void {
+  writeJson(CHART_MODE_KEY, mode);
+}
+
+/** 趋势模式参数；数值越界时夹取到合法范围，布尔值缺失时保留默认。 */
+export function loadTrendParams(): TrendParams {
+  const value = readJson(TREND_PARAMS_KEY);
+  if (!isRecord(value)) {
+    return { ...DEFAULT_TREND_PARAMS };
+  }
+  const period = value["period"];
+  const multiple = value["multiple"];
+  const showIncomplete = value["showIncomplete"];
+  return {
+    period:
+      typeof period === "number" && Number.isFinite(period)
+        ? Math.min(200, Math.max(2, Math.round(period)))
+        : DEFAULT_TREND_PARAMS.period,
+    multiple:
+      typeof multiple === "number" && Number.isFinite(multiple)
+        ? Math.min(10, Math.max(0.1, multiple))
+        : DEFAULT_TREND_PARAMS.multiple,
+    showIncomplete:
+      typeof showIncomplete === "boolean"
+        ? showIncomplete
+        : DEFAULT_TREND_PARAMS.showIncomplete,
+  };
+}
+
+export function saveTrendParams(params: TrendParams): void {
+  writeJson(TREND_PARAMS_KEY, params);
 }

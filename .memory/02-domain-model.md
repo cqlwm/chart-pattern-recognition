@@ -40,6 +40,36 @@
 - 段区间**包含段首突破根，不包含下一段突破根**：`[start_k, start_{k+1} - 1]`。
 - 段内极值可能落在突破根之前的价格转折处之后，这是 AlphaTrend 的固有滞后，不做补偿。
 
+## TrendBar（L3.7 展示对象，不落库）
+
+一根趋势 K 线 = 一次 AlphaTrend 方向段压缩后的 OHLCV。只用于图表展示，
+不产生交易信号、不进入证据链。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| index | int | 趋势 K 线序号（0-based，等宽横轴） |
+| anchor_index | int | 上一翻转根的原始下标；段区间为 `(anchor_index, end_index]` |
+| end_index | int | 本次翻转根（完成段）或最新一根（未完成段） |
+| bar_count | int | `end_index - anchor_index` |
+| open | float | `close[anchor_index]`，即上一次翻转根的收盘价 |
+| high / low | float | 段内原始 high/low，并用 open/close 夹取 |
+| close | float | `close[end_index]` |
+| volume | float | 段内原始 volume 之和 |
+| is_complete | bool | 是否已被下一次确认翻转冻结 |
+
+不变式：
+
+1. 段区间左开右闭，翻转根归前一段；第一段从首个确认翻转根之后开始。
+2. `settled_index` 之后的 `is_breakout` 不算确认；未完成段延伸到最新一根，
+   `is_complete=False`，下一次确认翻转到来时冻结。
+3. `low <= min(open, close) <= max(open, close) <= high`。
+4. 相邻完成段首尾相接：`start_bar_index(k+1) = end_bar_index(k) + 1`；
+   成交量从首个 anchor 之后严格守恒。
+5. 未完成段只能用于实时展示，不得计入完成段统计或研究样本。
+6. **与 `TrendSegment` 相差一根**：`TrendSegment` 区间为 `[f_k, f_{k+1}-1]`
+   （突破根归新段，供 zigzag/策略）；`TrendBar` 区间为 `(f_{k-1}, f_k]`
+   （翻转根归旧段，供展示）。两者语义不同，禁止互相替换。
+
 ## ZigzagPivot
 
 | 字段 | 类型 | 说明 |
@@ -1392,4 +1422,169 @@ L4a 与 L4b 的输入不同，不得互相复用归一化逻辑：
   `symbols` 只做过滤，**不得作为匹配主键**（它是 `legs` 的确定性函数，不携带额外信息）。
 - 展示层可使用 confirmed 与 forming；任何产出信号、概率或回测的路径必须同时满足
   `status == confirmed` 且以 `confirmed_at_index` 对齐，禁止用 `start_index` / `end_index` 代替。
+
+## L6 交易执行（P0：模拟盘）
+
+交易层是落库领域，不是研究派生对象。P0 只支持本地模拟账户、USDT-M 永续、1x、
+bar 级成交；实盘 / 测试网在 P1 接入。
+
+### 枚举
+
+| 枚举 | 值 | 说明 |
+| --- | --- | --- |
+| `AccountKind` | `paper` / `testnet` / `live` | P0 只接受 `paper` |
+| `AccountStatus` | `active` / `archived` | 归档账户不再参与运行 |
+| `RunStatus` | `running` / `paused` / `stopped` / `error` | 运行状态 |
+| `OrderSide` | `buy` / `sell` | 下单方向 |
+| `PositionSide` | `long` / `short` | 持仓方向 |
+| `OrderType` | `market` / `limit` | P0 只产生市价单 |
+| `OrderStatus` | `filled` / `rejected` / `canceled` | paper 立即成交；拒单保留审计 |
+| `ExitReason` | `signal` / `stop` / `target` / `timeout` / `reverse` / `command` / `reconcile` | 平仓原因 |
+| `CommandAction` | `pause` / `resume` / `close_all` / `kill_switch` | 控制面 |
+| `CommandStatus` | `pending` / `running` / `succeeded` / `failed` | 命令状态机 |
+
+### Account
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | str | 稳定 ID，`acct_` + uuid |
+| `kind` | `AccountKind` | P0 固定 `paper` |
+| `venue` | str | `binance` |
+| `market` | `Market` | P0 固定 `usdm` |
+| `label` | str | 用户可读名称，同账户可重复 |
+| `status` | `AccountStatus` | 归档后不可创建新 run |
+| `initial_balance` | float | 初始 USDT 余额 |
+| `balance` | float | 当前钱包余额（已扣开仓手续费、已加已实现盈亏） |
+| `credential_ref` | str / None | 实盘/测试网凭据引用；P0 为空 |
+
+派生字段：`margin_used = Σ(active position entry_notional / leverage)`；
+`available = balance - margin_used`；`equity = balance + Σ(unrealized_pnl)`。
+
+### StrategyRun
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | str | `run_` + uuid |
+| `account_id` | str | 账户 |
+| `strategy_id` / `strategy_version` | str | 注册表策略与版本 |
+| `instrument` | str | `binance:usdm:BTCUSDT` |
+| `market` / `symbol` | `Market` / str | 冗余便于查询 |
+| `interval` | str | 执行周期；P0 允许 1h / 4h |
+| `params_json` | str | 已解析并补默认值的参数 |
+| `per_order_notional` | float | 每次开仓名义价值（USDT） |
+| `qty_step` | float | 数量步长；P0 默认 0.001 |
+| `min_notional` | float | 最小名义价值，默认 5.0 |
+| `fee` / `slippage` | float | 单边成本，默认 0.0005 / 0.0002 |
+| `max_bars` | int | 重放历史上限，默认 50000 |
+| `status` | `RunStatus` | 运行状态 |
+| `desired_state` | `running` / `paused` | 期望状态，重启后按此恢复 |
+| `last_bar_time` | int / None | 最近一次成功评估的已收盘 bar（epoch 秒） |
+| `last_error` | str / None | 最近错误 |
+| `created_at` / `updated_at` | str | ISO UTC |
+
+### Order
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | str | `ord_` + uuid |
+| `account_id` / `run_id` / `position_id` | str | 归属 |
+| `instrument` / `market` / `symbol` | str / enum / str | 标的 |
+| `side` / `position_side` | enum | 买卖与持仓方向 |
+| `type` | `OrderType` | P0 固定 `market` |
+| `quantity` | float | 下单数量 |
+| `reference_price` | float | 信号/回测给出的参考价 |
+| `status` | `OrderStatus` | paper 直接 `filled` |
+| `reason` | str | 开仓/平仓原因或拒单原因 |
+| `signal_bar_time` | int | 触发信号 bar 的 epoch 秒 |
+| `created_at` / `updated_at` | str | ISO UTC |
+
+### Fill
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | str | `fill_` + uuid |
+| `order_id` / `account_id` / `run_id` / `position_id` | str | 归属 |
+| `side` | `OrderSide` | 成交方向 |
+| `quantity` | float | 成交数量 |
+| `price` | float | 滑点调整后的成交价 |
+| `fee` | float | 手续费（计价币） |
+| `slippage_cost` | float | 相对参考价的滑点成本 |
+| `realized_pnl` | float | 平仓成交的毛盈亏（未扣手续费）；开仓为 0 |
+| `ts` | int | 成交时间（bar 收盘时间） |
+
+### Position
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | str | `pos_` + uuid |
+| `account_id` / `run_id` | str | 归属 |
+| `instrument` / `market` / `symbol` | str / enum / str | 标的 |
+| `position_side` | `PositionSide` | 多/空 |
+| `quantity` | float | 当前数量；0 表示已平 |
+| `entry_price` | float | 开仓均价（滑点后） |
+| `entry_fee` | float | 开仓手续费 |
+| `entry_time` | int | 开仓 bar 时间 |
+| `status` | `open` / `closed` | 状态 |
+| `exit_price` / `exit_time` / `exit_reason` | float / int / enum / None | 平仓信息 |
+| `realized_pnl` | float | 毛盈亏 − 开平手续费 |
+| `fees` | float | 开平手续费合计 |
+| `created_at` / `updated_at` | str | ISO UTC |
+
+### EquitySnapshot
+
+`account_id / run_id / ts / balance / margin_used / unrealized / equity`。
+每完成一次 bar 评估写入一行；用于权益曲线与账户看板。
+
+### Command
+
+`id / account_id / run_id / action / status / params_json / result / idempotency_key /
+requested_at / started_at / finished_at / updated_at`。`idempotency_key` 唯一；
+重复提交返回既有命令，不重复执行。
+
+### 表清单
+
+```
+accounts(id PK, kind, venue, market, label, status, initial_balance, balance,
+         credential_ref, created_at, updated_at)
+strategy_runs(id PK, account_id, strategy_id, strategy_version, instrument, market,
+              symbol, interval, params_json, per_order_notional, qty_step, min_notional,
+              fee, slippage, max_bars, status, desired_state, last_bar_time,
+              last_error, created_at, updated_at)
+orders(id PK, account_id, run_id, position_id, instrument, market, symbol, side,
+       position_side, type, quantity, reference_price, status, reason, signal_bar_time,
+       created_at, updated_at)
+fills(id PK, order_id, account_id, run_id, position_id, side, quantity, price, fee,
+      slippage_cost, realized_pnl, ts)
+positions(id PK, account_id, run_id, instrument, market, symbol, position_side,
+          quantity, entry_price, entry_fee, entry_time, status, exit_price, exit_time,
+          exit_reason, realized_pnl, fees, created_at, updated_at)
+commands(id PK, account_id, run_id, action, status, params_json, result,
+         idempotency_key UNIQUE, requested_at, started_at, finished_at, updated_at)
+equity_snapshots(id INTEGER PK AUTOINCREMENT, account_id, run_id, ts, balance,
+                 margin_used, unrealized, equity)
+runtime_heartbeats(run_id PK, status, last_bar_time, heartbeat_at, last_error)
+```
+
+索引：`strategy_runs(account_id, instrument)` 上的活跃唯一索引；
+`orders(run_id, created_at)`、`fills(run_id, ts)`、`positions(account_id, status)`。
+
+### 不变式
+
+1. **账户隔离**：任何订单、成交、持仓、权益查询都必须带 `account_id`；跨账户 ID 视为不存在。
+2. **活跃运行唯一**：同一 `(account_id, instrument)` 只允许一个 `running / paused` run。
+3. **持仓数量守恒**：`position.quantity = Σ(开仓 fill.qty) − Σ(平仓 fill.qty)`；平仓不得超过当前数量。
+4. **余额守恒**：开仓 `balance -= entry_fee`；平仓 `balance += gross_pnl - exit_fee`；
+   `realized_pnl = gross_pnl - entry_fee - exit_fee`。
+5. **保证金约束**：新开仓要求 `available >= entry_notional + entry_fee`（1x）；不足则拒单。
+6. **幂等**：同一 `run_id + signal_bar_time + 方向` 不重复开仓；同一 `last_bar_time` 不重复评估。
+7. **只读边界**：`server/trading.py` 不写订单/成交/持仓；运行器不写 `evidence/`。
+8. **成本口径**：`gross_pnl` 用滑点后成交价；`fee` 按成交名义价值单边计；净盈亏同时展示。
+
+### P0 明确不支持
+
+- 资金费、强平、逐仓/全仓切换、杠杆 > 1；
+- 挂单簿、部分成交、限价单生命周期；
+- 实盘/测试网适配器与交易所对账；
+- `requires_htf=True` 的策略；
+- 同账户同标的多策略并行。
 

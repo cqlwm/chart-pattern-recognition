@@ -1,6 +1,12 @@
 import "./style.css";
 
-import { fetchAnalysis, fetchChart, type ChartQuery } from "./api";
+import {
+  fetchAnalysis,
+  fetchChart,
+  fetchTrendBars,
+  type ChartQuery,
+  type TrendBarsQuery,
+} from "./api";
 import { AddMenu } from "./addMenu";
 import { fetchStrategies, runBacktest } from "./backtestApi";
 import { ChartView, type StrategyOverlay } from "./chart";
@@ -46,22 +52,29 @@ import {
 import {
   createChartViewStateStore,
   createDrawingStateStore,
+  DEFAULT_TREND_PARAMS,
   drawingScopeKey,
   loadAutoRefresh,
+  loadChartMode,
   loadDrawingMagnet,
   loadIndicatorStorage,
   loadPatternMinScore,
   loadPrefs,
   loadStrategyWorkspace,
+  loadTrendParams,
   loadWatchlist,
   MAX_WATCHLIST,
   saveAutoRefresh,
+  saveChartMode,
   saveDrawingMagnet,
   saveIndicatorInstances,
   savePatternMinScore,
   savePrefs,
   saveStrategyWorkspace,
+  saveTrendParams,
   saveWatchlist,
+  type ChartMode,
+  type TrendParams,
 } from "./prefs";
 import {
   RangeSelectionController,
@@ -81,6 +94,8 @@ import {
 import { StrategyResultsView, type StrategyResultTab } from "./strategyResults";
 import { TimeframeMenu } from "./timeframeMenu";
 import { MAX_RANGE_BARS, intervalSeconds } from "./timeframes";
+import { TradingPanel } from "./tradingPanel";
+import { TrendChartView } from "./trendChart";
 import { formatZigzagStructure } from "./zigzagStructure";
 import type {
   AnalysisResponse,
@@ -98,6 +113,7 @@ import type {
   StrategyRow,
   StructureState,
   StudyDataset,
+  TrendBarsResponse,
   TrendShape,
   TrendSpeed,
   TrialRow,
@@ -235,13 +251,23 @@ const symbolInput = requireElement<HTMLInputElement>("#symbol");
 const intervalSwitch = requireElement<HTMLElement>("#interval-switch");
 const submitButton = requireElement<HTMLButtonElement>("#load");
 const chartContainer = requireElement<HTMLDivElement>("#chart");
+const trendContainer = requireElement<HTMLDivElement>("#trend-chart");
 const chartReadout = requireElement<HTMLDivElement>("#chart-readout");
+const trendReadout = requireElement<HTMLDivElement>("#trend-readout");
 const chartSymbol = requireElement<HTMLSpanElement>("#chart-symbol");
 const chartInterval = requireElement<HTMLSpanElement>("#chart-interval");
 const chartMarket = requireElement<HTMLSpanElement>("#chart-market");
+const chartModeBadge = requireElement<HTMLElement>("#chart-mode");
+const viewSwitch = requireElement<HTMLElement>("#view-switch");
+const trendControls = requireElement<HTMLElement>("#trend-controls");
+const trendPeriodInput = requireElement<HTMLInputElement>("#trend-period");
+const trendMultipleInput = requireElement<HTMLInputElement>("#trend-multiple");
+const trendIncompleteToggle =
+  requireElement<HTMLInputElement>("#trend-incomplete");
 const legendHost = requireElement<HTMLDivElement>("#legend");
 const indicatorValueHosts = new Map<string, HTMLElement>();
 const jumpLatest = requireElement<HTMLButtonElement>("#jump-latest");
+const trendJumpLatest = requireElement<HTMLButtonElement>("#trend-jump-latest");
 const statusText = requireElement<HTMLSpanElement>("#status-text");
 const statusWrap = requireElement<HTMLDivElement>("#status");
 const errorBox = requireElement<HTMLDivElement>("#error");
@@ -259,10 +285,13 @@ const panelWatchlist = requireElement<HTMLElement>("#panel-watchlist");
 const panelAnalysis = requireElement<HTMLElement>("#panel-analysis");
 const panelSpeed = requireElement<HTMLElement>("#panel-speed");
 const panelPatterns = requireElement<HTMLElement>("#panel-patterns");
+const panelTrading = requireElement<HTMLElement>("#panel-trading");
 const railWatchlist = requireElement<HTMLButtonElement>("#rail-watchlist");
 const railAnalysis = requireElement<HTMLButtonElement>("#rail-analysis");
 const railSpeed = requireElement<HTMLButtonElement>("#rail-speed");
 const railPatterns = requireElement<HTMLButtonElement>("#rail-patterns");
+const railTrading = requireElement<HTMLButtonElement>("#rail-trading");
+const tradingToggle = requireElement<HTMLButtonElement>("#trading-toggle");
 const watchlistCount = requireElement<HTMLElement>("#watchlist-count");
 const watchlistHead = requireElement<HTMLElement>("#watchlist-head");
 const watchlistList = requireElement<HTMLUListElement>("#watchlist-list");
@@ -487,6 +516,12 @@ let trialsError: string | null = null;
 let currentInstrument: Instrument | null = null;
 let currentInterval = "1h";
 let currentData: ChartResponse | null = null;
+let chartMode: ChartMode = loadChartMode();
+let trendParams: TrendParams = loadTrendParams();
+let trendView: TrendChartView | null = null;
+let currentTrendData: TrendBarsResponse | null = null;
+let trendRequestSeq = 0;
+let trendDebounce: number | null = null;
 let pendingSelection: RangeSelection | null = null;
 let focusSeq = 0;
 let toastTimer: number | null = null;
@@ -618,6 +653,12 @@ const confirmDialog = new ConfirmDialog({
   cancelButton: confirmCancel,
   backdrop: confirmBackdrop,
 });
+const tradingPanel = new TradingPanel(panelTrading, {
+  currentInstrument: () => currentInstrument,
+  onOverlay: (overlay) => view.setTradingOverlay(overlay),
+  confirm: (request) => confirmDialog.open(request),
+});
+tradingPanel.mount();
 let drawingScope: string | null = null;
 const drawingController = new DrawingController({
   chartHost: chartContainer,
@@ -662,7 +703,7 @@ const drawingController = new DrawingController({
   onMagnetChange: saveDrawingMagnet,
 });
 
-type SidePanel = "analysis" | "patterns" | "watchlist" | "speed" | "none";
+type SidePanel = "analysis" | "patterns" | "watchlist" | "speed" | "trading" | "none";
 
 let sidePanel: SidePanel = "none";
 let patterns: Pattern[] = [];
@@ -1211,18 +1252,23 @@ function setSidePanel(next: SidePanel): void {
   sidePanel = next;
   side.hidden = next === "none";
   side.classList.toggle("watchlist-active", next === "watchlist");
+  side.classList.toggle("trading-active", next === "trading");
   panelWatchlist.hidden = next !== "watchlist";
   panelAnalysis.hidden = next !== "analysis";
   panelSpeed.hidden = next !== "speed";
   panelPatterns.hidden = next !== "patterns";
+  panelTrading.hidden = next !== "trading";
   railWatchlist.classList.toggle("active", next === "watchlist");
   railAnalysis.classList.toggle("active", next === "analysis");
   railSpeed.classList.toggle("active", next === "speed");
   railPatterns.classList.toggle("active", next === "patterns");
+  railTrading.classList.toggle("active", next === "trading");
+  tradingToggle.classList.toggle("active", next === "trading");
   railWatchlist.setAttribute("aria-expanded", String(next === "watchlist"));
   railAnalysis.setAttribute("aria-expanded", String(next === "analysis"));
   railSpeed.setAttribute("aria-expanded", String(next === "speed"));
   railPatterns.setAttribute("aria-expanded", String(next === "patterns"));
+  railTrading.setAttribute("aria-expanded", String(next === "trading"));
   view.setTrendSpeedVisible(next === "speed");
   if (next === "watchlist") {
     renderWatchlist();
@@ -1230,6 +1276,11 @@ function setSidePanel(next: SidePanel): void {
   }
   if (next === "patterns") {
     applyFilter();
+  }
+  if (next === "trading") {
+    tradingPanel.start();
+  } else {
+    tradingPanel.stop();
   }
 }
 
@@ -1551,6 +1602,247 @@ function setActiveInterval(interval: string): void {
   }
 }
 
+function getTrendView(): TrendChartView {
+  if (trendView === null) {
+    trendView = new TrendChartView({
+      container: trendContainer,
+      readout: trendReadout,
+      jumpLatest: trendJumpLatest,
+    });
+  }
+  return trendView;
+}
+
+function trendQueryFor(
+  instrument: Instrument,
+  interval: string,
+): TrendBarsQuery {
+  return {
+    market: instrument.market,
+    symbol: instrument.symbol,
+    interval,
+    limit: LIMIT,
+    atrPeriod: trendParams.period,
+    atrMultiple: trendParams.multiple,
+  };
+}
+
+function trendScopeMatches(
+  data: TrendBarsResponse | null,
+  instrument: Instrument,
+  interval: string,
+): data is TrendBarsResponse {
+  return (
+    data !== null &&
+    data.market === instrument.market &&
+    data.symbol === instrument.symbol &&
+    data.interval === interval &&
+    data.atr_period === trendParams.period &&
+    Math.abs(data.atr_multiple - trendParams.multiple) < 1e-9
+  );
+}
+
+function syncTrendHeader(data: TrendBarsResponse): void {
+  chartSymbol.textContent = displayAlias(data);
+  chartInterval.textContent = data.interval;
+  chartMarket.textContent = marketLabel(data.market);
+  const completed = data.bars.filter((bar) => bar.is_complete).length;
+  if (data.bars.length === 0) {
+    setStatus(`预热中 · 前 ${data.warmup_bars} 根`);
+  } else {
+    setStatus(`${data.bars.length} 段 · ${completed} 完成`);
+  }
+  if (data.stale) {
+    setStatus("缓存数据", true);
+    showError(data.warning ?? "行情源不可用，当前显示缓存数据。");
+  } else {
+    hideError();
+  }
+}
+
+function syncTimeHeader(data: ChartResponse): void {
+  chartSymbol.textContent = displayAlias(data);
+  chartInterval.textContent = data.interval;
+  chartMarket.textContent = marketLabel(data.market);
+  setStatus(
+    `${data.bars.length} 根 · ${data.pivots.length} 折点 · ${data.patterns.length} 形态`,
+  );
+  if (data.stale) {
+    setStatus("缓存数据", true);
+    showError(data.warning ?? "行情源不可用，当前显示缓存数据。");
+  } else {
+    hideError();
+  }
+}
+
+function renderTrend(data: TrendBarsResponse, resetView: boolean): void {
+  if (chartMode !== "trend") {
+    return;
+  }
+  const view = getTrendView();
+  view.setVisible(true);
+  view.render(data, trendParams.showIncomplete, resetView);
+}
+
+async function loadTrend(
+  instrument: Instrument,
+  interval: string,
+  resetView: boolean,
+): Promise<void> {
+  const sequence = ++trendRequestSeq;
+  const data = await fetchTrendBars(trendQueryFor(instrument, interval));
+  if (sequence !== trendRequestSeq || chartMode !== "trend") {
+    return;
+  }
+  if (data.market !== instrument.market || data.symbol !== instrument.symbol) {
+    throw new Error(
+      `行情身份不一致：请求 ${instrument.market}:${instrument.symbol}，` +
+        `返回 ${data.market}:${data.symbol}`,
+    );
+  }
+  currentTrendData = data;
+  currentInstrument = { market: data.market, symbol: data.symbol };
+  tradingPanel.instrumentChanged();
+  currentInterval = data.interval;
+  syncTrendHeader(data);
+  renderTrend(data, resetView);
+}
+
+function reloadTrend(resetView: boolean): void {
+  const instrument = handleSymbol();
+  if (instrument === null) {
+    return;
+  }
+  setLoading(true);
+  hideError();
+  void loadTrend(instrument, currentInterval, resetView)
+    .catch((error) => {
+      setStatus("加载失败", true);
+      showError(errorMessage(error));
+    })
+    .finally(() => {
+      setLoading(false);
+      scheduleAutoRefresh();
+    });
+}
+
+function applyTrendInputs(): void {
+  trendPeriodInput.value = String(trendParams.period);
+  trendMultipleInput.value = String(trendParams.multiple);
+  trendIncompleteToggle.checked = trendParams.showIncomplete;
+}
+
+function applyModeUi(): void {
+  const trend = chartMode === "trend";
+  document.body.classList.toggle("trend-mode", trend);
+  trendControls.hidden = !trend;
+  chartModeBadge.hidden = !trend;
+  trendContainer.hidden = !trend;
+  trendReadout.hidden = !trend;
+  if (!trend) {
+    trendJumpLatest.hidden = true;
+  }
+  for (const button of viewSwitch.querySelectorAll<HTMLButtonElement>("button")) {
+    button.classList.toggle("active", button.dataset["view"] === chartMode);
+  }
+  view.setInteractionEnabled(!trend);
+  drawingController.setEnabled(!trend);
+  if (trend) {
+    rangeSelection.cancel();
+    clearAllSelection();
+    addMenu.close();
+    results.hide();
+    setSidePanel("none");
+    getTrendView().setVisible(true);
+  } else {
+    requestAnimationFrame(() => view.refreshLayout());
+  }
+}
+
+function switchChartMode(mode: ChartMode): void {
+  if (mode === chartMode || reviewActive) {
+    return;
+  }
+  const instrument = handleSymbol();
+  if (instrument === null) {
+    return;
+  }
+
+  chartMode = mode;
+  saveChartMode(mode);
+  if (trendDebounce !== null) {
+    window.clearTimeout(trendDebounce);
+    trendDebounce = null;
+  }
+  if (mode === "time") {
+    trendRequestSeq += 1;
+  }
+  applyModeUi();
+
+  if (mode === "trend") {
+    if (trendScopeMatches(currentTrendData, instrument, currentInterval)) {
+      syncTrendHeader(currentTrendData);
+      renderTrend(currentTrendData, false);
+      return;
+    }
+    reloadTrend(true);
+    return;
+  }
+
+  const matches =
+    currentData !== null &&
+    currentData.market === instrument.market &&
+    currentData.symbol === instrument.symbol &&
+    currentData.interval === currentInterval;
+  if (matches && currentData !== null) {
+    syncTimeHeader(currentData);
+    requestAnimationFrame(() => view.refreshLayout());
+    // 趋势模式下自动刷新只更新趋势图；切回时间图时静默补一次最新行情。
+    void refreshChart();
+  } else {
+    void load();
+  }
+}
+
+function updateTrendParams(): void {
+  const periodRaw = Number(trendPeriodInput.value);
+  const multipleRaw = Number(trendMultipleInput.value);
+  const next: TrendParams = {
+    period: Number.isFinite(periodRaw)
+      ? Math.min(200, Math.max(2, Math.round(periodRaw)))
+      : DEFAULT_TREND_PARAMS.period,
+    multiple: Number.isFinite(multipleRaw)
+      ? Math.min(10, Math.max(0.1, multipleRaw))
+      : DEFAULT_TREND_PARAMS.multiple,
+    showIncomplete: trendIncompleteToggle.checked,
+  };
+  const recompute =
+    next.period !== trendParams.period ||
+    Math.abs(next.multiple - trendParams.multiple) >= 1e-9;
+  trendParams = next;
+  saveTrendParams(next);
+  applyTrendInputs();
+
+  if (chartMode !== "trend") {
+    return;
+  }
+  if (!recompute) {
+    if (currentTrendData !== null) {
+      renderTrend(currentTrendData, false);
+    }
+    return;
+  }
+
+  currentTrendData = null;
+  if (trendDebounce !== null) {
+    window.clearTimeout(trendDebounce);
+  }
+  trendDebounce = window.setTimeout(() => {
+    trendDebounce = null;
+    reloadTrend(true);
+  }, 300);
+}
+
 function restorePrefs(): void {
   const prefs = loadPrefs();
   if (prefs === null) {
@@ -1586,6 +1878,20 @@ async function load(): Promise<void> {
   focusSeq += 1;
   setLoading(true);
   hideError();
+
+  if (chartMode === "trend") {
+    try {
+      await loadTrend(instrument, currentInterval, true);
+    } catch (error) {
+      setStatus("加载失败", true);
+      showError(errorMessage(error));
+    } finally {
+      setLoading(false);
+      scheduleAutoRefresh();
+    }
+    return;
+  }
+
   const query = {
     market: instrument.market,
     symbol: instrument.symbol,
@@ -1599,6 +1905,10 @@ async function load(): Promise<void> {
       fetchChart(query),
       fetchAnalysis(query),
     ]);
+
+    if (chartMode !== "time") {
+      return;
+    }
 
     if (analysisResult.status === "fulfilled") {
       renderAnalysis(analysisResult.value);
@@ -1653,9 +1963,11 @@ async function reloadPatterns(): Promise<void> {
 
 /** 自动刷新只在图表就绪、且没有进行中的交互时执行，避免打断绘图/框选或与手动加载打架。 */
 function canAutoRefresh(): boolean {
+  const hasData =
+    chartMode === "trend" ? currentTrendData !== null : currentData !== null;
   return (
     autoRefreshEnabled &&
-    currentData !== null &&
+    hasData &&
     !loading &&
     !autoRefreshRunning &&
     !reviewActive &&
@@ -1694,7 +2006,39 @@ async function runAutoRefresh(): Promise<void> {
  * 避免后端对齐余量让窗口逐轮变长。
  * 不重跑策略回测，也不刷新分析面板：自动刷新只负责 K 线本身。
  */
+async function refreshTrend(): Promise<void> {
+  const data = currentTrendData;
+  if (data === null) {
+    return;
+  }
+  const instrument: Instrument = { market: data.market, symbol: data.symbol };
+  const next = await fetchTrendBars(trendQueryFor(instrument, data.interval));
+  if (currentTrendData !== data || chartMode !== "trend") {
+    return;
+  }
+  if (
+    next.market !== data.market ||
+    next.symbol !== data.symbol ||
+    next.interval !== data.interval
+  ) {
+    return;
+  }
+  currentTrendData = next;
+  syncTrendHeader(next);
+  renderTrend(next, false);
+}
+
 async function refreshChart(): Promise<void> {
+  if (chartMode === "trend") {
+    autoRefreshRunning = true;
+    try {
+      await refreshTrend();
+    } finally {
+      autoRefreshRunning = false;
+    }
+    return;
+  }
+
   const data = currentData;
   if (data === null) {
     return;
@@ -1719,6 +2063,9 @@ async function refreshChart(): Promise<void> {
     const next = await fetchChart(query);
     // 请求期间手动加载/切换标的/切换周期都会替换 currentData，此时丢弃这次结果。
     if (currentData !== data) {
+      return;
+    }
+    if (chartMode !== "time") {
       return;
     }
     if (
@@ -1758,12 +2105,20 @@ function applyChart(
     studyWorkspace = createStudyWorkspace();
   }
   currentQuery = query;
+  if (
+    currentTrendData !== null &&
+    (currentTrendData.market !== data.market ||
+      currentTrendData.symbol !== data.symbol ||
+      currentTrendData.interval !== data.interval)
+  ) {
+    currentTrendData = null;
+  }
   const sameScope =
     currentData !== null &&
     currentData.market === data.market &&
     currentData.symbol === data.symbol &&
     currentData.interval === data.interval;
-  drawingController.setEnabled(true);
+  drawingController.setEnabled(chartMode === "time");
   drawingController.setInterval(data.interval);
   const nextDrawingScope = drawingScopeKey(data);
   if (nextDrawingScope !== drawingScope) {
@@ -1795,6 +2150,7 @@ function applyChart(
   }
   currentData = data;
   currentInstrument = { market: data.market, symbol: data.symbol };
+  tradingPanel.instrumentChanged();
   currentInterval = data.interval;
   chartSymbol.textContent = displayAlias(data);
   chartInterval.textContent = data.interval;
@@ -2532,6 +2888,20 @@ for (const button of intervalSwitch.querySelectorAll<HTMLButtonElement>("button"
   });
 }
 
+for (const button of viewSwitch.querySelectorAll<HTMLButtonElement>("button")) {
+  button.addEventListener("click", () => {
+    const mode = button.dataset["view"];
+    if (mode === "time" || mode === "trend") {
+      switchChartMode(mode);
+    }
+  });
+}
+
+for (const input of [trendPeriodInput, trendMultipleInput]) {
+  input.addEventListener("change", updateTrendParams);
+}
+trendIncompleteToggle.addEventListener("change", updateTrendParams);
+
 rangeToolButton.addEventListener("click", () => {
   if (currentData === null) {
     return;
@@ -2584,6 +2954,8 @@ railWatchlist.addEventListener("click", () => toggleSidePanel("watchlist"));
 railAnalysis.addEventListener("click", () => toggleSidePanel("analysis"));
 railSpeed.addEventListener("click", () => toggleSidePanel("speed"));
 railPatterns.addEventListener("click", () => toggleSidePanel("patterns"));
+railTrading.addEventListener("click", () => toggleSidePanel("trading"));
+tradingToggle.addEventListener("click", () => toggleSidePanel("trading"));
 watchlistAdd.addEventListener("click", addCurrentToWatchlist);
 watchlistRefresh.addEventListener("click", () => {
   void refreshWatchlistQuotes(true);
@@ -2608,9 +2980,11 @@ autoRefreshToggle.addEventListener("change", () => {
 });
 
 restorePrefs();
+applyTrendInputs();
 setActiveInterval(currentInterval);
 renderLegend();
 setSidePanel("none");
+applyModeUi();
 setAutoRefresh(loadAutoRefresh());
 void initStrategies();
 void refreshTrials();

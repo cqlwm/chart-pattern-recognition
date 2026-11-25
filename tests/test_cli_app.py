@@ -19,6 +19,15 @@ def test_parser_sets_handler_and_global_options_after_subcommand() -> None:
     assert args.last == 10
 
 
+def test_parser_trader_run() -> None:
+    args = build_parser().parse_args(
+        ["trader", "run", "--db", "trading.db", "--poll", "1.5"]
+    )
+    assert args.handler is not None
+    assert args.db == Path("trading.db")
+    assert args.poll == pytest.approx(1.5)
+
+
 def test_parser_accepts_global_options_before_subcommand() -> None:
     args = build_parser().parse_args(["--json", "--offline", "data", "status"])
     assert args.json is True

@@ -56,6 +56,7 @@ from ..strategy import (
     run_query,
 )
 from ..strategy.money_management import simulate_equity_fraction
+from ..trend_bars import TrendBar, trend_bars_indicator
 from ..zigzag import PivotKind, zigzag_indicator
 from .audit import router as audit_router
 from .binance import (
@@ -108,6 +109,8 @@ from .schemas import (
     StudyChannelLineDTO,
     StudyDatasetDTO,
     StudyWindowDTO,
+    TrendBarDTO,
+    TrendBarsResponse,
     TrendChannelBreakDTO,
     TrendChannelStudyDTO,
     TrendSpeedDTO,
@@ -125,6 +128,7 @@ from .studies import (
     ZigzagStudy,
     build_study_datasets,
 )
+from .trading import router as trading_router
 
 _LEDGER_PATH = Path("evidence/trials.jsonl")
 _ATR_PERIOD = 8
@@ -147,6 +151,7 @@ app = FastAPI(
 )
 app.include_router(audit_router)
 app.include_router(review_router)
+app.include_router(trading_router)
 
 
 _MAX_CHART_BARS = 50_000
@@ -254,6 +259,41 @@ def get_chart(
         instrument,
         interval,
         pattern_min_score=pattern_min_score,
+        stale=result.stale,
+        last_bar_time=result.last_bar_time,
+        data_age_seconds=result.age_seconds,
+        warning=result.warning,
+    )
+
+
+@app.get("/api/trend-bars", response_model=TrendBarsResponse)
+def get_trend_bars(
+    market: Annotated[Market, Query()],
+    symbol: str = Query(default="BTCUSDT", min_length=5, max_length=20),
+    interval: str = Query(default="1h"),
+    limit: int = Query(default=500, ge=50, le=1000),
+    atr_period: int = Query(default=_ATR_PERIOD, ge=2, le=200),
+    atr_multiple: float = Query(default=1.0, ge=0.1, le=10.0),
+) -> TrendBarsResponse:
+    """返回按 AlphaTrend 翻转切段后的趋势 K 线。
+
+    横轴是段序号，不是时间；`start_time/end_time` 只作为元数据。
+    最后一个未完成段跟随最新一根原始 K 线，`is_complete=false`。
+    """
+    instrument = _instrument_from_request(symbol, market)
+    _validate_interval(interval)
+
+    try:
+        result = load_ohlcv(instrument, interval, limit)
+    except BinanceError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    return build_trend_bars_response(
+        result.frame,
+        instrument,
+        interval,
+        atr_period=atr_period,
+        atr_multiple=atr_multiple,
         stale=result.stale,
         last_bar_time=result.last_bar_time,
         data_age_seconds=result.age_seconds,
@@ -487,6 +527,7 @@ def _strategy_row(strategy: Strategy) -> StrategyRowDTO:
         version=strategy.version,
         family=strategy.family,
         intervals=list(strategy.intervals),
+        requires_htf=strategy.requires_htf,
         params=[
             StrategyParamDTO(
                 name=spec.name,
@@ -552,6 +593,79 @@ def _validate_interval(interval: str) -> None:
             status_code=422,
             detail=f"interval 必须是 {', '.join(SUPPORTED_INTERVALS)} 之一",
         )
+
+
+def build_trend_bars_response(
+    df: DataFrame,
+    instrument: Instrument,
+    interval: str,
+    *,
+    atr_period: int = _ATR_PERIOD,
+    atr_multiple: float = 1.0,
+    stale: bool = False,
+    last_bar_time: int | None = None,
+    data_age_seconds: int | None = None,
+    warning: str | None = None,
+) -> TrendBarsResponse:
+    """把 OHLCV DataFrame 聚合成趋势 K 线载荷。
+
+    `time` 是 Binance K 线的开盘时间；段的起止时间都换算成收盘时间，
+    因此相邻段严格首尾相接。`has_gap` 用真实时间跨度反推应有根数，
+    用来标记原始行情缺口，不改变段的切分。
+    """
+    bars = trend_bars_indicator(
+        df,
+        period=atr_period,
+        atr_multiple=atr_multiple,
+    )
+    times = df["time"].to_numpy(dtype=np.int64)
+    step = interval_seconds(interval)
+    payload = [_trend_bar_payload(bar, times, step) for bar in bars]
+    warmup_bars = bars[0].anchor_index if bars else len(times)
+
+    return TrendBarsResponse(
+        symbol=instrument.symbol,
+        interval=interval,
+        market=instrument.market,
+        atr_period=atr_period,
+        atr_multiple=atr_multiple,
+        generated_at=int(time.time()),
+        warmup_bars=warmup_bars,
+        bars=payload,
+        stale=stale,
+        last_bar_time=last_bar_time,
+        data_age_seconds=data_age_seconds,
+        warning=warning,
+    )
+
+
+def _trend_bar_payload(
+    bar: TrendBar,
+    times: NDArray[np.int64],
+    step: int,
+) -> TrendBarDTO:
+    """趋势段 → DTO；时间统一用 UTC 秒，`has_gap` 只做数据质量提示。"""
+    start_time = int(times[bar.anchor_index]) + step
+    end_time = int(times[bar.end_index]) + step
+    duration_sec = max(0, end_time - start_time)
+    expected_bars = max(1, (duration_sec + step - 1) // step)
+    return TrendBarDTO(
+        index=bar.index,
+        start_time=start_time,
+        end_time=end_time,
+        bar_count=bar.bar_count,
+        duration_sec=duration_sec,
+        open=bar.open,
+        high=bar.high,
+        low=bar.low,
+        close=bar.close,
+        volume=bar.volume,
+        direction="up" if bar.close >= bar.open else "down",
+        is_complete=bar.is_complete,
+        has_gap=bar.bar_count < expected_bars,
+        start_bar_index=bar.anchor_index + 1,
+        end_bar_index=bar.end_index,
+    )
 
 
 def build_chart_response(

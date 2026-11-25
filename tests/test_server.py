@@ -640,6 +640,114 @@ def test_pattern_payload_maps_indices_to_bar_times(
 
 
 # ---------------------------------------------------------------------------
+# /api/trend-bars
+# ---------------------------------------------------------------------------
+
+
+def test_trend_bars_endpoint_returns_payload(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(api_module, "load_ohlcv", _stub_fetch)
+
+    response = TestClient(api_module.app).get(
+        "/api/trend-bars",
+        params={
+            "symbol": "BTCUSDT",
+            "market": "spot",
+            "interval": "1h",
+            "limit": 120,
+            "atr_period": 8,
+            "atr_multiple": 1.0,
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["symbol"] == "BTCUSDT"
+    assert payload["market"] == "spot"
+    assert payload["interval"] == "1h"
+    assert payload["atr_period"] == 8
+    assert payload["atr_multiple"] == 1.0
+    assert len(payload["bars"]) >= 2
+
+    bars = payload["bars"]
+    assert payload["warmup_bars"] == bars[0]["start_bar_index"] - 1
+    assert bars[-1]["is_complete"] is False
+    assert bars[-1]["end_bar_index"] == 119
+
+    for previous, current in itertools.pairwise(bars):
+        assert current["start_time"] == previous["end_time"], "趋势段必须首尾相接"
+
+    for bar in bars:
+        assert bar["bar_count"] > 0
+        assert bar["duration_sec"] == bar["bar_count"] * 3600
+        assert bar["low"] <= min(bar["open"], bar["close"])
+        assert bar["high"] >= max(bar["open"], bar["close"])
+        assert bar["direction"] in {"up", "down"}
+        assert bar["has_gap"] is False
+
+
+def test_trend_bars_endpoint_rejects_invalid_params(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(api_module, "load_ohlcv", _stub_fetch)
+    client = TestClient(api_module.app)
+    base = {
+        "symbol": "BTCUSDT",
+        "market": "spot",
+        "interval": "1h",
+        "limit": 120,
+    }
+
+    assert client.get(
+        "/api/trend-bars", params={**base, "atr_period": 1}
+    ).status_code == 422
+    assert client.get(
+        "/api/trend-bars", params={**base, "atr_multiple": 0}
+    ).status_code == 422
+    assert client.get(
+        "/api/trend-bars", params={**base, "interval": "3h"}
+    ).status_code == 422
+    assert client.get(
+        "/api/trend-bars", params={**base, "market": "coinm"}
+    ).status_code == 422
+
+
+def test_trend_bars_endpoint_maps_upstream_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fail(
+        instrument: Instrument, interval: str, limit: int
+    ) -> OhlcvResult:
+        raise BinanceError("上游不可用")
+
+    monkeypatch.setattr(api_module, "load_ohlcv", fail)
+
+    response = TestClient(api_module.app).get(
+        "/api/trend-bars",
+        params={"symbol": "BTCUSDT", "market": "spot", "interval": "1h"},
+    )
+
+    assert response.status_code == 502
+    assert "上游不可用" in response.json()["detail"]
+
+
+def test_build_trend_bars_response_marks_data_gap() -> None:
+    frame = _triangle_frame()
+    gapped = pd.concat(
+        [frame.iloc[:60], frame.iloc[61:]]
+    ).reset_index(drop=True)
+
+    payload = api_module.build_trend_bars_response(gapped, _SPOT, "1h")
+
+    assert payload.bars
+    assert any(bar.has_gap for bar in payload.bars)
+    assert all(
+        bar.duration_sec >= bar.bar_count * 3600 for bar in payload.bars
+    )
+
+
+# ---------------------------------------------------------------------------
 # /api/chart
 # ---------------------------------------------------------------------------
 
