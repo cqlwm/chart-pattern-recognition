@@ -94,6 +94,7 @@ import {
 import { StrategyResultsView, type StrategyResultTab } from "./strategyResults";
 import { TimeframeMenu } from "./timeframeMenu";
 import { MAX_RANGE_BARS, intervalSeconds } from "./timeframes";
+import { enhanceSelects, observeThemedSelects } from "./themedSelect";
 import { TradingPanel } from "./tradingPanel";
 import { TrendChartView } from "./trendChart";
 import { formatZigzagStructure } from "./zigzagStructure";
@@ -404,6 +405,9 @@ const analysisScenariosEmpty = requireElement<HTMLParagraphElement>(
 const analysisDisclaimer = requireElement<HTMLParagraphElement>(
   "#analysis-disclaimer",
 );
+
+enhanceSelects(document);
+observeThemedSelects();
 
 const view = new ChartView({
   container: chartContainer,
