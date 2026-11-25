@@ -2,6 +2,8 @@
 
 import {
   buildSessionWindows,
+  clipSessionWindows,
+  intradaySessionWindows,
   latestWindow,
   sessionHighLow,
   type SessionWindow,
@@ -148,4 +150,52 @@ function find(
   );
 }
 
-console.log("sessions: 17 checks passed");
+// 6. 周期门槛：1d 及以上不生成日内 killzone
+{
+  const first = utc(2017, 8, 1);
+  const last = utc(2026, 11, 1);
+  assert(
+    intradaySessionWindows(first, last, 3_600).length > 0,
+    "1h 仍生成日内窗口",
+  );
+  for (const step of [86_400, 259_200, 604_800, 2_678_400]) {
+    assertEqual(
+      intradaySessionWindows(first, last, step).length,
+      0,
+      `${step}s 周期不生成时段窗口`,
+    );
+  }
+}
+
+// 7. clipSessionWindows：逐帧只遍历与视口相交的窗口
+{
+  const windows = buildSessionWindows(
+    utc(2026, 11, 20, 5),
+    utc(2026, 11, 22, 5),
+  );
+  const from = utc(2026, 11, 21, 7);
+  const to = utc(2026, 11, 21, 15);
+  const clipped = clipSessionWindows(windows, from, to);
+  assert(clipped.length > 0, "视口内应保留窗口");
+  assert(
+    clipped.every((window) => window.startTime <= to),
+    "不得保留起点晚于视口右界的窗口",
+  );
+  assert(
+    clipped.every((window) => window.endTime > from),
+    "不得保留终点早于视口左界的窗口",
+  );
+  assert(clipped.length < windows.length, "裁剪后应少于全量窗口");
+  assertEqual(
+    clipSessionWindows(windows, to, from).length,
+    0,
+    "反向视口返回空",
+  );
+  assertEqual(
+    clipSessionWindows(windows, utc(2027, 1, 1), utc(2027, 1, 2)).length,
+    0,
+    "视口在数据之外返回空",
+  );
+}
+
+console.log("sessions: 28 checks passed");

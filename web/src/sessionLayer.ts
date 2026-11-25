@@ -13,7 +13,8 @@ import type {
 import type { CanvasRenderingTarget2D } from "fancy-canvas";
 
 import {
-  buildSessionWindows,
+  clipSessionWindows,
+  intradaySessionWindows,
   latestWindow,
   sessionHighLow,
   type SessionKind,
@@ -106,7 +107,7 @@ class SessionPrimitive implements ISeriesPrimitive<Time> {
       this.asiaWindow = null;
       this.asiaRange = null;
     } else {
-      this.windows = buildSessionWindows(first.time, last.time);
+      this.windows = intradaySessionWindows(first.time, last.time, stepSeconds);
       this.asiaWindow = latestWindow(this.windows, "asia", last.time);
       this.asiaRange =
         this.asiaWindow === null
@@ -127,7 +128,8 @@ class SessionPrimitive implements ISeriesPrimitive<Time> {
   }
 
   private paintBackground(target: CanvasRenderingTarget2D): void {
-    if (this.windows.length === 0) {
+    const windows = this.windowsInView();
+    if (windows.length === 0) {
       return;
     }
     const viewportWidth = this.chart?.timeScale().width() ?? 0;
@@ -136,7 +138,7 @@ class SessionPrimitive implements ISeriesPrimitive<Time> {
     }
     target.useBitmapCoordinateSpace(
       ({ context, bitmapSize, horizontalPixelRatio }) => {
-        for (const window of this.windows) {
+        for (const window of windows) {
           const span = this.clampedSpan(window, viewportWidth);
           if (span === null) {
             continue;
@@ -163,6 +165,7 @@ class SessionPrimitive implements ISeriesPrimitive<Time> {
     if (viewportWidth <= 0) {
       return;
     }
+    const windows = this.windowsInView();
 
     target.useBitmapCoordinateSpace(
       ({ context, bitmapSize, horizontalPixelRatio, verticalPixelRatio }) => {
@@ -170,7 +173,7 @@ class SessionPrimitive implements ISeriesPrimitive<Time> {
         context.textAlign = "left";
         context.textBaseline = "bottom";
         context.fillStyle = TEXT_COLOR;
-        for (const window of this.windows) {
+        for (const window of windows) {
           const span = this.clampedSpan(window, viewportWidth);
           if (span === null || span.width < LABEL_MIN_WIDTH) {
             continue;
@@ -277,6 +280,21 @@ class SessionPrimitive implements ISeriesPrimitive<Time> {
       return null;
     }
     return { left, width: right - left };
+  }
+
+  /** 当前视口内的窗口；视口未知时退回全量，避免整层消失。 */
+  private windowsInView(): readonly SessionWindow[] {
+    if (this.windows.length === 0) {
+      return this.windows;
+    }
+    const range = this.chart?.timeScale().getVisibleRange();
+    if (range === null || range === undefined) {
+      return this.windows;
+    }
+    if (typeof range.from !== "number" || typeof range.to !== "number") {
+      return this.windows;
+    }
+    return clipSessionWindows(this.windows, range.from, range.to);
   }
 
   private timeToX(time: number): number | null {

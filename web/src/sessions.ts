@@ -186,6 +186,63 @@ export function buildSessionWindows(
   return windows.sort((left, right) => left.startTime - right.startTime);
 }
 
+/**
+ * 图表周期可用的日内时段窗口。
+ *
+ * killzone 是日内概念；1d 及以上的每根 K 线覆盖多个时段，绘制只会产生
+ * 数万条子像素矩形（9 年数据约 1.35 万个窗口，构建一次近 400ms），
+ * 因此日线及以上直接返回空。
+ */
+export function intradaySessionWindows(
+  firstTime: number,
+  lastTime: number,
+  stepSeconds: number,
+): SessionWindow[] {
+  if (!Number.isFinite(stepSeconds) || stepSeconds >= SECONDS_PER_DAY) {
+    return [];
+  }
+  return buildSessionWindows(firstTime, lastTime);
+}
+
+/**
+ * 只保留与 `[from, to]` 相交的窗口；`windows` 必须按 `startTime` 升序，
+ * 且 `endTime` 单调不减（`buildSessionWindows` 的输出满足）。
+ *
+ * 逐帧绘制前调用：视口只显示几天时不再遍历全部历史窗口。
+ */
+export function clipSessionWindows(
+  windows: readonly SessionWindow[],
+  from: number,
+  to: number,
+): SessionWindow[] {
+  if (windows.length === 0 || to < from) {
+    return [];
+  }
+  let low = 0;
+  let high = windows.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    const window = windows[middle];
+    if (window === undefined) {
+      break;
+    }
+    if (window.endTime <= from) {
+      low = middle + 1;
+    } else {
+      high = middle;
+    }
+  }
+  const clipped: SessionWindow[] = [];
+  for (let index = low; index < windows.length; index += 1) {
+    const window = windows[index];
+    if (window === undefined || window.startTime > to) {
+      break;
+    }
+    clipped.push(window);
+  }
+  return clipped;
+}
+
 /** 起点不晚于 `atTime` 的最近一个指定类型窗口。 */
 export function latestWindow(
   windows: readonly SessionWindow[],
