@@ -226,6 +226,54 @@ export function runRealizedPnl(
 }
 
 /**
+ * 只保留当前图表标的的持仓：订单标记不能画到别的 symbol 上。
+ */
+export function chartScopePositions(
+  positions: readonly TradingPosition[],
+  instrument: { market: string; symbol: string } | null,
+): TradingPosition[] {
+  if (instrument === null) {
+    return [...positions];
+  }
+  return positions.filter(
+    (position) =>
+      position.market === instrument.market &&
+      position.symbol === instrument.symbol,
+  );
+}
+
+/**
+ * 图表可见的运行过滤：默认全部显示，只有显式关闭的 run 被排除。
+ */
+export function visibleChartPositions(
+  positions: readonly TradingPosition[],
+  hiddenRunIds: ReadonlySet<string>,
+): TradingPosition[] {
+  if (hiddenRunIds.size === 0) {
+    return [...positions];
+  }
+  return positions.filter((position) => !hiddenRunIds.has(position.run_id));
+}
+
+/** 解析「图表标记」开关的本地存储；损坏数据按全部可见处理。 */
+export function parseHiddenChartRuns(raw: string | null): Set<string> {
+  if (raw === null) {
+    return new Set();
+  }
+  try {
+    const value: unknown = JSON.parse(raw);
+    if (!Array.isArray(value)) {
+      return new Set();
+    }
+    return new Set(
+      value.filter((item): item is string => typeof item === "string"),
+    );
+  } catch {
+    return new Set();
+  }
+}
+
+/**
  * 把交易持仓转成图表 overlay：已平仓画入/出场 marker，未平仓画持仓 marker。
  * `nowSeconds` 可注入，便于测试。
  */

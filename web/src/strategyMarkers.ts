@@ -11,11 +11,16 @@ export interface StrategyMarkerOverlay {
   visible: boolean;
 }
 
-const TRADE_DIMMED_ALPHA = "55";
+const TRADE_BASE_ALPHA = "99";
+const TRADE_DIMMED_ALPHA = "4D";
 const HOLDING_COLOR = "#f59e0b";
 
-function tradeColor(color: string, dimmed: boolean): string {
-  return dimmed ? `${color}${TRADE_DIMMED_ALPHA}` : color;
+/** 回测标记始终比交易台圆标淡：未选中 60%，有选中笔时其余 30%。 */
+function tradeColor(color: string, selected: boolean, dimmed: boolean): string {
+  if (selected) {
+    return color;
+  }
+  return `${color}${dimmed ? TRADE_DIMMED_ALPHA : TRADE_BASE_ALPHA}`;
 }
 
 function entryMarker(
@@ -30,7 +35,7 @@ function entryMarker(
     time: time as UTCTimestamp,
     position: long ? "belowBar" : "aboveBar",
     shape: long ? "arrowUp" : "arrowDown",
-    color: tradeColor(color, dimmed),
+    color: tradeColor(color, selected, dimmed),
     text: selected ? "入" : long ? "多" : "空",
     ...(selected ? { size: 2 } : {}),
   };
@@ -39,6 +44,7 @@ function entryMarker(
 function holdingMarker(
   time: number,
   direction: number,
+  selected: boolean,
   dimmed: boolean,
 ): SeriesMarker<Time> {
   const long = direction >= 0;
@@ -46,7 +52,7 @@ function holdingMarker(
     time: time as UTCTimestamp,
     position: long ? "aboveBar" : "belowBar",
     shape: "circle",
-    color: tradeColor(HOLDING_COLOR, dimmed),
+    color: tradeColor(HOLDING_COLOR, selected, dimmed),
     text: "持",
     size: 2,
   };
@@ -68,7 +74,7 @@ function closedTradeMarkers(
       time: trade.exit_time as UTCTimestamp,
       position: long ? "aboveBar" : "belowBar",
       shape: "square",
-      color: tradeColor(color, dimmed),
+      color: tradeColor(color, selected, dimmed),
       ...(selected ? { size: 2, text: "出" } : {}),
     });
   }
@@ -128,7 +134,9 @@ export function buildStrategyMarkers(
         );
       }
       if (barTimes.has(position.last_time)) {
-        markers.push(holdingMarker(position.last_time, position.direction, dimmed));
+        markers.push(
+          holdingMarker(position.last_time, position.direction, selected, dimmed),
+        );
       }
     }
   }

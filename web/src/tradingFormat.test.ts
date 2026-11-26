@@ -6,14 +6,17 @@ import type {
 import {
   buildEquitySparkline,
   buildTradingOverlay,
+  chartScopePositions,
   formatCommandAction,
   formatCommandStatus,
   formatIsoTime,
   formatSignedAmount,
   mapExitKind,
+  parseHiddenChartRuns,
   pendingTransitionLabel,
   runRealizedPnl,
   summarizeRunPositions,
+  visibleChartPositions,
 } from "./tradingFormat.ts";
 
 function assert(condition: boolean, message: string): void {
@@ -203,4 +206,45 @@ function command(overrides: Partial<TradingCommand> = {}): TradingCommand {
   assert(pendingTransitionLabel([], "run_1") === null, "没有命令返回 null");
 }
 
-console.log("tradingFormat: 8 checks passed");
+// 9. 图表订单标记开关：按运行过滤持仓
+{
+  const positions = [
+    position({ id: "pos_1", run_id: "run_1" }),
+    position({ id: "pos_2", run_id: "run_2" }),
+  ];
+  assert(
+    visibleChartPositions(positions, new Set()).length === 2,
+    "默认全部运行都显示",
+  );
+  const shown = visibleChartPositions(positions, new Set(["run_1"]));
+  assert(
+    shown.length === 1 && shown[0]?.run_id === "run_2",
+    "只保留未隐藏运行的持仓",
+  );
+  assert(
+    parseHiddenChartRuns('["run_1"]').has("run_1"),
+    "应从本地存储恢复隐藏运行",
+  );
+  assert(parseHiddenChartRuns("not-json").size === 0, "损坏数据回退为全部显示");
+  assert(parseHiddenChartRuns('{"run_1":true}').size === 0, "非数组回退为空");
+  assert(
+    parseHiddenChartRuns('[1,"run_2",null]').size === 1,
+    "只接受字符串运行 id",
+  );
+  assert(
+    chartScopePositions(positions, { market: "usdm", symbol: "BTCUSDT" })
+      .length === 2,
+    "同标的持仓全部保留",
+  );
+  assert(
+    chartScopePositions(positions, { market: "usdm", symbol: "ETHUSDT" })
+      .length === 0,
+    "不同标的持仓全部过滤",
+  );
+  assert(
+    chartScopePositions(positions, null).length === 2,
+    "未指定标的不筛选",
+  );
+}
+
+console.log("tradingFormat: 9 checks passed");

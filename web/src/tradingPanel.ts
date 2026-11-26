@@ -25,6 +25,7 @@ import { INTERVALS } from "./timeframes";
 import {
   buildEquitySparkline,
   buildTradingOverlay,
+  chartScopePositions,
   formatAmount,
   formatCommandAction,
   formatCommandStatus,
@@ -36,13 +37,16 @@ import {
   formatRunStatus,
   formatSignedAmount,
   formatTradingTime,
+  parseHiddenChartRuns,
   pendingTransitionLabel,
   runRealizedPnl,
   summarizeRunPositions,
+  visibleChartPositions,
 } from "./tradingFormat.ts";
 import type { StrategyRow } from "./types.ts";
 
 const ACCOUNT_STORAGE_KEY = "cpr.trading.account.v1";
+const CHART_RUNS_STORAGE_KEY = "cpr.trading.chart-runs.v1";
 const REFRESH_INTERVAL_MS = 10_000;
 
 type RunAction = "pause" | "resume" | "close_all";
@@ -100,6 +104,27 @@ function saveSelectedAccount(accountId: string | null): void {
     } else {
       window.localStorage.setItem(ACCOUNT_STORAGE_KEY, accountId);
     }
+  } catch {
+    // localStorage 不可用时静默降级
+  }
+}
+
+function loadHiddenChartRuns(): Set<string> {
+  try {
+    return parseHiddenChartRuns(
+      window.localStorage.getItem(CHART_RUNS_STORAGE_KEY),
+    );
+  } catch {
+    return new Set();
+  }
+}
+
+function saveHiddenChartRuns(runIds: ReadonlySet<string>): void {
+  try {
+    window.localStorage.setItem(
+      CHART_RUNS_STORAGE_KEY,
+      JSON.stringify([...runIds]),
+    );
   } catch {
     // localStorage 不可用时静默降级
   }
@@ -222,6 +247,7 @@ export class TradingPanel {
   private commands: TradingCommand[] = [];
   private strategies: StrategyRow[] = [];
   private selectedAccountId: string | null = loadSelectedAccount();
+  private hiddenChartRuns: Set<string> = loadHiddenChartRuns();
   private refreshTimer: number | null = null;
   private statusTimer: number | null = null;
   private busy = false;
@@ -371,6 +397,7 @@ export class TradingPanel {
 
   instrumentChanged(): void {
     this.renderHint();
+    this.emitOverlay();
   }
 
   private async loadStrategies(): Promise<void> {
@@ -522,13 +549,33 @@ export class TradingPanel {
         this.orders = [];
       }
       this.render();
-      this.options.onOverlay(buildTradingOverlay(this.positions, this.runs));
+      this.emitOverlay();
       this.setError(null);
     } catch (error) {
       this.setError(errorMessage(error));
     } finally {
       this.busy = false;
     }
+  }
+
+  /** 按「图表」开关过滤持仓后重发 overlay；不重新请求后端。 */
+  private emitOverlay(): void {
+    const positions = chartScopePositions(
+      visibleChartPositions(this.positions, this.hiddenChartRuns),
+      this.options.currentInstrument(),
+    );
+    this.options.onOverlay(buildTradingOverlay(positions, this.runs));
+  }
+
+  private toggleChartRun(runId: string): void {
+    if (this.hiddenChartRuns.has(runId)) {
+      this.hiddenChartRuns.delete(runId);
+    } else {
+      this.hiddenChartRuns.add(runId);
+    }
+    saveHiddenChartRuns(this.hiddenChartRuns);
+    this.renderRuns();
+    this.emitOverlay();
   }
 
   private detailRun(): TradingRun | null {
@@ -643,7 +690,10 @@ export class TradingPanel {
     const badge = document.createElement("span");
     badge.className = `trading-run-badge ${transition === null ? run.status : "pending"}`;
     badge.textContent = transition ?? formatRunStatus(run.status);
-    head.append(title, badge);
+    const headRight = document.createElement("span");
+    headRight.className = "trading-run-head-right";
+    headRight.append(this.chartToggle(run), badge);
+    head.append(title, headRight);
     item.append(head);
 
     const meta = document.createElement("div");
@@ -697,6 +747,21 @@ export class TradingPanel {
     actions.append(detail, toggle, close);
     item.append(actions);
     return item;
+  }
+
+  /** 运行行上的「图表」开关：控制该实例的订单标记是否画到主图。 */
+  private chartToggle(run: TradingRun): HTMLButtonElement {
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "trading-chart-toggle";
+    toggle.dataset.runChart = run.id;
+    const shown = !this.hiddenChartRuns.has(run.id);
+    toggle.setAttribute("aria-pressed", String(shown));
+    toggle.title = shown
+      ? "图表上显示该实例的订单标记，点击隐藏"
+      : "图表上隐藏该实例的订单标记，点击显示";
+    toggle.textContent = "图表";
+    return toggle;
   }
 
   private renderPositions(): void {
@@ -1044,6 +1109,16 @@ export class TradingPanel {
   private handleRunClick(event: MouseEvent): void {
     const target = event.target;
     if (!(target instanceof Element)) {
+      return;
+    }
+    const chartButton = target.closest<HTMLButtonElement>(
+      "button[data-run-chart]",
+    );
+    if (chartButton !== null) {
+      const runId = chartButton.dataset.runChart;
+      if (runId !== undefined) {
+        this.toggleChartRun(runId);
+      }
       return;
     }
     const detailButton = target.closest<HTMLButtonElement>(

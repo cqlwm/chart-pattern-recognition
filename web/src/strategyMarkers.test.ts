@@ -85,20 +85,16 @@ function findMarker(
   );
 }
 
-// 1. 已平仓交易：入场箭头 + 出场方块
+// 1. 已平仓交易：入场箭头 + 出场方块；未选中时整体弱化
 {
-  const markers = buildStrategyMarkers(
-    [
-      {
-        color: "#38bdf8",
-        trades: [closedTrade()],
-        openPositions: [],
-        visible: true,
-      },
-    ],
-    BAR_TIMES,
-    null,
-  );
+  const trade = closedTrade();
+  const overlay = {
+    color: "#38bdf8",
+    trades: [trade],
+    openPositions: [],
+    visible: true,
+  };
+  const markers = buildStrategyMarkers([overlay], BAR_TIMES, null);
   assertCount(markers, 2, "已平仓交易");
   const entry = findMarker(markers, 100, "arrowUp");
   const exit = findMarker(markers, 300, "square");
@@ -107,7 +103,15 @@ function findMarker(
   }
   assertEqual(entry.position, "belowBar", "多头入场位置");
   assertEqual(exit.position, "aboveBar", "多头出场位置");
-  assertEqual(entry.color, "#38bdf8", "入场沿用策略颜色");
+  assertEqual(entry.color, "#38bdf899", "未选中交易应弱化颜色");
+
+  const selected = buildStrategyMarkers([overlay], BAR_TIMES, trade);
+  const selectedEntry = findMarker(selected, 100, "arrowUp");
+  if (selectedEntry === undefined) {
+    throw new Error("选中交易应保留入场箭头");
+  }
+  assertEqual(selectedEntry.color, "#38bdf8", "选中交易保留原色");
+  assertEqual(selectedEntry.size, 2, "选中交易放大");
 }
 
 // 2. 帧末未平仓：入场箭头 + 最后一根的「持」，不再画伪造的出场方块

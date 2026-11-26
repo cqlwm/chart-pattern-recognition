@@ -1318,6 +1318,12 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
   额外画入场箭头 + 最后一根「持」标记，`exit_kind=open` 的成交不画出场方块；折点与形态
   markers 不受影响。marker 生成逻辑抽到 `web/src/strategyMarkers.ts`，由 Node 测试脚本覆盖
   已平仓/未平仓/DROP/空头镜像；多来源合并/去重抽到 `web/src/markerMerge.ts`。
+  回测买卖点统一弱化（未选中 60% 透明、其他笔选中时 30%），把视觉重心让给交易台。
+- **交易台订单圆标**：`web/src/tradeMarkerLayer.ts` 用 series primitive 在 canvas 上画
+  `B/S/C/H` 圆标（文字在圆内），规格由 `web/src/tradeMarkers.ts` 纯函数生成：多单绿色 B
+  在 K 线下方、空单红色 S 在上方，平仓 C 与入场同色且画在相反一侧，未平仓用琥珀色 H；
+  同 bar 同侧按 stack 向外堆叠。`ChartView.setTradingOverlay` 只转发给该图层，不再混入
+  `buildStrategyMarkers`；交易台按 run 的「图表」开关和当前图表标的双重过滤后再下发。
 - **指标实例模型**：`web/src/indicatorInstances.ts` 负责 `{instanceId, def, params, visible}`
   的创建、命名、参数清洗与 v1→v2 迁移；`web/src/indicatorStudies.ts` 负责 study key、
   请求构造与 dataset 索引；`web/src/studiesApi.ts` 是唯一 `POST /api/studies` I/O；

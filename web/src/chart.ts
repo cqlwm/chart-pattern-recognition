@@ -41,6 +41,7 @@ import { chartViewKey, type ChartViewStateStore } from "./prefs";
 import { ReviewLayer, type ReviewOverlay } from "./reviewLayer";
 import { SmcLayer } from "./smcLayer";
 import { SessionLayer } from "./sessionLayer";
+import { TradeMarkerLayer } from "./tradeMarkerLayer";
 import type { MarkerContribution, OverlayLineSpec } from "./indicatorRender";
 import {
   buildIndicatorReadouts,
@@ -216,6 +217,7 @@ export class ChartView {
   private readonly reviewLayer: ReviewLayer;
   private readonly smcLayer: SmcLayer;
   private readonly sessionLayer: SessionLayer;
+  private readonly tradeMarkerLayer: TradeMarkerLayer;
   private readonly trendSpeedLayer: TrendSpeedLayer;
   private readonly priceAxisTip: PriceAxisCrosshairTip;
   private readonly contextMenu: ChartContextMenu;
@@ -237,7 +239,6 @@ export class ChartView {
   private patternMarkers: SeriesMarker<Time>[] = [];
   private strategyMarkers: SeriesMarker<Time>[] = [];
   private strategyOverlays: StrategyOverlay[] = [];
-  private tradingOverlay: StrategyOverlay | null = null;
   private selectedTrade: BacktestTrade | null = null;
   private smcVisible = true;
   private sessionVisible = false;
@@ -306,6 +307,7 @@ export class ChartView {
     this.reviewLayer = new ReviewLayer(this.candles, () => this.priceDigits);
     this.smcLayer = new SmcLayer(this.candles);
     this.sessionLayer = new SessionLayer(this.candles);
+    this.tradeMarkerLayer = new TradeMarkerLayer(this.candles);
     this.trendSpeedLayer = new TrendSpeedLayer(this.chart);
     this.drawingLayer = new DrawingLayer(this.candles, {
       timeToX: (time) => this.timeToXExtrapolated(time),
@@ -394,6 +396,7 @@ export class ChartView {
     this.applyPricePrecision(data.bars);
 
     this.candles.setData(data.bars.map(toCandle));
+    this.tradeMarkerLayer.setBars(data.bars);
     this.patternMarkers = [];
     this.strategyMarkers = [];
     this.indicatorMarkers.clear();
@@ -733,10 +736,9 @@ export class ChartView {
     this.renderStrategyMarkers();
   }
 
-  /** 交易台 overlay：与回测策略分开保存，互不覆盖。 */
+  /** 交易台 overlay：圆标由独立图层绘制，与回测策略 marker 互不干扰。 */
   setTradingOverlay(overlay: StrategyOverlay | null): void {
-    this.tradingOverlay = overlay;
-    this.renderStrategyMarkers();
+    this.tradeMarkerLayer.setOverlay(overlay);
   }
 
   /** 复盘模式：持仓区间、入/出场与 MAE/MFE；传 null 清除。 */
@@ -1005,12 +1007,8 @@ export class ChartView {
       return;
     }
     const barTimes = new Set(data.bars.map((bar) => bar.time));
-    const overlays =
-      this.tradingOverlay === null
-        ? this.strategyOverlays
-        : [...this.strategyOverlays, this.tradingOverlay];
     this.strategyMarkers = buildStrategyMarkers(
-      overlays,
+      this.strategyOverlays,
       barTimes,
       this.selectedTrade,
     );

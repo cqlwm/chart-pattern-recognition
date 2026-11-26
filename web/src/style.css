@@ -4566,6 +4566,35 @@ body.trend-mode .price-axis-tip {
   gap: 8px;
 }
 
+.trading-run-head-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.trading-chart-toggle {
+  padding: 1px 7px;
+  color: var(--faint);
+  background: transparent;
+  border: 1px dashed var(--border-strong);
+  border-radius: 999px;
+  font-size: 10px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.trading-chart-toggle:hover {
+  color: var(--text);
+  border-color: var(--accent);
+}
+
+.trading-chart-toggle[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--accent-dim);
+  border-style: solid;
+  border-color: rgba(56, 189, 248, 0.45);
+}
+
 .trading-run-title {
   font-size: 12px;
   font-weight: 600;
