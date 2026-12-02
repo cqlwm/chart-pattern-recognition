@@ -42,6 +42,11 @@ export function sameInstrument(a: Instrument, b: Instrument): boolean {
   return a.market === b.market && a.symbol === b.symbol;
 }
 
+/** 缓存恢复用：只校验官方 symbol 形态，不接受 `.P` 等展示别名。 */
+export function isValidSymbol(value: string): boolean {
+  return SYMBOL_PATTERN.test(value);
+}
+
 export function instrumentKey(instrument: Instrument): string {
   return `binance:${instrument.market}:${instrument.symbol}`;
 }

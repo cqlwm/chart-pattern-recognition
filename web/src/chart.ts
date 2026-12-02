@@ -31,6 +31,11 @@ import type {
   VertexRole,
 } from "./types";
 import type { IndicatorDatum } from "./indicators";
+import {
+  nearestBarIndex,
+  resolveVisibleWindow,
+  type TimeWindow,
+} from "./chartSync";
 import { ChartContextMenu } from "./chartContextMenu";
 import { DrawingLayer, type DrawingRenderState } from "./drawingLayer";
 import type { DrawingPoint } from "./drawings";
@@ -201,6 +206,8 @@ export interface ChartViewOptions {
   readout: HTMLElement;
   jumpLatest: HTMLButtonElement;
   viewStore: ChartViewStateStore;
+  /** 多图工作区用：视图缓存 key 加面板命名空间，避免同周期面板互相覆盖。 */
+  viewKeyNamespace?: string;
   notify: (message: string) => void;
   /** 指标实时读数的消费者；main.ts 用它更新左侧图例行。 */
   onReadouts?: (
@@ -230,12 +237,19 @@ export class ChartView {
     | null;
   private readonly jumpLatest: HTMLButtonElement;
   private readonly viewStore: ChartViewStateStore;
+  private readonly viewKeyNamespace: string;
+  private readonly crosshairListeners = new Set<(time: number | null) => void>();
+  private readonly rangeListeners = new Set<(window: TimeWindow) => void>();
+  private readonly handlePageHide = (): void => {
+    this.flushViewState();
+  };
   private readonly overlaySeries = new Map<string, OverlayLine>();
   private readonly indicatorMarkers = new Map<string, MarkerContribution>();
   private volumeSeries: ISeriesApi<"Histogram"> | null = null;
   private volumeOwner: string | null = null;
   private volumeReadoutPoints: readonly ReadoutPoint[] = [];
   private data: ChartResponse | null = null;
+  private barTimes: number[] = [];
   private patternMarkers: SeriesMarker<Time>[] = [];
   private strategyMarkers: SeriesMarker<Time>[] = [];
   private strategyOverlays: StrategyOverlay[] = [];
@@ -246,6 +260,9 @@ export class ChartView {
   private trendSpeedVisible = false;
   private viewKey: string | null = null;
   private persistTimer: number | null = null;
+  private suppressCrosshairBroadcast = false;
+  private suppressRangeBroadcast = false;
+  private rangeEmitFrame: number | null = null;
   /** 价格轴/读数共用的小数位；默认与 lightweight-charts 一致为 2。 */
   private priceDigits = 2;
 
@@ -253,6 +270,7 @@ export class ChartView {
     const { container, readout, jumpLatest, viewStore } = options;
     this.readout = readout;
     this.onReadouts = options.onReadouts ?? null;
+    this.viewKeyNamespace = options.viewKeyNamespace ?? "";
     this.jumpLatest = jumpLatest;
     this.viewStore = viewStore;
     this.chart = createChart(container, {
@@ -331,9 +349,7 @@ export class ChartView {
     };
     container.addEventListener("wheel", onGesture, { passive: true });
     container.addEventListener("pointerup", onGesture);
-    window.addEventListener("pagehide", () => {
-      this.flushViewState();
-    });
+    window.addEventListener("pagehide", this.handlePageHide);
 
     this.jumpLatest.addEventListener("click", () => {
       // scrollToRealTime() 走动画，末帧不会精确落到目标位置，这里直接瞬时跳转。
@@ -350,6 +366,7 @@ export class ChartView {
     });
     this.chart.timeScale().subscribeVisibleLogicalRangeChange(() => {
       this.syncJumpLatest();
+      this.scheduleVisibleWindowEmit();
     });
     this.chart.timeScale().subscribeSizeChange(() => {
       this.syncLayout();
@@ -361,38 +378,132 @@ export class ChartView {
       const bar = param.seriesData.get(this.candles);
       if (param.time === undefined || bar === undefined || !("open" in bar)) {
         this.renderSummary();
+        this.emitCrosshair(null);
         return;
       }
 
-      const parts = [
-        formatTime(param.time),
-        `O ${formatPrice(bar.open, this.priceDigits)}`,
-        `H ${formatPrice(bar.high, this.priceDigits)}`,
-        `L ${formatPrice(bar.low, this.priceDigits)}`,
-        `C ${formatPrice(bar.close, this.priceDigits)}`,
-      ];
-      appendCandleStats(parts, bar);
-      this.readout.textContent = parts.join("   ");
-      this.publishReadouts(param.time as UTCTimestamp);
+      this.showBarReadout(param.time, bar);
+      this.emitCrosshair(typeof param.time === "number" ? param.time : null);
     });
+  }
+
+  /** 多图工作区：监听本面板十字光标时间（移出图表时为 null）。 */
+  subscribeCrosshairTime(callback: (time: number | null) => void): () => void {
+    this.crosshairListeners.add(callback);
+    return () => {
+      this.crosshairListeners.delete(callback);
+    };
+  }
+
+  /** 多图工作区：监听本面板可见时间窗口，用于时间轴联动。 */
+  subscribeVisibleTimeWindow(callback: (window: TimeWindow) => void): () => void {
+    this.rangeListeners.add(callback);
+    return () => {
+      this.rangeListeners.delete(callback);
+    };
+  }
+
+  /** 当前可见 K 线的时间窗口；右侧留白按周期步长外推。 */
+  visibleTimeWindow(): TimeWindow | null {
+    const range = this.chart.timeScale().getVisibleLogicalRange();
+    if (range === null || this.data === null) {
+      return null;
+    }
+    return resolveVisibleWindow(
+      { from: range.from, to: range.to },
+      this.barTimes,
+      intervalSeconds(this.data.interval),
+    );
+  }
+
+  /** 时间轴联动：把目标面板设置到同一时间窗口。 */
+  setVisibleTimeWindow(window: TimeWindow): void {
+    this.suppressRangeBroadcast = true;
+    try {
+      this.chart.timeScale().setVisibleRange({
+        from: window.fromTime as UTCTimestamp,
+        to: window.toTime as UTCTimestamp,
+      });
+    } catch {
+      // 目标周期历史不足时 lightweight-charts 会拒绝越界范围，保持原视野即可。
+    }
+    queueMicrotask(() => {
+      this.suppressRangeBroadcast = false;
+    });
+  }
+
+  /**
+   * 十字光标联动：按目标面板 K 线就近吸附后放置十字光标。
+   * 程序化设置不广播，避免多面板之间形成回环。
+   */
+  setSyncedCrosshair(time: number | null): void {
+    if (time === null) {
+      this.suppressCrosshairBroadcast = true;
+      this.chart.clearCrosshairPosition();
+      queueMicrotask(() => {
+        this.suppressCrosshairBroadcast = false;
+      });
+      this.renderSummary();
+      return;
+    }
+    const index = nearestBarIndex(time, this.barTimes);
+    const bar = index === null ? undefined : this.data?.bars[index];
+    if (bar === undefined) {
+      return;
+    }
+    this.suppressCrosshairBroadcast = true;
+    this.chart.setCrosshairPosition(
+      bar.close,
+      bar.time as UTCTimestamp,
+      this.candles,
+    );
+    queueMicrotask(() => {
+      this.suppressCrosshairBroadcast = false;
+    });
+    this.showBarReadout(bar.time as UTCTimestamp, {
+      open: bar.open,
+      high: bar.high,
+      low: bar.low,
+      close: bar.close,
+    });
+  }
+
+  /** 释放轻量图表实例与全局监听；布局收缩时由工作区调用。 */
+  dispose(): void {
+    this.flushViewState();
+    if (this.rangeEmitFrame !== null) {
+      window.cancelAnimationFrame(this.rangeEmitFrame);
+      this.rangeEmitFrame = null;
+    }
+    window.removeEventListener("pagehide", this.handlePageHide);
+    this.crosshairListeners.clear();
+    this.rangeListeners.clear();
+    this.chart.remove();
   }
 
   render(data: ChartResponse): void {
     // 换标的/周期前先把上一份视图写回它自己的 key，避免被新数据覆盖。
     this.flushViewState();
     this.contextMenu.close();
+    // 渲染期间的逻辑区间变化属于程序行为，不触发跨面板时间轴联动。
+    this.suppressRangeBroadcast = true;
     // 同标的同周期重绘（自动刷新、调整形态严格度、补历史）沿用**当前**视野：
     // 右边缘贴住最新时继续跟随，否则按时间锚定，避免刷新时视口跳动。
     // 同标的切周期沿用换算后的视野；换标的或首次加载则按缓存恢复或 fitContent。
     const carried = this.sameScope(data)
       ? this.captureView()
       : this.carriedView(data);
-    this.viewKey = chartViewKey(
+    const scopeKey = chartViewKey(
       { market: data.market, symbol: data.symbol },
       data.interval,
     );
+    this.viewKey =
+      this.viewKeyNamespace === ""
+        ? scopeKey
+        : `${this.viewKeyNamespace}|${scopeKey}`;
 
     this.data = data;
+    this.barTimes = data.bars.map((bar) => bar.time);
     this.applyPricePrecision(data.bars);
 
     this.candles.setData(data.bars.map(toCandle));
@@ -431,6 +542,9 @@ export class ChartView {
     this.syncLayout();
     this.syncJumpLatest();
     this.renderSummary();
+    queueMicrotask(() => {
+      this.suppressRangeBroadcast = false;
+    });
   }
 
   /** 当前标的价格轴的小数位；未加载数据时为默认 2。 */
@@ -1088,6 +1202,54 @@ export class ChartView {
     window.clearTimeout(this.persistTimer);
     this.persistTimer = null;
     this.persistViewState();
+  }
+
+  private showBarReadout(
+    time: Time,
+    bar: Pick<CandlestickData<Time>, "open" | "high" | "low" | "close">,
+  ): void {
+    const parts = [
+      formatTime(time),
+      `O ${formatPrice(bar.open, this.priceDigits)}`,
+      `H ${formatPrice(bar.high, this.priceDigits)}`,
+      `L ${formatPrice(bar.low, this.priceDigits)}`,
+      `C ${formatPrice(bar.close, this.priceDigits)}`,
+    ];
+    appendCandleStats(parts, bar);
+    this.readout.textContent = parts.join("   ");
+    this.publishReadouts(time as UTCTimestamp);
+  }
+
+  private emitCrosshair(time: number | null): void {
+    if (this.suppressCrosshairBroadcast || this.crosshairListeners.size === 0) {
+      return;
+    }
+    for (const listener of this.crosshairListeners) {
+      listener(time);
+    }
+  }
+
+  private scheduleVisibleWindowEmit(): void {
+    if (
+      this.suppressRangeBroadcast ||
+      this.rangeListeners.size === 0 ||
+      this.rangeEmitFrame !== null
+    ) {
+      return;
+    }
+    this.rangeEmitFrame = window.requestAnimationFrame(() => {
+      this.rangeEmitFrame = null;
+      if (this.suppressRangeBroadcast) {
+        return;
+      }
+      const window = this.visibleTimeWindow();
+      if (window === null) {
+        return;
+      }
+      for (const listener of this.rangeListeners) {
+        listener(window);
+      }
+    });
   }
 
   private renderSummary(): void {

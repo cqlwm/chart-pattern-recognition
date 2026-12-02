@@ -1496,6 +1496,34 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
 - 形态列表仍展示 `/api/chart` 的 confirmed + forming；它是“结构图”，不是交易建议。
   决策面只引用快照中的 confirmed 形态数量，不把 `score` 当胜率。
 
+### 多图工作区（2026-12-02）
+
+- `web/src/layout.ts` 只放纯布局模型：布局 ID、单元格数量、默认周期阶梯。
+  布局切换、slot 复用、新面板默认周期都走纯函数，由 Node 测试脚本覆盖。
+- `web/src/chartSync.ts` 只放跨周期时间换算：logical index → 时间窗口、时间 → 最近 K 线。
+  时间轴联动必须按时间窗口同步，禁止直接复制 logical range；右侧留白不参与同步。
+- `web/src/studyWorkspace.ts` 放 `StudyWorkspace` 类型与 `chartScopeKey` / `chartFrameKey`
+  纯函数；每个面板持有一份，`syncPaneStudies(pane, data, query)` 只更新该面板。
+- `web/src/chartWorkspace.ts` 负责面板 DOM、`ChartView` 实例、布局、活动面板与联动；
+  不负责行情加载、指标计算、策略回测与侧栏渲染。它通过回调把「面板创建 / 周期变更 /
+  活动面板变更 / 读数」交给 `main.ts`，避免业务逻辑进入布局层。
+- `ChartView` 必须支持多实例：新增 `dispose()`、`viewKeyNamespace`、
+  `subscribeCrosshairTime` / `subscribeVisibleTimeWindow`、`setSyncedCrosshair` /
+  `setVisibleTimeWindow`。程序化设置十字光标或时间范围时必须抑制回广播，防止联动死循环。
+- 活动面板切换时，`main.ts` 把 `view/currentData/currentInterval/currentInstrument/
+  currentQuery` 同步到该面板，并重挂绘图控制器、框选捕获层与共享 DOM 叠加层；
+  非活动面板的异步加载完成后只能更新自己的 `ChartPane`，不得写活动面板全局态。
+- 指标工作区级：`applyIndicatorsToPane(pane)` 与 `syncPaneStudies` 遍历所有可见面板；
+  图例只在活动面板渲染，实时读数回调忽略非活动面板。
+- 同一周期可能在两个面板出现，`ChartView` 的视图 key 必须加 `pane.id` 命名空间，
+  否则 `cpr.view.v1` 会互相覆盖缩放位置。
+- 趋势模式、复盘模式通过 `data-focus="active"` 让活动面板临时占满网格，
+  不销毁其他面板；退出后直接恢复原布局。
+- 加载更多历史：`chartSync.ts` 的 `earlierHistoryStart` / `historyExtends` 负责窗口起点与
+  是否真正扩展的纯判断；每次 1000 根，通过 `start` 查询向前扩展。请求期间用
+  `loadingMore` 防重入，响应回来必须仍匹配 `pane.seq` 与原 `data`；首根未前移时标记
+  `historyExhausted` 并禁用按钮，不能反复请求同一窗口。
+
 ## 复盘台设计（L4.9，2026-11-14）
 
 - **后端分层**：`review/dataset.py` 只做原始 JSON → `ReviewTrade` 的纯映射与派生；

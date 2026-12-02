@@ -168,6 +168,37 @@ export class DrawingController {
     this.updateToolbar();
   }
 
+  /** 多图工作区切换活动面板时，把前置命中检测挂到新的图表容器。 */
+  setChartHost(host: HTMLElement): void {
+    if (this.options.chartHost === host) {
+      return;
+    }
+    this.options.chartHost.removeEventListener(
+      "pointerdown",
+      this.handleChartPointerDown,
+      true,
+    );
+    this.options.chartHost = host;
+    this.options.chartHost.addEventListener(
+      "pointerdown",
+      this.handleChartPointerDown,
+      true,
+    );
+  }
+
+  /** 活动面板切换后重绘到新的 ChartView。 */
+  refresh(): void {
+    this.render();
+  }
+
+  getDrawings(): readonly Drawing[] {
+    return this.drawings;
+  }
+
+  get isVisible(): boolean {
+    return this.visible;
+  }
+
   /** 切换标的/周期时整体替换绘图；当前工具与选中态一并复位。 */
   setDrawings(drawings: readonly Drawing[]): void {
     this.drawings = drawings.map((drawing) => ({

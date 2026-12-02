@@ -657,6 +657,27 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
   （保持缩放精度与右边缘时间），不跳回最新。缓存不可用时静默降级
 - API 通过 Vite `server.proxy` / `preview.proxy` 转发到 `127.0.0.1:8000`，不引入 CORS
 
+#### 多图工作区（2026-12-02 落地）
+
+图表页从单图升级为「工作区 + 面板」：
+
+- 布局固定为 1×1 / 2×1 / 1×2 / 2×2 四挡，最多 4 个面板，稳定 slot（pane-1 ~ pane-4）。
+- 所有面板共用同一标的，各自持有独立周期、时间轴、缩放与 `ChartView` 实例；
+  不使用 lightweight-charts 的 pane API（它共享时间轴，无法承载不同周期）。
+- 活动面板决定顶栏 symbol/周期、右侧抽屉、指标面板、策略回测、绘图与交易台的作用对象；
+  非活动面板只渲染 K 线、Zigzag、形态、SMC、时段等 `/api/chart` 自带结构。
+- 指标配置为工作区级：添加/调参一次，所有可见面板按各自周期分别请求 study 并叠加；
+  策略回测只在活动面板运行与显示，避免一次布局切换触发多份回测。
+- 十字光标默认跨面板联动（按各面板 K 线就近吸附时间）；时间轴联动默认关闭，
+  开启后按可见时间窗口同步而不是 logical range，避免不同周期根数不同导致错位。
+- 绘图按 `market:symbol` 共享，活动面板可编辑，其他同标的面板只读渲染。
+- 每个面板左下角提供「加载更多」按钮：每次按 `start` 向前扩展 1000 根 K 线，
+  重绘时保留当前视野；返回首根不早于当前首根时标记为「已到最早历史」并禁用按钮。
+- 趋势模式与复盘模式使用当前活动面板全屏展示，退出后恢复原布局。
+- 工作区状态存 `cpr.workspace.v1`（布局、slot 配置、活动面板、联动开关）；
+  面板缩放/位置继续按 `market:symbol:interval` 复用 `cpr.view.v1`，视图 key 带 pane 命名空间，
+  避免两个同周期面板互相覆盖。
+
 ### cli/（L5.1）
 
 命令行是**展示与编排适配器**，不复制 L0–L4 的业务逻辑：
@@ -993,6 +1014,22 @@ uv run cpr trader run
 
 两者共享 `.data/trading/trading.db`（WAL）。研究服务崩溃不应中断交易运行时；
 交易运行时崩溃后，下次启动按账本恢复运行与持仓，并从最新已收盘 bar 继续。
+
+### 部署形态（Docker）
+
+`./start.sh --docker` 使用 `docker-compose.yml` 构建两个容器：
+
+```
+web(nginx) ──/api──▶ app(uvicorn + cpr trader run)
+                        └── bind mount：./.data、./evidence
+```
+
+- `app` 容器内仍是两个独立进程，交易账本只有 `cpr trader run` 写入；
+  不拆成三个容器，因为 SQLite WAL 与 parquet 行情缓存在跨容器 bind mount 上
+  的锁与 mmap 一致性不可靠。
+- 前端为 `npm run build` 产物，由 nginx 托管并反代 `/api`；无热更新。
+- 宿主端口由 `BACKEND_PORT` / `FRONTEND_PORT` 控制；`.data` 与 `evidence`
+  持久化到宿主机，与本地模式共用同一份数据。
 
 ### P0 非目标
 

@@ -197,6 +197,113 @@ button {
   padding: 0 10px;
 }
 
+/* ---------- 多图布局入口 ---------- */
+
+.layout-switch {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.layout-toggle {
+  gap: 7px;
+}
+
+.layout-toggle svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.2;
+}
+
+.layout-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 60;
+  width: 236px;
+  padding: 11px;
+  background: rgba(10, 14, 20, 0.98);
+  border: 1px solid var(--border-strong);
+  border-radius: 11px;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.48);
+  backdrop-filter: blur(16px);
+}
+
+.layout-menu-title {
+  padding: 0 2px 8px;
+  color: var(--faint);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.layout-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.layout-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 4px;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 11px;
+  cursor: pointer;
+  transition:
+    color 140ms ease,
+    border-color 140ms ease,
+    background 140ms ease;
+}
+
+.layout-option svg {
+  width: 21px;
+  height: 21px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.1;
+}
+
+.layout-option:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.layout-option.active {
+  color: var(--accent);
+  background: var(--accent-dim);
+  border-color: rgba(56, 189, 248, 0.35);
+}
+
+.layout-sync {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 10px;
+  padding-top: 10px;
+  color: var(--muted);
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+}
+
+.layout-sync label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+}
+
+.layout-sync input {
+  accent-color: var(--accent);
+}
+
+
 .trend-controls {
   display: flex;
   align-items: center;
@@ -470,7 +577,8 @@ button {
 }
 
 .chart-canvas.range-selecting,
-.chart-canvas.range-selecting .chart {
+.chart-canvas.range-selecting .chart,
+.chart-canvas.range-selecting .chart-grid {
   cursor: crosshair;
   user-select: none;
 }
@@ -478,6 +586,186 @@ button {
 .chart {
   position: absolute;
   inset: 0;
+}
+
+/* ---------- 多图网格与面板 ---------- */
+
+.chart-grid {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  gap: 1px;
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.chart-grid[data-layout="1x1"] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.chart-grid[data-layout="2x1"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.chart-grid[data-layout="1x2"] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+
+.chart-grid[data-layout="2x2"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+
+.chart-grid.is-focused {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.chart-grid.is-focused .chart-pane:not(.is-active) {
+  display: none;
+}
+
+.chart-grid.range-selecting,
+.chart-grid.range-selecting .chart-pane-chart {
+  cursor: crosshair;
+  user-select: none;
+}
+
+.chart-pane {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: #07090d;
+}
+
+.chart-pane.is-active {
+  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.52);
+}
+
+.chart-pane-canvas,
+.chart-pane-chart {
+  position: absolute;
+  inset: 0;
+}
+
+.chart-pane-overlays {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+}
+
+.chart-pane-overlays > * {
+  pointer-events: auto;
+}
+
+.chart-pane .chart-pane-header {
+  top: 10px;
+  left: 12px;
+  max-width: calc(100% - 86px);
+}
+
+.chart-pane-header .chart-title {
+  gap: 7px;
+  margin-bottom: 6px;
+}
+
+.chart-pane-header .chart-symbol {
+  font-size: 15px;
+}
+
+.chart-pane-header .chart-interval-select {
+  width: 62px;
+}
+
+.chart-pane-header .themed-select {
+  width: 64px;
+  pointer-events: auto;
+}
+
+.chart-pane-header .themed-select-trigger {
+  height: 23px;
+  padding: 0 7px;
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.chart-pane:not(.is-active) .chart-pane-header {
+  opacity: 0.72;
+}
+
+.chart-pane .chart-pane-legend {
+  position: absolute;
+  top: 46px;
+  left: 12px;
+  z-index: 4;
+  max-width: calc(100% - 24px);
+  max-height: 36%;
+  pointer-events: auto;
+}
+
+.chart-pane:not(.is-active) .chart-pane-legend {
+  display: none;
+}
+
+.chart-pane .chart-pane-readout {
+  top: auto;
+  right: auto;
+  bottom: 34px;
+  left: 44px;
+  max-width: calc(100% - 130px);
+  padding: 4px 8px;
+  font-size: 9px;
+  background: rgba(7, 9, 13, 0.55);
+}
+
+/* 左下角「加载更多历史」：每次向前扩展 1000 根，不影响当前缩放位置 */
+.load-more {
+  position: absolute;
+  bottom: 34px;
+  left: 10px;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 27px;
+  height: 27px;
+  padding: 0;
+  color: var(--muted);
+  background: rgba(11, 16, 22, 0.9);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+  transition:
+    color 140ms ease,
+    border-color 140ms ease,
+    background 140ms ease,
+    opacity 140ms ease;
+}
+
+.load-more:hover:not(:disabled) {
+  color: var(--accent);
+  background: rgba(56, 189, 248, 0.1);
+  border-color: rgba(56, 189, 248, 0.35);
+}
+
+.load-more:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.load-more svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 /* 价格轴十字光标提示：跟随鼠标，显示价格与相对最新价的涨跌幅 */
@@ -1035,15 +1323,15 @@ body.trend-mode .chart-wrap {
   padding-left: 0;
 }
 
-body.trend-mode #chart,
-body.trend-mode #chart-readout,
-body.trend-mode #jump-latest,
-body.trend-mode #legend,
+body.trend-mode #chart-grid,
+body.trend-mode .chart-pane-readout,
+body.trend-mode .chart-pane-legend,
+body.trend-mode .price-axis-tip,
 body.trend-mode #range-tool,
 body.trend-mode #add-indicator,
 body.trend-mode #add-strategy,
 body.trend-mode #review-toggle,
-body.trend-mode .price-axis-tip {
+body.trend-mode #layout-toggle {
   display: none;
 }
 

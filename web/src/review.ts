@@ -381,6 +381,11 @@ export class ReviewController {
     document.addEventListener("keydown", this.handleKeyDown, true);
   }
 
+  /** 多图工作区切换活动面板后，复盘叠加层跟随新的 ChartView。 */
+  setChartView(chartView: ChartView): void {
+    this.options.chartView = chartView;
+  }
+
   /** 读取 URL hash 并自动打开复盘；返回是否命中。 */
   openFromHash(): boolean {
     const parsed = parseReviewHash(window.location.hash);

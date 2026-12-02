@@ -9,7 +9,9 @@ import {
 } from "./api";
 import { AddMenu } from "./addMenu";
 import { fetchStrategies, runBacktest } from "./backtestApi";
-import { ChartView, type StrategyOverlay } from "./chart";
+import type { StrategyOverlay } from "./chart";
+import { ChartWorkspace, type ChartPane } from "./chartWorkspace";
+import { earlierHistoryStart, historyExtends } from "./chartSync";
 import { ConfirmDialog } from "./confirmDialog";
 import { DrawingController } from "./drawingController";
 import { FloatingChartWindow } from "./floatingChart";
@@ -49,6 +51,7 @@ import {
   sameInstrument,
   type Instrument,
 } from "./instrument";
+import { isLayoutId } from "./layout";
 import {
   createChartViewStateStore,
   createDrawingStateStore,
@@ -63,6 +66,7 @@ import {
   loadStrategyWorkspace,
   loadTrendParams,
   loadWatchlist,
+  loadWorkspaceState,
   MAX_WATCHLIST,
   saveAutoRefresh,
   saveChartMode,
@@ -85,6 +89,11 @@ import { ReviewController } from "./review";
 import { SelectionOverlay } from "./selectionOverlay";
 import { fetchStudies } from "./studiesApi";
 import {
+  chartFrameKey,
+  chartScopeKey,
+  createStudyWorkspace,
+} from "./studyWorkspace";
+import {
   BARS_OPTIONS,
   DEFAULT_FEE_PERCENT,
   DEFAULT_SLIPPAGE_PERCENT,
@@ -93,11 +102,12 @@ import {
 } from "./settingsDialog";
 import { StrategyResultsView, type StrategyResultTab } from "./strategyResults";
 import { TimeframeMenu } from "./timeframeMenu";
-import { MAX_RANGE_BARS, INTERVALS, intervalSeconds } from "./timeframes";
+import { MAX_RANGE_BARS, INTERVALS, intervalSeconds, type Interval } from "./timeframes";
 import { enhanceSelects, observeThemedSelects } from "./themedSelect";
 import { TradingPanel } from "./tradingPanel";
 import { TrendChartView } from "./trendChart";
 import { formatZigzagStructure } from "./zigzagStructure";
+import { defaultWorkspaceState } from "./workspaceState";
 import type {
   AnalysisResponse,
   BacktestRequest,
@@ -113,7 +123,6 @@ import type {
   RangeShape,
   StrategyRow,
   StructureState,
-  StudyDataset,
   TrendBarsResponse,
   TrendShape,
   TrendSpeed,
@@ -251,23 +260,29 @@ const form = requireElement<HTMLFormElement>("#controls");
 const symbolInput = requireElement<HTMLInputElement>("#symbol");
 const intervalSelect = requireElement<HTMLSelectElement>("#interval-select");
 const submitButton = requireElement<HTMLButtonElement>("#load");
-const chartContainer = requireElement<HTMLDivElement>("#chart");
+const chartGrid = requireElement<HTMLDivElement>("#chart-grid");
+const chartHeader = requireElement<HTMLDivElement>("#chart-header");
 const trendContainer = requireElement<HTMLDivElement>("#trend-chart");
-const chartReadout = requireElement<HTMLDivElement>("#chart-readout");
 const trendReadout = requireElement<HTMLDivElement>("#trend-readout");
 const chartSymbol = requireElement<HTMLSpanElement>("#chart-symbol");
 const chartInterval = requireElement<HTMLSpanElement>("#chart-interval");
 const chartMarket = requireElement<HTMLSpanElement>("#chart-market");
 const chartModeBadge = requireElement<HTMLElement>("#chart-mode");
 const viewSwitch = requireElement<HTMLElement>("#view-switch");
+const layoutToggle = requireElement<HTMLButtonElement>("#layout-toggle");
+const layoutMenu = requireElement<HTMLElement>("#layout-menu");
+const layoutButtons = Array.from(
+  layoutMenu.querySelectorAll<HTMLButtonElement>("[data-layout]"),
+);
+const syncCrosshairToggle =
+  requireElement<HTMLInputElement>("#sync-crosshair");
+const syncTimeToggle = requireElement<HTMLInputElement>("#sync-time");
 const trendControls = requireElement<HTMLElement>("#trend-controls");
 const trendPeriodInput = requireElement<HTMLInputElement>("#trend-period");
 const trendMultipleInput = requireElement<HTMLInputElement>("#trend-multiple");
 const trendIncompleteToggle =
   requireElement<HTMLInputElement>("#trend-incomplete");
-const legendHost = requireElement<HTMLDivElement>("#legend");
 const indicatorValueHosts = new Map<string, HTMLElement>();
-const jumpLatest = requireElement<HTMLButtonElement>("#jump-latest");
 const trendJumpLatest = requireElement<HTMLButtonElement>("#trend-jump-latest");
 const statusText = requireElement<HTMLSpanElement>("#status-text");
 const statusWrap = requireElement<HTMLDivElement>("#status");
@@ -409,14 +424,48 @@ const analysisDisclaimer = requireElement<HTMLParagraphElement>(
 enhanceSelects(document);
 observeThemedSelects();
 
-const view = new ChartView({
-  container: chartContainer,
-  readout: chartReadout,
-  jumpLatest,
-  viewStore: createChartViewStateStore(),
-  notify: showToast,
-  onReadouts: applyIndicatorReadouts,
-});
+const initialPrefs = loadPrefs();
+const initialInstrument: Instrument =
+  initialPrefs === null
+    ? { market: "spot", symbol: "BTCUSDT" }
+    : { market: initialPrefs.market, symbol: initialPrefs.symbol };
+const initialInterval: Interval =
+  initialPrefs !== null && INTERVALS.includes(initialPrefs.interval as Interval)
+    ? (initialPrefs.interval as Interval)
+    : "1h";
+
+let workspace: ChartWorkspace;
+let activePane: ChartPane;
+let view: ChartPane["view"];
+workspace = new ChartWorkspace(
+  {
+    grid: chartGrid,
+    viewStore: createChartViewStateStore(),
+    notify: showToast,
+    onReadouts: (pane, values) => {
+      if (pane.id === workspace.active.id) {
+        applyIndicatorReadouts(values);
+      }
+    },
+    onPaneCreate: (pane) => {
+      void loadPane(pane, { analysis: false, rerun: false });
+    },
+    onLoadMore: (pane) => {
+      void loadMoreHistory(pane);
+    },
+    onIntervalChange: (pane, interval) =>
+      handlePaneIntervalChange(pane, interval),
+    onActiveChange: (pane) => activatePane(pane),
+    sharedOverlays: {
+      rangeSelection: rangeSelectionEl,
+      rangeCapture,
+      drawingCapture,
+    },
+  },
+  loadWorkspaceState() ?? defaultWorkspaceState(initialInstrument, initialInterval),
+);
+activePane = workspace.active;
+view = activePane.view;
 
 const results = new StrategyResultsView({
   root: resultRoot,
@@ -485,29 +534,6 @@ let strategies: StrategyRow[] = [];
 let indicatorInstances: IndicatorInstance[] = restoreIndicatorInstancesFromStorage();
 const activeStrategies: ActiveStrategy[] = [];
 
-interface StudyWorkspace {
-  scopeKey: string | null;
-  frameKey: string | null;
-  datasets: Map<string, StudyDataset>;
-  loading: boolean;
-  error: string | null;
-  seq: number;
-}
-
-function createStudyWorkspace(): StudyWorkspace {
-  return {
-    scopeKey: null,
-    frameKey: null,
-    datasets: new Map<string, StudyDataset>(),
-    loading: false,
-    error: null,
-    seq: 0,
-  };
-}
-
-let studyWorkspace = createStudyWorkspace();
-let studyAbort: AbortController | null = null;
-let currentQuery: ChartQuery | null = null;
 /**
  * 策略目录来自后端；在目录返回前不写 localStorage，避免用空列表覆盖上次保存的配置。
  * 指标目录是静态的，可以同步恢复。
@@ -520,6 +546,9 @@ let trialsError: string | null = null;
 let currentInstrument: Instrument | null = null;
 let currentInterval = "1h";
 let currentData: ChartResponse | null = null;
+currentInstrument = activePane.instrument;
+currentInterval = activePane.interval;
+currentData = activePane.data;
 let chartMode: ChartMode = loadChartMode();
 let trendParams: TrendParams = loadTrendParams();
 let trendView: TrendChartView | null = null;
@@ -534,12 +563,6 @@ let loading = false;
 let autoRefreshEnabled = false;
 let autoRefreshTimer: number | null = null;
 let autoRefreshRunning = false;
-/**
- * 自动刷新窗口的固定起点：后端按 `start` 换算根数并留对齐余量，返回的首根
- * 会比请求起点更早；若每轮都用返回的首根回推，窗口会逐轮变长、折点索引漂移。
- * `data` 记录这份起点对应的响应，手动换窗口后自动失效。
- */
-let refreshWindow: { start: number; data: ChartResponse } | null = null;
 
 const addMenu = new AddMenu({
   root: pickerRoot,
@@ -573,7 +596,7 @@ const selectionOverlay = new SelectionOverlay({
 });
 
 const rangeSelection = new RangeSelectionController({
-  container: chartContainer,
+  container: chartGrid,
   capture: rangeCapture,
   hint: rangeHint,
   getBars: () => currentData?.bars ?? [],
@@ -665,7 +688,7 @@ const tradingPanel = new TradingPanel(panelTrading, {
 tradingPanel.mount();
 let drawingScope: string | null = null;
 const drawingController = new DrawingController({
-  chartHost: chartContainer,
+  chartHost: workspace.active.chartHost,
   capture: drawingCapture,
   toolbar: drawingToolbar,
   hint: drawingHint,
@@ -687,6 +710,7 @@ const drawingController = new DrawingController({
     if (drawingScope !== null) {
       drawingStore.save(drawingScope, drawings);
     }
+    renderDrawingsOnInactivePanes();
   },
   onModeChange: (active) => {
     if (!active) {
@@ -720,7 +744,8 @@ let preReviewPrefs: (Instrument & { interval: string }) | null = null;
 const review = new ReviewController({
   workspace: requireElement<HTMLElement>(".workspace"),
   chartView: view,
-  renderChart: (data, query) => applyChart(data, false, query),
+  renderChart: (data, query) =>
+    applyPaneChart(workspace.active, data, false, query),
   enter: () => {
     reviewActive = true;
     preReviewPrefs =
@@ -728,6 +753,7 @@ const review = new ReviewController({
         ? null
         : { ...currentInstrument, interval: currentInterval };
     appRoot.classList.add("review-active");
+    workspace.setFocused(true);
     setSidePanel("none");
     results.hide();
     addMenu.close();
@@ -739,6 +765,7 @@ const review = new ReviewController({
   exit: () => {
     reviewActive = false;
     appRoot.classList.remove("review-active");
+    workspace.setFocused(false);
     if (preReviewPrefs !== null) {
       symbolInput.value = displayAlias(preReviewPrefs);
       setActiveInterval(preReviewPrefs.interval);
@@ -1555,7 +1582,7 @@ function clearAllSelection(): void {
 
 function openTimeframeMenu(selection: RangeSelection): void {
   pendingSelection = selection;
-  const anchor = chartContainer.getBoundingClientRect();
+  const anchor = workspace.active.chartHost.getBoundingClientRect();
   const endX = view.coordinateAtTime(selection.endTime) ?? anchor.width - 80;
   timeframeMenu.open({
     selection,
@@ -1584,7 +1611,7 @@ function openFloatingChart(interval: string): void {
     selection.highPrice,
     selection.lowPrice,
   );
-  const anchor = chartContainer.getBoundingClientRect();
+  const anchor = workspace.active.chartHost.getBoundingClientRect();
   const endX = view.coordinateAtTime(selection.endTime) ?? anchor.width - 80;
   floatingChart.open({
     market: data.market,
@@ -1600,6 +1627,12 @@ function openFloatingChart(interval: string): void {
 }
 
 function setActiveInterval(interval: string): void {
+  if (!INTERVALS.includes(interval as Interval)) {
+    return;
+  }
+  if (!workspace.setPaneInterval(workspace.active.id, interval, false)) {
+    return;
+  }
   currentInterval = interval;
   intervalSelect.value = interval;
 }
@@ -1663,9 +1696,6 @@ function syncTrendHeader(data: TrendBarsResponse): void {
 }
 
 function syncTimeHeader(data: ChartResponse): void {
-  chartSymbol.textContent = displayAlias(data);
-  chartInterval.textContent = data.interval;
-  chartMarket.textContent = marketLabel(data.market);
   setStatus(
     `${data.bars.length} 根 · ${data.pivots.length} 折点 · ${data.patterns.length} 形态`,
   );
@@ -1739,6 +1769,8 @@ function applyModeUi(): void {
   document.body.classList.toggle("trend-mode", trend);
   trendControls.hidden = !trend;
   chartModeBadge.hidden = !trend;
+  chartHeader.hidden = !trend;
+  chartGrid.hidden = trend;
   trendContainer.hidden = !trend;
   trendReadout.hidden = !trend;
   if (!trend) {
@@ -1747,9 +1779,12 @@ function applyModeUi(): void {
   for (const button of viewSwitch.querySelectorAll<HTMLButtonElement>("button")) {
     button.classList.toggle("active", button.dataset["view"] === chartMode);
   }
-  view.setInteractionEnabled(!trend);
+  for (const pane of workspace.visiblePanes()) {
+    pane.view.setInteractionEnabled(!trend);
+  }
   drawingController.setEnabled(!trend);
   if (trend) {
+    setLayoutMenuOpen(false);
     rangeSelection.cancel();
     clearAllSelection();
     addMenu.close();
@@ -1757,7 +1792,11 @@ function applyModeUi(): void {
     setSidePanel("none");
     getTrendView().setVisible(true);
   } else {
-    requestAnimationFrame(() => view.refreshLayout());
+    requestAnimationFrame(() => {
+      for (const pane of workspace.visiblePanes()) {
+        pane.view.refreshLayout();
+      }
+    });
   }
 }
 
@@ -1798,9 +1837,17 @@ function switchChartMode(mode: ChartMode): void {
     currentData.interval === currentInterval;
   if (matches && currentData !== null) {
     syncTimeHeader(currentData);
-    requestAnimationFrame(() => view.refreshLayout());
-    // 趋势模式下自动刷新只更新趋势图；切回时间图时静默补一次最新行情。
-    void refreshChart();
+    requestAnimationFrame(() => {
+      for (const pane of workspace.visiblePanes()) {
+        pane.view.refreshLayout();
+      }
+    });
+    if (workspace.visiblePanes().some((pane) => pane.data === null)) {
+      void load();
+    } else {
+      // 趋势模式下自动刷新只更新趋势图；切回时间图时静默补一次最新行情。
+      void refreshChart();
+    }
   } else {
     void load();
   }
@@ -1846,15 +1893,7 @@ function updateTrendParams(): void {
 }
 
 function restorePrefs(): void {
-  const prefs = loadPrefs();
-  if (prefs === null) {
-    return;
-  }
-  symbolInput.value = displayAlias(prefs);
-  const available = Array.from(intervalSelect.options, (option) => option.value);
-  if (available.includes(prefs.interval)) {
-    setActiveInterval(prefs.interval);
-  }
+  syncTopbarFromActive();
 }
 
 function handleSymbol(): Instrument | null {
@@ -1867,6 +1906,11 @@ function handleSymbol(): Instrument | null {
   return { market: parsed.value.market, symbol: parsed.value.symbol };
 }
 
+interface LoadPaneOptions {
+  analysis?: boolean;
+  rerun?: boolean;
+}
+
 async function load(): Promise<void> {
   const instrument = handleSymbol();
   if (instrument === null) {
@@ -1876,10 +1920,12 @@ async function load(): Promise<void> {
   clearAllSelection();
   savePrefs({ ...instrument, interval: currentInterval });
   focusSeq += 1;
-  setLoading(true);
-  hideError();
 
   if (chartMode === "trend") {
+    setLoading(true);
+    hideError();
+    workspace.setInstrument(instrument);
+    currentInstrument = instrument;
     try {
       await loadTrend(instrument, currentInterval, true);
     } catch (error) {
@@ -1892,48 +1938,21 @@ async function load(): Promise<void> {
     return;
   }
 
-  const query = {
-    market: instrument.market,
-    symbol: instrument.symbol,
-    interval: currentInterval,
-    limit: LIMIT,
-    patternMinScore,
-  };
+  setLoading(true);
+  hideError();
+  workspace.setInstrument(instrument);
+  currentInstrument = instrument;
+  syncTopbarFromActive();
 
   try {
-    const [chartResult, analysisResult] = await Promise.allSettled([
-      fetchChart(query),
-      fetchAnalysis(query),
-    ]);
-
-    if (chartMode !== "time") {
-      return;
-    }
-
-    if (analysisResult.status === "fulfilled") {
-      renderAnalysis(analysisResult.value);
-    } else {
-      renderAnalysisError(errorMessage(analysisResult.reason));
-    }
-
-    if (chartResult.status === "rejected") {
-      throw chartResult.reason;
-    }
-
-    if (
-      chartResult.value.market !== instrument.market ||
-      chartResult.value.symbol !== instrument.symbol
-    ) {
-      throw new Error(
-        `行情身份不一致：请求 ${instrument.market}:${instrument.symbol}，` +
-          `返回 ${chartResult.value.market}:${chartResult.value.symbol}`,
-      );
-    }
-
-    applyChart(chartResult.value, true, query);
-  } catch (error) {
-    setStatus("加载失败", true);
-    showError(errorMessage(error));
+    await Promise.all(
+      workspace.visiblePanes().map((pane) =>
+        loadPane(pane, {
+          analysis: pane.id === workspace.active.id,
+          rerun: pane.id === workspace.active.id,
+        }),
+      ),
+    );
   } finally {
     setLoading(false);
     // 手动加载后重新计时，避免刚加载完又被自动刷新拉一次。
@@ -1941,23 +1960,234 @@ async function load(): Promise<void> {
   }
 }
 
-/** 只刷新图表与形态清单，不重跑策略；用于调整形态严格度。 */
-async function reloadPatterns(): Promise<void> {
-  if (currentData === null) {
+async function loadActivePane(): Promise<void> {
+  setLoading(true);
+  hideError();
+  try {
+    await loadPane(workspace.active, { analysis: true, rerun: true });
+  } finally {
+    setLoading(false);
+    scheduleAutoRefresh();
+  }
+}
+
+/** 加载单个面板；非活动面板只更新自己的状态，不写活动面板全局态。 */
+async function loadPane(
+  pane: ChartPane,
+  options: LoadPaneOptions = {},
+): Promise<void> {
+  if (chartMode === "trend") {
     return;
   }
-  const query = {
-    market: currentData.market,
-    symbol: currentData.symbol,
-    interval: currentData.interval,
+  const instrument = pane.instrument;
+  const interval = pane.interval;
+  const query: ChartQuery = {
+    market: instrument.market,
+    symbol: instrument.symbol,
+    interval,
     limit: LIMIT,
-    start: currentData.bars[0]?.time,
+    patternMinScore,
+  };
+  const seq = ++pane.seq;
+  pane.loading = true;
+  pane.loadingMore = false;
+  pane.historyExhausted = false;
+  pane.updateLoadMore();
+  if (pane.data !== null && pane.data.interval !== interval) {
+    pane.analysisSeq += 1;
+    pane.analysis = null;
+    pane.analysisError = null;
+  }
+
+  try {
+    const [chartResult, analysisResult] = await Promise.allSettled([
+      fetchChart(query),
+      options.analysis === true ? fetchAnalysis(query) : Promise.resolve(null),
+    ]);
+    if (seq !== pane.seq || chartMode !== "time") {
+      return;
+    }
+
+    if (analysisResult.status === "fulfilled" && analysisResult.value !== null) {
+      pane.analysisSeq += 1;
+      pane.analysis = analysisResult.value;
+      pane.analysisError = null;
+      if (pane.id === workspace.active.id) {
+        renderAnalysis(analysisResult.value);
+      }
+    } else if (analysisResult.status === "rejected") {
+      pane.analysisSeq += 1;
+      pane.analysis = null;
+      pane.analysisError = errorMessage(analysisResult.reason);
+      if (pane.id === workspace.active.id) {
+        renderAnalysisError(pane.analysisError);
+      }
+    }
+
+    if (chartResult.status === "rejected") {
+      throw chartResult.reason;
+    }
+    const data = chartResult.value;
+    if (
+      data.market !== instrument.market ||
+      data.symbol !== instrument.symbol ||
+      data.interval !== interval
+    ) {
+      throw new Error(
+        `行情身份不一致：请求 ${instrument.market}:${instrument.symbol} ${interval}，` +
+          `返回 ${data.market}:${data.symbol} ${data.interval}`,
+      );
+    }
+
+    pane.refreshWindow = null;
+    applyPaneChart(pane, data, options.rerun === true, query);
+  } catch (error) {
+    if (seq !== pane.seq) {
+      return;
+    }
+    if (pane.id === workspace.active.id) {
+      setStatus("加载失败", true);
+      showError(errorMessage(error));
+    } else {
+      pane.readoutEl.textContent = "加载失败";
+    }
+  } finally {
+    if (seq === pane.seq) {
+      pane.loading = false;
+      pane.updateLoadMore();
+    }
+  }
+}
+
+/** 面板周期切换：先由工作区更新配置，再决定重载单面板还是整图趋势。 */
+function handlePaneIntervalChange(
+  pane: ChartPane,
+  interval: string,
+): boolean {
+  if (reviewActive) {
+    return false;
+  }
+  currentInterval = interval;
+  if (pane.id === workspace.active.id) {
+    intervalSelect.value = interval;
+    savePrefs({ ...pane.instrument, interval });
+  }
+  if (chartMode === "trend") {
+    if (pane.id === workspace.active.id) {
+      reloadTrend(true);
+    }
+    return true;
+  }
+  if (pane.id === workspace.active.id) {
+    void loadActivePane();
+  } else {
+    void loadPane(pane, { analysis: false, rerun: false });
+  }
+  return true;
+}
+
+function syncTopbarFromActive(): void {
+  symbolInput.value = displayAlias(workspace.active.instrument);
+  intervalSelect.value = workspace.active.interval;
+}
+
+/** 只刷新图表与形态清单，不重跑策略；用于调整形态严格度。 */
+async function reloadPatterns(): Promise<void> {
+  await Promise.all(
+    workspace
+      .visiblePanes()
+      .filter((pane) => pane.data !== null)
+      .map((pane) => reloadPanePatterns(pane)),
+  );
+}
+
+async function reloadPanePatterns(pane: ChartPane): Promise<void> {
+  const data = pane.data;
+  if (data === null) {
+    return;
+  }
+  const seq = pane.seq;
+  const query: ChartQuery = {
+    market: data.market,
+    symbol: data.symbol,
+    interval: data.interval,
+    limit: LIMIT,
+    start: data.bars[0]?.time,
     patternMinScore,
   };
   try {
-    applyChart(await fetchChart(query), false, query);
+    const next = await fetchChart(query);
+    if (pane.seq !== seq || pane.data !== data) {
+      return;
+    }
+    applyPaneChart(pane, next, false, query);
   } catch (error) {
     showToast(errorMessage(error));
+  }
+}
+
+/** 左下角「加载更多」：每次向前扩一页 1000 根，保留当前视野。 */
+async function loadMoreHistory(pane: ChartPane): Promise<void> {
+  const data = pane.data;
+  const first = data?.bars[0];
+  if (
+    data === null ||
+    first === undefined ||
+    pane.loading ||
+    pane.loadingMore ||
+    pane.historyExhausted ||
+    chartMode !== "time"
+  ) {
+    return;
+  }
+
+  const start = earlierHistoryStart(
+    first.time,
+    intervalSeconds(data.interval),
+  );
+  const query: ChartQuery = {
+    market: data.market,
+    symbol: data.symbol,
+    interval: data.interval,
+    limit: LIMIT,
+    start,
+    patternMinScore,
+  };
+  const seq = pane.seq;
+  pane.loadingMore = true;
+  pane.updateLoadMore();
+
+  try {
+    const next = await fetchChart(query);
+    if (pane.seq !== seq || pane.data !== data || chartMode !== "time") {
+      return;
+    }
+    if (
+      next.market !== data.market ||
+      next.symbol !== data.symbol ||
+      next.interval !== data.interval
+    ) {
+      throw new Error(
+        `行情身份不一致：请求 ${data.market}:${data.symbol} ${data.interval}，` +
+          `返回 ${next.market}:${next.symbol} ${next.interval}`,
+      );
+    }
+    if (!historyExtends(first.time, next.bars[0]?.time)) {
+      pane.historyExhausted = true;
+      showToast("已到该周期可提供的最早历史");
+      return;
+    }
+    pane.refreshWindow = null;
+    applyPaneChart(pane, next, false, query);
+  } catch (error) {
+    if (pane.seq === seq) {
+      showToast(`加载更多失败：${errorMessage(error)}`);
+    }
+  } finally {
+    if (pane.seq === seq) {
+      pane.loadingMore = false;
+      pane.updateLoadMore();
+    }
   }
 }
 
@@ -1972,6 +2202,7 @@ function canAutoRefresh(): boolean {
     !autoRefreshRunning &&
     !reviewActive &&
     !document.hidden &&
+    !workspace.visiblePanes().some((pane) => pane.loading) &&
     !rangeSelection.isActive &&
     !drawingController.isDrawingMode()
   );
@@ -1993,8 +2224,18 @@ function scheduleAutoRefresh(): void {
 
 async function runAutoRefresh(): Promise<void> {
   try {
-    if (canAutoRefresh()) {
-      await refreshChart();
+    if (!canAutoRefresh()) {
+      return;
+    }
+    autoRefreshRunning = true;
+    try {
+      if (chartMode === "trend") {
+        await refreshTrend();
+      } else {
+        await Promise.all(workspace.visiblePanes().map(refreshPane));
+      }
+    } finally {
+      autoRefreshRunning = false;
     }
   } finally {
     scheduleAutoRefresh();
@@ -2038,19 +2279,27 @@ async function refreshChart(): Promise<void> {
     }
     return;
   }
+  autoRefreshRunning = true;
+  try {
+    await refreshPane(workspace.active);
+  } finally {
+    autoRefreshRunning = false;
+  }
+}
 
-  const data = currentData;
+async function refreshPane(pane: ChartPane): Promise<void> {
+  const data = pane.data;
   if (data === null) {
     return;
   }
+  const seq = pane.seq;
   const start =
-    refreshWindow !== null && refreshWindow.data === data
-      ? refreshWindow.start
+    pane.refreshWindow !== null && pane.refreshWindow.data === data
+      ? pane.refreshWindow.start
       : data.bars[0]?.time;
   if (start === undefined) {
     return;
   }
-  autoRefreshRunning = true;
   try {
     const query: ChartQuery = {
       market: data.market,
@@ -2061,8 +2310,8 @@ async function refreshChart(): Promise<void> {
       patternMinScore,
     };
     const next = await fetchChart(query);
-    // 请求期间手动加载/切换标的/切换周期都会替换 currentData，此时丢弃这次结果。
-    if (currentData !== data) {
+    // 请求期间手动加载/切换标的/切换周期/收缩布局都会替换面板，此时丢弃这次结果。
+    if (pane.seq !== seq || pane.data !== data) {
       return;
     }
     if (chartMode !== "time") {
@@ -2075,12 +2324,10 @@ async function refreshChart(): Promise<void> {
     ) {
       return;
     }
-    applyChart(next, false, query);
-    refreshWindow = { start, data: next };
+    applyPaneChart(pane, next, false, query);
+    pane.refreshWindow = { start, data: next };
   } catch {
     // 后台轮询失败保持静默：下一轮继续重试，不打断正在看图的用户
-  } finally {
-    autoRefreshRunning = false;
   }
 }
 
@@ -2092,19 +2339,23 @@ function setAutoRefresh(enabled: boolean): void {
   scheduleAutoRefresh();
 }
 
-/** 渲染图表与依赖它的形态清单、叠加指标；补齐历史时 `rerun=false`。 */
-function applyChart(
+/** 渲染单个面板与依赖它的指标；只有活动面板才刷新侧栏、策略与状态栏。 */
+function applyPaneChart(
+  pane: ChartPane,
   data: ChartResponse,
   rerun: boolean,
   query: ChartQuery,
 ): void {
   const nextScopeKey = chartScopeKey(query);
-  if (currentQuery === null || chartScopeKey(currentQuery) !== nextScopeKey) {
-    studyAbort?.abort();
-    studyAbort = null;
-    studyWorkspace = createStudyWorkspace();
+  if (
+    pane.query === null ||
+    chartScopeKey(pane.query) !== nextScopeKey
+  ) {
+    pane.studyAbort?.abort();
+    pane.studyAbort = null;
+    pane.studyWorkspace = createStudyWorkspace();
   }
-  currentQuery = query;
+  pane.query = query;
   if (
     currentTrendData !== null &&
     (currentTrendData.market !== data.market ||
@@ -2114,18 +2365,43 @@ function applyChart(
     currentTrendData = null;
   }
   const sameScope =
-    currentData !== null &&
-    currentData.market === data.market &&
-    currentData.symbol === data.symbol &&
-    currentData.interval === data.interval;
+    pane.data !== null &&
+    pane.data.market === data.market &&
+    pane.data.symbol === data.symbol &&
+    pane.data.interval === data.interval;
+
+  pane.view.render(data);
+  pane.data = data;
+  pane.instrument = { market: data.market, symbol: data.symbol };
+  pane.interval = data.interval;
+  pane.updateHeader();
+  pane.updateLoadMore();
+  if (pane.id === workspace.active.id) {
+    activePane = pane;
+    view = pane.view;
+    currentData = data;
+    currentInstrument = pane.instrument;
+    currentInterval = data.interval;
+    syncTopbarFromActive();
+  }
+  applyIndicatorsToPane(pane);
+  void syncPaneStudies(pane, data, query);
+
+  if (pane.id !== workspace.active.id) {
+    renderDrawingsOnPane(pane);
+    return;
+  }
+
+  savePrefs({ ...pane.instrument, interval: data.interval });
   drawingController.setEnabled(chartMode === "time");
   drawingController.setInterval(data.interval);
   const nextDrawingScope = drawingScopeKey(data);
   if (nextDrawingScope !== drawingScope) {
     drawingScope = nextDrawingScope;
     drawingController.setDrawings(drawingStore.load(nextDrawingScope));
+    renderDrawingsOnAllPanes();
   }
-  view.render(data);
+  drawingController.refresh();
   if (pendingSelection !== null) {
     if (pendingSelection.interval !== data.interval) {
       clearSelectionVisuals();
@@ -2148,23 +2424,9 @@ function applyChart(
       }
     }
   }
-  currentData = data;
-  currentInstrument = { market: data.market, symbol: data.symbol };
   tradingPanel.instrumentChanged();
-  currentInterval = data.interval;
-  chartSymbol.textContent = displayAlias(data);
-  chartInterval.textContent = data.interval;
-  chartMarket.textContent = marketLabel(data.market);
   updateWatchlistActive();
-  setStatus(
-    `${data.bars.length} 根 · ${data.pivots.length} 折点 · ${data.patterns.length} 形态`,
-  );
-  if (data.stale) {
-    setStatus("缓存数据", true);
-    showError(data.warning ?? "行情源不可用，当前显示缓存数据。");
-  }
-  applyIndicators(data);
-  void syncStudies(data, query);
+  syncTimeHeader(data);
   renderPatterns(data.patterns, sameScope);
   renderTrendSpeed(data.trend_speed);
   if (reviewActive) {
@@ -2175,6 +2437,143 @@ function applyChart(
   }
   if (rerun) {
     rerunStrategies();
+  }
+}
+
+/** 活动面板切换：同步全局别名、重挂绘图控制器并刷新侧栏。 */
+function activatePane(pane: ChartPane): void {
+  activePane = pane;
+  view = pane.view;
+  currentData = pane.data;
+  currentInterval = pane.interval;
+  currentInstrument = pane.instrument;
+  syncTopbarFromActive();
+  if (rangeSelection.isActive) {
+    rangeSelection.cancel();
+  }
+  clearSelectionVisuals();
+  savePrefs({ ...pane.instrument, interval: pane.interval });
+  drawingController.setChartHost(pane.chartHost);
+  drawingController.setInterval(pane.interval);
+  if (drawingScope !== null) {
+    drawingController.setDrawings(drawingStore.load(drawingScope));
+  }
+  renderDrawingsOnAllPanes();
+  review.setChartView(pane.view);
+  view.setInteractionEnabled(chartMode === "time");
+  rangeToolButton.disabled = currentData === null;
+  tradingPanel.instrumentChanged();
+  updateWatchlistActive();
+
+  for (const other of workspace.visiblePanes()) {
+    if (other.id !== pane.id) {
+      other.view.setStrategyOverlays([]);
+      other.view.setTradingOverlay(null);
+      other.view.setReviewOverlay(null);
+    }
+  }
+
+  if (pane.data !== null) {
+    syncTimeHeader(pane.data);
+    renderPatterns(pane.data.patterns, true);
+    renderTrendSpeed(pane.data.trend_speed);
+    renderLegend();
+    if (reviewActive) {
+      results.hide();
+    } else {
+      updateWorkspace();
+    }
+    rerunStrategies();
+  } else {
+    setStatus("加载中…");
+    renderPatterns([], false);
+    renderTrendSpeed(null);
+    renderLegend();
+    results.hide();
+  }
+  void ensurePaneAnalysis(pane);
+  requestAnimationFrame(() => pane.view.refreshLayout());
+}
+
+/** 活动面板缺少分析时补拉；非活动面板不阻塞加载。 */
+async function ensurePaneAnalysis(pane: ChartPane): Promise<void> {
+  if (pane.data === null) {
+    return;
+  }
+  if (pane.analysis !== null) {
+    if (pane.id === workspace.active.id) {
+      renderAnalysis(pane.analysis);
+    }
+    return;
+  }
+  if (pane.analysisError !== null) {
+    if (pane.id === workspace.active.id) {
+      renderAnalysisError(pane.analysisError);
+    }
+    return;
+  }
+  const seq = ++pane.analysisSeq;
+  const query: ChartQuery = {
+    market: pane.data.market,
+    symbol: pane.data.symbol,
+    interval: pane.data.interval,
+    limit: LIMIT,
+    patternMinScore,
+  };
+  try {
+    const analysis = await fetchAnalysis(query);
+    if (seq !== pane.analysisSeq) {
+      return;
+    }
+    pane.analysis = analysis;
+    pane.analysisError = null;
+    if (pane.id === workspace.active.id) {
+      renderAnalysis(analysis);
+    }
+  } catch (error) {
+    if (seq !== pane.analysisSeq) {
+      return;
+    }
+    pane.analysis = null;
+    pane.analysisError = errorMessage(error);
+    if (pane.id === workspace.active.id) {
+      renderAnalysisError(pane.analysisError);
+    }
+  }
+}
+
+/** 非活动面板只读渲染同一份绘图；选中态与草稿只属于活动面板。 */
+function renderDrawingsOnPane(pane: ChartPane): void {
+  const drawings = drawingController.getDrawings().filter(
+    (drawing) =>
+      drawing.visibleIntervals === null ||
+      drawing.visibleIntervals.includes(pane.interval as Interval),
+  );
+  pane.view.setDrawings({
+    drawings,
+    selectedId: null,
+    draft: null,
+    stepSeconds: intervalSeconds(pane.interval),
+    priceDigits: pane.view.pricePrecision(),
+  });
+  pane.view.setDrawingsVisible(drawingController.isVisible);
+}
+
+function renderDrawingsOnAllPanes(): void {
+  for (const pane of workspace.visiblePanes()) {
+    if (pane.id === workspace.active.id) {
+      drawingController.refresh();
+    } else {
+      renderDrawingsOnPane(pane);
+    }
+  }
+}
+
+function renderDrawingsOnInactivePanes(): void {
+  for (const pane of workspace.visiblePanes()) {
+    if (pane.id !== workspace.active.id) {
+      renderDrawingsOnPane(pane);
+    }
   }
 }
 
@@ -2315,9 +2714,9 @@ function addIndicator(def: IndicatorDef): void {
   }
   indicatorInstances.push(instance);
   persistIndicators();
-  applyIndicators(currentData);
+  applyIndicatorsEverywhere();
   renderLegend();
-  void syncStudies(currentData, currentQuery);
+  syncStudiesEverywhere();
 }
 
 function removeIndicator(instanceId: string): void {
@@ -2329,9 +2728,9 @@ function removeIndicator(instanceId: string): void {
   }
   indicatorInstances.splice(index, 1);
   persistIndicators();
-  applyIndicators(currentData);
+  applyIndicatorsEverywhere();
   renderLegend();
-  void syncStudies(currentData, currentQuery);
+  syncStudiesEverywhere();
 }
 
 function toggleIndicator(instanceId: string): void {
@@ -2343,84 +2742,74 @@ function toggleIndicator(instanceId: string): void {
   }
   instance.visible = !instance.visible;
   persistIndicators();
-  applyIndicators(currentData);
+  applyIndicatorsEverywhere();
   renderLegend();
 }
 
-function applyIndicators(data: ChartResponse | null): void {
+function applyIndicatorsEverywhere(): void {
+  for (const pane of workspace.visiblePanes()) {
+    applyIndicatorsToPane(pane);
+  }
+}
+
+function applyIndicatorsToPane(pane: ChartPane): void {
+  const data = pane.data;
   if (data === null) {
-    view.syncOverlays("ind:", []);
-    view.syncMarkerContributions("ind:", []);
-    view.setSmcVisible(false);
-    view.setSessionVisible(false, true);
-    view.setVolume(false, [], null);
+    pane.view.syncOverlays("ind:", []);
+    pane.view.syncMarkerContributions("ind:", []);
+    pane.view.setSmcVisible(false);
+    pane.view.setSessionVisible(false, true);
+    pane.view.setVolume(false, [], null);
     return;
   }
   const plan = buildIndicatorRenderPlan(
     indicatorInstances,
-    studyWorkspace.datasets,
+    pane.studyWorkspace.datasets,
     data.bars,
   );
-  view.syncOverlays("ind:", plan.overlays);
-  view.syncMarkerContributions("ind:", plan.markers);
-  view.setSmcVisible(plan.smcVisible);
-  view.setSessionVisible(plan.session.visible, plan.session.showAsiaRange);
-  view.setVolume(
+  pane.view.syncOverlays("ind:", plan.overlays);
+  pane.view.syncMarkerContributions("ind:", plan.markers);
+  pane.view.setSmcVisible(plan.smcVisible);
+  pane.view.setSessionVisible(plan.session.visible, plan.session.showAsiaRange);
+  pane.view.setVolume(
     plan.volume.visible,
     plan.volume.bars,
     plan.volume.instanceId,
   );
 }
 
-function chartScopeKey(query: ChartQuery): string {
-  return [
-    query.market,
-    query.symbol,
-    query.interval,
-    query.limit,
-    query.start ?? "",
-    query.end ?? "",
-  ].join("|");
+function syncStudiesEverywhere(): void {
+  for (const pane of workspace.visiblePanes()) {
+    void syncPaneStudies(pane, pane.data, pane.query);
+  }
 }
 
-function chartFrameKey(data: ChartResponse): string {
-  const first = data.bars[0];
-  const last = data.bars[data.bars.length - 1];
-  return [
-    data.market,
-    data.symbol,
-    data.interval,
-    data.bars.length,
-    first?.time ?? "",
-    last?.time ?? "",
-    last?.open ?? "",
-    last?.high ?? "",
-    last?.low ?? "",
-    last?.close ?? "",
-  ].join("|");
-}
-
-/** 批量拉取当前窗口的指标 study；显示参数变化不会走到这里。 */
-async function syncStudies(
+/** 批量拉取单个面板当前窗口的指标 study；显示参数变化不会走到这里。 */
+async function syncPaneStudies(
+  pane: ChartPane,
   data: ChartResponse | null,
   query: ChartQuery | null,
 ): Promise<void> {
   if (data === null || query === null) {
-    studyAbort?.abort();
-    studyAbort = null;
-    studyWorkspace = createStudyWorkspace();
-    applyIndicators(data);
-    renderLegend();
+    pane.studyAbort?.abort();
+    pane.studyAbort = null;
+    pane.studyWorkspace = createStudyWorkspace();
+    applyIndicatorsToPane(pane);
+    if (pane.id === workspace.active.id) {
+      renderLegend();
+    }
     return;
   }
 
   const specs = collectStudySpecs(indicatorInstances);
   if (specs.length === 0) {
-    studyAbort?.abort();
-    studyAbort = null;
-    studyWorkspace = createStudyWorkspace();
-    applyIndicators(data);
-    renderLegend();
+    pane.studyAbort?.abort();
+    pane.studyAbort = null;
+    pane.studyWorkspace = createStudyWorkspace();
+    applyIndicatorsToPane(pane);
+    if (pane.id === workspace.active.id) {
+      renderLegend();
+    }
     return;
   }
 
@@ -2431,20 +2820,20 @@ async function syncStudies(
   const scopeKey = chartScopeKey(query);
   const frameKey = chartFrameKey(data);
   if (
-    studyWorkspace.scopeKey !== null &&
-    studyWorkspace.scopeKey !== scopeKey
+    pane.studyWorkspace.scopeKey !== null &&
+    pane.studyWorkspace.scopeKey !== scopeKey
   ) {
-    studyAbort?.abort();
-    studyAbort = null;
-    studyWorkspace = createStudyWorkspace();
+    pane.studyAbort?.abort();
+    pane.studyAbort = null;
+    pane.studyWorkspace = createStudyWorkspace();
   }
 
   const complete =
-    studyWorkspace.scopeKey === scopeKey &&
-    studyWorkspace.frameKey === frameKey &&
-    studyWorkspace.error === null &&
+    pane.studyWorkspace.scopeKey === scopeKey &&
+    pane.studyWorkspace.frameKey === frameKey &&
+    pane.studyWorkspace.error === null &&
     specs.every((spec) =>
-      studyWorkspace.datasets.has(
+      pane.studyWorkspace.datasets.has(
         studyKey(spec.kind, spec.period, spec.atrMultiple),
       ),
     );
@@ -2452,23 +2841,25 @@ async function syncStudies(
     return;
   }
 
-  studyAbort?.abort();
+  pane.studyAbort?.abort();
   const controller = new AbortController();
-  studyAbort = controller;
-  const seq = studyWorkspace.seq + 1;
-  studyWorkspace = {
-    ...studyWorkspace,
+  pane.studyAbort = controller;
+  const seq = pane.studyWorkspace.seq + 1;
+  pane.studyWorkspace = {
+    ...pane.studyWorkspace,
     scopeKey,
     frameKey,
     loading: true,
     error: null,
     seq,
   };
-  renderLegend();
+  if (pane.id === workspace.active.id) {
+    renderLegend();
+  }
 
   try {
     const response = await fetchStudies(request, controller.signal);
-    if (seq !== studyWorkspace.seq || currentData !== data) {
+    if (seq !== pane.studyWorkspace.seq || pane.data !== data) {
       return;
     }
     if (
@@ -2477,7 +2868,7 @@ async function syncStudies(
     ) {
       throw new Error("指标窗口与行情窗口不一致，请重新加载");
     }
-    studyWorkspace = {
+    pane.studyWorkspace = {
       scopeKey,
       frameKey,
       datasets: indexStudyDatasets(response.datasets),
@@ -2485,21 +2876,25 @@ async function syncStudies(
       error: null,
       seq,
     };
-    applyIndicators(data);
-    renderLegend();
+    applyIndicatorsToPane(pane);
+    if (pane.id === workspace.active.id) {
+      renderLegend();
+    }
   } catch (error) {
-    if (controller.signal.aborted || seq !== studyWorkspace.seq) {
+    if (controller.signal.aborted || seq !== pane.studyWorkspace.seq) {
       return;
     }
-    studyWorkspace = {
-      ...studyWorkspace,
+    pane.studyWorkspace = {
+      ...pane.studyWorkspace,
       loading: false,
       error: errorMessage(error),
     };
-    applyIndicators(data);
-    renderLegend();
-    if (!autoRefreshRunning) {
-      showToast(`指标计算失败：${errorMessage(error)}`);
+    applyIndicatorsToPane(pane);
+    if (pane.id === workspace.active.id) {
+      renderLegend();
+      if (!autoRefreshRunning) {
+        showToast(`指标计算失败：${errorMessage(error)}`);
+      }
     }
   }
 }
@@ -2507,6 +2902,7 @@ async function syncStudies(
 function renderLegend(): void {
   const rows: HTMLElement[] = [];
   indicatorValueHosts.clear();
+  const active = activePane;
 
   for (const instance of indicatorInstances) {
     const name = instanceDisplayName(
@@ -2516,9 +2912,9 @@ function renderLegend(): void {
     );
     const study = instance.def.source === "study";
     const status =
-      study && studyWorkspace.loading
+      study && active.studyWorkspace.loading
         ? " · 计算中"
-        : study && studyWorkspace.error !== null
+        : study && active.studyWorkspace.error !== null
           ? " · 计算失败"
           : "";
     const { row, valueHost } = legendRow({
@@ -2528,7 +2924,7 @@ function renderLegend(): void {
       meta: indicatorParamSummary(instance.def, instance.params) + status,
       visible: instance.visible,
       active: false,
-      warning: study && studyWorkspace.error !== null,
+      warning: study && active.studyWorkspace.error !== null,
       onMain: () => openIndicatorSettings(instance),
       onToggle: () => toggleIndicator(instance.instanceId),
       onSettings: () => openIndicatorSettings(instance),
@@ -2575,12 +2971,18 @@ function renderLegend(): void {
     const empty = document.createElement("div");
     empty.className = "legend-empty";
     empty.textContent = "从右上角添加指标或策略";
-    legendHost.replaceChildren(empty);
-    view.refreshReadouts();
-    return;
+    active.legendEl.replaceChildren(empty);
+    active.view.refreshReadouts();
+  } else {
+    active.legendEl.replaceChildren(...rows);
+    active.view.refreshReadouts();
   }
-  legendHost.replaceChildren(...rows);
-  view.refreshReadouts();
+
+  for (const pane of workspace.visiblePanes()) {
+    if (pane.id !== active.id) {
+      pane.legendEl.replaceChildren();
+    }
+  }
 }
 
 /** 把 ChartView 推送的实时读数写回各指标实例对应的图例行。 */
@@ -2691,9 +3093,9 @@ function openIndicatorSettings(instance: IndicatorInstance): void {
     onSubmit: (values) => {
       instance.params = sanitizeIndicatorParams(instance.def, values);
       persistIndicators();
-      applyIndicators(currentData);
+      applyIndicatorsEverywhere();
       renderLegend();
-      void syncStudies(currentData, currentQuery);
+      syncStudiesEverywhere();
     },
   });
 }
@@ -2762,7 +3164,11 @@ function updateWorkspace(): void {
     openPositions: strategy.run?.open_positions ?? [],
     visible: strategy.visible,
   }));
-  view.setStrategyOverlays(overlays);
+  for (const pane of workspace.visiblePanes()) {
+    pane.view.setStrategyOverlays(
+      pane.id === workspace.active.id ? overlays : [],
+    );
+  }
 
   const tabs = activeStrategies.map(resultTab);
   results.setTabs(tabs, selectedStrategyId);
@@ -2828,7 +3234,7 @@ async function focusTrade(trade: BacktestTrade): Promise<void> {
     ) {
       return;
     }
-    applyChart(data, false, query);
+    applyPaneChart(workspace.active, data, false, query);
     if (view.hasBarTime(trade.entry_time)) {
       view.focusTrade(trade);
     } else {
@@ -2883,15 +3289,79 @@ for (const interval of INTERVALS) {
 
 intervalSelect.addEventListener("change", () => {
   if (reviewActive) {
-    intervalSelect.value = currentInterval;
+    intervalSelect.value = workspace.active.interval;
     return;
   }
   const interval = intervalSelect.value;
-  if (interval === currentInterval) {
+  if (interval === workspace.active.interval) {
     return;
   }
-  setActiveInterval(interval);
-  void load();
+  workspace.setPaneInterval(workspace.active.id, interval, true);
+});
+
+function setLayoutMenuOpen(open: boolean): void {
+  layoutMenu.hidden = !open;
+  layoutToggle.classList.toggle("active", open);
+  layoutToggle.setAttribute("aria-expanded", String(open));
+}
+
+function updateLayoutUi(): void {
+  for (const button of layoutButtons) {
+    button.classList.toggle(
+      "active",
+      button.dataset["layout"] === workspace.currentLayout,
+    );
+  }
+  const sync = workspace.syncState;
+  syncCrosshairToggle.checked = sync.crosshair;
+  syncTimeToggle.checked = sync.timeRange;
+}
+
+layoutToggle.addEventListener("click", () => {
+  setLayoutMenuOpen(layoutMenu.hasAttribute("hidden"));
+});
+
+for (const button of layoutButtons) {
+  button.addEventListener("click", () => {
+    if (reviewActive) {
+      setLayoutMenuOpen(false);
+      return;
+    }
+    const layout = button.dataset["layout"];
+    if (layout !== undefined && isLayoutId(layout)) {
+      workspace.setLayout(layout);
+      updateLayoutUi();
+    }
+    setLayoutMenuOpen(false);
+  });
+}
+
+syncCrosshairToggle.addEventListener("change", () => {
+  workspace.setSync({ crosshair: syncCrosshairToggle.checked });
+});
+
+syncTimeToggle.addEventListener("change", () => {
+  workspace.setSync({ timeRange: syncTimeToggle.checked });
+});
+
+document.addEventListener("pointerdown", (event) => {
+  if (layoutMenu.hidden) {
+    return;
+  }
+  const target = event.target;
+  if (
+    target instanceof Node &&
+    (layoutMenu.contains(target) || layoutToggle.contains(target))
+  ) {
+    return;
+  }
+  setLayoutMenuOpen(false);
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !layoutMenu.hidden) {
+    setLayoutMenuOpen(false);
+  }
 });
 
 for (const button of viewSwitch.querySelectorAll<HTMLButtonElement>("button")) {
@@ -2987,8 +3457,8 @@ autoRefreshToggle.addEventListener("change", () => {
 
 restorePrefs();
 applyTrendInputs();
-setActiveInterval(currentInterval);
-renderLegend();
+updateLayoutUi();
+activatePane(workspace.active);
 setSidePanel("none");
 applyModeUi();
 setAutoRefresh(loadAutoRefresh());

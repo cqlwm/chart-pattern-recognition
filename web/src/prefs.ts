@@ -13,6 +13,7 @@ import {
 import { parseDrawing, type Drawing } from "./drawings";
 import type { StoredIndicatorInstance } from "./indicatorInstances";
 import type { BacktestSegment } from "./types";
+import { parseWorkspaceState, type StoredWorkspaceState } from "./workspaceState";
 
 export interface ChartPrefs extends Instrument {
   interval: string;
@@ -56,6 +57,7 @@ const TREND_PARAMS_KEY = "cpr.trend-params.v1";
 const INDICATORS_KEY_V2 = "cpr.indicators.v2";
 const LEGACY_INDICATORS_KEY_V1 = "cpr.indicators.v1";
 const STRATEGIES_KEY = "cpr.strategies.v1";
+const WORKSPACE_KEY = "cpr.workspace.v1";
 
 export const DEFAULT_PATTERN_MIN_SCORE = 0.45;
 
@@ -143,6 +145,15 @@ export function loadPrefs(): ChartPrefs | null {
 
 export function savePrefs(prefs: ChartPrefs): void {
   writeJson(PREFS_KEY, prefs);
+}
+
+/** 多图工作区：布局、slot 配置、活动面板与联动开关；损坏时返回 null。 */
+export function loadWorkspaceState(): StoredWorkspaceState | null {
+  return parseWorkspaceState(readJson(WORKSPACE_KEY));
+}
+
+export function saveWorkspaceState(state: StoredWorkspaceState): void {
+  writeJson(WORKSPACE_KEY, state);
 }
 
 /** 自选列表的默认品种：只放主流 USDT 现货交易对，用户可自行增删。 */

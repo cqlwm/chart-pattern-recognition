@@ -1425,6 +1425,26 @@ last_time / missing_bars / gap_ratio / digest`。
 MAE/MFE 使用 `[opened, closed]` 内最细可用周期；展示周期只影响图表，不改变指标口径。
 窗口内 K 线少于期望 90% 或缺出场根 → `PARTIAL`；无 K 线 → `MISSING`，所有指标为 `null`。
 
+## 前端图表工作区状态（UI-only，2026-12-02）
+
+仅用于浏览器展示编排，不进入后端契约：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `layout` | `"1x1" \| "2x1" \| "1x2" \| "2x2"` | 固定网格布局 |
+| `activePaneId` | `string` | 活动面板，决定顶栏、侧栏、回测与绘图作用域 |
+| `panes[]` | `{ id, market, symbol, interval }` | slot 配置；同一工作区共用标的，各自周期 |
+| `sync.crosshair` | `boolean` | 十字光标联动，默认开启 |
+| `sync.timeRange` | `boolean` | 时间轴联动，默认关闭 |
+
+- 面板运行时数据（`ChartResponse`、`StudyWorkspace`、请求序号、刷新窗口）只存在内存，
+  不落 localStorage；刷新后按配置重新拉取。
+- 指标/策略配置仍是工作区级，分别沿用 `cpr.indicators.v2` / `cpr.strategies.v1`；
+  时间轴视图按 `paneId:market:symbol:interval` 存在 `cpr.view.v1` 下。
+- 绘图按 `market:symbol` 共享，面板周期只影响可见性过滤，不产生第二份绘图数据。
+- 工作区状态校验失败（未知布局、重复 slot、非法周期/市场）时整份丢弃，回退到
+  `cpr.prefs.v1` 的单图配置。
+
 ## 下游消费约定
 
 L4a 与 L4b 的输入不同，不得互相复用归一化逻辑：
