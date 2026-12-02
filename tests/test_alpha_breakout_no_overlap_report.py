@@ -82,6 +82,7 @@ def _trade(kind: ExitKind) -> StrategyTrade:
         bars=1,
         gross=0.01,
         net=0.01,
+        notional=1.0,
         mfe=0.01,
         mae=0.0,
         risk=None,

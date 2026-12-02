@@ -331,6 +331,7 @@ def _trade(direction: int, net: float, *, exit_time: int = 0) -> StrategyTrade:
         bars=1,
         gross=net,
         net=net,
+        notional=1.0,
         mfe=0.0,
         mae=0.0,
         risk=None,

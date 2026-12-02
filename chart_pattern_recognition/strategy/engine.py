@@ -16,6 +16,13 @@
 - `SINGLE`：单仓翻转，反向入场在同一根先平旧仓再开新仓，同向重复入场忽略。
 - `INDEPENDENT`：每笔入场独立持仓，各自带止损/止盈/到期根，允许并发与重叠。
 
+逐层加仓（`SignalFrame.pyramid` 非空）时，引擎独占一轮内的方向、层数、最后成交价
+与已实现盈亏：首层/加仓按 `PyramidPlan` 名义开仓，同向候选按 `price_mode` 过滤
+（任意 / 更有利 / 更不利），`max_layers` 可按累计开仓（`total`）或同时持有
+（`concurrent`）计数；每层可按 `stop_pct` 与 `take_profit_pct` 设置固定价格
+止损/止盈，反向候选忽略；本轮已实现 + 在场合计扣成本净盈亏在收盘 ≥ `target_net`
+或 ≤ -`max_loss_net` 时全平；全部层离场后重置，下一次候选重新按首层开仓。
+
 帧末仍有持仓：`DROP` 只丢弃已实现统计但仍返回 `open_positions` 供图表显示；
 `MARK_OPEN` 额外按最后收盘结算并标记 `ExitKind.OPEN`。
 
@@ -28,6 +35,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 
 import numpy as np
 from numpy.typing import NDArray
@@ -41,9 +49,11 @@ from .contracts import (
     CostModel,
     ExitKind,
     FrameEnd,
+    LayerSlotMode,
     LimitFills,
     OpenPosition,
     PositionPolicy,
+    PyramidPlan,
     SignalFrame,
     StrategyTrade,
     frame_close,
@@ -66,6 +76,7 @@ class _Open:
         "entry_index",
         "entry_price",
         "initial_stop",
+        "notional",
         "stop",
         "target",
     )
@@ -78,6 +89,7 @@ class _Open:
         stop: float,
         target: float,
         deadline: int,
+        notional: float,
     ) -> None:
         self.direction = direction
         self.entry_index = entry_index
@@ -86,7 +98,24 @@ class _Open:
         self.initial_stop = stop
         self.target = target
         self.deadline = deadline
+        self.notional = notional
         self.best = entry_price
+
+
+@dataclass(slots=True)
+class _PyramidState:
+    """引擎内部的逐层加仓状态；只在 PyramidPlan 非空时使用。"""
+
+    direction: int = 0
+    layers: int = 0
+    last_price: float = float("nan")
+    realized: float = 0.0
+
+    def reset(self) -> None:
+        self.direction = 0
+        self.layers = 0
+        self.last_price = float("nan")
+        self.realized = 0.0
 
 
 _Finish = Callable[[_Open, int, float, ExitKind], None]
@@ -117,26 +146,30 @@ def run_backtest(
     barriers = signals.barriers or Barriers.empty(n)
     round_trip = cost.round_trip
 
+    pyramid = signals.pyramid
+    pyramid_state = _PyramidState()
+
     trades: list[StrategyTrade] = []
     open_positions: list[_Open] = []
     last_exit: dict[int, int] = {}
 
     def finish(position: _Open, exit_index: int, exit_price: float, kind: ExitKind) -> None:
         last_exit[position.direction] = exit_index
-        trades.append(
-            _make_trade(
-                instrument,
-                position,
-                exit_index,
-                exit_price,
-                kind,
-                times,
-                close,
-                high,
-                low,
-                round_trip,
-            )
+        trade = _make_trade(
+            instrument,
+            position,
+            exit_index,
+            exit_price,
+            kind,
+            times,
+            close,
+            high,
+            low,
+            round_trip,
         )
+        trades.append(trade)
+        if pyramid is not None:
+            pyramid_state.realized += trade.pnl
 
     for i in range(n):
         long_in = bool(signals.entry_long[i])
@@ -150,7 +183,8 @@ def run_backtest(
             if position.entry_index >= i:
                 still_open.append(position)
                 continue
-            _advance_stop(position, i - 1, high, low, barriers)
+            if pyramid is None:
+                _advance_stop(position, i - 1, high, low, barriers)
             hit = _barrier_exit(position, i, high, low, close)
             if hit is None:
                 still_open.append(position)
@@ -158,6 +192,9 @@ def run_backtest(
                 kind, exit_index, exit_price = hit
                 finish(position, exit_index, exit_price, kind)
         open_positions = still_open
+
+        if pyramid is not None and not open_positions:
+            pyramid_state.reset()
 
         # 2) 显式出场信号：平掉对应方向的全部持仓
         if signals.exit_long[i] and any(p.direction > 0 for p in open_positions):
@@ -181,7 +218,22 @@ def run_backtest(
                 require_profit=signals.exit_requires_profit,
             )
 
-        # 3) 限价首触成交：成交根必须空仓，价格必须被该根 low/high 触及
+        if pyramid is not None and not open_positions:
+            pyramid_state.reset()
+
+        # 3) 逐层加仓的组合目标：收盘确认，计入已实现盈亏与往返成本
+        basket_closed = False
+        if pyramid is not None and open_positions:
+            total = _pyramid_basket_pnl(
+                pyramid_state.realized, open_positions, float(close[i]), round_trip
+            )
+            kind = _pyramid_exit_kind(pyramid, total)
+            if kind is not None:
+                _close_all(open_positions, i, float(close[i]), kind, finish)
+                pyramid_state.reset()
+                basket_closed = True
+
+        # 4) 限价首触成交：成交根必须空仓，价格必须被该根 low/high 触及
         _fill_limits(
             open_positions,
             signals.limits,
@@ -195,17 +247,27 @@ def run_backtest(
             last_exit=last_exit,
         )
 
-        # 4) 市价入场
+        # 5) 市价入场
         if long_in:
-            _enter(
-                open_positions, _LONG, i, close[i], barriers, signals.position, finish,
-                cooldown_bars=signals.cooldown_bars, last_exit=last_exit,
-            )
+            if pyramid is None:
+                _enter(
+                    open_positions, _LONG, i, close[i], barriers, signals.position, finish,
+                    cooldown_bars=signals.cooldown_bars, last_exit=last_exit,
+                )
+            elif not basket_closed:
+                _enter_pyramid(
+                    open_positions, _LONG, i, float(close[i]), pyramid, pyramid_state
+                )
         elif short_in:
-            _enter(
-                open_positions, _SHORT, i, close[i], barriers, signals.position, finish,
-                cooldown_bars=signals.cooldown_bars, last_exit=last_exit,
-            )
+            if pyramid is None:
+                _enter(
+                    open_positions, _SHORT, i, close[i], barriers, signals.position, finish,
+                    cooldown_bars=signals.cooldown_bars, last_exit=last_exit,
+                )
+            elif not basket_closed:
+                _enter_pyramid(
+                    open_positions, _SHORT, i, float(close[i]), pyramid, pyramid_state
+                )
 
     last = n - 1
     open_at_end = tuple(
@@ -321,6 +383,77 @@ def _in_profit(position: _Open, price: float) -> bool:
     return price < position.entry_price
 
 
+def _close_all(
+    open_positions: list[_Open],
+    exit_index: int,
+    exit_price: float,
+    kind: ExitKind,
+    finish: _Finish,
+) -> None:
+    """收盘一次平掉全部层。"""
+    for position in open_positions:
+        finish(position, exit_index, exit_price, kind)
+    open_positions.clear()
+
+
+def _pyramid_basket_pnl(
+    realized: float,
+    open_positions: list[_Open],
+    price: float,
+    round_trip: float,
+) -> float:
+    """本轮已实现 + 在场按收盘估值的合计净盈亏（U）。"""
+    total = realized
+    for position in open_positions:
+        gross = position.direction * (price / position.entry_price - 1.0)
+        total += position.notional * (gross - round_trip)
+    return total
+
+
+def _pyramid_exit_kind(plan: PyramidPlan, total: float) -> ExitKind | None:
+    """组合净盈亏是否触发止盈或止损。"""
+    if plan.target_net is not None and total >= plan.target_net:
+        return ExitKind.TARGET
+    if plan.max_loss_net is not None and total <= -plan.max_loss_net:
+        return ExitKind.STOP
+    return None
+
+
+def _enter_pyramid(
+    open_positions: list[_Open],
+    direction: int,
+    index: int,
+    price: float,
+    plan: PyramidPlan,
+    state: _PyramidState,
+) -> None:
+    """按 `PyramidPlan` 开首层或加仓；反向候选直接忽略。"""
+    if state.direction == 0:
+        notional = plan.first_notional
+    elif direction != state.direction:
+        return
+    else:
+        active = (
+            len(open_positions)
+            if plan.slot_mode is LayerSlotMode.CONCURRENT
+            else state.layers
+        )
+        if active >= plan.max_layers:
+            return
+        if not plan.allows_add(direction, price, state.last_price):
+            return
+        notional = plan.add_notional
+
+    stop = plan.stop_for(direction, price)
+    target = plan.target_for(direction, price)
+    open_positions.append(
+        _Open(direction, index, price, stop, target, -1, notional)
+    )
+    state.direction = direction
+    state.layers += 1
+    state.last_price = price
+
+
 def _fill_limits(
     open_positions: list[_Open],
     limits: LimitFills | None,
@@ -407,7 +540,7 @@ def _enter(
             return
         finish(existing, index, price, ExitKind.REVERSE)
         open_positions.clear()
-    open_positions.append(_Open(direction, index, price, stop, target, deadline))
+    open_positions.append(_Open(direction, index, price, stop, target, deadline, 1.0))
 
 
 def _validate_barriers(
@@ -512,6 +645,7 @@ def _make_trade(
         bars=exit_index - position.entry_index,
         gross=gross,
         net=gross - round_trip,
+        notional=position.notional,
         mfe=mfe,
         mae=mae,
         risk=risk,

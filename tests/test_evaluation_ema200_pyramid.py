@@ -35,6 +35,7 @@ def _trade(
         bars=exit_index - entry_index,
         gross=gross,
         net=gross,
+        notional=1.0,
         mfe=gross,
         mae=0.0,
         risk=None,

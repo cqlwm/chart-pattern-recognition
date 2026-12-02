@@ -1105,7 +1105,9 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
    默认 `fee=0.0005`、`slippage=0.0002`；允许回测请求按次覆盖（单边比例，填 0
    即查看价格毛收益），策略本身不得自带成本。成本进入 `spec_hash`，不同成本
    不复用同一台账身份。
-5. **仓位口径固定 1 单位名义**，统计用算术加总，不复利、不折算美元；面板与 CLI 报告可直接对账。
+5. **默认仓位口径固定 1 单位名义**，统计用算术加总，不复利、不折算美元；`PyramidPlan`
+   逐层加仓按层名义记账（`StrategyTrade.notional/pnl`），是唯一例外，面板与 CLI 报告
+   需按名义折算 U。
 6. **行情来源统一**：`POST /api/backtest` 用 `server/quotes` 的
    `.data/klines/{market}/{symbol}_{interval}.parquet`，与图表同一份缓存、同一套缺口补齐，
    不再是另一份离线语料。窗口由 `bars`（默认 5000 根）或 `start/end` 决定；
@@ -1203,6 +1205,28 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
    无价格止损。FVG 口径 `min_gap_atr=0`、年龄常数 `2**31-1`，保留收盘失效。
    报告 `alpha_zigzag_fvg_pullback_report.py` 跑 `entry_fvg × exit_fvg` 四臂；
    预注册 `.memory/19-preregistration-alpha-zigzag-fvg-pullback.md`。
+19. **AlphaTrend 顺势金字塔（层止损/止盈 + 组合止盈）**：`builtins/alpha_trend_pyramid.py`
+   v1.1.0 —— `is_breakout` 且 `trend` 同向的根作为候选；`SignalFrame.pyramid=
+   PyramidPlan` 交给引擎：首层 `first_notional`、后续 `add_notional`，只在更有利价格
+   加仓（多更高、空更低）；`slot_mode=concurrent`，同时最多 `max_layers` 层，层离场
+   后释放名额；每层入场时按 `stop_pct` 设置固定价格止损、按 `take_profit_pct` 设置
+   固定价格止盈（默认 1% / 10%），盘中触及只平该层，同根双触止损优先；反向候选信号
+   忽略；本轮已实现 + 在场合计扣往返成本净盈亏在**收盘** ≥ `target_net` 时全平；
+   全部层离场后本轮结束，下一次候选重新按首层名义开仓。`INDEPENDENT` + `MARK_OPEN`，
+   与 `barriers` / `limits` / `cooldown_bars` 互斥。
+   v1.0.0（无单层止盈、`max_layers` 按累计开仓）的 ETHUSDT.P 诊断见
+   `.memory/23-preregistration-pyramid-eth-diagnostic.md`；v1.1.0 是后续规则变更，
+   需单独预注册后才能在同一窗口回测。
+
+   与 `alpha_ema200_pyramid` / `alpha_htf_pyramid` 的差别：那两者把层数与会话重置写在
+   策略信号里；本策略把层状态全部交给引擎，避免策略复制一份撮合状态机。
+20. **AlphaTrend 逆势金字塔（层止盈 + 组合止损）**：`builtins/alpha_fade_pyramid.py` ——
+   `is_breakout` 的**反向**：多信号做空、空信号做多；`PyramidPlan(price_mode=worse,
+   stop_pct=None, take_profit_pct=0.01, target_net=None, max_loss_net=10)`；
+   每层 100U，只在更不利价格加仓（空更高、多更低），单轮最多 10 层；每层 +1%
+   盘中止盈只平该层，无单层止损；本轮已实现 + 在场合计扣往返成本净盈亏在收盘
+   ≤ -10U 时全平；反向候选信号忽略；全部层离场后下一次候选重新开首层。
+   `INDEPENDENT` + `MARK_OPEN`，与 `barriers` / `limits` / `cooldown_bars` 互斥。
 
 ### 策略层测试清单
 
@@ -1252,6 +1276,15 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
    4h meanNet −0.186%、meanR −0.000、中位 19 根；1h −0.111% / −0.046 / 19 根。
    4h 排序：无止盈 +0.596% > V2 +0.136% > V5 −0.051% > V6 −0.186%。
    保留为研究变体，不作为候选；出场线到此收口，下一步只能做短边过滤或止损口径。
+
+19. **逐层加仓（PyramidPlan）**：首层/加仓名义；只在更优价加仓（多更高、空更低）；
+    每层固定百分比止损/止盈盘中只平该层，同根双触止损优先；`slot_mode=total` 按
+    累计开仓限流、`concurrent` 按同时持有并在层离场后释放名额；组合止盈计入本轮
+    已实现亏损与往返成本、按收盘全平；反向候选忽略；全部层离场后重置为首层名义；
+    截断无前视。
+20. **逆势金字塔**：多信号做空、空信号做多；每层 100U；只在更不利价加仓
+    （空更高、多更低）；每层 +1% 止盈只平该层；无单层止损；组合 -10U 计入已实现
+    盈利与往返成本；最多 10 层；全部层止盈后重置；截断无前视。
 
 ## 数据可用性探测（L0.1，2026-11-17）
 

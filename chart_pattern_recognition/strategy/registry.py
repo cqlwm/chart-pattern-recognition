@@ -20,10 +20,12 @@ from .builtins.alpha_double_break import (
 from .builtins.alpha_double_break_fvg import AlphaDoubleBreakFvg
 from .builtins.alpha_ema200_pyramid import AlphaEma200Pyramid
 from .builtins.alpha_fade import AlphaFadeFlip
+from .builtins.alpha_fade_pyramid import AlphaFadePyramid
 from .builtins.alpha_flip import AlphaBreakoutFlip
 from .builtins.alpha_htf_pyramid import AlphaHtfPyramid
 from .builtins.alpha_regime_fade import AlphaRegimeFade
 from .builtins.alpha_segment import AlphaSegmentFilter
+from .builtins.alpha_trend_pyramid import AlphaTrendPyramid
 from .builtins.alpha_zigzag_fvg_pullback import AlphaZigzagFvgPullback
 from .builtins.breakout_trend import BreakoutTrendLong
 from .builtins.htf_pullback import HtfPullback, HtfPullbackV2, HtfPullbackV3
@@ -37,6 +39,8 @@ from .errors import InvalidParamsError, UnknownStrategyError
 _BUILTINS: tuple[Strategy, ...] = (
     AlphaBreakoutFlip(),
     AlphaBreakoutNoOverlap(),
+    AlphaTrendPyramid(),
+    AlphaFadePyramid(),
     AlphaEma200Pyramid(),
     AlphaHtfPyramid(),
     AlphaSegmentFilter(),

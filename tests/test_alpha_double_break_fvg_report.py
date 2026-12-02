@@ -95,6 +95,7 @@ def _trade(
         bars=bars,
         gross=gross,
         net=net,
+        notional=1.0,
         mfe=0.1,
         mae=-0.05,
         risk=risk,

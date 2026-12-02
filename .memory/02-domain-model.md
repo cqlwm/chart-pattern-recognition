@@ -643,6 +643,16 @@ Binance `GET /api/v3/klines` 每行字段映射（只取前 6 个）：
 `independent`）、`frame_end`（`drop` / `mark_open`）与 `cooldown_bars`（某方向平仓后
 多少根内忽略该方向的新入场；0 表示不冷却）。
 
+可选 `PyramidPlan(first_notional, add_notional, max_layers, slot_mode, price_mode,
+stop_pct, take_profit_pct, target_net, max_loss_net)` 是逐层加仓的组合规则：首层与
+后续层名义、单轮层数上限、层数计数方式（`total` 累计开仓 / `concurrent` 同时持有，
+后者在层离场后释放名额）、同向加仓的价格模式（`any` / `better` / `worse`）、可选的
+每层相对入场价固定止损与止盈、以及「本轮已实现 + 在场合计扣成本净盈亏收盘 ≥
+`target_net` 或 ≤ -`max_loss_net` 时全平」的组合目标。`SignalFrame.pyramid` 非空时，
+引擎独占层数、最后成交价与组合盈亏状态；策略只输出候选 `entry_*`。与 `barriers` /
+`limits` / `cooldown_bars` 互斥，并要求 `position=independent`。反向候选信号在一轮内
+忽略；全部层离场后本轮结束，下一次候选信号重新按首层名义开仓。
+
 可选 `LimitFills(long, short, long_price, short_price)` 是**首触成交事件**，不是挂单簿：
 `long[i] = True` 表示第 i 根是某笔买单第一次触及限价的根，成交价 = `long_price[i]`；
 `short` 镜像。不变式：
@@ -669,6 +679,7 @@ Binance `GET /api/v3/klines` 每行字段映射（只取前 6 个）：
 | `entry_price / exit_price` | 收盘价成交 |
 | `bars` | `exit_index - entry_index` |
 | `gross / net` | 小数收益；`net = gross - 2*(fee+slippage)` |
+| `notional / pnl` | 该笔名义（U）；`pnl = notional * net`。普通策略固定 1 单位名义，逐层加仓策略按层名义记账 |
 | `mfe / mae` | 持仓期内最大有利/不利波动（相对入场价的小数），按 entry..exit 的最值计算 |
 | `risk / r_gross / r_net` | 风险单位（`direction*(entry-stop)`）与 R 倍数；无止损时全为 `None` |
 | `exit_kind` | `signal / reverse / stop / target / timeout / open` |
@@ -695,7 +706,9 @@ Binance `GET /api/v3/klines` 每行字段映射（只取前 6 个）：
 
 不变式：
 
-1. **单仓**：任一时刻最多一个方向；反向信号在同根收盘平旧开新。P0 不支持对冲/加仓。
+1. **持仓方向**：`SINGLE` 任一时刻最多一个方向，反向信号在同根收盘平旧开新；
+   `INDEPENDENT` 允许逐笔并发；`PyramidPlan` 一轮内只持一个方向，层与层独立止损，
+   反向候选信号忽略。多空同时对冲不在 P0 范围。
 2. **帧末未平仓**：`DROP` 不计入已实现统计，`MARK_OPEN` 按最后收盘估值并标
    `ExitKind.OPEN`；两种策略都通过 `open_positions` 暴露帧末持仓供图表显示。
 3. 收益是**固定 1 单位名义的小数收益**，统计用算术加总，不复利，不做美元换算。

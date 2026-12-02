@@ -60,6 +60,8 @@ def test_strategies_endpoint_lists_flip_strategy() -> None:
     assert [row["id"] for row in rows] == [
         "alpha_breakout_flip",
         "alpha_breakout_no_overlap",
+        "alpha_trend_pyramid",
+        "alpha_fade_pyramid",
         "alpha_ema200_pyramid",
         "alpha_htf_pyramid",
         "alpha_segment_filter",

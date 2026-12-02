@@ -151,6 +151,100 @@ class Barriers:
         )
 
 
+class LayerPriceMode(StrEnum):
+    """同向加仓的价格条件。"""
+
+    ANY = "any"
+    BETTER = "better"
+    WORSE = "worse"
+
+
+class LayerSlotMode(StrEnum):
+    """`max_layers` 的计数方式：本轮累计开仓 / 本轮同时持有。"""
+
+    TOTAL = "total"
+    CONCURRENT = "concurrent"
+
+
+@dataclass(frozen=True, slots=True)
+class PyramidPlan:
+    """逐层加仓的组合规则；一轮内只持有一个方向。
+
+    - 首层 `first_notional`、后续每层 `add_notional`，单轮最多 `max_layers` 层；
+    - `slot_mode` 决定 `max_layers` 是累计开仓上限（`total`，旧行为）还是
+      同时持有上限（`concurrent`，层离场后释放名额）；
+    - `price_mode` 控制同向加仓的价格条件：任意 / 更有利（多更高、空更低）/
+      更不利（多更低、空更高）；
+    - `stop_pct` 非空时，每层入场按该比例设置固定价格止损（多头下方、空头上方）；
+    - `take_profit_pct` 非空时，每层入场按该比例设置固定价格止盈（多头上方、
+      空头下方），盘中触及只平该层；
+    - `target_net` 非空时，本轮已实现 + 在场合计扣往返成本净盈亏在收盘 ≥ 该值时全平；
+    - `max_loss_net` 非空时，同一合计净盈亏在收盘 ≤ -该值时全平（组合止损）；
+    - 全部层离场后本轮结束，下一次候选信号重新按首层名义开仓；
+    - 反向候选信号在一轮内忽略。
+    """
+
+    first_notional: float
+    add_notional: float
+    max_layers: int
+    slot_mode: LayerSlotMode = LayerSlotMode.TOTAL
+    price_mode: LayerPriceMode = LayerPriceMode.BETTER
+    stop_pct: float | None = None
+    take_profit_pct: float | None = None
+    target_net: float | None = None
+    max_loss_net: float | None = None
+
+    def __post_init__(self) -> None:
+        if self.first_notional <= 0.0:
+            raise ValueError(f"first_notional 必须为正，实际 {self.first_notional}")
+        if self.add_notional <= 0.0:
+            raise ValueError(f"add_notional 必须为正，实际 {self.add_notional}")
+        if self.max_layers < 1:
+            raise ValueError(f"max_layers 必须 >= 1，实际 {self.max_layers}")
+        if self.stop_pct is not None and not 0.0 < self.stop_pct < 1.0:
+            raise ValueError(f"stop_pct 必须在 (0, 1) 内，实际 {self.stop_pct}")
+        if self.take_profit_pct is not None and not 0.0 < self.take_profit_pct < 1.0:
+            raise ValueError(
+                f"take_profit_pct 必须在 (0, 1) 内，实际 {self.take_profit_pct}"
+            )
+        if self.target_net is not None and self.target_net <= 0.0:
+            raise ValueError(f"target_net 必须为正，实际 {self.target_net}")
+        if self.max_loss_net is not None and self.max_loss_net <= 0.0:
+            raise ValueError(f"max_loss_net 必须为正，实际 {self.max_loss_net}")
+
+    def stop_for(self, direction: int, entry_price: float) -> float:
+        """按方向给出该层的固定价格止损；未启用时返回 NaN。"""
+        if self.stop_pct is None:
+            return float("nan")
+        return _layer_price(direction, entry_price, self.stop_pct, adverse=True)
+
+    def target_for(self, direction: int, entry_price: float) -> float:
+        """按方向给出该层的固定价格止盈；未启用时返回 NaN。"""
+        if self.take_profit_pct is None:
+            return float("nan")
+        return _layer_price(direction, entry_price, self.take_profit_pct, adverse=False)
+
+    def allows_add(self, direction: int, price: float, last_price: float) -> bool:
+        """同向加仓是否满足价格条件；首层由引擎直接放行。"""
+        if self.price_mode is LayerPriceMode.ANY:
+            return True
+        if not np.isfinite(last_price):
+            return True
+        if self.price_mode is LayerPriceMode.BETTER:
+            return price > last_price if direction > 0 else price < last_price
+        return price < last_price if direction > 0 else price > last_price
+
+
+def _layer_price(
+    direction: int, entry_price: float, pct: float, *, adverse: bool
+) -> float:
+    if direction > 0:
+        return entry_price * (1.0 - pct) if adverse else entry_price * (1.0 + pct)
+    if direction < 0:
+        return entry_price * (1.0 + pct) if adverse else entry_price * (1.0 - pct)
+    raise ValueError(f"direction 只能是 +1/-1，实际 {direction}")
+
+
 @dataclass(frozen=True, slots=True)
 class LimitFills:
     """逐根的首触成交事件，不是挂单簿。
@@ -204,6 +298,8 @@ class SignalFrame:
     `exit_requires_profit`：为 True 时，`exit_long/exit_short` 只有在该方向持仓
     处于毛浮盈（收盘价优于入场价）时才生效；浮亏/打平时忽略并继续持有。
     `limits`：首触限价成交事件；None 表示全部按信号根收盘成交。
+    `pyramid`：逐层加仓计划；非 None 时由引擎独占层状态，且与 barriers /
+    limits / cooldown_bars 互斥，要求 `position=independent`。
     """
 
     entry_long: NDArray[np.bool_]
@@ -216,6 +312,7 @@ class SignalFrame:
     cooldown_bars: int = 0
     exit_requires_profit: bool = False
     limits: LimitFills | None = None
+    pyramid: PyramidPlan | None = None
 
     def __post_init__(self) -> None:
         lengths = {
@@ -232,6 +329,15 @@ class SignalFrame:
             raise ValueError(f"cooldown_bars 不能为负，实际 {self.cooldown_bars}")
         if self.limits is not None:
             _validate_limits(self)
+        if self.pyramid is not None:
+            if self.barriers is not None:
+                raise ValueError("pyramid 模式不接受 barriers：每层止损由 stop_pct 定义")
+            if self.limits is not None:
+                raise ValueError("pyramid 模式不接受限价成交（limits）")
+            if self.cooldown_bars != 0:
+                raise ValueError("pyramid 模式不支持 cooldown_bars")
+            if self.position is not PositionPolicy.INDEPENDENT:
+                raise ValueError("pyramid 模式要求 position=independent")
 
     @property
     def length(self) -> int:
@@ -266,7 +372,7 @@ def _validate_limits(signals: SignalFrame) -> None:
 
 @dataclass(frozen=True, slots=True)
 class StrategyTrade:
-    """一笔已平仓交易；收益是固定 1 单位名义的小数收益。"""
+    """一笔已平仓交易；`net` 是按 `notional` 名义的小数收益。"""
 
     symbol: str
     market: Market
@@ -280,6 +386,7 @@ class StrategyTrade:
     bars: int
     gross: float
     net: float
+    notional: float
     mfe: float
     mae: float
     risk: float | None
@@ -290,6 +397,11 @@ class StrategyTrade:
     @property
     def is_win(self) -> bool:
         return self.net > 0.0
+
+    @property
+    def pnl(self) -> float:
+        """按名义折算的净盈亏（U）。"""
+        return self.notional * self.net
 
 
 @dataclass(frozen=True, slots=True)
