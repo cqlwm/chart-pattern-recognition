@@ -2386,3 +2386,66 @@ spec `72c945fa5f4a4928`；事后诊断，不是 1h/14bp 主检验。
 
 **复现**：`uv run python -m chart_pattern_recognition.strategy.alpha_breakout_no_overlap_levels_report`
 （及 `.memory/21` 中的确认窗口/1m 命令）。
+
+---
+
+## 2026-12-03 · 震荡策略探索与对称三角形预注册验证（PASS）
+
+**背景**：市场大部分时间震荡，依次检验三个方向，前两个证伪：
+
+1. **区间边界假突破 fade**（`.data/trade-review/RANGE_FALSE_BREAK_*.md`）：
+   1h 固定 2R 净 −0.098R CI [−0.139,−0.054]、0/8 品种正；结构 3R 净 −0.019R
+   CI [−0.068,+0.032]。4h 结构 3R +0.048R CI [−0.047,+0.149]、5/8 品种正，
+   未过 CI 门槛。fade 始终优于同根对照（4h 差 +0.176R），说明假突破确认有方向信息，
+   但强度不足以覆盖不确定性。
+2. **BTC-ETH 配对价差**：对数价差 AR(1) 半衰期 340 天（1h）/ 371 天（4h），
+   60 天滚动 beta 0.80–1.50，|z|>2 后 30 天内回归 |z|<0.5 仅 53–60%（无成本）。
+   价差接近带漂移随机游走，静态对冲比例不稳定，不成立。
+3. **收敛形态基率**（`.data/trade-review/CONVERGENCE_BASE_RATE_*.md`）：
+   8 majors 上对称三角形突破在 1h/4h 都为正；扩品种后 1h 归零
+   （n=272，+0.018R，holdout −0.026），4h 保持（n=114，+0.486R）。
+   上升/下降楔形均不显著。
+
+**预注册**：`.memory/27-preregistration-symmetric-triangle.md`，
+`spec_hash = 901cd9fc08d2bc4c`，2026-12-03 冻结；规则为 4h 对称三角形确认根收盘入场、
+1 ATR 止损、3R 目标、72 根屏障、14bp。
+
+**探索段（不计入验证）**：spot 4h 33 品种，n=114，净 +0.486R，
+block bootstrap CI [+0.078,+0.931]，单侧 p=0.0063；19 个 n≥3 品种中 14 个为正，
+9/9 年为正，train/holdout +0.540/+0.367。
+
+**独立验证**：
+
+| 数据集 | n | 净均值（3R） | 备注 |
+| --- | ---: | ---: | --- |
+| spot 2h（1h 重采样） | 144 | +0.145R | train −0.020 / holdout +0.521 |
+| spot 6h（1h 重采样） | 51 | +1.133R | train +1.457 / holdout +0.425 |
+| spot 12h（1h 重采样） | 18 | +0.065R | n<30，只报描述 |
+| USDM 4h，8 majors | 9 | +0.702R | n<30，只报描述，与主样本同号 |
+| **合并 spot 2h/4h/6h/12h** | **327** | **+0.414R** | CI [+0.148,+0.719]，广度 21/27，train +0.531 / holdout +0.144 |
+
+**判定**：五条判据全部满足（独立集同号、合并 n≥200、合并 CI 下界 +0.148>0、
+广度 21/27、train/holdout 同号），H-CONVERGE-001 **通过**，允许进入 paper 前向。
+
+**保留意见**：
+
+1. 2h/4h/6h/12h 的事件高度重叠，合并 n=327 不等于 327 个独立事件；30 天 block
+   重采样只能部分吸收相关性，独立证据强度低于账面 n。
+2. USDM 独立市场 n=9，样本不足以单独确认；其 +0.702R 只能算描述性同号。
+3. 合并 holdout +0.144R 明显低于 train +0.531R，存在效应衰减迹象；
+   4h 主样本多头 +0.225R / 空头 +0.970R，空头优势未在独立集单独验证。
+4. 1h 及以下周期不成立，该结论只适用于 4h 及以上。
+
+**复现**：
+
+```bash
+uv run python -m chart_pattern_recognition.evaluation.range_false_break --interval 4h
+uv run python -m chart_pattern_recognition.evaluation.convergence_base_rate --market spot --interval 4h
+uv run python -m chart_pattern_recognition.evaluation.convergence_base_rate --market usdm --interval 4h
+```
+
+**下一步**：paper 前向 + 策略上线。`symmetric_triangle_breakout` v1.0.0 已注册
+（4h、1 ATR 止损、3R、72 根、14bp；`min_score=0.45`），8 majors 现货 4h 回测与诊断
+逐笔一致；paper 台账 `.data/trade-review/CONVERGENCE_FORWARD_LEDGER.jsonl`，
+规则与预注册一致，不再调参。
+

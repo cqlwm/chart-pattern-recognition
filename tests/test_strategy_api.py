@@ -86,6 +86,7 @@ def test_strategies_endpoint_lists_flip_strategy() -> None:
         "smc2_order_block",
         "trendline_break_keylevel",
         "breakout_trend_long",
+        "symmetric_triangle_breakout",
     ]
     assert [param["name"] for param in rows[0]["params"]] == [
         "atr_period",

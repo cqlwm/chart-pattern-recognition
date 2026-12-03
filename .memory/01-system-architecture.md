@@ -471,6 +471,7 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | `builtins/smc.py` | SMC1 扫单 / SMC2 订单块：结构止损，pool/固定 R，200 根超时 |
 | `builtins/trendline.py` | 趋势线突破关键位：确认 Zigzag 趋势线收盘突破；止损破线 ±0.5 ATR，目标最近对侧关键位，要求 min_rr；不固定 R |
 | `builtins/breakout_trend.py` | `breakout_trend_long`：1h 收盘破前 20 根高点 + 收盘 > EMA200 且 EMA200 上行；止损/追踪 = 最近确认 swing low − 0.5 ATR；48 根到期；单仓 + 冷却 24 根；只做多 |
+| `builtins/symmetric_triangle.py` | `symmetric_triangle_breakout`：4h 已确认对称三角形按突破方向入场；确认根收盘成交；`stop_atr`（默认 1）止损、`target_r`（默认 3R）目标、72 根到期；每笔独立持仓（`INDEPENDENT`）；形态参数用 `DEFAULT_PATTERN_SPEC`，`min_score` 可由参数覆盖；同根多空冲突整根放弃；口径见 `.memory/27-preregistration-symmetric-triangle.md` |
 | `builtins/alpha_zigzag_fvg_pullback.py` | `alpha_zigzag_fvg_pullback`：线段确认后做已确认段方向（base `invert=1`）；段内首个同向 FVG 近端边缘挂限价，首触成交；止盈放回调段首个反向 FVG；无 FVG 回退到反转根收盘；下一反转收盘出场、无价格止损；单仓 |
 | `builtins/alpha_breakout_no_overlap.py` | `alpha_breakout_no_overlap`：折点确认根做新段方向；仅当最近三条折点腿（折点价格区间）没有共同价格区域时入场；止损取最近反向确认折点极值并固定不动，止盈按 `risk_reward`（默认 3）倍 R；取消反向突破平仓、单仓；`require_no_overlap=0` 关闭过滤器；`invert=1` 为镜像 |
 

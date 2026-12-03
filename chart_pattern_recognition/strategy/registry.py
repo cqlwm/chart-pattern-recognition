@@ -31,6 +31,7 @@ from .builtins.breakout_trend import BreakoutTrendLong
 from .builtins.htf_pullback import HtfPullback, HtfPullbackV2, HtfPullbackV3
 from .builtins.setups import RangeBreakout, RangeReversal, TrendPullback
 from .builtins.smc import LiquiditySweep, OrderBlockRetest
+from .builtins.symmetric_triangle import SymmetricTriangleBreakout
 from .builtins.trendline import TrendlineBreakKeylevel
 from .builtins.zone import ZoneEntry
 from .contracts import ParamSpec, Strategy
@@ -65,6 +66,7 @@ _BUILTINS: tuple[Strategy, ...] = (
     OrderBlockRetest(),
     TrendlineBreakKeylevel(),
     BreakoutTrendLong(),
+    SymmetricTriangleBreakout(),
 )
 
 STRATEGIES: dict[str, Strategy] = {item.id: item for item in _BUILTINS}
