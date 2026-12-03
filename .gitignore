@@ -8,7 +8,6 @@
 .python-version
 
 __pycache__
-uv.lock
 *.egg-info
 node_modules/
 web/dist/

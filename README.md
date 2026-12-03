@@ -32,7 +32,7 @@
 ./start.sh
 ```
 
-端口与账本路径可通过环境变量覆盖：`BACKEND_PORT` / `FRONTEND_PORT` / `TRADER_DB`。
+端口可通过环境变量覆盖：`BACKEND_PORT` / `FRONTEND_PORT`。
 任一服务退出时，其余服务会一并停止。
 
 也可手动分别启动。终端一，启动后端与交易运行时：
@@ -51,6 +51,18 @@ npm run dev
 ```
 
 打开 <http://127.0.0.1:5173>。页面通过 Vite 代理访问 `/api`，无需配置 CORS。
+
+### Docker 部署
+
+```bash
+./start.sh --docker
+```
+
+- 两个容器：`app`（uvicorn + 交易运行时，交易账本仍只有运行时写入）与 `web`
+  （nginx 托管前端生产构建，并把 `/api` 反代到 `app:8000`）。
+- 宿主端口仍由 `BACKEND_PORT`（默认 8000）/ `FRONTEND_PORT`（默认 5173）控制。
+- `.data/`（行情缓存、交易账本）与 `evidence/`（研究记录）以 bind mount 方式持久化。
+- Ctrl+C 停止容器；Docker 模式跑生产构建，无热更新，开发仍用本地模式。
 
 右侧图标栏保留「自选 / 决策 / 形态」三个抽屉，默认收起。「自选」列出默认 8 个主流
 USDT 交易对的最新价与 24h 涨跌幅，点击行直接切换图表 symbol、面板保持打开；可用

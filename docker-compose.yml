@@ -1,0 +1,34 @@
+name: chart-pattern-recognition
+
+services:
+  app:
+    build:
+      context: .
+      target: app
+    image: chart-pattern-recognition-app:local
+    environment:
+      TZ: UTC
+    volumes:
+      - ./.data:/app/.data
+      - ./evidence:/app/evidence
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/strategies"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      target: web
+    image: chart-pattern-recognition-web:local
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "${FRONTEND_PORT:-5173}:80"
+    restart: unless-stopped
