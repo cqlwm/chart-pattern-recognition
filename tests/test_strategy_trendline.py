@@ -20,8 +20,8 @@ from chart_pattern_recognition.analysis.trendline import (
 )
 from chart_pattern_recognition.strategy.builtins.trendline import (
     TrendlineBreakKeylevel,
-    select_key_level_target,
 )
+from chart_pattern_recognition.strategy.levels import select_key_level_target
 from chart_pattern_recognition.strategy.registry import get_strategy
 from chart_pattern_recognition.zigzag import (
     PivotKind,

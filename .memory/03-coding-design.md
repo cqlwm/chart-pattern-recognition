@@ -1143,14 +1143,22 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
    风险超过 `max_risk_atr` 或没有满足 min_rr 的关键位时跳过。单仓、`MARK_OPEN`。
    这是**策略实现**，不是预注册证据；默认参数的回测结果只能作为候选诊断，不能直接宣称有效。
 12. **AlphaTrend 段长过滤 1:3**：`builtins/alpha_segment.py` 只保留 `is_breakout` 翻转中
-   「前一段 `trend` 段长度落在 `[min_prior_bars, max_prior_bars)`」的信号；空头止损取
-   前段最高 `high`、多头取前段最低 `low`，1R = 入场到该极值的距离，止盈 `reward_multiple` R；
+   「前一段 `trend` 段长度落在 `[min_prior_bars, max_prior_bars)`」的信号；v1.1.0 起增加
+   EMA(`ema_period`，默认 200) 方向过滤：收盘在均线上方只做多、下方只做空，等于或未就绪跳过。
+   空头止损取前段最高 `high`、多头取前段最低 `low`，1R = 入场到该极值的距离，止盈 `reward_multiple` R；
    `PositionPolicy.INDEPENDENT` + `MARK_OPEN`，允许同向/反向并发，不设反向突破离场。
+   支持周期 1m/5m/15m/1h/4h/1d；默认 24–52 根、3R、EMA200 只对应 1h 研究口径，
+   其他周期为探索性使用，段长参数需按目标周期自行调整，尚无有效性证据。
    1h 默认 24–52 根、3R，来自 2024-11 → 2026-11 的 8 品种诊断（n=1,184、净 +0.199R）；
    **2026-11-16 截面 OOS 未通过**：21 个流动 alt 的 n=2,952、净 +0.009R、holdout −0.013R，
    原始 8 同期 +0.217R（差 +0.231R，CI [+0.120,+0.343]）；24–52 根桶在 OOS 不复现
    （24–36 +0.025R、36–52 −0.009R，最好的是 52–80 +0.080R）。24–52h 窗口大概率过拟合，
    策略保留为研究工具，不再作为候选；不得据此上 paper/live。
+   **2026-12-03 EMA200 过滤诊断**（现货 1h、14bp，仅诊断不是预注册验证）：原始 8 品种
+   n=688、净 +0.249R、CI [+0.109,+0.388]、8/8 正、回撤 −356U（未过滤 n=1,191、+0.212R、
+   回撤 −651U）；21 个流动 alt 的 n=1,714、净 +0.057R、CI [−0.027,+0.141]、12/21 正
+   （未过滤 n=2,995、+0.016R、11/21 正）；被过滤掉的交易在 alt 池为 −0.038R。
+   方向性改善但置信区间仍跨 0，不能据此宣称过滤修复了 edge。
 13. **AlphaTrend 趋势回抽逆势**：`builtins/alpha_regime_fade.py` 用最近一次**原始翻转交易盈利**
    的方向定义 `UP/DOWN`；`DOWN` 只在多头信号（反弹）做空，`UP` 只在空头信号（回调）做多，
    `RANGE` 两边逆势做；止损取前段极值（空=最高 high，多=最低 low），下一个信号平仓；
@@ -1228,6 +1236,21 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
    ≤ -10U 时全平；反向候选信号忽略；全部层离场后下一次候选重新开首层。
    `INDEPENDENT` + `MARK_OPEN`，与 `barriers` / `limits` / `cooldown_bars` 互斥。
 
+21. **日线偏向 × 5m 结构**：`builtins/daily_bias_structure.py` 拆成
+   `daily_bias_trend_pullback` 与 `daily_bias_countertrend_retest` 两个独立策略，
+   共用 `daily_bias_series`、关键位目标与信号装配。日线只做方向许可：
+   `daily_bias_series` 用 HTF 日线 `open_time + 86400 <= 5m bar time` 取前一个已收盘
+   UTC 日 K 的实体方向，未就绪为 0；不得用当日日 K，也不得从 5m 自行拼日 K。
+   顺势回踩 = 结构同向 + 最近 `retest_bars` 根内 high/low 触及 EMA200 +
+   当根 AlphaTrend 同向翻转且收盘越过 `alpha_value`/EMA200；逆势转折 = 此前
+   HH+HL（或 LH+LL）后首次确认 LH（或 HL），在 `retest_bars` 内回抽该折点，
+   再等 AlphaTrend 同向翻转且收盘越过 `alpha_value`。折点只提供结构与关键位，
+   不得把 `confirm_index` 当入场信号。止损 = 关键位 ± `stop_buffer_atr × ATR`，
+   并受 `min_risk_atr` / `max_risk_atr` 约束；止盈 = 最近 `key_level_lookback` 个
+   已确认对侧折点中满足 `min_rr` 的最近位，找不到直接跳过。出场 = 屏障或
+   日偏向不再等于持仓方向；`SINGLE` + `MARK_OPEN`。预注册见
+   `.memory/28-preregistration-daily-bias-structure.md`。
+
 ### 策略层测试清单
 
 1. 多/空各一次往返，入场价=信号根收盘、收益按成本扣减。
@@ -1285,6 +1308,12 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
 20. **逆势金字塔**：多信号做空、空信号做多；每层 100U；只在更不利价加仓
     （空更高、多更低）；每层 +1% 止盈只平该层；无单层止损；组合 -10U 计入已实现
     盈利与往返成本；最多 10 层；全部层止盈后重置；截断无前视。
+
+21. **日线偏向 × 5m 结构**：前一日实体方向映射（当日日 K 不可用、缺失日回退到
+    最近完整日、平盘为 0、非日线 HTF 报错）；顺势回踩的 EMA200 触碰窗口、
+    AlphaTrend 翻转与 `alpha_value` 收盘条件、止损/止盈几何、风险上限与无合格目标跳过；
+    逆势转折的 HH+HL→LH / LH+LL→HL 状态机、回抽窗口、失效与到期、镜像；
+    两个策略的 `SINGLE`、bias 反转出场、截断无前视；注册表/API 自动暴露。
 
 ## 数据可用性探测（L0.1，2026-11-17）
 

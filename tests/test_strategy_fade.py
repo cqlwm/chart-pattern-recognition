@@ -23,7 +23,6 @@ from chart_pattern_recognition.instruments import Instrument, Market
 from chart_pattern_recognition.strategy.builtins.alpha_fade import (
     AlphaFadeFlip,
     select_fade_entries,
-    visible_pivot_series,
 )
 from chart_pattern_recognition.strategy.contracts import (
     ExitKind,
@@ -32,6 +31,7 @@ from chart_pattern_recognition.strategy.contracts import (
     SignalFrame,
 )
 from chart_pattern_recognition.strategy.engine import run_backtest
+from chart_pattern_recognition.strategy.levels import visible_pivot_series
 from chart_pattern_recognition.strategy.registry import (
     get_strategy,
     param_defaults,

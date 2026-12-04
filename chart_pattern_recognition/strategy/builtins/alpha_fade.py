@@ -14,7 +14,7 @@ AlphaTrend 翻转信号胜率低（突破翻转策略长期亏损），说明翻
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 import numpy as np
@@ -23,7 +23,7 @@ from pandas import DataFrame
 
 from ...analysis.snapshot import StructureState, structure_state_series
 from ...atr import atr_series
-from ...zigzag import PivotKind, ZigzagPivot, zigzag_indicator
+from ...zigzag import PivotKind, zigzag_indicator
 from ..contracts import (
     Barriers,
     FrameEnd,
@@ -32,29 +32,10 @@ from ..contracts import (
     PositionPolicy,
     SignalFrame,
 )
+from ..levels import visible_pivot_series
 
 _TREND_COLUMN = "trend"
 _BREAKOUT_COLUMN = "is_breakout"
-
-
-def visible_pivot_series(
-    pivots: Sequence[ZigzagPivot], length: int, kind: PivotKind
-) -> NDArray[np.float64]:
-    """逐 bar 的「最近已确认同向折点」价格；`confirm_index <= i` 才可见，否则 NaN。"""
-    events: list[tuple[int, float]] = [
-        (int(pivot.confirm_index), float(pivot.price))
-        for pivot in pivots
-        if pivot.kind is kind and pivot.confirm_index is not None
-    ]
-    values = np.full(length, np.nan, dtype=np.float64)
-    current = np.nan
-    cursor = 0
-    for i in range(length):
-        while cursor < len(events) and events[cursor][0] <= i:
-            current = events[cursor][1]
-            cursor += 1
-        values[i] = current
-    return values
 
 
 @dataclass(frozen=True, slots=True)

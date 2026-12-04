@@ -446,6 +446,7 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | 模块 | 职责 |
 | --- | --- |
 | `contracts.py` | `ParamSpec` / `SignalFrame`（四个布尔数组 + `cooldown_bars` + 可选 `PyramidPlan`）/ `LimitFills`（首触成交事件：long/short 标志 + 成交价）/ `Barriers`（止损/止盈/到期/`TrailingStop`/逐根结构下限 `trail_stop`）/ `PyramidPlan`（逐层加仓：首层/加仓名义、层数上限、层数计数累计/同时持有、价格模式任意/更优/更不利、可选单层百分比止损与止盈、组合净止盈与净止损）/ `CostModel` / `StrategyTrade`（含 `notional` 与 `pnl`）/ `OpenPosition` / `BacktestOutcome` / `Strategy` Protocol |
+| `levels.py` | 策略层共用关键位工具：`visible_pivot_series`（逐 bar 最近已确认同类折点价格）与 `select_key_level_target`（满足 `min_rr` 的最近对侧折点目标） |
 | `engine.py` | `run_backtest`：先出场后入场、反向信号同根平旧开新、单仓、收盘成交、固定 1 单位名义；`LimitFills` 非空时在信号出场后、市价入场前按限价成交（要求空仓且该根 low/high 触及限价）；支持可选移动止损（到达 breakeven_r 倍 R 后移保本、按 trail_r 追踪，R 始终以入场止损为分母）与逐根结构止损下限（`trail_stop[i]` 从 i+1 起生效、只收紧）；支持 `cooldown_bars` 按方向冷却；`PyramidPlan` 非空时由引擎独占管理逐层状态（首层/加仓名义、价格模式过滤、`max_layers` 按累计或同时持有计数、可选单层止损/止盈、收盘组合净止盈/净止损、全平后重置），策略只输出候选信号；返回已平仓成交 + 帧末未平仓 `open_positions` |
 | `stats.py` | `BacktestStats`、`summarize_trades`（复用 `evaluation/stats.py`）、`equity_curve` |
 | `registry.py` | `STRATEGIES` 注册表、`resolve_params` 参数校验（中文报错） |
@@ -472,6 +473,7 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | `builtins/trendline.py` | 趋势线突破关键位：确认 Zigzag 趋势线收盘突破；止损破线 ±0.5 ATR，目标最近对侧关键位，要求 min_rr；不固定 R |
 | `builtins/breakout_trend.py` | `breakout_trend_long`：1h 收盘破前 20 根高点 + 收盘 > EMA200 且 EMA200 上行；止损/追踪 = 最近确认 swing low − 0.5 ATR；48 根到期；单仓 + 冷却 24 根；只做多 |
 | `builtins/symmetric_triangle.py` | `symmetric_triangle_breakout`：4h 已确认对称三角形按突破方向入场；确认根收盘成交；`stop_atr`（默认 1）止损、`target_r`（默认 3R）目标、72 根到期；每笔独立持仓（`INDEPENDENT`）；形态参数用 `DEFAULT_PATTERN_SPEC`，`min_score` 可由参数覆盖；同根多空冲突整根放弃；口径见 `.memory/27-preregistration-symmetric-triangle.md` |
+| `builtins/daily_bias_structure.py` | `daily_bias_trend_pullback` / `daily_bias_countertrend_retest`：5m 执行、1d 前一日日K实体定偏向（`requires_htf=True`，`htf_minutes=1440`）。顺势回踩 = 结构同向 + 回抽 EMA200 + AlphaTrend 重新同向且收盘越过 `alpha_value`；逆势转折 = 结构反向 + 首次 LH/HL 确认后回抽该折点 + AlphaTrend 重新同向且收盘越过 `alpha_value`。止损取关键位 ± `stop_buffer_atr`，止盈取满足 `min_rr` 的最近对侧已确认折点；日偏向反转平仓；单仓。口径见 `.memory/28-preregistration-daily-bias-structure.md` |
 | `builtins/alpha_zigzag_fvg_pullback.py` | `alpha_zigzag_fvg_pullback`：线段确认后做已确认段方向（base `invert=1`）；段内首个同向 FVG 近端边缘挂限价，首触成交；止盈放回调段首个反向 FVG；无 FVG 回退到反转根收盘；下一反转收盘出场、无价格止损；单仓 |
 | `builtins/alpha_breakout_no_overlap.py` | `alpha_breakout_no_overlap`：折点确认根做新段方向；仅当最近三条折点腿（折点价格区间）没有共同价格区域时入场；止损取最近反向确认折点极值并固定不动，止盈按 `risk_reward`（默认 3）倍 R；取消反向突破平仓、单仓；`require_no_overlap=0` 关闭过滤器；`invert=1` 为镜像 |
 
@@ -775,6 +777,7 @@ evaluation/breakout_filters.py ──→ evaluation/trend_breakout_retest.py
 server/app.py ──→ analysis/snapshot.py + analysis/guidance.py
 server/app.py ──→ strategy/service.py + strategy/registry.py
 strategy/contracts.py ──→ 无（纯值对象）
+strategy/levels.py ──→ zigzag.py（PivotKind / ZigzagPivot）
 strategy/engine.py ──→ strategy/contracts.py
 strategy/stats.py ──→ strategy/contracts.py + evaluation/stats.py
 strategy/data.py ──→ server/klines_store.py（仅 continuous_start 纯函数；只读 parquet）
@@ -787,6 +790,7 @@ strategy/builtins/alpha_double_break.py ──→ alpha_trend_indicator.py + str
 strategy/builtins/alpha_double_break_fvg.py ──→ analysis/fvg.py + alpha_trend_indicator.py + strategy/contracts.py
 strategy/alpha_double_break_fvg_report.py ──→ strategy/{data,engine,stats,registry,builtins/alpha_double_break_fvg}.py + evaluation/{evidence,stats}.py
 strategy/builtins/alpha_zigzag_fvg_pullback.py ──→ zigzag.py + analysis/fvg.py + atr.py + strategy/contracts.py
+strategy/builtins/daily_bias_structure.py ──→ alpha_trend_indicator.py + zigzag.py + analysis/snapshot.py + atr.py + strategy/{htf,levels,contracts}.py
 strategy/alpha_zigzag_fvg_pullback_report.py ──→ strategy/{data,engine,stats,registry,builtins/alpha_zigzag_fvg_pullback}.py + evaluation/{evidence,stats}.py
 cli/app.py ──→ cli/commands.py
 cli/commands.py ──→ cli/{loader,view,render,triangle}.py

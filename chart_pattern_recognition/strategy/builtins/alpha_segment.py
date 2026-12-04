@@ -1,13 +1,17 @@
-"""策略：AlphaTrend 翻转 + 前段时长过滤 + 结构止损 + 1:3 止盈。
+"""策略：AlphaTrend 翻转 + 前段时长过滤 + EMA 均线过滤 + 结构止损 + 1:3 止盈。
 
 规则
 ----
 - 信号：`is_breakout` 根收盘入场，方向取 `trend` 符号（不反转）。
 - 过滤：前一段趋势必须持续 `min_prior_bars <= L < max_prior_bars` 根。
   前一段指翻转前最后一个连续同号 `trend` 段。
+- 均线过滤：入场根收盘价必须站在 EMA(`ema_period`) 的对应一侧——
+  收盘在 EMA 上方只做多，收盘在 EMA 下方只做空；等于 EMA 或 EMA 未就绪时跳过。
 - 止损：空头取前一段（多头段）最高 `high`，多头取前一段（空头段）最低 `low`。
 - 止盈：入场到止损的距离为 1R，止盈放在 `reward_multiple` R。
 - 持仓：每笔独立，允许同向/反向并发；不加时间离场，也不因反向突破离场。
+- 周期：支持 1m/5m/15m/1h/4h/1d；默认 24–52 根、3R、EMA200 只对应 1h 研究口径，
+  其他周期属于探索性使用，段长参数需按目标周期自行调整，尚无有效性证据。
 
 口径见 `.data/trade-review/ALPHA_BREAKOUT_5M_INVERT.md` 与 1h 段长研究。
 """
@@ -22,6 +26,7 @@ from numpy.typing import NDArray
 from pandas import DataFrame
 
 from ...alpha_trend_indicator import alpha_trend_indicator
+from ...atr import ema_series
 from ..contracts import (
     Barriers,
     FrameEnd,
@@ -70,21 +75,29 @@ def select_segment_entries(
     close: NDArray[np.float64],
     trend: NDArray[np.int64],
     breakout: NDArray[np.bool_],
+    ema: NDArray[np.float64] | None,
     min_prior_bars: int,
     max_prior_bars: int,
 ) -> SegmentSelection:
     """选出「前段长度落在区间内」的翻转根，并给出结构止损。
 
+    `ema` 非 None 时按均线方向过滤：多头只允许 `close > ema`，空头只允许
+    `close < ema`；等于或 NaN 均跳过。None 表示关闭均线过滤（仅用于研究对照）。
+
     Raises
     ------
     ValueError
-        五条序列长度不一致。
+        五条序列（含 `ema`）长度不一致。
     InvalidParamsError
         段长区间非法（`min_prior_bars < 1` 或 `max_prior_bars <= min_prior_bars`）。
     """
     lengths = {high.shape[0], low.shape[0], close.shape[0], trend.shape[0], breakout.shape[0]}
+    if ema is not None:
+        lengths.add(ema.shape[0])
     if len(lengths) != 1:
-        raise ValueError(f"high/low/close/trend/breakout 长度必须一致，实际 {sorted(lengths)}")
+        raise ValueError(
+            f"high/low/close/trend/breakout/ema 长度必须一致，实际 {sorted(lengths)}"
+        )
     if min_prior_bars < 1:
         raise InvalidParamsError(f"min_prior_bars 必须 >= 1，实际 {min_prior_bars}")
     if max_prior_bars <= min_prior_bars:
@@ -114,6 +127,11 @@ def select_segment_entries(
         direction = 1 if trend[i] > 0 else -1
         if np.sign(trend[i - 1]) == direction:
             continue
+        if ema is not None:
+            if direction > 0 and not close[i] > ema[i]:
+                continue
+            if direction < 0 and not close[i] < ema[i]:
+                continue
         current = int(segment[i])
         if current <= 0:
             continue
@@ -158,24 +176,67 @@ def targets_from_selection(
     return target
 
 
+def build_signal_frame(
+    *,
+    high: NDArray[np.float64],
+    low: NDArray[np.float64],
+    close: NDArray[np.float64],
+    trend: NDArray[np.int64],
+    breakout: NDArray[np.bool_],
+    ema: NDArray[np.float64] | None,
+    min_prior_bars: int,
+    max_prior_bars: int,
+    reward_multiple: float,
+) -> SignalFrame:
+    """把指标序列与段长/均线过滤翻译成独立持仓信号。"""
+    selection = select_segment_entries(
+        high=high,
+        low=low,
+        close=close,
+        trend=trend,
+        breakout=breakout,
+        ema=ema,
+        min_prior_bars=min_prior_bars,
+        max_prior_bars=max_prior_bars,
+    )
+    target = targets_from_selection(
+        close=close,
+        selection=selection,
+        reward_multiple=reward_multiple,
+    )
+    empty = Barriers.empty(close.shape[0])
+    zeros = np.zeros(close.shape[0], dtype=np.bool_)
+    return SignalFrame(
+        entry_long=selection.entry_long,
+        entry_short=selection.entry_short,
+        exit_long=zeros.copy(),
+        exit_short=zeros.copy(),
+        barriers=Barriers(stop=selection.stop, target=target, deadline=empty.deadline),
+        position=PositionPolicy.INDEPENDENT,
+        frame_end=FrameEnd.MARK_OPEN,
+    )
+
+
 class AlphaSegmentFilter:
-    """AlphaTrend 翻转里只做「前段 24–52 小时」的那部分。"""
+    """AlphaTrend 翻转里只做「前段 24–52 根」且顺势站在 EMA200 一侧的那部分。"""
 
     id: str = "alpha_segment_filter"
     name: str = "AlphaTrend 段长过滤 1:3"
     description: str = (
-        "is_breakout 翻转入场；只做前一段趋势持续 24–52 根（1h）的信号；"
+        "is_breakout 翻转入场；只做前一段趋势持续 min–max 根的信号（默认 24–52 根，"
+        "对应 1h 研究口径）；收盘在 EMA200 上方只做多、下方只做空；"
         "止损取前段极值，止盈 3R；每笔独立、允许同向与反向并发。"
     )
-    version: str = "1.0.0"
+    version: str = "1.1.0"
     family: str = "strategy-alpha-segment-filter"
     hypothesis_id: str = "ALPHA_SEGMENT_FILTER"
     lifecycle: Lifecycle = Lifecycle.ACTIVE
-    intervals: tuple[str, ...] = ("1h",)
+    intervals: tuple[str, ...] = ("1m", "5m", "15m", "1h", "4h", "1d")
     requires_htf: bool = False
     params: tuple[ParamSpec, ...] = (
         ParamSpec(name="atr_period", label="ATR/MFI 周期", kind="int", default=8, min=2, max=50, step=1),
         ParamSpec(name="atr_multiple", label="ATR 倍数", kind="float", default=1.0, min=0.2, max=5.0, step=0.1),
+        ParamSpec(name="ema_period", label="EMA 过滤周期", kind="int", default=200, min=2, max=500, step=1),
         ParamSpec(name="min_prior_bars", label="前段最短根数", kind="int", default=24, min=1, max=500, step=1),
         ParamSpec(name="max_prior_bars", label="前段最长根数(不含)", kind="int", default=52, min=2, max=500, step=1),
         ParamSpec(name="reward_multiple", label="盈亏比(止盈/R)", kind="float", default=3.0, min=1.0, max=10.0, step=0.5),
@@ -191,6 +252,7 @@ class AlphaSegmentFilter:
         del htf
         period = int(params["atr_period"])
         multiple = float(params["atr_multiple"])
+        ema_period = int(params["ema_period"])
         min_prior_bars = int(params["min_prior_bars"])
         max_prior_bars = int(params["max_prior_bars"])
         reward_multiple = float(params["reward_multiple"])
@@ -201,29 +263,16 @@ class AlphaSegmentFilter:
         high = frame["high"].to_numpy(dtype=np.float64)
         low = frame["low"].to_numpy(dtype=np.float64)
         close = frame["close"].to_numpy(dtype=np.float64)
+        ema = ema_series(close, ema_period)
 
-        selection = select_segment_entries(
+        return build_signal_frame(
             high=high,
             low=low,
             close=close,
             trend=trend,
             breakout=breakout,
+            ema=ema,
             min_prior_bars=min_prior_bars,
             max_prior_bars=max_prior_bars,
-        )
-        target = targets_from_selection(
-            close=close,
-            selection=selection,
             reward_multiple=reward_multiple,
-        )
-        empty = Barriers.empty(len(frame))
-        zeros = np.zeros(len(frame), dtype=np.bool_)
-        return SignalFrame(
-            entry_long=selection.entry_long,
-            entry_short=selection.entry_short,
-            exit_long=zeros.copy(),
-            exit_short=zeros.copy(),
-            barriers=Barriers(stop=selection.stop, target=target, deadline=empty.deadline),
-            position=PositionPolicy.INDEPENDENT,
-            frame_end=FrameEnd.MARK_OPEN,
         )

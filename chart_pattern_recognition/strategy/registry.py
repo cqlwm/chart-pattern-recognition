@@ -28,6 +28,10 @@ from .builtins.alpha_segment import AlphaSegmentFilter
 from .builtins.alpha_trend_pyramid import AlphaTrendPyramid
 from .builtins.alpha_zigzag_fvg_pullback import AlphaZigzagFvgPullback
 from .builtins.breakout_trend import BreakoutTrendLong
+from .builtins.daily_bias_structure import (
+    DailyBiasCountertrendRetest,
+    DailyBiasTrendPullback,
+)
 from .builtins.htf_pullback import HtfPullback, HtfPullbackV2, HtfPullbackV3
 from .builtins.setups import RangeBreakout, RangeReversal, TrendPullback
 from .builtins.smc import LiquiditySweep, OrderBlockRetest
@@ -67,6 +71,8 @@ _BUILTINS: tuple[Strategy, ...] = (
     TrendlineBreakKeylevel(),
     BreakoutTrendLong(),
     SymmetricTriangleBreakout(),
+    DailyBiasTrendPullback(),
+    DailyBiasCountertrendRetest(),
 )
 
 STRATEGIES: dict[str, Strategy] = {item.id: item for item in _BUILTINS}

@@ -11,7 +11,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from math import isfinite
 
 import numpy as np
@@ -24,7 +24,7 @@ from ...analysis.trendline import (
     detect_trend_events,
 )
 from ...atr import atr_series
-from ...zigzag import PivotKind, ZigzagPivot, zigzag_indicator
+from ...zigzag import zigzag_indicator
 from ..contracts import (
     Barriers,
     FrameEnd,
@@ -33,72 +33,9 @@ from ..contracts import (
     PositionPolicy,
     SignalFrame,
 )
+from ..levels import select_key_level_target
 
 _ATR_PERIOD = 8
-
-
-def select_key_level_target(
-    pivots: Sequence[ZigzagPivot],
-    *,
-    direction: int,
-    entry: float,
-    risk: float,
-    min_rr: float,
-    lookback: int,
-    as_of_index: int,
-) -> float | None:
-    """选择满足最小盈亏比的最近对侧关键位。
-
-    Parameters
-    ----------
-    pivots : Sequence[ZigzagPivot]
-        完整折点序列；函数只使用 `confirm_index <= as_of_index` 的已确认折点。
-    direction : int
-        1 = 做多（找上方高点），-1 = 做空（找下方低点）。
-    entry, risk : float
-        入场价与止损距离。
-    min_rr : float
-        目标距离至少为 risk 的多少倍。
-    lookback : int
-        只考虑最近多少个已确认折点。
-    as_of_index : int
-        触发根下标；不得使用该根之后才确认的折点。
-    """
-    if direction not in (-1, 1):
-        raise ValueError("direction 必须是 1 或 -1")
-    visible = [
-        pivot
-        for pivot in pivots
-        if pivot.confirmed
-        and pivot.confirm_index is not None
-        and pivot.confirm_index <= as_of_index
-        and pivot.index < as_of_index
-    ][-lookback:]
-    minimum = min_rr * risk
-    if direction < 0:
-        prices = sorted(
-            {
-                pivot.price
-                for pivot in visible
-                if pivot.kind is PivotKind.LOW and pivot.price < entry
-            },
-            reverse=True,
-        )
-        for price in prices:
-            if entry - price >= minimum:
-                return price
-        return None
-    prices = sorted(
-        {
-            pivot.price
-            for pivot in visible
-            if pivot.kind is PivotKind.HIGH and pivot.price > entry
-        }
-    )
-    for price in prices:
-        if price - entry >= minimum:
-            return price
-    return None
 
 
 class TrendlineBreakKeylevel:
