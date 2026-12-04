@@ -866,6 +866,99 @@ P0 只收 **confirmed** 折点与 **confirmed** 形态：未确认折点的价�
 7. `high_r2` / `low_r2` 为对应 OLS 的拟合优度；所有同类价格完全相同时无定义，为 None。
 8. 有效折点不足 `min_pivots`、价格非正或无法拟合时，整体返回 None，API 字段为 null。
 
+## StructureContainment（L4.5b，研究对象，不落库）
+
+基于 zigzag 三笔窗口的结构分类与扩散 / 包含事件。只做结构事实与诊断统计，
+不产生交易信号、不计算收益、不写 evidence。
+
+### 枚举
+
+| 枚举 | 取值 |
+| --- | --- |
+| `WindowShape` | `rising / falling / converging / expanding` |
+| `ForwardShape` | `rising / falling / converging / expanding / range_up / range_down / range_flat` |
+| `BreakoutSide` | `up / down` |
+
+### 对象
+
+| 对象 | 字段 | 说明 |
+| --- | --- | --- |
+| `StructureStatsSpec` | `version, horizons, flat_atr` | 默认 `structure-containment-v1`、`(3,5,7,9)`、`0.25` |
+| `StructureWindow` | `pivots, shape, high_first, high_second, low_first, low_second` | 四个折点构成的三笔窗口；`confirm_index` 取末折点 |
+| `ContainmentEvent` | `window, direction, upper, lower, upper_index, lower_index, confirm_index, end_index` | 扩散窗口；`direction=+1` 上升笔包含，`-1` 下降笔包含 |
+| `ForwardOutcome` | `strokes, shape, first_high, last_high, first_low, last_low, first_mid, last_mid, net_change_atr, end_index, end_confirm_index` | 未来 N 笔结构；区间方向由高低点中点位移判定 |
+| `BreakoutOutcome` | `first_side, first_index, first_stroke, bars_to_first, up, down` | 收盘突破；`up/down` 为窗口内是否曾发生，不互斥 |
+
+### 不变式
+
+1. 窗口固定为 4 个折点，必须严格交替（LOW→HIGH→LOW→HIGH 或镜像），
+   `index` 严格递增；任一价格非有限则返回 None。
+2. 结构分类只比较两个高点与两个低点的先后变化；任一侧持平、折点不交替或长度
+   不是 4 时返回 None，不归入四类。
+3. 扩散窗口 = 高点抬高 + 低点降低；首尾两笔同向，后一笔高点更高且低点更低，
+   即后一笔完全覆盖前一笔。`upper` 取第二个高点，`lower` 取第二个低点。
+4. 事件可知时点 = 末折点的 `confirm_index`，不是极值 `index`；扫描只使用
+   `confirmed=True` 且 `confirm_index <= as_of_index` 的折点。
+5. 相邻窗口共享折点时，只保留首个不重叠事件：下一个事件的首折点 `index`
+   必须 ≥ 上一个事件的末折点 `index`；被跳过的窗口计入 `overlapping_skipped`。
+6. 未来窗口从事件末折点开始，长度 = N + 1；所有折点必须已确认且
+   `confirm_index <= settled_index`。N 必须是 ≥3 的奇数（默认 3/5/7/9）。
+7. 未来结构比较窗口内首末高点/低点；|变化| ≤ `flat_atr × ATR[confirm_index]`
+   视为走平。四象限都不成立时归入区间，区间方向由首末高低点中点位移
+   `net_change_atr` 判定；`net_change_atr = (last_mid - first_mid) / ATR`。
+8. 突破扫描区间为 `[event.confirm_index, future_window[-1].index]`，受
+   `settled_index` 限制；收盘价严格越过 `upper` / `lower` 才算突破，影线不算。
+   `first_*` 是首次收盘突破；`up/down` 是窗口内是否曾发生，二者不互斥。
+9. 基线 = 同品种、同端点类型（上升包含用 HIGH、下降包含用 LOW）的非事件端点折点，
+   从该折点开始按同一未来窗口测量；基线只用于描述，不与事件样本做独立性检验。
+10. 样本窗口天然重叠，Wilson 置信区间只作描述；不得据此直接生成交易信号或
+    写入 evidence；若要转为策略，必须先按项目规范预注册。
+
+## TimePattern（L4.5b / L4.5c，短时段规律，不落库）
+
+北京时间小时桶的短时段规律与逐日前向台账。只做研究/paper，不产生交易信号、
+不写 evidence、不接实盘。预注册见
+`.memory/29-preregistration-transient-time-patterns.md`。
+
+### 枚举
+
+| 枚举 | 取值 |
+| --- | --- |
+| `SettlementStatus` | `settled / missing` |
+| `SampleStatus` | `pending / settled / missing` |
+| `PatternLifecycle` | `new / watch / active / killed` |
+
+### 对象
+
+| 对象 | 字段 | 说明 |
+| --- | --- | --- |
+| `TimePatternSpec` | `version, lookback_days, min_same_days, min_edge_multiple, fee, slippage, timezone_offset_hours, buckets_per_day` | 默认 `transient-time-pattern-v1`、5 / 4 / 2.0 / 5bp / 2bp / +8 / 24 |
+| `TimeBucket` | `symbol, bucket_date, beijing_hour, entry_time, exit_time, open, close, bucket_return` | 1h 桶；收益 = `close/open - 1` |
+| `TimePatternCandidate` | `symbol, bucket_date, beijing_hour, entry_time, exit_time, direction, up_days, down_days, mean_return, directional_mean, age_days, cost` | 次日同小时方向候选；`key = symbol:date:hour` |
+| `TimePatternSettlement` | `status, gross_return, net_return, hit` | 入场 = 桶开盘，出场 = 桶收盘 |
+| `PatternSample` | `candidate_id, candidate, status, gross_return, net_return, hit` | 台账投影；`candidate_id = market:symbol:date:hour` |
+| `Baseline` | `symbol, beijing_hour, n, mean_return, long_hit, short_hit, long_net_hit, short_net_hit` | 同品种同时段无条件基线 |
+| `TimePatternReport` | `overall, by_hour, by_symbol, by_direction, by_age, lifecycle` | 回填/前向诊断汇总 |
+
+### 不变式
+
+1. v1 只支持 1h；内部时间 UTC，桶标签为 Asia/Shanghai（UTC+8）小时 0–23。
+2. 候选只使用该北京日期之前 `K=5` 个**完整**北京日的桶；任一缺失不生成。
+   至少 4 天同向，且 `direction × mean(returns) ≥ 2 × 往返成本 = 0.28%`。
+3. 候选生成时点为该北京日期 00:00；当日数据不得进入候选生成。
+4. 年龄 = 同品种 × 小时 × 方向的候选连续出现天数；无候选或方向翻转重置为 1。
+5. 结算：毛收益 = `direction × bucket_return`，净收益 = 毛收益 − 0.14%；
+   `net > 0` 才算净命中；缺桶记 `missing`，不进入收益统计。
+6. 台账 append-only JSONL：`.data/transient-patterns/{market}_{interval}_ledger.jsonl`；
+   同一 `candidate_id` 只投影最后一条事件；回填写 `settled`，每日模式先写
+   `candidate`，到点后再写 `settled`。
+7. 基线 = 同品种同时段全样本无条件均值 − 0.14%；lift = 事件净均值 − 基线净均值。
+8. 回填门禁：n≥500、覆盖≥100 个北京日期、净均值>0、日级 3 天 block 95% CI
+   下界>0、品种广度≥5/8、基线 lift>0。任一不满足即 `NO_EDGE`。
+9. 回填是诊断；只有预注册冻结日（2026-12-04）之后写入的前向样本才计入证据。
+10. 淘汰：最近 10 笔净均值<0、最近 3 笔全亏、或 n≥20 且净命中<50% → killed；
+    n<10 → watch。禁止调参复活；新版本必须重新预注册。
+
 ## TrendLine / TrendEvent（L4.5f，研究对象，不落库）
 
 由已确认 zigzag 折点构造的两点趋势线及其回踩/突破事件。只用于研究诊断，
