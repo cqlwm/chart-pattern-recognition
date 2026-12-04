@@ -1,0 +1,218 @@
+{
+  "config": {
+    "exploratory": false,
+    "m": 2,
+    "spec": {
+      "epsilon_atr": 0.1,
+      "fee": 0.0005,
+      "max_hold_bars": 200,
+      "mfi_period": 14,
+      "oscillator": "ta.MFI",
+      "pivot_source": "price_zigzag",
+      "slippage": 0.0002,
+      "stop_atr": 1.0,
+      "target_atr": 2.0,
+      "version": "divergence-v1",
+      "zigzag_k": 3.5
+    },
+    "stats": {
+      "block_size": 1,
+      "min_samples": 30,
+      "n_boot": 2000,
+      "n_perm": 2000,
+      "seed": 0
+    }
+  },
+  "data_end": "2026-12-03T14:00:00+00:00",
+  "data_start": "2019-12-30T15:00:00+00:00",
+  "generated_at": "2026-12-04T05:23:07.689225+00:00",
+  "records": [
+    {
+      "baseline_mean": -0.07237409578379529,
+      "baseline_n": 1859,
+      "ci_high": -0.06258462287282139,
+      "ci_low": -0.20515470557473334,
+      "data_end": "2026-12-03T14:00:00+00:00",
+      "data_start": "2019-12-30T15:00:00+00:00",
+      "direction_hit": null,
+      "extras": {
+        "by_symbol": [
+          {
+            "mean": -0.08819968929565417,
+            "n": 445,
+            "symbol": "ADAUSDT",
+            "win_rate": 0.3438202247191011
+          },
+          {
+            "mean": -0.19487993254918465,
+            "n": 451,
+            "symbol": "BNBUSDT",
+            "win_rate": 0.328159645232816
+          },
+          {
+            "mean": -0.20359601224032192,
+            "n": 433,
+            "symbol": "BTCUSDT",
+            "win_rate": 0.3325635103926097
+          },
+          {
+            "mean": -0.13272456029662685,
+            "n": 404,
+            "symbol": "DOGEUSDT",
+            "win_rate": 0.3316831683168317
+          },
+          {
+            "mean": -0.06013839955768775,
+            "n": 421,
+            "symbol": "ETHUSDT",
+            "win_rate": 0.3657957244655582
+          },
+          {
+            "mean": 0.02393090490240159,
+            "n": 443,
+            "symbol": "LINKUSDT",
+            "win_rate": 0.3792325056433409
+          },
+          {
+            "mean": -0.039222201354469716,
+            "n": 421,
+            "symbol": "SOLUSDT",
+            "win_rate": 0.35629453681710216
+          },
+          {
+            "mean": -0.11138328073538314,
+            "n": 428,
+            "symbol": "XRPUSDT",
+            "win_rate": 0.34579439252336447
+          }
+        ],
+        "gate_one_control_hit": 0.35771920387305,
+        "gate_one_control_n": 1859,
+        "gate_one_passed": false,
+        "gate_one_primary_hit": 0.33648393194706994,
+        "gate_one_primary_n": 1587,
+        "kind": "hidden",
+        "lag_median_atr": 4.094925641366076,
+        "lag_p5_atr": 2.945170721197558,
+        "lag_p95_atr": 6.635222196959904,
+        "mean_cost_r": 0.1438409131575724,
+        "median_risk_atr": 1.0,
+        "overlap_share": 0.0,
+        "paper_only": true
+      },
+      "family": "divergence",
+      "holdout_mean": -0.11281967356104437,
+      "hypothesis_id": "H-DIVERGENCE-001",
+      "lift": -0.06201502153256762,
+      "market": "spot",
+      "mean": -0.1343891173163629,
+      "median": -1.0880160617263992,
+      "n": 1587,
+      "p_adjusted": 0.28385807096451776,
+      "p_value": 0.19990004997501248,
+      "positive_symbols": 1,
+      "reason": "闸一未过（本体 0.33648393194706994 vs 对照 0.35771920387305）；均值 -0.134R <= 0",
+      "spec_hash": "af2c3814999445c7",
+      "tier": "REJECTED",
+      "timeframe_consistent": null,
+      "total_symbols": 8,
+      "train_mean": -0.09583890165050726,
+      "version": "divergence-v1",
+      "win_rate": 0.33648393194706994
+    },
+    {
+      "baseline_mean": -0.1318248843249877,
+      "baseline_n": 1592,
+      "ci_high": -0.10950620037576597,
+      "ci_low": -0.26339689894693763,
+      "data_end": "2026-12-03T14:00:00+00:00",
+      "data_start": "2019-12-30T15:00:00+00:00",
+      "direction_hit": null,
+      "extras": {
+        "by_symbol": [
+          {
+            "mean": -0.016000474712286505,
+            "n": 338,
+            "symbol": "ADAUSDT",
+            "win_rate": 0.363905325443787
+          },
+          {
+            "mean": -0.18214780650856613,
+            "n": 380,
+            "symbol": "BNBUSDT",
+            "win_rate": 0.3263157894736842
+          },
+          {
+            "mean": -0.09082669984847733,
+            "n": 341,
+            "symbol": "BTCUSDT",
+            "win_rate": 0.36363636363636365
+          },
+          {
+            "mean": -0.2706716206048784,
+            "n": 326,
+            "symbol": "DOGEUSDT",
+            "win_rate": 0.2791411042944785
+          },
+          {
+            "mean": -0.2250244100561171,
+            "n": 378,
+            "symbol": "ETHUSDT",
+            "win_rate": 0.30158730158730157
+          },
+          {
+            "mean": -0.0807574953499135,
+            "n": 377,
+            "symbol": "LINKUSDT",
+            "win_rate": 0.3395225464190981
+          },
+          {
+            "mean": -0.22816162121099634,
+            "n": 353,
+            "symbol": "SOLUSDT",
+            "win_rate": 0.28895184135977336
+          },
+          {
+            "mean": -0.14515972268518781,
+            "n": 325,
+            "symbol": "XRPUSDT",
+            "win_rate": 0.3230769230769231
+          }
+        ],
+        "gate_one_control_hit": 0.3316582914572864,
+        "gate_one_control_n": 1592,
+        "gate_one_passed": false,
+        "gate_one_primary_hit": 0.31239804241435565,
+        "gate_one_primary_n": 1226,
+        "kind": "regular",
+        "lag_median_atr": 4.140462184338222,
+        "lag_p5_atr": 2.952165021800308,
+        "lag_p95_atr": 7.2932129856682435,
+        "mean_cost_r": 0.12330449399167788,
+        "median_risk_atr": 1.0,
+        "overlap_share": 0.0024469820554649264,
+        "paper_only": true
+      },
+      "family": "divergence",
+      "holdout_mean": -0.11324143576197099,
+      "hypothesis_id": "H-DIVERGENCE-002",
+      "lift": -0.053487292636224454,
+      "market": "spot",
+      "mean": -0.18531217696121216,
+      "median": -1.0786450603003872,
+      "n": 1226,
+      "p_adjusted": 0.28385807096451776,
+      "p_value": 0.28385807096451776,
+      "positive_symbols": 0,
+      "reason": "闸一未过（本体 0.31239804241435565 vs 对照 0.3316582914572864）；均值 -0.185R <= 0",
+      "spec_hash": "af2c3814999445c7",
+      "tier": "REJECTED",
+      "timeframe_consistent": null,
+      "total_symbols": 8,
+      "train_mean": -0.17305055281196705,
+      "version": "divergence-v1",
+      "win_rate": 0.31239804241435565
+    }
+  ],
+  "schema_version": 3
+}

@@ -30,6 +30,7 @@
 | L4.5b 流动性扫单 | 摆动点被插针突破后收盘收回；止损放扫针外侧，预注册假设 `SMC1` | `analysis/liquidity_sweep.py` |
 | L4.5b LTH 折点 | 价格-only ATR ZigZag：回撤 `k×ATR` 且 close 确认；严格交替，用于老流动性尺度检验 | `analysis/price_zigzag.py` |
 | L4.5b 订单块回踩 | 位移腿里最后一根反向 K 线，回踩区间入场；预注册假设 `SMC2` | `analysis/order_block.py` |
+| L4.5b 背离 | 价格-only 折点上相邻同类折点的价格/振荡器关系；隐藏=延续、常规=反转；同几何对照；预注册假设 `H-DIVERGENCE-001/002` | `analysis/divergence.py` |
 | L4.5b FVG | 三根无重叠缺口 + 收盘失效 + 年龄 + HTF/LTF 因果映射；只做结构事实 | `analysis/fvg.py` |
 | L4.5b 趋势通道 | 最近两个已确认高点/低点的线性通道 + 顺势收盘破线标记；仅图表事实 | `analysis/trend_channel.py` |
 | L4.5b 屏障模拟 | 入场/止损/目标 + 时间屏障的逐根成交模拟（R 按真实风险归一） | `analysis/barriers.py` |
@@ -108,6 +109,7 @@ P0 只做**事实层**与**审计层**，不产生交易信号、不计算收益
 | `analysis/hypotheses.py` | H1/H3 注册表：假设、版本、状态、证据引用；不做触发 |
 | `analysis/zone_entry.py` | `ZoneEntrySpec` / `detect_zone_setups` / `simulate_zone_trade`：4h 多头下的 1h 回调区间入场，纯函数、只看已收盘 |
 | `analysis/swings.py` | `SwingSpec` / `detect_swings` / `swings_visible_at`：5 根分形摆动点，`confirm_index = index + right_bars`，不重绘、不删除已确认点 |
+| `analysis/divergence.py` | `DivergenceSpec` / `detect_divergences` / `spec_hash`：价格-only 折点上相邻同类折点的价格/振荡器关系判定；`DivergenceKind`（隐藏=延续 / 常规=反转）、`DivergenceRole`（本体 / 同几何对照）；可知时点 = `P2.confirm_index`；本体与对照各自独立去重；只做结构事实，不算收益 |
 | `analysis/structure_events.py` | `StructureSpec` / `detect_structure_events` / `structure_events_visible_at`：已确认摆动点的收盘突破，BOS/CHoCH 状态机；`level_confirm_index < break_index` |
 | `analysis/dealing_range.py` | `DealingRangeSpec` / `dealing_range`：最近确认高/低点构成的 dealing range，输出 premium/discount/equilibrium 分区与宽度 |
 | `analysis/trend_speed.py` | `TrendSpeedSpec` / `trend_speed`：最近一段已确认 zigzag 高低点的对数回归速度、首末累计幅度与通道宽度变化；输出趋势/收敛/扩散/混合分类 |
@@ -754,6 +756,9 @@ analysis/pools.py ──→ analysis/swings.py + zigzag.py（PivotKind）
 analysis/liquidity_sweep.py ──→ analysis/swings.py + analysis/barriers.py（纯核心）
 analysis/price_zigzag.py ──→ analysis/swings.py + zigzag.py（纯核心）
 analysis/order_block.py ──→ analysis/swings.py + analysis/barriers.py（纯核心）
+analysis/divergence.py ──→ analysis/swings.py（Swing）+ analysis/labels.py（pivot_label）+ zigzag.py（PivotKind）；振荡器与 ATR 由调用方传入
+oscillators.py ──→ 无（ta-lib 薄封装，叶子；与 atr.py 同级）
+evaluation/divergence_report.py ──→ analysis/divergence.py + analysis/price_zigzag.py + analysis/barriers.py + oscillators.py + atr.py + evaluation/{evidence,ledger,rule_stats,setup_registry,stats}.py
 analysis/fvg.py ──→ 无（纯几何；ATR 由调用方传入）
 evaluation/liquidity_sweep_report.py ──→ analysis/liquidity_sweep.py + evaluation/{evidence,ledger,samples,stats,setup_registry}.py
 evaluation/smc_lth_report.py ──→ analysis/price_zigzag.py + analysis/liquidity_sweep.py + evaluation/{evidence,ledger,samples,stats,setup_registry,rule_stats}.py

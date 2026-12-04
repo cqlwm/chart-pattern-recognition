@@ -2609,3 +2609,47 @@ uv run python -m chart_pattern_recognition.evaluation.time_pattern_report \
 `.data/transient-patterns/usdm_1h_ledger.jsonl`、
 `.data/transient-patterns/usdm_1h_board_*.md`。
 
+
+---
+
+## 2026-12-04 · 背离 v1（隐藏 / 常规）：闸一直接否决
+
+**预注册**：`.memory/30-preregistration-divergence.md`，指纹 `af2c3814999445c7`，
+`family = divergence`。口径：价格-only 折点（`price_zigzag` k=3.5）+ MFI(14)，
+只比相邻同类折点；事件可知时点 = `P2.confirm_index`，入场 = 确认根收盘；
+1×ATR 止损 / 2×ATR 目标 / 200 根；现货 1h × 8 majors。
+对照组 = 同折点类型 + 同价格结构 + 振荡器与价格同步。
+
+**结果**（闸一，不计成本）：
+
+| spec | 本体 n | 本体命中 | 对照 n | 对照命中 | 闸一 | 均值 | lift | CI |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 隐藏 `H-DIVERGENCE-001` | 1,587 | 33.6% | 1,859 | 35.8% | **否决** | −0.134R | −0.062 | [−0.205, −0.063] |
+| 常规 `H-DIVERGENCE-002` | 1,226 | 31.2% | 1,592 | 33.2% | **否决** | −0.185R | −0.053 | [−0.263, −0.110] |
+
+**判定**：两个 spec 全部 `REJECTED`。本体方向命中率**低于**同几何对照，
+即 MFI 背离在价格结构之外没有加信息，且是负增量。
+
+**入场滞后**（预注册第二节的已知缺口，实测确认）：本体中位 +4.10 ATR
+（p5 +2.95 / p95 +6.64），与预注册时测的全折点中位 4.12 ATR 一致。
+知道 P2 是折点时，价格已离开极值 4 ATR——与 `S1_TREND_PULLBACK` 同一缺陷。
+
+**解读**：这不是"成本吃掉 edge"，而是**毛层面就没有方向信息**——闸一不计成本，
+命中率已经低于对照。净均值的负值里成本占一部分，但闸一说明方向本身不成立。
+与三腿延续率 ≈ 基准率、S1 超额 ≈ 0、SMC1/SMC2/FVG/趋势线全部否决一致：
+在价格-only 折点上叠加价格衍生或成交量衍生的振荡器关系，没有可交易增量。
+
+**禁止**：不得回调 k、MFI period、epsilon_atr、屏障倍数、周期、品种来救活；
+不得把对照组换成"同方向随机入场"；不得在同一段数据上跑多个 MFI period 后挑最好的。
+若继续，必须新建版本并重新预注册。
+
+**复现**：
+
+```bash
+uv run python -m chart_pattern_recognition.evaluation.divergence_report --no-ledger
+```
+
+**产物**：`evidence/divergence.json`；实现见 `oscillators.py`、
+`analysis/divergence.py`、`evaluation/divergence_report.py`；
+测试 `tests/test_oscillators.py`（11）、`tests/test_divergence.py`（29）、
+`tests/test_divergence_report.py`（24），含 as-of 未来污染不变性验证。

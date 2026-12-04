@@ -27,6 +27,7 @@ chart_pattern_recognition/
   zigzag.py                     # L3 结构
   trend_bars.py                 # L3.7 趋势 K 线聚合（展示事实）
   atr.py                        # ATR 叶子工具（L3.5 / L4.0 / L4a 共用）
+  oscillators.py                # MFI 叶子工具（背离事实层用；与 atr.py 同级）
   patterns.py                   # L4a 规则形态：折点窗口 + ATR + 收盘价
   entries.py                    # L4c 入场变体：突破/回抽/延续/AlphaTrend
   exits.py                      # L4c 交易计划：结构止损 + 分层止盈 + 跟踪退出
@@ -36,6 +37,7 @@ chart_pattern_recognition/
     setups.py                   # L4.5b setup 触发规则（纯函数）
     zone_entry.py                # H3 区间入场：HTF 掩码对齐 + 触发 + 屏障
     swings.py                   # L4.5b 分形摆动点：confirm_index 决定可知时刻
+    divergence.py               # L4.5b 背离：价格/振荡器关系 + 同几何对照（纯函数）
     liquidity_sweep.py          # L4.5b 流动性扫单：首次刺破消费 + 同几何对照
     order_block.py              # L4.5b 订单块：位移腿反向 K 线 + 回踩入场
     barriers.py                 # 叶子：目标/止损/超时/未决的逐根屏障模拟
@@ -79,6 +81,7 @@ chart_pattern_recognition/
     fvg_entry.py                # L4.5c FVG 限价入场：maker/taker 双成本
     fvg_hold.py                 # L4.5c FVG 触及概率：对称竞速 + 同深度对照
     liquidity_sweep_report.py   # L4.5c 扫单证据：三档目标 × 对照组 + FDR + Tier
+    divergence_report.py        # L4.5c 背离证据：闸一（方向命中率）+ 屏障 + Tier + 台账
     order_block_report.py       # L4.5c 订单块证据：pool/2R × 同色对照 + FDR + Tier
     rule_stats.py               # L4.5c 通用聚合：分布/切分/广度/重叠率 + Tier
     pct_brackets.py             # 诊断：固定百分比括号的美元账本
@@ -134,6 +137,9 @@ tests/
   test_fvg_entry.py             # FVG：缺口识别、限价成交、成交根不止盈、双成本
   test_fvg_hold.py              # FVG 触及：缺口识别、触及、竞速、守住、lift
   test_swings.py                # 摆动点：分形判定、并列、幅度、未来污染
+  test_oscillators.py           # MFI 叶子：warmup、饱和边界、因果性、入参纯净
+  test_divergence.py            # 背离：四种背离、同几何对照、可知时刻、去重、as-of 未来污染
+  test_divergence_report.py     # 背离证据：闸一、滞后分布、屏障口径、台账幂等
   test_liquidity_sweep.py       # 扫单：首次刺破消费、目标池无前视、对照、排除计数
   test_liquidity_sweep_report.py # 扫单证据：成本、切分、Tier 降级、台账幂等
   test_barriers.py              # 屏障：同根先止损、超时、未决、成本
