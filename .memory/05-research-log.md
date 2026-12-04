@@ -2653,3 +2653,38 @@ uv run python -m chart_pattern_recognition.evaluation.divergence_report --no-led
 `analysis/divergence.py`、`evaluation/divergence_report.py`；
 测试 `tests/test_oscillators.py`（11）、`tests/test_divergence.py`（29）、
 `tests/test_divergence_report.py`（24），含 as-of 未来污染不变性验证。
+
+
+---
+
+## 2026-12-04 · `alpha_trend_indicator` 4h 门控 × 5m 翻转：RETIRED
+
+**归档**：`.memory/31-archive-alpha-htf-gate-4h5m.md`，`family = alpha`，
+`H-ALPHA-HTFP-4H5M-001`。**非预注册**（口头定义 A / 5m 反向翻转平仓 / 单仓后直接诊断）。
+口径：HTF 4h `gate = sign(close − alpha_value)` → LTF 5m `is_breakout & trend` 同向入场，
+单仓，5m 反向翻转平仓，14bp 往返；7 品种 × 20 万根 5m。
+
+**结果**：
+
+| 版本 | n | 胜率 | 毛均值 | 净均值 | 平均持仓 |
+| --- | --- | --- | --- | --- | --- |
+| 门控同向 | 17,205 | 27.7% | −0.010%（t=−0.90） | −0.150% | 36.5 根 |
+| 反向门控 | 19,650 | 29.7% | +0.000% | −0.140% | 36.5 根 |
+| 无门控 | 36,855 | 28.1% | −0.005% | −0.145% | 37.5 根 |
+
+**判定**：`RETIRED`，原因 **4h 门控无增量信息**（不是"门控反向有效"，反向好 1bp 是噪声）。
+
+- **门控通过率 46.7%**（17,205 / 36,855）——与 50% 无差异，且 4h 与 5m 轻微负相关。
+- **四种出场净均值都是 −0.150%**：5m 反向（3h）/ 4h 翻转（40h）/ 两者取先 / 只反手（57h）。
+  持仓拉长 13 倍不改结论 ⇒ 毛期望本身为 0，净 = −成本，与"出场砍利润"无关。
+- **逐 horizon 命中率全部 <50%**（5m 48.8% … 8h 47.9%）。24h 的 +0.0236% / t=7.13
+  是重叠窗口假显著（t/√288≈0.42），且 2.4bp < 14bp，不可交易。
+- 与已记录的 `is_breakout` 5m 翻转（47,168 笔 / 28.3% / 毛 −0.006% / 净 −0.146%）
+  数字重合：门控只是随机抽掉 53% 样本，重采样同一个零期望过程。
+
+**数据缺陷**：`BTCUSDT` 4h `load_corpus` 只返回 1 根（parquet 5,002 根，含 124h + 16h 空洞，
+`continuous_start` 把起点移到最后一个空洞之后），已单独记入 `.memory/13-data-availability.md`，
+不计入策略结论。
+
+**禁止**：不得回调周期/参数/出场/品种救活；不得把 24h 的 2.4bp 当证据；
+不得与 `alpha_htf_pyramid` 合并。若做 24h + maker，须新建 spec 并预注册。

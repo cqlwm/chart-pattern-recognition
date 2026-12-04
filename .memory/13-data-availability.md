@@ -22,3 +22,24 @@
 - 市场级爆仓：只有 WebSocket `!forceOrder@arr`；`forceOrders` 是 USER_DATA，仅自己的强平单，`allForceOrders` 已停止维护。
 - funding / klines / premiumIndexKlines：可翻页拉全历史；funding 实测单次 500 条（limit=1000）。
 - 多年度 forced-flow 回测：funding + 价格 + premium/basis 可回补；OI / long-short / 爆仓 / aggTrades 只能前向采集或买历史数据。
+
+## 行情语料已知缺陷（`load_corpus`）
+
+### 1. `BTCUSDT` 4h 只返回 1 根（2026-12-04 发现）
+
+| 项 | 事实 |
+| --- | --- |
+| 原始文件 | `.data/klines/usdm/BTCUSDT_4h.parquet`，5,002 根，2024-07-28 20:00 → 2026-11-14 20:00 |
+| 空洞 1 | 2026-11-09 00:00 → 2026-11-14 04:00（124h ≈ 31 根缺失） |
+| 空洞 2 | 2026-11-14 04:00 → 2026-11-14 20:00（16h，应为 4h） |
+| `load_corpus` 返回 | **1 根**（2026-11-14 20:00），无异常、无告警 |
+| 根因 | `strategy/data.py::load_corpus` 调 `continuous_start`，把起点后移到**最后一个空洞之后**；该空洞之后只剩 1 根 |
+
+影响：任何跨 `BTCUSDT` 4h 的研究会被静默截断成 1 根，表现为"信号数 0"而非报错。
+本轮 4h 门控诊断因此排除 BTC，只用 7 品种。
+
+**发现方式**：跑 `alpha_trend_indicator` 4h 门控时 BTC 的 n=0，回溯才发现语料为空。
+
+**未修复**。修法有两个方向，需先定语义：(a) 补数据（回填 31 根 + 4 根）；(b) 让
+`load_corpus` 在裁剪后剩余比例过低时抛 `CorpusNotFoundError` 而不是静默返回 1 行。
+倾向 (a) + (b) 都做，但这会改变现有调用方的行为，需单独评估。
