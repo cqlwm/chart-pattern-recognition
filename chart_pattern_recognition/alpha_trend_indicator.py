@@ -1,6 +1,8 @@
 import numpy as np
-import talib as ta
 from pandas import DataFrame
+
+from .atr import atr_series
+from .oscillators import mfi_series
 
 _high = "high"
 _low = "low"
@@ -10,15 +12,6 @@ _datetime = "datetime"
 _alpha_value = "alpha_value"
 _trend = "trend"
 _is_breakout = "is_breakout"
-_ema200 = "ema200"
-_htf_ema200 = "htf_ema200"
-_long_entry = "long_entry"
-_long_exit = "long_exit"
-_short_entry = "short_entry"
-_short_exit = "short_exit"
-_long_entry_event = "long_entry_event"
-_short_entry_event = "short_entry_event"
-_ema_period = 200
 
 
 def alpha_trend_indicator(
@@ -60,11 +53,11 @@ def _compute_atr_channel(
     atr_multiple: float,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """计算 ATR 通道（下轨/上轨）与 MFI。"""
-    atr = ta.ATR(high, low, close, timeperiod=period)
+    atr = atr_series(high, low, close, period)
     atr_range = atr * atr_multiple
     atr_base_low = low - atr_range
     atr_base_high = high + atr_range
-    mfi = ta.MFI(high, low, close, volume, timeperiod=period)
+    mfi = mfi_series(high, low, close, volume, period)
     return atr_base_low, atr_base_high, mfi
 
 

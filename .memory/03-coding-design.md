@@ -17,13 +17,15 @@
    展示别名只允许出现在输入边界，不得写入缓存路径、spec_hash 或证据。
 7. **同 symbol 不同市场严格隔离**：spot 与 usdm 的 `BTCUSDT` 必须命中不同缓存目录、
    不同 spec_hash、不同成交记录；任何“先现货后合约”的自动回退都视为缺陷。
+8. **指标算术只有一份**：ATR / EMA / MFI 的唯一实现在 `indicators.py`，`atr.py` 与
+   `oscillators.py` 只做入参校验与类型适配；改算术必须同步模块 docstring 里的契约条目
+   与 `tests/test_indicators_conformance.py` 的参照版本，否则派生输出会静默漂移。
 
 ## 模块结构
 
 ```
 chart_pattern_recognition/
   alpha_trend_indicator.py      # L1 指标（项目自有，唯一 L1 事实来源）
-  alpha_trend_indicator_v2.py   # L1 + L2 遗留：无生产引用，待删除
   zigzag.py                     # L3 结构
   trend_bars.py                 # L3.7 趋势 K 线聚合（展示事实）
   atr.py                        # ATR 叶子工具（L3.5 / L4.0 / L4a 共用）
@@ -104,7 +106,6 @@ chart_pattern_recognition/
 tests/
   test_zigzag.py                # 纯函数核心 + 包装器 + 折点特征化
   test_trend_bars.py            # 趋势 K 线：翻转归属、OHLC 夹取、未完成段、量能守恒
-  test_signals.py               # L2 遗留测试：V2 唯一引用，随其删除
   test_patterns.py              # L4a 形态识别：规则、状态、时点、去重
   test_entries.py               # L4c 入场变体
   test_exits.py                 # L4c 结构止损/分层止盈/跟踪退出

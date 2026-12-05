@@ -43,7 +43,7 @@ def test_atr_series_matches_input_length_and_warms_up() -> None:
     atr = atr_series(frame["high"], frame["low"], frame["close"], period=8)
 
     assert atr.shape[0] == len(frame)
-    assert int(np.count_nonzero(np.isnan(atr))) == 8, "TA-Lib 的 ATR 前 period 根为 NaN"
+    assert int(np.count_nonzero(np.isnan(atr))) == 8, "ATR 前 period 根为 NaN"
     assert np.all(atr[8:] > 0), "warmup 之后 ATR 必须为正"
 
 

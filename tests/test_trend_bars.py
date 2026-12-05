@@ -1,7 +1,6 @@
 """趋势 K 线聚合：按 AlphaTrend 翻转切段，再把每段压缩成一根 OHLCV。
 
-纯核心测试手工构造数组，不跑 TA-Lib；包装器用真实 AlphaTrend 输出验证不变式。
-"""
+纯核心测试手工构造数组，不跑 TA-Lib；包装器用真实 AlphaTrend 输出验证不变式。"""
 
 from __future__ import annotations
 

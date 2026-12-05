@@ -44,9 +44,9 @@ def test_warmup_prefix_is_nan() -> None:
 
 
 def test_fully_flat_price_degenerates_to_zero() -> None:
-    """完全横盘时正负资金流都是 0，TA-Lib 返回 0（退化），不是中性 50。
+    """完全横盘时正负资金流都是 0，MFI 返回 0（退化），不是中性 50。
 
-    这是第三方库的既定行为，叶子模块不自行实现指标逻辑，因此如实固定它。
+    这是参照口径（TA-Lib）的既定行为，`indicators.money_flow_index` 如实复刻它。
     事实层不会因此误判：完全横盘时 `price_zigzag` 产不出折点（需要 k×ATR 回撤确认）。
     """
     frame = _frame(60)
@@ -57,7 +57,7 @@ def test_fully_flat_price_degenerates_to_zero() -> None:
 
     tail = result[_PERIOD:]
     assert bool(np.all(tail == 0.0)), (
-        f"完全横盘时 TA-Lib MFI 退化为 0，实际范围 "
+        f"完全横盘时 MFI 退化为 0，实际范围 "
         f"[{float(np.nanmin(tail)):.2f}, {float(np.nanmax(tail)):.2f}]"
     )
 

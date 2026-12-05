@@ -12,7 +12,7 @@
 | L0 输入 | OHLCV 行情（high/low/close/volume 必填，datetime 可选） | 调用方 DataFrame |
 | L0.1 数据探测 | 只读探测 Binance 衍生品端点：可用性、时间范围、字段、鉴权；不写行情库 | `data_probe.py` |
 | L1 指标 | 波动率自适应趋势线与方向状态 | `alpha_trend_indicator.py` |
-| L2 信号 | 单仓持仓状态机 entry/exit | `alpha_trend_indicator_v2.py`（遗留，无生产引用） |
+| L2 信号 | 单仓持仓状态机 entry/exit（含门禁与止盈止损） | `strategy/`（`SignalFrame` + 引擎持仓策略） |
 | L3 结构 | 趋势段 → zigzag 折点 | `zigzag.py` |
 | L3.5 腿 | 折点 → 量化腿（过滤、合并、ATR 归一化） | `legs.py`（规划中） |
 | L3.6 编码 | 腿序列 → 结构窗口（特征向量 + 符号串） | `structure.py`（规划中） |
@@ -384,9 +384,26 @@ P2 不接 `/api/analysis`、不改前端；它只回答“哪些 setup 有资格
 - 支持分层成交（TP1/TP2/runner）、保本移动、同根停损优先；输出 `TradeResult` 供评估层聚合。
 - 不产出交易信号；所有已知价位必须来自入场前已确认的折点或入场时已知的 AlphaTrend 值。
 
+### indicators.py（指标算术核心）
+
+`wilders_atr(high, low, close, period) / sma_seeded_ema(close, period) /
+money_flow_index(high, low, close, volume, period)`，三个函数均为纯 Python 实现。
+
+- 只覆盖项目实际用到的三个指标（ATR / EMA / MFI），不自建通用的指标框架。
+- 算术口径按 TA-Lib 逐位对齐：种子按输入顺序从 0.0 累加后除以 period；ATR 递推与
+  EMA 递推用 `math.fma` 做单次舍入；MFI 窗口先出后进，且带 1e-14 相对死区与
+  “连续零资金流填满窗口就把累加和清零”。这些细节写进模块 docstring，改动即破坏
+  conformance。
+- 不做 cumsum 之类的向量化优化：滑动窗口的加减顺序决定尾数，优化会直接打破逐位一致
+  （200k 根实测 60~234ms，可以接受）。
+- TA-Lib 已从运行时依赖降为 dev 依赖，只用于 `tests/test_indicators_conformance.py`
+  的参照校验；参照版本锁死在 0.8.2——实测 0.8.3 的 EMA 与 0.8.2 最多差 11 ulp，
+  「标准答案」只能是某个确定构建。
+
 ### atr.py（叶子工具）
 
-`atr_series(high, low, close, period=8) -> NDArray[np.float64]`，只封装第三方 `ta`。
+`atr_series(high, low, close, period=8) -> NDArray[np.float64]`，算术委派给
+`indicators.py` 的 `wilders_atr`，本模块只做维度/有限值校验与类型适配。
 指标层不输出 ATR，但归一化与止损距离都需要它；放在叶子位置让 L3.5 与 L4.0 共用，
 避免二者互相依赖，也避免各写一份。
 
@@ -412,16 +429,15 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 - 前 `period` 根为 NaN，`trend` 符号即方向，`is_breakout` 标记方向翻转根。
 - **不产出任何交易信号**，不感知 zigzag。这是 L1 的唯一事实来源。
 
-### alpha_trend_indicator_v2.py（L2 遗留）
+### 信号层（L2）已并入 strategy/
 
-`alpha_trend_indicator(df, atr_multiple=1.0, period=8, htf_df=None, use_alpha_take_profit=True) -> DataFrame`
-
-- L1 部分与 `alpha_trend_indicator.py` 逐字相同，额外输出
-  `ema200 / long_entry / long_exit / short_entry / short_exit`，以及
-  `long_entry_event / short_entry_event`（突破 + 门禁的独立事件，不含持仓过滤）。
-- 来源是外部拷贝，其状态机允许同时持有多空，与"单仓模型"的注释矛盾。
-- **生产代码已无引用**，仅 `tests/test_signals.py` 还在验证它。评估层改成
-  "纯结构 + 屏障"后，该模块与其测试应整体删除。禁止新增任何依赖。
+原 `alpha_trend_indicator_v2.py` 在 L1 三列之外还输出 `ema200` 与一套单仓状态机
+（`long_entry / long_exit / ...` 和 `*_event` 门禁列）。那套逻辑是**策略**而非指标：
+它决定何时开仓、何时平仓、浮盈浮亏如何区分，而且不走 `engine.run_backtest`，
+没有费用、滑点、屏障、冷却口径。该文件与其测试已删除，等价语义分别由
+`strategy/builtins/` 的 `alpha_breakout_flip`（突破翻转）、`alpha_ema200_pyramid`
+（EMA200 门禁 + 分层）、`alpha_htf_pyramid`（LTF/HTF 双周期门禁）承担。
+指标层只保留 L1 三列，不再输出任何交易信号。
 
 ### zigzag.py
 
@@ -765,7 +781,9 @@ analysis/liquidity_sweep.py ──→ analysis/swings.py + analysis/barriers.py�
 analysis/price_zigzag.py ──→ analysis/swings.py + zigzag.py（纯核心）
 analysis/order_block.py ──→ analysis/swings.py + analysis/barriers.py（纯核心）
 analysis/divergence.py ──→ analysis/swings.py（Swing）+ analysis/labels.py（pivot_label）+ zigzag.py（PivotKind）；振荡器与 ATR 由调用方传入
-oscillators.py ──→ 无（ta-lib 薄封装，叶子；与 atr.py 同级）
+indicators.py ──→ 无（纯算术，叶子；ATR / EMA / MFI 的唯一实现）
+atr.py ──→ indicators.py（wilders_atr / sma_seeded_ema；叶子，不反向依赖）
+oscillators.py ──→ indicators.py（money_flow_index；叶子；与 atr.py 同级）
 evaluation/divergence_report.py ──→ analysis/divergence.py + analysis/price_zigzag.py + analysis/barriers.py + oscillators.py + atr.py + evaluation/{evidence,ledger,rule_stats,setup_registry,stats}.py
 analysis/fvg.py ──→ 无（纯几何；ATR 由调用方传入）
 evaluation/liquidity_sweep_report.py ──→ analysis/liquidity_sweep.py + evaluation/{evidence,ledger,samples,stats,setup_registry}.py

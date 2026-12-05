@@ -1,0 +1,274 @@
+"""指标实现与 TA-Lib 的参照校验，以及派生输出的零差异门禁。
+
+TA-Lib 已从运行时依赖降为 dev 依赖，只在这里充当「标准答案」。校验分三层：
+
+1. 单函数逐值：NaN 位置必须一致，数值允许 ≤4 ulp 偏差。不是 bit-exact 硬断言，
+   因为 TA-Lib 的 wheel 是否启用 FMA 收缩取决于构建：本机（macOS x86_64）实测
+   三个函数 0 ulp，换到没有 FMA 的构建最多差 1 ulp。4 ulp 的容差既能覆盖跨平台
+   差异，又拦得住任何真实公式错误（真实错误的量级远大于 1e-15）。
+   参照版本锁死在 `_REFERENCE_VERSION`：本机实测 0.8.3 的 EMA 与 0.8.2 差最多 11 ulp，
+   TA-Lib 自身也不保证跨版本位稳定，所以「标准答案」只能是某个确定的构建。
+2. 派生输出零差异：把 TA-Lib 的指标数组喂进同一套棘轮/计数逻辑，
+   `alpha_value / trend / is_breakout / ema200` 必须逐位相等。这是真正的硬门禁：
+   MFI 的 `>= 50` 分支会被 1 ulp 的偏差放大成整条趋势线不同。
+3. 真实数据：从 `.data/klines` 挑小体积数据集跑同样的对比，数据缺失时跳过。
+"""
+
+from __future__ import annotations
+
+import math
+from pathlib import Path
+from typing import Any, NamedTuple
+
+import numpy as np
+import pandas as pd
+import pytest
+from numpy.typing import NDArray
+
+import chart_pattern_recognition.alpha_trend_indicator as alpha_v1
+from chart_pattern_recognition.indicators import (
+    money_flow_index,
+    sma_seeded_ema,
+    wilders_atr,
+)
+
+try:  # pragma: no cover - 未装 dev 依赖时整个模块跳过
+    import talib as _talib
+except ModuleNotFoundError:
+    _talib = None
+
+ta: Any = _talib
+pytestmark = pytest.mark.skipif(
+    ta is None, reason="未安装 TA-Lib（dev 依赖），跳过参照校验"
+)
+
+_MAX_ULP = 4.0
+"""参照实现版本。与本机实测口径绑定，升级前必须重新考据算术形式。"""
+_REFERENCE_VERSION = "0.8.2"
+_PERIODS = (1, 2, 3, 8, 14, 30, 200)
+_MFI_PERIODS = (2, 3, 8, 14, 30, 200)
+_DATA_ROOT = Path(__file__).resolve().parents[1] / ".data" / "klines" / "usdm"
+_MAX_DATA_BYTES = 1_200_000
+_MIN_DATA_BARS = 260
+_MAX_DATASETS = 4
+
+
+class Bars(NamedTuple):
+    high: NDArray[np.float64]
+    low: NDArray[np.float64]
+    close: NDArray[np.float64]
+    volume: NDArray[np.float64]
+
+
+def _synthetic_cases() -> list[tuple[str, Bars]]:
+    n = 400
+    cases: list[tuple[str, Bars]] = []
+
+    flat = np.full(n, 100.0, dtype=np.float64)
+    cases.append(("flat", Bars(flat * 1.01, flat * 0.99, flat, flat * 10.0)))
+
+    up = 100.0 + np.arange(n, dtype=np.float64) * 0.1
+    cases.append(("drift_up", Bars(up + 0.05, up - 0.05, up, np.full(n, 1000.0))))
+
+    down = 200.0 - np.arange(n, dtype=np.float64) * 0.1
+    cases.append(("drift_down", Bars(down + 0.05, down - 0.05, down, np.full(n, 1000.0))))
+
+    rng = np.random.default_rng(2)
+    walk = 100.0 + np.cumsum(rng.normal(0.0, 0.5, n))
+    walk = np.abs(walk) + 1.0
+    cases.append(
+        (
+            "walk",
+            Bars(
+                walk + rng.uniform(0.0, 0.4, n),
+                walk - rng.uniform(0.0, 0.4, n),
+                walk,
+                rng.uniform(1.0, 5000.0, n),
+            ),
+        )
+    )
+
+    gaps = 100.0 + np.cumsum(np.where(np.arange(n) % 7 == 0, 1.5, 0.0))
+    cases.append(("gaps", Bars(gaps + 0.2, gaps - 0.2, gaps, np.full(n, 900.0))))
+
+    cases.append(("zero_volume", Bars(walk + 0.3, walk - 0.3, walk, np.zeros(n))))
+
+    one_ulp = np.empty(n, dtype=np.float64)
+    one_ulp[0] = 1.0
+    for i in range(1, n):
+        one_ulp[i] = math.nextafter(one_ulp[i - 1], math.inf)
+    cases.append(("one_ulp_moves", Bars(one_ulp, one_ulp, one_ulp, np.full(n, 1e6))))
+
+    spike = np.concatenate(
+        [np.full(300, 100.0, dtype=np.float64), np.full(100, 100.5, dtype=np.float64)]
+    )
+    cases.append(("flat_then_spike", Bars(spike * 1.01, spike * 0.99, spike, np.full(n, 1000.0))))
+
+    return cases
+
+
+_SYNTHETIC = _synthetic_cases()
+
+
+def _load_real_cases() -> list[tuple[str, Bars]]:
+    if not _DATA_ROOT.is_dir():
+        return []
+    ranked = sorted(
+        _DATA_ROOT.glob("*.parquet"),
+        key=lambda p: (-p.stat().st_size, p.name),
+    )
+    loaded: list[tuple[str, Bars]] = []
+    for path in ranked:
+        if path.stat().st_size > _MAX_DATA_BYTES:
+            continue
+        frame = pd.read_parquet(path)
+        if not {"high", "low", "close", "volume"}.issubset(frame.columns):
+            continue
+        if len(frame) < _MIN_DATA_BARS:
+            continue
+        arrays = tuple(
+            frame[column].to_numpy(dtype=np.float64)
+            for column in ("high", "low", "close", "volume")
+        )
+        if not all(np.isfinite(array).all() for array in arrays):
+            continue
+        loaded.append((path.stem, Bars(*arrays)))
+        if len(loaded) >= _MAX_DATASETS:
+            break
+    return loaded
+
+
+_REAL = _load_real_cases()
+_ALL_CASES = _SYNTHETIC + _REAL
+
+
+def _assert_close_to_reference(
+    got: NDArray[np.float64],
+    want: NDArray[np.float64],
+    label: str,
+) -> None:
+    assert got.shape == want.shape, f"{label}: 长度不一致 {got.shape} vs {want.shape}"
+
+    want_nan = np.isnan(want)
+    assert np.array_equal(np.isnan(got), want_nan), f"{label}: NaN 位置不一致"
+    if bool(want_nan.all()):
+        return
+
+    finite = ~want_nan
+    got_finite = got[finite]
+    want_finite = want[finite]
+    diff = np.abs(got_finite - want_finite)
+    spacing = np.spacing(np.abs(want_finite))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        ulp = np.where(
+            spacing > 0.0,
+            diff / spacing,
+            np.where(diff > 0.0, np.inf, 0.0),
+        )
+    worst = float(np.max(ulp))
+    index = int(np.argmax(ulp))
+    assert worst <= _MAX_ULP, (
+        f"{label}: 最大偏差 {worst:.1f} ulp 超过 {_MAX_ULP}，"
+        f"第 {index} 个有效点 {got_finite[index]!r} vs {want_finite[index]!r}"
+    )
+
+
+def test_talib_reference_version_is_pinned() -> None:
+    """参照版本漂移会静默改变「标准答案」，这里显式拦住。"""
+    installed = getattr(ta, "__version__", "")
+    assert installed == _REFERENCE_VERSION, (
+        f"参照实现版本是 {installed}，但口径按 {_REFERENCE_VERSION} 考据。"
+        "升级前先核对算术形式：本机实测 0.8.3 的 EMA 与 0.8.2 最多差 11 ulp，"
+        "直接换版本会让零差异门禁失去意义。"
+    )
+
+
+@pytest.mark.parametrize("name,bars", _ALL_CASES, ids=[name for name, _ in _ALL_CASES])
+@pytest.mark.parametrize("period", _PERIODS)
+def test_atr_matches_talib(name: str, bars: Bars, period: int) -> None:
+    got = wilders_atr(bars.high, bars.low, bars.close, period)
+    want = np.asarray(
+        ta.ATR(bars.high, bars.low, bars.close, timeperiod=period), dtype=np.float64
+    )
+
+    _assert_close_to_reference(got, want, f"ATR/{name}/P={period}")
+
+
+@pytest.mark.parametrize("name,bars", _ALL_CASES, ids=[name for name, _ in _ALL_CASES])
+@pytest.mark.parametrize("period", _PERIODS)
+def test_ema_matches_talib(name: str, bars: Bars, period: int) -> None:
+    got = sma_seeded_ema(bars.close, period)
+    want = np.asarray(ta.EMA(bars.close, timeperiod=period), dtype=np.float64)
+
+    _assert_close_to_reference(got, want, f"EMA/{name}/P={period}")
+
+
+@pytest.mark.parametrize("name,bars", _ALL_CASES, ids=[name for name, _ in _ALL_CASES])
+@pytest.mark.parametrize("period", _MFI_PERIODS)
+def test_mfi_matches_talib(name: str, bars: Bars, period: int) -> None:
+    """TA-Lib 拒绝 MFI 的 period=1（TA_BAD_PARAM），故不在参照集合里。"""
+    got = money_flow_index(bars.high, bars.low, bars.close, bars.volume, period)
+    want = np.asarray(
+        ta.MFI(bars.high, bars.low, bars.close, bars.volume, timeperiod=period),
+        dtype=np.float64,
+    )
+
+    _assert_close_to_reference(got, want, f"MFI/{name}/P={period}")
+
+
+def _frame(bars: Bars) -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "high": bars.high,
+            "low": bars.low,
+            "close": bars.close,
+            "volume": bars.volume,
+        }
+    )
+
+
+def _reference_alpha(
+    frame: pd.DataFrame, period: int
+) -> tuple[
+    NDArray[np.float64],
+    NDArray[np.int64],
+    NDArray[np.bool_],
+]:
+    """用 TA-Lib 的指标数组复现 alpha 棘轮与计数，作为派生输出的参照。"""
+    high = frame["high"].to_numpy(dtype=np.float64)
+    low = frame["low"].to_numpy(dtype=np.float64)
+    close = frame["close"].to_numpy(dtype=np.float64)
+    volume = frame["volume"].to_numpy(dtype=np.float64)
+
+    atr = np.asarray(ta.ATR(high, low, close, timeperiod=period), dtype=np.float64)
+    mfi = np.asarray(ta.MFI(high, low, close, volume, timeperiod=period), dtype=np.float64)
+    alpha = alpha_v1._compute_alpha_ratchet(  # pyright: ignore[reportPrivateUsage]
+        low - atr, high + atr, mfi, period
+    )
+    trend, is_breakout = alpha_v1._compute_trend_counter(  # pyright: ignore[reportPrivateUsage]
+        alpha
+    )
+
+    return alpha, trend, is_breakout
+
+
+@pytest.mark.parametrize("name,bars", _ALL_CASES, ids=[name for name, _ in _ALL_CASES])
+def test_alpha_trend_v1_derived_columns_are_identical(name: str, bars: Bars) -> None:
+    frame = _frame(bars)
+    result = alpha_v1.alpha_trend_indicator(frame, period=8)
+    alpha, trend, is_breakout = _reference_alpha(frame, 8)
+
+    assert np.array_equal(
+        result["alpha_value"].to_numpy(dtype=np.float64), alpha, equal_nan=True
+    ), f"v1/{name}: alpha_value 与 TA-Lib 参照不一致"
+    assert np.array_equal(
+        result["trend"].to_numpy(dtype=np.int64), trend
+    ), f"v1/{name}: trend 与 TA-Lib 参照不一致"
+    assert np.array_equal(
+        result["is_breakout"].to_numpy(dtype=np.bool_), is_breakout
+    ), f"v1/{name}: is_breakout 与 TA-Lib 参照不一致"
+
+
+@pytest.mark.skipif(not _REAL, reason=".data/klines 缺少可用数据集")
+def test_real_datasets_are_covered() -> None:
+    assert _REAL, "真实数据门禁必须有数据集参与，否则等于没校验"

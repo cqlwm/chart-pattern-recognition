@@ -59,7 +59,6 @@ dependencies = [
     { name = "httpx" },
     { name = "pandas" },
     { name = "pyarrow" },
-    { name = "ta-lib" },
     { name = "uvicorn" },
 ]
 
@@ -75,6 +74,7 @@ dev = [
     { name = "pyright" },
     { name = "pytest" },
     { name = "ruff" },
+    { name = "ta-lib" },
 ]
 
 [package.metadata]
@@ -84,7 +84,6 @@ requires-dist = [
     { name = "pandas", specifier = ">=3.1.0" },
     { name = "plotext", marker = "extra == 'charts'", specifier = ">=6.1.0" },
     { name = "pyarrow", specifier = ">=26.0.0" },
-    { name = "ta-lib", specifier = ">=0.8.2" },
     { name = "uvicorn", specifier = ">=0.54.0" },
 ]
 provides-extras = ["charts"]
@@ -96,6 +95,7 @@ dev = [
     { name = "pyright", specifier = ">=1.1.414" },
     { name = "pytest", specifier = ">=9.1.1" },
     { name = "ruff", specifier = ">=0.17.2" },
+    { name = "ta-lib", specifier = "==0.8.2" },
 ]
 
 [[package]]
