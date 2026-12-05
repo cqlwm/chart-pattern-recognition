@@ -717,6 +717,50 @@ stop_pct, take_profit_pct, target_net, max_loss_net)` 是逐层加仓的组合�
 4. 同根同时触发多空入场属于策略 bug，引擎必须抛错而不是二选一。
 5. `trades` 只返回最近 2000 条；`truncated=True` 表示被截断，统计仍按全量计算。
 
+## ReplayFrame / ReplayAccount（L4.10 逐根回放，派生对象，不落库）
+
+### ReplayFrame
+
+| 字段 | 说明 |
+| --- | --- |
+| `index` | 回放游标（K 线下标），范围 `[0, length)` |
+| `time` | 该根开盘时间，UTC 秒 |
+| `snapshot` | 该根收盘时的 `MarketSnapshot`（`as_of_index == index`） |
+
+不变式：`snapshot` 必须与 `snapshot_from_frame(df, as_of_index=index)` 逐位一致（`snapshot_hash` 相等），
+即预计算不得引入任何未来信息。
+
+### ReplayMode
+
+`manual`（只接受手动动作）/ `strategy`（只按策略信号推进）；一个 `ReplayTrader` 只能是一种模式。
+
+### ReplayPosition（在场持仓，U 口径）
+
+| 字段 | 说明 |
+| --- | --- |
+| `direction` | +1 多 / −1 空 |
+| `entry_index / entry_time / entry_price` | 入场根、UTC 秒与成交价 |
+| `notional` | 名义（U） |
+| `stop / target` | 当前止损/止盈价，未设置为 `None` |
+| `pnl / pnl_pct` | 按游标收盘估值、已扣往返成本的浮动盈亏（U / 小数） |
+
+### ReplayFill（已平仓成交，U 口径）
+
+`direction, entry_index, exit_index, entry_price, exit_price, pnl（U）, exit_kind`；
+`exit_kind` 沿用 `ExitKind`，手动平仓为 `manual`。
+
+### ReplayAccount（一根结束后的账户状态）
+
+| 字段 | 说明 |
+| --- | --- |
+| `index` | 游标；-1 表示尚未推进 |
+| `realized / unrealized / equity` | 累计已实现、在场浮动、权益（U）；`equity = realized + unrealized`，期初为 0 |
+| `positions` | 游标收盘时仍在场的持仓 |
+| `opened / closed` | 本次推进（一根或跨多根）期间的开仓 / 平仓 |
+
+换算：引擎内部以「单位名义」记账（策略成交固定 1 单位），`U = 单位 × unit_notional`；
+手动模式下 `ManualAction.notional` 本身就是 U，`unit_notional` 应为 1。不模拟保证金、不复利。
+
 ## 行情身份（Instrument）
 
 所有行情/回测/证据的规范身份是 `Instrument(market, symbol)`，定义在叶子模块

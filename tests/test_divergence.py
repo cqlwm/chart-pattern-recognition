@@ -16,8 +16,8 @@ from chart_pattern_recognition.analysis.divergence import (
     detect_divergences,
     spec_hash,
 )
+from chart_pattern_recognition.analysis.invariance import poison_future
 from chart_pattern_recognition.analysis.price_zigzag import detect_price_zigzag
-from chart_pattern_recognition.analysis.replay import poison_future
 from chart_pattern_recognition.analysis.swings import Swing
 from chart_pattern_recognition.atr import atr_series
 from chart_pattern_recognition.oscillators import mfi_series

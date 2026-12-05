@@ -432,6 +432,9 @@ class OpenPosition:
     mae: float
     net: float
     notional: float = 1.0
+    #: 当前止损 / 止盈价（已含移动止损与手动改单），未设置为 None；只用于展示。
+    stop: float | None = None
+    target: float | None = None
 
 
 @dataclass(frozen=True, slots=True)

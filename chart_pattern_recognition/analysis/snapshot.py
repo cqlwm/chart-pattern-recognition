@@ -262,6 +262,24 @@ class SnapshotInputs:
     ema: NDArray[np.float64]
     alpha_value: NDArray[np.float64]
     patterns: tuple[PatternMatch, ...]
+    #: 每根 K 线的时间（UTC 秒），与 ``bars`` 等长；行情没有时间列时为 None。
+    times: NDArray[np.int64] | None = None
+
+
+def bar_times(bars: DataFrame) -> NDArray[np.int64] | None:
+    """一次向量化取出整段行情的时间轴（UTC 秒）；没有 ``time`` / ``datetime`` 列时为 None。
+
+    逐帧构建快照时每个可见折点都要取时间，逐个 ``iloc`` 会占掉九成耗时；
+    调用方（``prepare_inputs``）只算一次，之后按下标取值。
+    """
+    if _time in bars.columns:
+        return bars[_time].to_numpy(dtype=np.int64)
+    if _datetime in bars.columns:
+        stamps = pd.to_datetime(bars[_datetime])
+        if stamps.dt.tz is None:
+            stamps = stamps.dt.tz_localize("UTC")
+        return stamps.dt.as_unit("ns").to_numpy(dtype=np.int64) // 1_000_000_000
+    return None
 
 
 def prepare_inputs(
@@ -323,6 +341,7 @@ def prepare_inputs(
         ema=ema,
         alpha_value=alpha,
         patterns=patterns,
+        times=bar_times(enriched),
     )
 
 
@@ -364,7 +383,8 @@ def build_snapshot(
     if not isfinite(last_price):
         raise ValueError(f"last_price 非有限：{last_price}")
 
-    as_of_time = _bar_time(bars, as_of_index)
+    times = inputs.times if inputs.times is not None else bar_times(bars)
+    as_of_time = _bar_time(times, as_of_index)
     atr_at = float(atr[as_of_index])
     atr_ready = bool(isfinite(atr_at) and atr_at > 0.0)
     ema_at = float(ema[as_of_index])
@@ -395,6 +415,7 @@ def build_snapshot(
         atr,
         as_of_index=as_of_index,
         epsilon_atr=spec.epsilon_atr,
+        times=times,
     )
     structure = _structure_snapshot(
         facts,
@@ -416,7 +437,7 @@ def build_snapshot(
 
     quality = DataQuality(
         bars=as_of_index + 1,
-        first_time=_bar_time(bars, 0),
+        first_time=_bar_time(times, 0),
         last_time=as_of_time,
         warmup_ok=as_of_index + 1 >= spec.min_history_bars,
         atr_ready=atr_ready,
@@ -559,7 +580,9 @@ def pivot_facts_at(
     *,
     as_of_index: int,
     epsilon_atr: float,
+    times: NDArray[np.int64] | None = None,
 ) -> tuple[PivotFact, ...]:
+    """``times`` 是 ``bar_times(bars)`` 的结果；省略时现算一次（调用方逐帧取值时应传入）。"""
     n = len(bars)
     for pivot in pivots:
         if not 0 <= pivot.index < n:
@@ -605,7 +628,7 @@ def pivot_facts_at(
             )
         fact = PivotFact(
             index=pivot.index,
-            time=_pivot_time(pivot, bars),
+            time=_pivot_time(pivot, times if times is not None else bar_times(bars)),
             price=pivot.price,
             kind=pivot.kind,
             confirmed=True,
@@ -952,18 +975,14 @@ def _column(bars: DataFrame, name: str) -> NDArray[np.float64]:
     return bars[name].to_numpy(dtype=np.float64)
 
 
-def _bar_time(bars: DataFrame, index: int) -> int | None:
-    if _time in bars.columns:
-        return int(bars[_time].iloc[index])
-    if _datetime in bars.columns:
-        return _timestamp_seconds(bars[_datetime].iloc[index])
-    return None
+def _bar_time(times: NDArray[np.int64] | None, index: int) -> int | None:
+    return None if times is None else int(times[index])
 
 
-def _pivot_time(pivot: ZigzagPivot, bars: DataFrame) -> int | None:
+def _pivot_time(pivot: ZigzagPivot, times: NDArray[np.int64] | None) -> int | None:
     if pivot.datetime is not None:
         return _timestamp_seconds(pivot.datetime)
-    return _bar_time(bars, pivot.index)
+    return _bar_time(times, pivot.index)
 
 
 def _timestamp_seconds(value: object) -> int:

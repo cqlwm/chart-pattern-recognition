@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from chart_pattern_recognition.analysis.replay import (
+from chart_pattern_recognition.analysis.invariance import (
     assert_asof_invariance,
     poison_future,
 )

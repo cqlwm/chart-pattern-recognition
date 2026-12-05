@@ -42,6 +42,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from math import isfinite
 
 import numpy as np
 from numpy.typing import NDArray
@@ -880,7 +881,14 @@ def _make_open_position(
         mae=mae,
         net=gross - round_trip,
         notional=position.notional,
+        stop=_level_or_none(position.stop),
+        target=_level_or_none(position.target),
     )
+
+
+def _level_or_none(price: float) -> float | None:
+    """引擎内部用 NaN 表示「没有该屏障」，对外统一成 None。"""
+    return float(price) if isfinite(price) else None
 
 
 def _make_trade(

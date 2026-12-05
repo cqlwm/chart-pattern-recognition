@@ -50,12 +50,15 @@ chart_pattern_recognition/
     paper_monitor.py            # L4.6 P4 纸面交易监控
     cases.py                    # ETH 2026-10-27 case_study fixture
     guidance.py                 # L4.5d 最小指导：NO_TRADE + 理由 + 情景
-    replay.py                   # L4.6 未来污染与 as-of 不变性审计
+    invariance.py               # L4.6 未来污染与 as-of 不变性审计
     decision_log.py             # L4.5e 决策记录与 JSONL 日志
   legs.py                       # L3.5 腿：过滤 + 归一化（L4b 用，规划中）
   structure.py                  # L3.6 编码：特征向量 + 符号串（L4b 用，规划中）
   pipeline.py                   # 拼装：指标 → 折点 → ATR → Episode
   paper_demo.py                 # CLI：H1 ETH case 的 P3-paper + P4 monitor
+  replay/
+    session.py                  # L4.10 逐根回放：市场视图（预计算 + 帧缓存 + 按时间定位）
+    trader.py                   # L4.10 逐根回放：持仓视图（步进器 + 手动/策略模式，U 口径）
   cli/
     app.py                      # L5.1 argparse 子命令与退出码
     loader.py                   # 缓存优先的行情加载 + 缓存盘点
@@ -150,6 +153,8 @@ tests/
   test_trailing_exits.py        # 移动止损：只上移、不用当根高点、按追踪价成交、空头镜像
   test_guidance.py              # L4.5d 最小指导：NO_TRADE、理由、情景
   test_snapshot_replay.py       # L4.6 未来污染审计
+  test_replay_session.py        # L4.10 市场视图：预计算 ≡ 物理截断、帧幂等、滑窗反例、按时间定位
+  test_replay_trader.py         # L4.10 持仓视图：手动/策略模式、U 换算、跨根推进、估值口径
   test_decision_log.py          # L4.5e 决策记录与 JSONL
   test_server.py                # 行情解析、区间分页 + API（含行情缓存复用）
   test_cache.py                 # TTL 缓存：过期、容量、单飞
@@ -1324,6 +1329,41 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
     AlphaTrend 翻转与 `alpha_value` 收盘条件、止损/止盈几何、风险上限与无合格目标跳过；
     逆势转折的 HH+HL→LH / LH+LL→HL 状态机、回抽窗口、失效与到期、镜像；
     两个策略的 `SINGLE`、bias 反转出场、截断无前视；注册表/API 自动暴露。
+
+## 逐根回放设计（L4.10）
+
+目标是 TradingView 式「逐根回放 + 模拟持仓盈亏」：每一帧 = 这一根收盘时能看到的市场 + 此时账户状态。
+
+1. **整段预计算一次，逐帧只做可见性过滤**。`prepare_inputs(df, settled_index=n-2)` 约 1.9s（20 万根）
+   只付一次；`build_snapshot(as_of_index=i)` 每帧约 19ms。瓶颈曾是 `_bar_time` 对每个可见折点做
+   `bars['time'].iloc[index]`（一帧 5700+ 次 pandas 标量取值，占 90%），改为 `SnapshotInputs.times`
+   numpy 时间轴按下标取值后解决。**禁止用「只算最近 W 根」来加速**：EMA 有无穷记忆，左端截断会改变
+   结果，`test_replay_session.py` 用反例钉死。
+2. **市场视图与持仓视图分离**。`ReplaySession` 只回答「第 i 根收盘时看到什么」，`ReplayTrader` 只回答
+   「推进到第 i 根后账户怎么样」；两者都不知道 HTTP 与前端的的存在，server 把 `ReplayFrame` 与
+   `ReplayAccount` 拼成一帧 JSON。
+3. **持仓视图不另写撮合**。`ReplayTrader` 持有一个 `BacktestStepper`，手动模式传空信号 + 手动动作，
+   策略模式传策略信号且拒绝手动动作；成交、止损止盈、反向翻转全部沿用引擎规则，所以回放里手动做的单
+   与回测里的单是同一套账。行情与信号先裁到 `length` 根，最后一根未收盘 K 线不可交易。
+4. **金额一律 U**。引擎以单位名义记账，`ReplayTrader` 用 `unit_notional` 换算：策略模式传账户名义
+   （如 10000），手动模式为 1 且 `ManualAction.notional` 直接就是 U。`equity = realized + unrealized`，
+   期初为 0，不复利、不模拟保证金。
+5. **按时间定位而不是按下标**。各周期 parquet 独立，切周期时 `seek(ts)` 用 `searchsorted` 找「不晚于
+   ts 的最后一根」，两端夹到 `[0, length-1]`；时间轴非递减在构造时校验。
+6. **只能前进**。游标回退靠新建会话（市场视图的帧缓存让重放很便宜），不做状态回滚。
+
+### 回放测试清单
+
+1. 预计算 ≡ 物理截断：首根、末根、随机若干根的 `snapshot_hash` 与 `snapshot_from_frame` 相等。
+2. 帧幂等：同一下标两次取帧相同；`cache_size=0` 时仍相同。
+3. 滑窗反例：只算最近 W 根的 EMA 距离与整段不同，整段结果等于会话帧。
+4. `length = n-1`（最后一根未收盘）；空行情、单根行情、时间轴缺失/乱序的报错。
+5. `seek`：命中、落在两根之间、早于首根、晚于末根。
+6. 时间轴：`time` 列与 `datetime` 列（naive / tz-aware）都与逐元素 `_timestamp_seconds` 一致。
+7. 手动模式：开仓估值、平仓实现盈亏、止损盘中触发、策略信号被忽略；策略模式拒绝手动动作。
+8. 策略模式：逐根推进与 `run_backtest` 逐笔一致；U 换算 = 单位 × `unit_notional`。
+9. `step_to` 跨多根：返回区间内全部成交；手动模式下持仓的止损在跨越期间照常触发。
+10. 策略信号无前视：整段信号在第 i 根的取值等于截断到 i 的信号。
 
 ## 数据可用性探测（L0.1，2026-11-17）
 

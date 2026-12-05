@@ -52,9 +52,10 @@
 | L4.5d P3-paper | 把假设意图翻译成纸面交易卡；live 只允许 Tier A/B | `analysis/trade_card.py` |
 | L4.6 P4 监控 | 对纸面交易逐根计算 target/stop/timeout 与 MFE/MAE | `analysis/paper_monitor.py` |
 | L4.5e 决策日志 | 记录 no-trade/watch/trade 决策、理由与快照哈希 | `analysis/decision_log.py` |
-| L4.6 回放审计 | 用未来污染验证快照的 as-of 不变性 | `analysis/replay.py` |
+| L4.6 回放审计 | 用未来污染验证快照的 as-of 不变性 | `analysis/invariance.py` |
 | L4.7 策略回测 | 策略注册表：信号+屏障 → 统一撮合（单仓/并发）→ 双口径统计；状态与证据 | `strategy/` |
 | L4.8 审计 | 案件注册、产物指纹、校验状态、人工审计记录 | `evaluation/manifest.py`、`evaluation/reviews.py`、`server/audit.py` |
+| L4.10 逐根回放 | TradingView 式 K 线回放：市场视图（as-of 快照一次预计算 + 帧缓存）与持仓视图（步进器，手动/策略两种模式）合成逐帧输出 | `replay/` |
 | L5 展示 | 行情获取、HTTP API、图表页面 | `server/`、`web/` |
 | L5.1 CLI | 只读命令行：缓存盘点/补齐、as-of 快照、折点/形态、终端 K 线、区间回放、形态统计 | `cli/` |
 
@@ -102,7 +103,7 @@ P0 只做**事实层**与**审计层**，不产生交易信号、不计算收益
 
 | 模块 | 职责 |
 | --- | --- |
-| `analysis/snapshot.py` | `prepare_inputs` 组装指标/折点/形态；`build_snapshot` 纯函数，只读 `<= as_of_index`；`snapshot_from_frame` 为线上/回放包装器；`snapshot_to_dict` / `snapshot_hash` 为稳定序列化 |
+| `analysis/snapshot.py` | `prepare_inputs` 组装指标/折点/形态与时间轴（`SnapshotInputs.times`，int64 秒，一次向量化）；`build_snapshot` 纯函数，只读 `<= as_of_index`，折点时间直接按下标取时间轴而不是逐个 `iloc`；`snapshot_from_frame` 为线上/回放包装器；`snapshot_to_dict` / `snapshot_hash` 为稳定序列化 |
 | `analysis/range.py` | `RangeSpec` / `RangeContext` / `range_context`：区间形状、位置、宽度、边界触碰；snapshot 与 setups 共用 |
 | `analysis/setups.py` | `detect_setups`：在单个 as-of 折点上判定 S1/S2/S3，只返回触发；复用 `range_context`；可选传入可见 facts 供批量扫描避免 O(P²) |
 | `analysis/guidance.py` | `build_guidance`：P1 固定 `no_trade`，输出失败门槛、观察位与上下行情景；不产出交易卡 |
@@ -126,7 +127,7 @@ P0 只做**事实层**与**审计层**，不产生交易信号、不计算收益
 | `analysis/trade_card.py` | `build_trade_card`：TradeIntent → paper/live 交易卡；live 需要 Tier A/B |
 | `analysis/paper_monitor.py` | 逐根模拟纸面交易，输出 outcome / R / MFE / MAE |
 | `analysis/cases.py` | ETH 2026-10-27 case_study fixture；只生成 paper 卡 |
-| `analysis/replay.py` | `poison_future` 污染未来 K 线；`assert_asof_invariance` 对全历史输入做逐点审计 |
+| `analysis/invariance.py` | `poison_future` 污染未来 K 线；`assert_asof_invariance` 对全历史输入做逐点审计（原名 `replay.py`，为避免与 `replay/` 包混淆而改名） |
 | `analysis/decision_log.py` | `DecisionRecord` 与 append-only JSONL 日志；记录 `action / reason / snapshot_hash / evidence_refs` |
 
 - `build_snapshot` 不 import `evaluation/` 或 `server/`；`analysis` 可依赖 L1/L3/L4a，但不得反向被 L1~L4a 依赖。
@@ -527,6 +528,17 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 `.data/trade-review/`，不写 evidence、不追加台账。预注册见
 `.memory/18-preregistration-alpha-double-break-fvg.md`。
 
+### replay/（L4.10 逐根回放）
+
+把「某一根收盘时能看到什么」和「此时账户怎么样」分开，再由 server 合成一帧。
+
+| 模块 | 职责 |
+| --- | --- |
+| `replay/session.py` | `ReplaySession`：市场视图。构造时对整段行情做一次 `prepare_inputs`（`settled_index = n-2`，最后一根未收盘不参与回放），时间轴为 numpy；`frame(i)` 返回 `ReplayFrame(index, time, snapshot)`，内部 LRU 缓存；`seek(ts)` 按「不晚于 ts 的最后一根」把时间戳映射为下标，切周期靠它而不是靠 bar 下标。`length = settled_index + 1` 是可回放的根数 |
+| `replay/trader.py` | `ReplayTrader`：持仓视图，包住 `BacktestStepper`。`ReplayMode.MANUAL` 只接受手动动作、`STRATEGY` 只按策略信号自动推进，一个会话只能是一种模式。行情与信号都先裁到 `length` 根；`step(manual)` 推进一根、`step_to(i)` 跨多根（手动模式下等价于空仓等待，止损止盈照常触发）、`account()` 不推进只读当前估值；输出 `ReplayAccount`（已实现/未实现/权益 U、在场持仓、本根开平仓），所有金额按 `unit_notional` 从「单位名义」换算成 U |
+
+三道门禁（`tests/test_replay_session.py`）：① 预计算路径的每一帧必须与 `snapshot_from_frame(df, as_of_index=i)` 的物理截断逐位一致（`snapshot_hash` 相等）；② 同一下标两次取帧结果相同；③ 左端截断反例——EMA 有无穷记忆，只算最近 W 根得不到同一结果，钉死「必须整段预计算、不能滑窗」。
+
 ### 行情身份（L0 叶子层）
 
 `chart_pattern_recognition/instruments.py` 是 `Market` 与 `Instrument` 的唯一来源，
@@ -774,6 +786,8 @@ pipeline.py ──→ zigzag.py + atr.py + evaluation/episodes.py
 analysis/range.py ──→ 无（纯 range 分类）
 analysis/snapshot.py ──→ zigzag.py + atr.py + patterns.py + analysis/range.py
 analysis/setups.py ──→ analysis/snapshot.py + analysis/range.py
+replay/session.py ──→ analysis/snapshot.py（只组合，不含快照逻辑）
+replay/trader.py ──→ strategy/{engine,contracts}.py（只组合，不含撮合逻辑）
 analysis/guidance.py ──→ analysis/snapshot.py
 analysis/hypotheses.py ──→ 无（纯注册表）
 analysis/zone_entry.py ──→ atr.py（纯核心；HTF 掩码由调用方传入）
@@ -800,7 +814,7 @@ evaluation/order_block_report.py ──→ analysis/order_block.py + evaluation/
 analysis/trade_card.py ──→ analysis/hypotheses.py
 analysis/paper_monitor.py ──→ analysis/trade_card.py
 analysis/cases.py ──→ analysis/hypotheses.py + analysis/trade_card.py
-analysis/replay.py ──→ analysis/snapshot.py
+analysis/invariance.py ──→ analysis/snapshot.py
 analysis/decision_log.py ──→ analysis/snapshot.py
 evaluation/zone_entry_report.py ──→ analysis/zone_entry.py + evaluation/stats.py
 evaluation/setup_samples.py ──→ analysis/setups.py + evaluation/episodes.py
@@ -910,7 +924,7 @@ OHLCV + pivots + atr + ema + alpha + patterns
   └─ build_snapshot(as_of_index) ──→ MarketSnapshot
         ├─ build_guidance ──→ Guidance（P1 恒 no_trade）
         ├─ snapshot_to_dict / snapshot_hash ──→ DecisionRecord ──→ JSONL 日志
-        └─ replay.assert_asof_invariance（全历史输入 + 未来污染）
+        └─ invariance.assert_asof_invariance（全历史输入 + 未来污染）
 
 server/app.py ──→ fetch_ohlcv ──→ snapshot_from_frame ──→ build_guidance
                                    └─→ GET /api/analysis（snapshot + guidance）
@@ -996,7 +1010,7 @@ server/review.py
   一律只用到 `settled_index`。
 - `MarketSnapshot` 的 as-of 边界是 `as_of_index`（最后一根已收盘 K 线）。任何字段
   在 `as_of_index` 处都必须与“把未来 K 线替换成极端值”后的结果完全一致；这条由
-  `analysis/replay.py` 的逐点审计强制。
+  `analysis/invariance.py` 的逐点审计强制。
 
 ## 交易执行（L6，P0：模拟盘闭环）
 
