@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from collections.abc import AsyncGenerator, Sequence
+from collections.abc import AsyncGenerator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -46,6 +46,7 @@ from ..patterns import (
     PatternMatch,
     detect_patterns,
 )
+from ..replay import ReplayMode
 from ..strategy import (
     BacktestQuery,
     BacktestRun,
@@ -72,6 +73,26 @@ from .binance import (
     stop_keepalive,
 )
 from .quotes import load_ohlcv, load_ohlcv_range
+from .replay import (
+    ReplaySessionEntry,
+    ReplaySessionNotFound,
+    ReplaySessionStore,
+)
+from .replay import (
+    create_session as create_replay_session,
+)
+from .replay import (
+    delete_session as delete_replay_session,
+)
+from .replay import (
+    step as step_replay,
+)
+from .replay_schemas import (
+    ReplayFrameResponse,
+    ReplaySessionRequest,
+    ReplaySessionResponse,
+    ReplayStepRequest,
+)
 from .research import (
     load_snapshot,
     snapshot_to_dict,
@@ -136,6 +157,10 @@ from .studies import (
 from .trading import router as trading_router
 
 _LEDGER_PATH = Path("evidence/trials.jsonl")
+#: 逐根回放的内存会话表：30 分钟无访问过期，最多同时保留 16 个会话。
+replay_store: ReplaySessionStore[ReplaySessionEntry] = ReplaySessionStore(
+    ttl_seconds=1800.0, max_sessions=16
+)
 _ATR_PERIOD = 8
 _SMC_CHART_VERSION = "smc-chart-v1"
 _MAX_SMC_LIQUIDITY = 30
@@ -403,7 +428,15 @@ def post_backtest(request: BacktestRequest) -> BacktestResponse:
     try:
         strategy = get_strategy(request.strategy_id)
         frame = _load_backtest_frame(instrument, request)
-        htf = _load_htf_frame(instrument, request, strategy)
+        htf = _load_htf_frame(
+            instrument,
+            interval=request.interval,
+            params=request.params,
+            start=_parse_day(request.start),
+            end=_parse_day(request.end),
+            bars=request.bars,
+            strategy=strategy,
+        )
         run = run_query(query, frame=frame, htf_frame=htf, ledger_path=_LEDGER_PATH)
     except UnknownStrategyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -417,6 +450,80 @@ def post_backtest(request: BacktestRequest) -> BacktestResponse:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     return _backtest_response(run)
+
+
+@app.post("/api/replay/session", response_model=ReplaySessionResponse)
+def post_replay_session(request: ReplaySessionRequest) -> ReplaySessionResponse:
+    """创建逐根回放会话；行情窗口与图表同一份缓存。"""
+    instrument = _instrument_from_request(request.symbol, request.market)
+    _validate_interval(request.interval)
+    if request.mode is ReplayMode.MANUAL and request.strategy_id is not None:
+        raise HTTPException(status_code=422, detail="手动模式不能指定 strategy_id")
+    if request.mode is ReplayMode.STRATEGY and request.strategy_id is None:
+        raise HTTPException(status_code=422, detail="策略模式必须指定 strategy_id")
+    try:
+        strategy = None if request.strategy_id is None else get_strategy(request.strategy_id)
+        frame = _load_replay_frame(instrument, request)
+        htf = (
+            None
+            if strategy is None
+            else _load_htf_frame(
+                instrument,
+                interval=request.interval,
+                params=request.params,
+                start=None if request.start is None else _from_epoch(request.start),
+                end=None if request.end is None else _from_epoch(request.end),
+                bars=request.bars,
+                strategy=strategy,
+            )
+        )
+        return create_replay_session(
+            replay_store, request, instrument=instrument, frame=frame, strategy=strategy, htf=htf
+        )
+    except UnknownStrategyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except CorpusNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except InvalidParamsError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except BinanceError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.post("/api/replay/step", response_model=ReplayFrameResponse)
+def post_replay_step(request: ReplayStepRequest) -> ReplayFrameResponse:
+    """推进回放：给 index 则前进到该根，否则前进一根并应用手动动作。"""
+    try:
+        return step_replay(replay_store, request)
+    except ReplaySessionNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.delete("/api/replay/session/{session_id}", response_model=dict[str, bool])
+def delete_replay(session_id: str) -> dict[str, bool]:
+    """结束回放会话；会话不存在时 404。"""
+    if not delete_replay_session(replay_store, session_id):
+        raise HTTPException(status_code=404, detail=f"回放会话 {session_id} 不存在")
+    return {"deleted": True}
+
+
+def _from_epoch(seconds: int) -> datetime:
+    return datetime.fromtimestamp(seconds, tz=UTC)
+
+
+def _load_replay_frame(instrument: Instrument, request: ReplaySessionRequest) -> DataFrame:
+    """回放窗口：`start`/`end`（UTC 秒）闭区间，否则最近 `bars` 根。"""
+    if request.start is None and request.end is None:
+        return load_ohlcv(instrument, request.interval, request.bars).frame
+    if request.start is None or request.end is None:
+        raise HTTPException(status_code=422, detail="自定义区间需要同时给出 start 与 end")
+    return load_ohlcv_range(
+        instrument, request.interval, request.start, request.end
+    ).frame
 
 
 def _load_backtest_frame(
@@ -490,28 +597,29 @@ def _resolve_htf_interval(execution: str, minutes: int) -> str:
 
 
 def _load_htf_frame(
-    instrument: Instrument, request: BacktestRequest, strategy: Strategy
+    instrument: Instrument,
+    *,
+    interval: str,
+    params: Mapping[str, float],
+    start: datetime | None,
+    end: datetime | None,
+    bars: int,
+    strategy: Strategy,
 ) -> DataFrame | None:
     """`requires_htf` 的策略需要上位周期；窗口按主周期根数折算。"""
     if not strategy.requires_htf:
         return None
-    resolved = resolve_params(strategy, request.params)
-    htf_interval = _resolve_htf_interval(
-        request.interval, int(resolved.get("htf_minutes", 0))
-    )
-    if request.start is not None and request.end is not None:
-        start = _parse_day(request.start)
-        end = _parse_day(request.end)
-        assert start is not None and end is not None
+    resolved = resolve_params(strategy, params)
+    htf_interval = _resolve_htf_interval(interval, int(resolved.get("htf_minutes", 0)))
+    if start is not None and end is not None:
         return load_ohlcv_range(
             instrument, htf_interval, int(start.timestamp()), int(end.timestamp())
         ).frame
     ratio = max(
         1,
-        interval_approx_seconds(htf_interval)
-        // interval_approx_seconds(request.interval),
+        interval_approx_seconds(htf_interval) // interval_approx_seconds(interval),
     )
-    limit = max(260, request.bars // ratio + 200)
+    limit = max(260, bars // ratio + 200)
     return load_ohlcv(instrument, htf_interval, limit).frame
 
 

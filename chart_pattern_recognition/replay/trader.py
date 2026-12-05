@@ -58,7 +58,9 @@ class ReplayFill:
 
     direction: int
     entry_index: int
+    entry_time: int
     exit_index: int
+    exit_time: int
     entry_price: float
     exit_price: float
     pnl: float
@@ -185,7 +187,9 @@ class ReplayTrader:
         return ReplayFill(
             direction=trade.direction,
             entry_index=trade.entry_index,
+            entry_time=trade.entry_time,
             exit_index=trade.exit_index,
+            exit_time=trade.exit_time,
             entry_price=trade.entry_price,
             exit_price=trade.exit_price,
             pnl=trade.pnl * self._unit,

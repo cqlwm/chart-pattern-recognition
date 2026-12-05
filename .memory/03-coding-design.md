@@ -155,6 +155,7 @@ tests/
   test_snapshot_replay.py       # L4.6 未来污染审计
   test_replay_session.py        # L4.10 市场视图：预计算 ≡ 物理截断、帧幂等、滑窗反例、按时间定位
   test_replay_trader.py         # L4.10 持仓视图：手动/策略模式、U 换算、跨根推进、估值口径
+  test_server_replay.py         # L4.10 端点：会话生命周期、index/manual 互斥、手动字段白名单、TTL/LRU 淘汰
   test_decision_log.py          # L4.5e 决策记录与 JSONL
   test_server.py                # 行情解析、区间分页 + API（含行情缓存复用）
   test_cache.py                 # TTL 缓存：过期、容量、单飞
@@ -163,6 +164,12 @@ tests/
   test_quotes.py                # 分层读取：稳态尾部刷新、中间缺口、头部核实、空洞后移起点、降级
 web/
   src/                          # Vite + TS 前端
+    replay.ts                   # L4.10 播放器状态机（速度、在途保护、seek/play/pause），与 DOM 解耦
+    replay.test.ts              # 播放器 8 组断言（node 直跑）
+    replayApi.ts                # 回放三端点客户端（DELETE 404 不抛）
+    replayChart.ts              # 每帧裁图：只留 <= 游标的 K 线，清空未来结构
+    replayChart.test.ts         # 裁图与按时间二分定位
+    replayPanel.ts              # 回放抽屉：会话设置、播放控制、手动下单、账户/持仓/成交/权益曲线
 ```
 
 ## 结构中间层设计（L3.5 / L3.6）

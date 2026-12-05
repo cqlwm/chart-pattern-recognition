@@ -692,6 +692,131 @@
           </section>
 
           <section
+            id="panel-replay"
+            class="side-panel replay-panel"
+            role="tabpanel"
+            aria-labelledby="rail-replay"
+            hidden
+          >
+            <header class="drawer-head">
+              <div>
+                <span class="drawer-eyebrow">逐根回放 · 模拟盈亏</span>
+                <h2>回放</h2>
+              </div>
+              <button class="ghost-icon side-close" type="button" aria-label="关闭回放">
+                ×
+              </button>
+            </header>
+
+            <div class="replay-setup">
+              <label class="trading-field">
+                <span>模式</span>
+                <select id="replay-mode">
+                  <option value="manual">手动（自己下单）</option>
+                  <option value="strategy">策略（自动执行）</option>
+                </select>
+              </label>
+              <label class="trading-field">
+                <span>策略</span>
+                <select id="replay-strategy"></select>
+              </label>
+              <label class="trading-field">
+                <span>初始名义 (U)</span>
+                <input id="replay-notional" type="number" min="1" step="100" value="10000" />
+              </label>
+              <label class="trading-field">
+                <span>起始位置（第几根）</span>
+                <input id="replay-start-bar" type="number" min="0" step="1" value="30" />
+              </label>
+              <div class="replay-actions">
+                <button id="replay-start" class="primary-btn" type="button">开始回放</button>
+                <button id="replay-stop" class="ghost-btn" type="button" disabled>结束</button>
+              </div>
+            </div>
+
+            <div class="replay-transport">
+              <button id="replay-play" class="primary-btn" type="button" disabled>播放</button>
+              <button id="replay-step" class="ghost-btn" type="button" disabled>下一根</button>
+              <label class="trading-field replay-speed-field">
+                <span>速度</span>
+                <select id="replay-speed">
+                  <option value="0">1 根/秒</option>
+                  <option value="1" selected>4 根/秒</option>
+                  <option value="2">10 根/秒</option>
+                </select>
+              </label>
+            </div>
+            <div class="replay-seek-row">
+              <input id="replay-seek" type="range" min="0" max="0" step="1" value="0" />
+              <span id="replay-progress" class="replay-progress">未开始</span>
+            </div>
+            <p id="replay-status" class="replay-status"></p>
+
+            <div class="replay-account-card">
+              <div class="replay-account-row">
+                <div><span>已实现</span><strong id="replay-realized">—</strong></div>
+                <div><span>浮动</span><strong id="replay-unrealized">—</strong></div>
+                <div><span>权益</span><strong id="replay-equity">—</strong></div>
+              </div>
+              <div id="replay-equity-chart" class="replay-equity-chart"></div>
+            </div>
+
+            <div id="replay-manual" class="replay-manual">
+              <div class="replay-order-row">
+                <label class="trading-field">
+                  <span>名义 (U)</span>
+                  <input id="replay-trade-notional" type="number" min="1" step="100" value="1000" />
+                </label>
+                <label class="trading-field">
+                  <span>止损</span>
+                  <input id="replay-trade-stop" type="number" placeholder="可选" />
+                </label>
+                <label class="trading-field">
+                  <span>止盈</span>
+                  <input id="replay-trade-target" type="number" placeholder="可选" />
+                </label>
+              </div>
+              <div class="replay-order-buttons">
+                <button id="replay-open-long" class="buy-btn" type="button" disabled>开多</button>
+                <button id="replay-open-short" class="sell-btn" type="button" disabled>开空</button>
+                <button id="replay-close-long" class="ghost-btn" type="button" disabled>平多</button>
+                <button id="replay-close-short" class="ghost-btn" type="button" disabled>平空</button>
+                <button id="replay-close-all" class="ghost-btn" type="button" disabled>全平</button>
+                <button id="replay-set-stop" class="ghost-btn" type="button" disabled>改止损</button>
+                <button id="replay-set-target" class="ghost-btn" type="button" disabled>改止盈</button>
+              </div>
+              <p class="replay-hint">手动单按当前这根 K 线收盘价成交。</p>
+            </div>
+
+            <section class="replay-block">
+              <h3>持仓</h3>
+              <table class="replay-table">
+                <thead>
+                  <tr>
+                    <th>方向</th><th>开仓价</th><th>浮动</th><th>收益率</th>
+                    <th>止损</th><th>止盈</th><th>根</th>
+                  </tr>
+                </thead>
+                <tbody id="replay-positions"></tbody>
+              </table>
+              <p id="replay-positions-empty" class="replay-empty">空仓</p>
+            </section>
+
+            <section class="replay-block">
+              <h3>成交</h3>
+              <table class="replay-table">
+                <thead>
+                  <tr>
+                    <th>方向</th><th>开仓</th><th>平仓</th><th>盈亏</th><th>原因</th><th>根</th>
+                  </tr>
+                </thead>
+                <tbody id="replay-fills"></tbody>
+              </table>
+              <p id="replay-fills-empty" class="replay-empty">还没有平仓记录</p>
+            </section>
+          </section>
+
+          <section
             id="panel-trading"
             class="side-panel trading-panel"
             role="tabpanel"
@@ -890,6 +1015,20 @@
               <path d="M9 2.5 15.2 6.2 9 9.9 2.8 6.2z" />
               <path d="M2.8 9.4 9 13.1l6.2-3.7" />
               <path d="M2.8 12.4 9 16.1l6.2-3.7" />
+            </svg>
+          </button>
+          <button
+            id="rail-replay"
+            class="rail-btn"
+            type="button"
+            title="逐根回放"
+            aria-label="逐根回放"
+            aria-expanded="false"
+            aria-controls="panel-replay"
+          >
+            <svg viewBox="0 0 18 18" aria-hidden="true">
+              <path d="M3 4.2v9.6M15 4.2v9.6" />
+              <path d="M7.2 6.2 12.6 9 7.2 11.8z" />
             </svg>
           </button>
           <button

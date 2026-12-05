@@ -249,6 +249,11 @@ export class ChartView {
   private volumeOwner: string | null = null;
   private volumeReadoutPoints: readonly ReadoutPoint[] = [];
   private data: ChartResponse | null = null;
+  /** 回放锁定：逐帧重绘不写回视图缓存、不恢复旧视野，始终贴住回放游标。 */
+  private replayPinned = false;
+  /** 回放期固定用的蜡烛宽度：进入回放时按当前视野夹到可读区间，之后不再变。 */
+  private replayBarSpacing = 6;
+  private replaySpacingApplied = false;
   private barTimes: number[] = [];
   private patternMarkers: SeriesMarker<Time>[] = [];
   private strategyMarkers: SeriesMarker<Time>[] = [];
@@ -482,6 +487,11 @@ export class ChartView {
   }
 
   render(data: ChartResponse): void {
+    // 回放逐帧重绘：视野由回放游标决定，既不写回缓存也不按时间恢复旧视野。
+    if (this.replayPinned) {
+      this.renderFrame(data);
+      return;
+    }
     // 换标的/周期前先把上一份视图写回它自己的 key，避免被新数据覆盖。
     this.flushViewState();
     this.contextMenu.close();
@@ -502,6 +512,68 @@ export class ChartView {
         ? scopeKey
         : `${this.viewKeyNamespace}|${scopeKey}`;
 
+    this.applyData(data);
+
+    this.restoreView(carried, data);
+
+    this.syncLayout();
+    this.syncJumpLatest();
+    this.renderSummary();
+    queueMicrotask(() => {
+      this.suppressRangeBroadcast = false;
+    });
+  }
+
+  /** 恢复视野：切周期沿用换算视野，否则按缓存或 fitContent。 */
+  private restoreView(carried: CarriedView | null, data: ChartResponse): void {
+    const key = this.viewKey;
+    const saved = carried === null && key !== null ? this.viewStore.load(key) : null;
+    if (carried !== null) {
+      this.restoreCarriedView(carried, data);
+    } else if (saved === null) {
+      this.chart.timeScale().fitContent();
+    } else {
+      // 位置必须走 scrollToPosition：applyOptions({rightOffset}) 会把时间轴的
+      // 「配置项」rightOffset 一起改掉，之后 fitContent 会以它为基准。
+      this.chart.timeScale().applyOptions({ barSpacing: saved.barSpacing });
+      this.chart.timeScale().scrollToPosition(saved.rightOffset, false);
+    }
+  }
+
+  /**
+   * 回放开关：开启后 `render` 只重画数据、不读写视图缓存，并始终贴住最后一根。
+   * 结束回放时传入 `false`，再渲染整窗数据即可恢复原来的跟随/缓存行为。
+   */
+  setReplayPinned(pinned: boolean): void {
+    if (this.replayPinned === pinned) {
+      return;
+    }
+    if (pinned) {
+      this.flushViewState();
+      const options = this.chart.timeScale().options();
+      this.replayBarSpacing = Math.min(Math.max(options.barSpacing, 5), 14);
+      this.replaySpacingApplied = false;
+    }
+    this.replayPinned = pinned;
+  }
+
+  /** 画一整窗数据并贴住右边缘；回放专用，不复用视图状态。 */
+  private renderFrame(data: ChartResponse): void {
+    this.applyData(data);
+    if (!this.replaySpacingApplied) {
+      // 整窗视图按 1000 根算出的宽度只有零点几像素，直接沿用它会把新数据压成一条线；
+      // 回放改成固定的可读宽度，之后每帧只贴住右边缘。
+      this.chart.timeScale().applyOptions({ barSpacing: this.replayBarSpacing });
+      this.replaySpacingApplied = true;
+    }
+    this.chart.timeScale().scrollToRealTime();
+    this.syncLayout();
+    this.syncJumpLatest();
+    this.renderSummary();
+  }
+
+  /** 写入数据本身（不含视野恢复）；`render` 与回放共用。 */
+  private applyData(data: ChartResponse): void {
     this.data = data;
     this.barTimes = data.bars.map((bar) => bar.time);
     this.applyPricePrecision(data.bars);
@@ -515,36 +587,21 @@ export class ChartView {
     this.selectedTrade = null;
     this.patternLayer.clear();
     this.reviewLayer.clear();
-    this.smcLayer.setData(
-      data.smc ?? null,
-      data.bars.at(-1)?.time ?? null,
-    );
+    this.smcLayer.setData(data.smc ?? null, data.bars.at(-1)?.time ?? null);
     this.smcLayer.setVisible(this.smcVisible);
     this.sessionLayer.setData(data.bars, intervalSeconds(data.interval));
     this.sessionLayer.setVisible(this.sessionVisible);
     this.sessionLayer.setShowAsiaRange(this.sessionShowAsiaRange);
     this.trendSpeedLayer.setData(data.trend_speed ?? null);
     this.trendSpeedLayer.setVisible(this.trendSpeedVisible);
-    this.refreshMarkers();
-
-    const saved = carried === null ? this.viewStore.load(this.viewKey) : null;
-    if (carried !== null) {
-      this.restoreCarriedView(carried, data);
-    } else if (saved === null) {
-      this.chart.timeScale().fitContent();
-    } else {
-      // 位置必须走 scrollToPosition：applyOptions({rightOffset}) 会把时间轴的
-      // 「配置项」rightOffset 一起改掉，之后 fitContent 会以它为基准。
-      this.chart.timeScale().applyOptions({ barSpacing: saved.barSpacing });
-      this.chart.timeScale().scrollToPosition(saved.rightOffset, false);
+    // 回放期指标线是按整窗算出来的，含未来信息；一律撤掉，退出回放后再由
+    // applyIndicatorsToPane 重建。
+    if (this.replayPinned) {
+      for (const id of [...this.overlaySeries.keys()]) {
+        this.removeOverlay(id);
+      }
     }
-
-    this.syncLayout();
-    this.syncJumpLatest();
-    this.renderSummary();
-    queueMicrotask(() => {
-      this.suppressRangeBroadcast = false;
-    });
+    this.refreshMarkers();
   }
 
   /** 当前标的价格轴的小数位；未加载数据时为默认 2。 */
@@ -1175,6 +1232,9 @@ export class ChartView {
   }
 
   private schedulePersist(): void {
+    if (this.replayPinned) {
+      return;
+    }
     if (this.persistTimer !== null) {
       window.clearTimeout(this.persistTimer);
     }

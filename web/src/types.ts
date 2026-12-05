@@ -761,3 +761,103 @@ export interface BacktestResponse {
   warnings: string[];
   account?: AccountStats | null;
 }
+
+// ---- 逐根回放（L4.10）：一帧 = 这一根收盘时能看到的市场 + 此时账户状态 ----
+
+export type ReplayMode = "manual" | "strategy";
+
+export type ReplayActionType =
+  | "open_long"
+  | "open_short"
+  | "close_long"
+  | "close_short"
+  | "close_all"
+  | "set_stop"
+  | "set_target";
+
+/** 手动动作：`open_*` 需要 `notional`（U）；`set_*` 必须显式给出 `price`（null 撤销）。 */
+export interface ReplayManualAction {
+  type: ReplayActionType;
+  notional?: number | null;
+  stop?: number | null;
+  target?: number | null;
+  price?: number | null;
+}
+
+export interface ReplaySessionRequest {
+  symbol: string;
+  market: Market;
+  interval: string;
+  mode: ReplayMode;
+  strategy_id?: string | null;
+  params?: Record<string, number>;
+  account_notional?: number;
+  bars?: number;
+  /** UTC 秒闭区间；用来把回放窗口钉在图表已加载的范围上。 */
+  start?: number | null;
+  end?: number | null;
+}
+
+export interface ReplaySessionResponse {
+  session_id: string;
+  symbol: string;
+  market: Market;
+  interval: string;
+  mode: ReplayMode;
+  strategy_id: string | null;
+  account_notional: number;
+  length: number;
+  first_time: number;
+  last_time: number;
+}
+
+export interface ReplayStepRequest {
+  session_id: string;
+  index?: number;
+  manual?: ReplayManualAction[];
+}
+
+export interface ReplayPosition {
+  direction: number;
+  entry_index: number;
+  entry_time: number;
+  entry_price: number;
+  notional: number;
+  stop: number | null;
+  target: number | null;
+  pnl: number;
+  pnl_pct: number;
+}
+
+export type ReplayExitKind = BacktestExitKind | "manual";
+
+export interface ReplayFill {
+  direction: number;
+  entry_index: number;
+  entry_time: number;
+  exit_index: number;
+  exit_time: number;
+  entry_price: number;
+  exit_price: number;
+  pnl: number;
+  exit_kind: ReplayExitKind;
+}
+
+export interface ReplayAccount {
+  index: number;
+  realized: number;
+  unrealized: number;
+  equity: number;
+  positions: ReplayPosition[];
+  opened: ReplayPosition[];
+  closed: ReplayFill[];
+}
+
+export interface ReplayFrameResponse {
+  session_id: string;
+  index: number;
+  time: number;
+  finished: boolean;
+  snapshot: AnalysisSnapshot;
+  account: ReplayAccount;
+}

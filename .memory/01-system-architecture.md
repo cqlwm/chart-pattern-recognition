@@ -537,6 +537,13 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | `replay/session.py` | `ReplaySession`：市场视图。构造时对整段行情做一次 `prepare_inputs`（`settled_index = n-2`，最后一根未收盘不参与回放），时间轴为 numpy；`frame(i)` 返回 `ReplayFrame(index, time, snapshot)`，内部 LRU 缓存；`seek(ts)` 按「不晚于 ts 的最后一根」把时间戳映射为下标，切周期靠它而不是靠 bar 下标。`length = settled_index + 1` 是可回放的根数 |
 | `replay/trader.py` | `ReplayTrader`：持仓视图，包住 `BacktestStepper`。`ReplayMode.MANUAL` 只接受手动动作、`STRATEGY` 只按策略信号自动推进，一个会话只能是一种模式。行情与信号都先裁到 `length` 根；`step(manual)` 推进一根、`step_to(i)` 跨多根（手动模式下等价于空仓等待，止损止盈照常触发）、`account()` 不推进只读当前估值；输出 `ReplayAccount`（已实现/未实现/权益 U、在场持仓、本根开平仓），所有金额按 `unit_notional` 从「单位名义」换算成 U |
 
+接入面：`server/replay.py` 把两层拼成一帧（`index` 与 `manual` 互斥，同给即 422；手动动作按
+「会话所在根」的收盘价生效），会话过期/被淘汰时删除返回 404。前端 `web/src/replay.ts` 是与 DOM
+解耦的播放器状态机（1/4/10 根每秒、在途不重发、`play()` 立即推进第一根、`seek` 先暂停），
+`replayChart.ts` 在每帧把整窗行情裁到游标并清空带未来信息的结构（折点/形态/SMC/趋势速度），
+`replayPanel.ts` 负责开平仓按钮、账户/持仓/成交与权益曲线；`ChartView.setReplayPinned` 让 `render`
+走「只换数据、贴住右边缘、不写视图缓存」的回放分支。
+
 三道门禁（`tests/test_replay_session.py`）：① 预计算路径的每一帧必须与 `snapshot_from_frame(df, as_of_index=i)` 的物理截断逐位一致（`snapshot_hash` 相等）；② 同一下标两次取帧结果相同；③ 左端截断反例——EMA 有无穷记忆，只算最近 W 根得不到同一结果，钉死「必须整段预计算、不能滑窗」。
 
 ### 行情身份（L0 叶子层）
@@ -563,7 +570,9 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | `quotes.py` | 行情读取编排 `load_ohlcv`：内存 → 磁盘 → 缺口补拉，缓存键为 `(instrument, interval, limit)`；尾部失败时返回 `stale/last_bar_time/age_seconds/warning` |
 | `schemas.py` | API 层 Pydantic DTO（Bar / TrendBar / AlphaPoint / Pivot / Pattern / SmcDTO / TrendSpeedDTO / ChartResponse / Study 系列 / AnalysisResponse / 研究面 DTO） |
 | `studies.py` | 纯组装层：给定同一窗口的 DataFrame 与 `{kind, period, atr_multiple}` 列表，按参数去重计算 AlphaTrend/Zigzag/趋势通道，输出带标签折点与最近 N 条通道线；不 import FastAPI |
-| `app.py` | FastAPI 应用，`GET /api/chart`（bars/pivots/patterns/smc/trend_speed；`start` 单独给出时覆盖到最新，`start`+`end` 闭区间上限 5000 根）、`GET /api/trend-bars`（AlphaTrend 翻转切段后的趋势 K 线，横轴为段序号）、`POST /api/studies`（与 chart 同窗口，批量计算指标实例数据）、`GET /api/analysis`、`GET /api/strategies`、`POST /api/backtest`、`GET /api/research/strategies`、`/overview`、`/trials`，参数校验 + 上游异常转 502 |
+| `replay.py` | 逐根回放会话编排：`ReplaySessionStore`（TTL 1800s + LRU 上限 16，淘汰即关闭会话）、`create_session`（钉住图表窗口、策略参数解析、手动模式 `unit_notional=1`）、`step`（按 index 跨步或推进一根并应用手动动作）、`to_manual_action`（字段白名单：`open_*` 必须 `notional`，`set_*` 必须 `price`）、`delete_session`；账户 DTO 在此换算成 U |
+| `replay_schemas.py` | 回放 API 的 Pydantic DTO：会话请求/响应、手动动作、单步请求、持仓、成交、账户、帧响应 |
+| `app.py` | FastAPI 应用，`GET /api/chart`（bars/pivots/patterns/smc/trend_speed；`start` 单独给出时覆盖到最新，`start`+`end` 闭区间上限 5000 根）、`GET /api/trend-bars`（AlphaTrend 翻转切段后的趋势 K 线，横轴为段序号）、`POST /api/studies`（与 chart 同窗口，批量计算指标实例数据）、`GET /api/analysis`、`GET /api/strategies`、`POST /api/backtest`、`POST /api/replay/session`、`POST /api/replay/step`、`DELETE /api/replay/session/{id}`、`GET /api/research/strategies`、`/overview`、`/trials`，参数校验 + 上游异常转 502 |
 | `research.py` | 只读 `evidence/*.json`、`trials.jsonl` 与 `evidence/samples/*.jsonl`；整理看板/台账/样本，并按样本切行情窗口；不做统计 |
 
 只读公开行情接口，不需要 API Key。行情源可替换：`app` 通过模块级 `load_ohlcv`

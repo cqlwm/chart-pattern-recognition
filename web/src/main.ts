@@ -105,6 +105,8 @@ import { TimeframeMenu } from "./timeframeMenu";
 import { MAX_RANGE_BARS, INTERVALS, intervalSeconds, type Interval } from "./timeframes";
 import { enhanceSelects, observeThemedSelects } from "./themedSelect";
 import { TradingPanel } from "./tradingPanel";
+import { ReplayPanel } from "./replayPanel";
+import { sliceChartForReplay } from "./replayChart";
 import { TrendChartView } from "./trendChart";
 import { formatZigzagStructure } from "./zigzagStructure";
 import { defaultWorkspaceState } from "./workspaceState";
@@ -302,11 +304,13 @@ const panelAnalysis = requireElement<HTMLElement>("#panel-analysis");
 const panelSpeed = requireElement<HTMLElement>("#panel-speed");
 const panelPatterns = requireElement<HTMLElement>("#panel-patterns");
 const panelTrading = requireElement<HTMLElement>("#panel-trading");
+const panelReplay = requireElement<HTMLElement>("#panel-replay");
 const railWatchlist = requireElement<HTMLButtonElement>("#rail-watchlist");
 const railAnalysis = requireElement<HTMLButtonElement>("#rail-analysis");
 const railSpeed = requireElement<HTMLButtonElement>("#rail-speed");
 const railPatterns = requireElement<HTMLButtonElement>("#rail-patterns");
 const railTrading = requireElement<HTMLButtonElement>("#rail-trading");
+const railReplay = requireElement<HTMLButtonElement>("#rail-replay");
 const tradingToggle = requireElement<HTMLButtonElement>("#trading-toggle");
 const watchlistCount = requireElement<HTMLElement>("#watchlist-count");
 const watchlistHead = requireElement<HTMLElement>("#watchlist-head");
@@ -686,6 +690,40 @@ const tradingPanel = new TradingPanel(panelTrading, {
   confirm: (request) => confirmDialog.open(request),
 });
 tradingPanel.mount();
+const replayPanel = new ReplayPanel(panelReplay, {
+  scope: () =>
+    currentInstrument === null || currentData === null
+      ? null
+      : {
+          instrument: currentInstrument,
+          interval: currentInterval,
+          data: currentData,
+        },
+  onFrame: (data, frame) => {
+    view.setReplayPinned(true);
+    view.render(sliceChartForReplay(data, frame.index));
+  },
+  onEnd: () => {
+    const pane = activePane;
+    const data = pane.data;
+    if (data === null) {
+      return;
+    }
+    pane.view.render(data);
+    applyIndicatorsToPane(pane);
+    if (pane.query !== null) {
+      void syncPaneStudies(pane, data, pane.query);
+    }
+  },
+  onActiveChange: (active) => {
+    if (!active) {
+      view.setReplayPinned(false);
+      scheduleAutoRefresh();
+    }
+    appRoot.classList.toggle("replay-active", active);
+  },
+});
+void replayPanel.mount();
 let drawingScope: string | null = null;
 const drawingController = new DrawingController({
   chartHost: workspace.active.chartHost,
@@ -731,7 +769,14 @@ const drawingController = new DrawingController({
   onMagnetChange: saveDrawingMagnet,
 });
 
-type SidePanel = "analysis" | "patterns" | "watchlist" | "speed" | "trading" | "none";
+type SidePanel =
+  | "analysis"
+  | "patterns"
+  | "watchlist"
+  | "speed"
+  | "trading"
+  | "replay"
+  | "none";
 
 let sidePanel: SidePanel = "none";
 let patterns: Pattern[] = [];
@@ -1284,22 +1329,27 @@ function setSidePanel(next: SidePanel): void {
   side.hidden = next === "none";
   side.classList.toggle("watchlist-active", next === "watchlist");
   side.classList.toggle("trading-active", next === "trading");
+  side.classList.toggle("replay-active", next === "replay");
+  appRoot.classList.toggle("replay-panel-open", next === "replay");
   panelWatchlist.hidden = next !== "watchlist";
   panelAnalysis.hidden = next !== "analysis";
   panelSpeed.hidden = next !== "speed";
   panelPatterns.hidden = next !== "patterns";
   panelTrading.hidden = next !== "trading";
+  panelReplay.hidden = next !== "replay";
   railWatchlist.classList.toggle("active", next === "watchlist");
   railAnalysis.classList.toggle("active", next === "analysis");
   railSpeed.classList.toggle("active", next === "speed");
   railPatterns.classList.toggle("active", next === "patterns");
   railTrading.classList.toggle("active", next === "trading");
+  railReplay.classList.toggle("active", next === "replay");
   tradingToggle.classList.toggle("active", next === "trading");
   railWatchlist.setAttribute("aria-expanded", String(next === "watchlist"));
   railAnalysis.setAttribute("aria-expanded", String(next === "analysis"));
   railSpeed.setAttribute("aria-expanded", String(next === "speed"));
   railPatterns.setAttribute("aria-expanded", String(next === "patterns"));
   railTrading.setAttribute("aria-expanded", String(next === "trading"));
+  railReplay.setAttribute("aria-expanded", String(next === "replay"));
   view.setTrendSpeedVisible(next === "speed");
   if (next === "watchlist") {
     renderWatchlist();
@@ -1312,6 +1362,9 @@ function setSidePanel(next: SidePanel): void {
     tradingPanel.start();
   } else {
     tradingPanel.stop();
+  }
+  if (next !== "replay") {
+    void replayPanel.abort();
   }
 }
 
@@ -1912,6 +1965,7 @@ interface LoadPaneOptions {
 }
 
 async function load(): Promise<void> {
+  void replayPanel.abort();
   const instrument = handleSymbol();
   if (instrument === null) {
     return;
@@ -2204,7 +2258,8 @@ function canAutoRefresh(): boolean {
     !document.hidden &&
     !workspace.visiblePanes().some((pane) => pane.loading) &&
     !rangeSelection.isActive &&
-    !drawingController.isDrawingMode()
+    !drawingController.isDrawingMode() &&
+    !replayPanel.active
   );
 }
 
@@ -3431,6 +3486,7 @@ railAnalysis.addEventListener("click", () => toggleSidePanel("analysis"));
 railSpeed.addEventListener("click", () => toggleSidePanel("speed"));
 railPatterns.addEventListener("click", () => toggleSidePanel("patterns"));
 railTrading.addEventListener("click", () => toggleSidePanel("trading"));
+railReplay.addEventListener("click", () => toggleSidePanel("replay"));
 tradingToggle.addEventListener("click", () => toggleSidePanel("trading"));
 watchlistAdd.addEventListener("click", addCurrentToWatchlist);
 watchlistRefresh.addEventListener("click", () => {

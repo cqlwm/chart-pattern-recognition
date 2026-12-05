@@ -5412,3 +5412,274 @@ body.trend-mode #layout-toggle {
     font-size: 11px;
   }
 }
+
+/* 逐根回放面板：会话设置、播放控制、账户、持仓与成交 */
+.side-drawer.replay-active {
+  width: min(520px, calc(100vw - var(--rail-width)));
+}
+
+.replay-panel {
+  gap: 12px;
+}
+
+.replay-setup {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.replay-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 8px;
+}
+
+.replay-actions button {
+  flex: 1;
+}
+
+.replay-transport {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.replay-transport > button {
+  min-width: 74px;
+}
+
+.replay-speed-field {
+  flex: 0 0 104px;
+}
+
+.replay-seek-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.replay-seek-row input[type="range"] {
+  flex: 1;
+  accent-color: var(--accent-strong);
+  cursor: pointer;
+}
+
+.replay-progress,
+.replay-status {
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.replay-status {
+  margin: 0;
+  white-space: normal;
+  line-height: 1.5;
+}
+
+.replay-status.error {
+  color: var(--negative);
+}
+
+.replay-account-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.replay-account-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.replay-account-row > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.replay-account-row span {
+  color: var(--faint);
+  font-size: 10px;
+}
+
+.replay-account-row strong {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.replay-account-row strong.neg {
+  color: var(--negative);
+}
+
+.replay-equity-chart {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #ffffff04;
+  overflow: hidden;
+}
+
+.replay-spark {
+  display: block;
+  width: 100%;
+  height: 56px;
+}
+
+.replay-spark path {
+  fill: none;
+  stroke: var(--positive);
+  stroke-width: 1.4;
+}
+
+.replay-spark.neg path {
+  stroke: var(--negative);
+}
+
+.replay-spark-zero {
+  stroke: rgba(255, 255, 255, 0.14);
+  stroke-width: 1;
+}
+
+.replay-manual {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px;
+}
+
+.replay-order-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.replay-order-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.replay-order-buttons button {
+  flex: 1 0 auto;
+  height: 30px;
+  border-radius: 7px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.buy-btn,
+.sell-btn {
+  color: #041018;
+  border: none;
+  font-weight: 600;
+}
+
+.buy-btn {
+  background: linear-gradient(180deg, #4fd1c5, var(--positive));
+}
+
+.sell-btn {
+  background: linear-gradient(180deg, #ff8b87, var(--negative));
+}
+
+.replay-order-buttons button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.replay-hint,
+.replay-empty {
+  color: var(--faint);
+  font-size: 10px;
+  margin: 0;
+}
+
+.replay-block {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.replay-block h3 {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  margin: 0;
+}
+
+.replay-table {
+  border-collapse: collapse;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  width: 100%;
+}
+
+.replay-table th {
+  color: var(--faint);
+  font-weight: 500;
+  text-align: left;
+  padding: 4px 5px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.replay-table td {
+  padding: 4px 5px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  white-space: nowrap;
+}
+
+.replay-table td.pos {
+  color: var(--positive);
+}
+
+.replay-table td.neg {
+  color: var(--negative);
+}
+
+@media (max-width: 520px) {
+  .replay-setup,
+  .replay-order-row {
+    grid-template-columns: 1fr;
+  }
+
+  .replay-transport {
+    flex-wrap: wrap;
+  }
+}
+
+/* 回放期图例里的指标值是按整窗算的，含未来信息，先隐藏以免误导 */
+.replay-active .chart-pane-legend {
+  display: none;
+}
+
+/* 回放抽屉打开时把图表让出来，避免价格轴与最新几根被抽屉盖住 */
+.replay-panel-open .chart-wrap {
+  padding-right: calc(
+    var(--rail-width) + min(520px, calc(100vw - var(--rail-width)))
+  );
+}
+
+@media (max-width: 760px) {
+  .replay-panel-open .chart-wrap {
+    padding-right: var(--rail-width);
+  }
+}
