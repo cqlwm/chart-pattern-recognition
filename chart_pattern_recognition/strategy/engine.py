@@ -28,6 +28,10 @@
 帧末仍有持仓：`DROP` 只丢弃已实现统计但仍返回 `open_positions` 供图表显示；
 `MARK_OPEN` 额外按最后收盘结算并标记 `ExitKind.OPEN`。
 
+`BacktestStepper` 是同一套状态机的逐根形态：每步返回 `StepResult`（本根开/平仓、在场
+持仓按收盘估值、已实现/未实现/权益），并接受回放里的 `ManualAction`（手动开平仓、改
+止损/止盈，同样按当根收盘成交）。`run_backtest` 就是把它跑到底，二者必须逐笔一致。
+
 记账同时给两种口径：
 
 - 百分比：`gross = direction*(exit/entry - 1)`，`net = gross - 2*(fee+slippage)`；
@@ -36,7 +40,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -48,14 +52,22 @@ from .contracts import (
     DEFAULT_COST,
     BacktestOutcome,
     Barriers,
+    CloseAll,
+    CloseLong,
+    CloseShort,
     CostModel,
     ExitKind,
     FrameEnd,
     LayerSlotMode,
     LimitFills,
+    ManualAction,
+    OpenLong,
     OpenPosition,
+    OpenShort,
     PositionPolicy,
     PyramidPlan,
+    SetStop,
+    SetTarget,
     SignalFrame,
     StrategyTrade,
     frame_close,
@@ -123,57 +135,144 @@ class _PyramidState:
 _Finish = Callable[[_Open, int, float, ExitKind], None]
 
 
-def run_backtest(
-    frame: DataFrame,
-    signals: SignalFrame,
-    instrument: Instrument,
-    *,
-    cost: CostModel = DEFAULT_COST,
-) -> BacktestOutcome:
-    """把信号序列翻译成已平仓成交与帧末未平仓持仓。
+@dataclass(frozen=True, slots=True)
+class StepResult:
+    """推进一根后的事实；估值一律以该根收盘价为基准。
 
-    Raises
-    ------
-    ValueError
-        信号长度与行情不一致、同根同时触发多空入场、或屏障方向与入场方向矛盾。
+    ``opened`` / ``closed`` 只含本根发生的开平仓；``open_positions`` 是本根结束后仍在场的
+    持仓，已按收盘价估值（``net`` 是扣除往返成本后的收益率，``notional * net`` 得 U）。
+    ``realized_net`` 是累计已实现净盈亏，``unrealized_net`` 是在场估值，
+    ``equity = realized_net + unrealized_net``。
     """
-    if len(frame) != signals.length:
-        raise ValueError(f"信号长度 {signals.length} 与行情长度 {len(frame)} 不一致")
 
-    times = frame_times(frame)
-    close = frame_close(frame)
-    high = frame_high(frame)
-    low = frame_low(frame)
-    n = len(close)
-    barriers = signals.barriers or Barriers.empty(n)
-    round_trip = cost.round_trip
+    index: int
+    opened: tuple[OpenPosition, ...]
+    closed: tuple[StrategyTrade, ...]
+    open_positions: tuple[OpenPosition, ...]
+    realized_net: float
+    unrealized_net: float
+    equity: float
 
-    pyramid = signals.pyramid
-    pyramid_state = _PyramidState()
 
-    trades: list[StrategyTrade] = []
-    open_positions: list[_Open] = []
-    last_exit: dict[int, int] = {}
+class BacktestStepper:
+    """逐根推进的回测状态机；`run_backtest` 是把它跑到底的便利封装。
 
-    def finish(position: _Open, exit_index: int, exit_price: float, kind: ExitKind) -> None:
-        last_exit[position.direction] = exit_index
-        trade = _make_trade(
-            instrument,
-            position,
-            exit_index,
-            exit_price,
-            kind,
-            times,
-            close,
-            high,
-            low,
-            round_trip,
-        )
-        trades.append(trade)
-        if pyramid is not None:
-            pyramid_state.realized += trade.pnl
+    每根的处理顺序与整段回测完全一致（模块 docstring 的 1~4 步与逐层加仓），最后才
+    应用本根的 ``manual`` 动作：回放里的手动开平仓与改止损/止盈同样按当根收盘成交，
+    手动平仓记为 ``ExitKind.MANUAL``。因此同一组信号下，逐根推进与整段回测逐笔相同。
 
-    for i in range(n):
+    手动动作在推进前先按该根收盘价校验，校验失败时不消耗这一根。只能前进不能回退；
+    要重来就新建一个步进器。
+    """
+
+    __slots__ = (
+        "_barriers",
+        "_close",
+        "_high",
+        "_instrument",
+        "_last_exit",
+        "_low",
+        "_n",
+        "_no_barriers",
+        "_open",
+        "_pyramid",
+        "_pyramid_state",
+        "_realized",
+        "_round_trip",
+        "_signals",
+        "_times",
+        "_trades",
+        "cursor",
+    )
+
+    def __init__(
+        self,
+        frame: DataFrame,
+        signals: SignalFrame,
+        instrument: Instrument,
+        *,
+        cost: CostModel = DEFAULT_COST,
+    ) -> None:
+        if len(frame) != signals.length:
+            raise ValueError(f"信号长度 {signals.length} 与行情长度 {len(frame)} 不一致")
+
+        self._times = frame_times(frame)
+        self._close = frame_close(frame)
+        self._high = frame_high(frame)
+        self._low = frame_low(frame)
+        self._n = len(self._close)
+        self._signals = signals
+        self._barriers = signals.barriers or Barriers.empty(self._n)
+        self._no_barriers = Barriers.empty(self._n)
+        self._instrument = instrument
+        self._round_trip = cost.round_trip
+        self._pyramid = signals.pyramid
+        self._pyramid_state = _PyramidState()
+        self._open: list[_Open] = []
+        self._trades: list[StrategyTrade] = []
+        self._last_exit: dict[int, int] = {}
+        #: 累计已实现净盈亏（U）；随每笔平仓增量累加，避免每步遍历全部成交。
+        self._realized = 0.0
+        #: 已推进到的最后一根下标；-1 表示尚未开始。
+        self.cursor = -1
+
+    @property
+    def finished(self) -> bool:
+        return self.cursor == self._n - 1
+
+    def step(self, *, manual: Sequence[ManualAction] = ()) -> StepResult:
+        """推进一根并返回本根事实；``manual`` 在本根收盘生效。"""
+        index = self.cursor + 1
+        if index >= self._n:
+            raise RuntimeError(
+                f"行情只有 {self._n} 根，已推进到第 {self.cursor} 根，不能再前进"
+            )
+        self._validate_manual(index, manual)
+
+        first_trade = len(self._trades)
+        self.cursor = index
+        self._advance(index)
+        self._apply_manual(index, manual)
+        return self._result(index, first_trade)
+
+    def step_to(self, index: int) -> StepResult | None:
+        """连续推进到 ``index``（含）；返回跨越区间内发生的全部开平仓。"""
+        if index < self.cursor:
+            raise ValueError(f"步进器只能前进：cursor={self.cursor}，请求 {index}")
+        if index >= self._n:
+            raise ValueError(f"index={index} 越界（行情长度 {self._n}）")
+
+        first_trade = len(self._trades)
+        while self.cursor < index:
+            self.cursor += 1
+            self._advance(self.cursor)
+        if index < 0:
+            return None
+        return self._result(index, first_trade)
+
+    def positions(self) -> tuple[OpenPosition, ...]:
+        """当前游标下仍在场的持仓，按游标那根收盘估值。"""
+        return self._mark_all(self.cursor) if self.cursor >= 0 else ()
+
+    def outcome(self) -> BacktestOutcome:
+        """当前游标下的成交与持仓；`MARK_OPEN` 时额外按游标收盘结算在场持仓。"""
+        last = self.cursor
+        open_positions = self.positions()
+        trades = list(self._trades)
+        if self._signals.frame_end is FrameEnd.MARK_OPEN:
+            for position in self._open:
+                trades.append(
+                    self._trade(position, last, float(self._close[last]), ExitKind.OPEN)
+                )
+        return BacktestOutcome(trades=tuple(trades), open_positions=open_positions)
+
+    # ---- 每根处理：与原 run_backtest 循环体逐行对应 ----
+
+    def _advance(self, i: int) -> None:
+        signals = self._signals
+        close = self._close
+        high = self._high
+        low = self._low
         long_in = bool(signals.entry_long[i])
         short_in = bool(signals.entry_short[i])
         if long_in and short_in:
@@ -181,113 +280,282 @@ def run_backtest(
 
         # 1) 屏障与到期：只在入场根之后判定
         still_open: list[_Open] = []
-        for position in open_positions:
+        for position in self._open:
             if position.entry_index >= i:
                 still_open.append(position)
                 continue
-            if pyramid is None:
-                _advance_stop(position, i - 1, high, low, barriers)
+            if self._pyramid is None:
+                _advance_stop(position, i - 1, high, low, self._barriers)
             hit = _barrier_exit(position, i, high, low, close)
             if hit is None:
                 still_open.append(position)
             else:
                 kind, exit_index, exit_price = hit
-                finish(position, exit_index, exit_price, kind)
-        open_positions = still_open
+                self._finish(position, exit_index, exit_price, kind)
+        self._open = still_open
 
-        if pyramid is not None and not open_positions:
-            pyramid_state.reset()
+        if self._pyramid is not None and not self._open:
+            self._pyramid_state.reset()
 
         # 2) 显式出场信号：平掉对应方向的全部持仓
-        if signals.exit_long[i] and any(p.direction > 0 for p in open_positions):
+        if signals.exit_long[i] and any(p.direction > 0 for p in self._open):
             _close_direction(
-                open_positions,
+                self._open,
                 _LONG,
                 i,
                 close[i],
                 ExitKind.SIGNAL,
-                finish,
+                self._finish,
                 require_profit=signals.exit_requires_profit,
             )
-        if signals.exit_short[i] and any(p.direction < 0 for p in open_positions):
+        if signals.exit_short[i] and any(p.direction < 0 for p in self._open):
             _close_direction(
-                open_positions,
+                self._open,
                 _SHORT,
                 i,
                 close[i],
                 ExitKind.SIGNAL,
-                finish,
+                self._finish,
                 require_profit=signals.exit_requires_profit,
             )
 
-        if pyramid is not None and not open_positions:
-            pyramid_state.reset()
+        if self._pyramid is not None and not self._open:
+            self._pyramid_state.reset()
 
         # 3) 逐层加仓的组合目标：收盘确认，计入已实现盈亏与往返成本
         basket_closed = False
-        if pyramid is not None and open_positions:
+        if self._pyramid is not None and self._open:
             total = _pyramid_basket_pnl(
-                pyramid_state.realized, open_positions, float(close[i]), round_trip
+                self._pyramid_state.realized, self._open, float(close[i]), self._round_trip
             )
-            kind = _pyramid_exit_kind(pyramid, total)
+            kind = _pyramid_exit_kind(self._pyramid, total)
             if kind is not None:
-                _close_all(open_positions, i, float(close[i]), kind, finish)
-                pyramid_state.reset()
+                _close_all(self._open, i, float(close[i]), kind, self._finish)
+                self._pyramid_state.reset()
                 basket_closed = True
 
         # 4) 限价首触成交：成交根必须空仓，价格必须被该根 low/high 触及
         _fill_limits(
-            open_positions,
+            self._open,
             signals.limits,
             i,
             low,
             high,
-            barriers,
+            self._barriers,
             signals.position,
-            finish,
+            self._finish,
             cooldown_bars=signals.cooldown_bars,
             max_concurrent=signals.max_concurrent,
-            last_exit=last_exit,
+            last_exit=self._last_exit,
         )
 
         # 5) 市价入场
         if long_in:
-            if pyramid is None:
+            if self._pyramid is None:
                 _enter(
-                    open_positions, _LONG, i, close[i], barriers, signals.position, finish,
+                    self._open, _LONG, i, close[i], self._barriers, signals.position, self._finish,
                     cooldown_bars=signals.cooldown_bars,
                     max_concurrent=signals.max_concurrent,
-                    last_exit=last_exit,
+                    last_exit=self._last_exit,
                 )
             elif not basket_closed:
                 _enter_pyramid(
-                    open_positions, _LONG, i, float(close[i]), pyramid, pyramid_state
+                    self._open, _LONG, i, float(close[i]), self._pyramid, self._pyramid_state
                 )
         elif short_in:
-            if pyramid is None:
+            if self._pyramid is None:
                 _enter(
-                    open_positions, _SHORT, i, close[i], barriers, signals.position, finish,
+                    self._open, _SHORT, i, close[i], self._barriers, signals.position, self._finish,
                     cooldown_bars=signals.cooldown_bars,
                     max_concurrent=signals.max_concurrent,
-                    last_exit=last_exit,
+                    last_exit=self._last_exit,
                 )
             elif not basket_closed:
                 _enter_pyramid(
-                    open_positions, _SHORT, i, float(close[i]), pyramid, pyramid_state
+                    self._open, _SHORT, i, float(close[i]), self._pyramid, self._pyramid_state
                 )
 
-    last = n - 1
-    open_at_end = tuple(
-        _make_open_position(
-            instrument, position, last, times, close, high, low, round_trip
-        )
-        for position in open_positions
-    )
-    if signals.frame_end is FrameEnd.MARK_OPEN:
-        for position in open_positions:
-            finish(position, last, float(close[last]), ExitKind.OPEN)
+    def _finish(self, position: _Open, exit_index: int, exit_price: float, kind: ExitKind) -> None:
+        self._last_exit[position.direction] = exit_index
+        trade = self._trade(position, exit_index, exit_price, kind)
+        self._trades.append(trade)
+        self._realized += trade.pnl
+        if self._pyramid is not None:
+            self._pyramid_state.realized += trade.pnl
 
-    return BacktestOutcome(trades=tuple(trades), open_positions=open_at_end)
+    def _trade(
+        self, position: _Open, exit_index: int, exit_price: float, kind: ExitKind
+    ) -> StrategyTrade:
+        return _make_trade(
+            self._instrument,
+            position,
+            exit_index,
+            exit_price,
+            kind,
+            self._times,
+            self._close,
+            self._high,
+            self._low,
+            self._round_trip,
+        )
+
+    def _mark_all(self, index: int) -> tuple[OpenPosition, ...]:
+        return tuple(
+            _make_open_position(
+                self._instrument,
+                position,
+                index,
+                self._times,
+                self._close,
+                self._high,
+                self._low,
+                self._round_trip,
+            )
+            for position in self._open
+        )
+
+    def _result(self, index: int, first_trade: int) -> StepResult:
+        marked = self._mark_all(index)
+        unrealized = sum(position.notional * position.net for position in marked)
+        return StepResult(
+            index=index,
+            opened=tuple(p for p in marked if p.entry_index == index),
+            closed=tuple(self._trades[first_trade:]),
+            open_positions=marked,
+            realized_net=self._realized,
+            unrealized_net=unrealized,
+            equity=self._realized + unrealized,
+        )
+
+    # ---- 手动动作：先校验再推进，失败不消耗这一根 ----
+
+    def _validate_manual(self, index: int, manual: Sequence[ManualAction]) -> None:
+        reference = float(self._close[index])
+        for action in manual:
+            match action:
+                case OpenLong(stop=stop, target=target):
+                    self._check_level(1, index, reference, stop, is_stop=True)
+                    self._check_level(1, index, reference, target, is_stop=False)
+                case OpenShort(stop=stop, target=target):
+                    self._check_level(-1, index, reference, stop, is_stop=True)
+                    self._check_level(-1, index, reference, target, is_stop=False)
+                case SetStop(price=price) if self._open:
+                    for position in self._open:
+                        self._check_level(position.direction, index, reference, price, is_stop=True)
+                case SetTarget(price=price) if self._open:
+                    for position in self._open:
+                        self._check_level(position.direction, index, reference, price, is_stop=False)
+                case CloseLong() | CloseShort() | CloseAll():
+                    pass
+                case _:
+                    pass  # 空仓时的 SetStop / SetTarget 无事可做
+
+    @staticmethod
+    def _check_level(
+        direction: int, index: int, reference: float, level: float | None, *, is_stop: bool
+    ) -> None:
+        if level is None:
+            return
+        if not np.isfinite(level):
+            raise ValueError(f"第 {index} 根止损/止盈价必须有限，实际 {level}")
+        side = "多头" if direction > 0 else "空头"
+        label = "止损" if is_stop else "止盈"
+        if direction > 0:
+            ok = level < reference if is_stop else level > reference
+        else:
+            ok = level > reference if is_stop else level < reference
+        if not ok:
+            where = "下方" if (is_stop == (direction > 0)) else "上方"
+            raise ValueError(
+                f"第 {index} 根{side}{label}必须在当前价{where}，当前价 {reference}，实际 {level}"
+            )
+
+    def _apply_manual(self, index: int, manual: Sequence[ManualAction]) -> None:
+        if not manual:
+            return
+        price = float(self._close[index])
+        for action in manual:
+            match action:
+                case OpenLong():
+                    self._manual_enter(index, _LONG, action.notional, action.stop, action.target)
+                case OpenShort():
+                    self._manual_enter(index, _SHORT, action.notional, action.stop, action.target)
+                case CloseLong():
+                    _close_direction(self._open, _LONG, index, price, ExitKind.MANUAL, self._finish)
+                case CloseShort():
+                    _close_direction(self._open, _SHORT, index, price, ExitKind.MANUAL, self._finish)
+                case CloseAll():
+                    for direction in (_LONG, _SHORT):
+                        _close_direction(
+                            self._open, direction, index, price, ExitKind.MANUAL, self._finish
+                        )
+                case SetStop(price=price_level):
+                    self._set_level(price_level, is_stop=True)
+                case SetTarget(price=price_level):
+                    self._set_level(price_level, is_stop=False)
+
+    def _manual_enter(
+        self,
+        index: int,
+        direction: int,
+        notional: float,
+        stop: float | None,
+        target: float | None,
+    ) -> None:
+        """手动开仓走与策略相同的入场路径（单仓策略下反向即翻转），再补名义与挂单。"""
+        _enter(
+            self._open,
+            direction,
+            index,
+            float(self._close[index]),
+            self._no_barriers,
+            self._signals.position,
+            self._finish,
+            cooldown_bars=0,
+            max_concurrent=0,
+            last_exit=self._last_exit,
+        )
+        for position in self._open:
+            if position.entry_index != index or position.direction != direction:
+                continue
+            position.notional = notional
+            if stop is not None:
+                position.stop = stop
+                position.initial_stop = stop
+            if target is not None:
+                position.target = target
+
+    def _set_level(self, price: float | None, *, is_stop: bool) -> None:
+        for position in self._open:
+            if price is None:
+                level = float("nan")
+            else:
+                level = price
+            if is_stop:
+                position.stop = level
+                if price is not None and not np.isfinite(position.initial_stop):
+                    position.initial_stop = price
+            else:
+                position.target = level
+
+
+def run_backtest(
+    frame: DataFrame,
+    signals: SignalFrame,
+    instrument: Instrument,
+    *,
+    cost: CostModel = DEFAULT_COST,
+) -> BacktestOutcome:
+    """把信号序列翻译成已平仓成交与帧末未平仓持仓（整段跑完 `BacktestStepper`）。
+
+    Raises
+    ------
+    ValueError
+        信号长度与行情不一致、同根同时触发多空入场、或屏障方向与入场方向矛盾。
+    """
+    stepper = BacktestStepper(frame, signals, instrument, cost=cost)
+    stepper.step_to(len(frame) - 1)
+    return stepper.outcome()
 
 
 def _advance_stop(
@@ -611,6 +879,7 @@ def _make_open_position(
         mfe=mfe,
         mae=mae,
         net=gross - round_trip,
+        notional=position.notional,
     )
 
 

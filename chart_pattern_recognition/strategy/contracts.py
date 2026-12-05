@@ -40,6 +40,7 @@ class ExitKind(StrEnum):
     """出场原因。"""
 
     SIGNAL = "signal"
+    MANUAL = "manual"
     REVERSE = "reverse"
     STOP = "stop"
     TARGET = "target"
@@ -430,6 +431,7 @@ class OpenPosition:
     mfe: float
     mae: float
     net: float
+    notional: float = 1.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -463,6 +465,68 @@ class Strategy(Protocol):
     ) -> SignalFrame:
         """给定行情与参数，返回当根可见的四个信号数组（含可选屏障）。"""
         ...
+
+
+@dataclass(frozen=True, slots=True)
+class OpenLong:
+    """回放中手动开多；按当根收盘成交，可选同时挂止损/止盈。"""
+
+    notional: float = 1.0
+    stop: float | None = None
+    target: float | None = None
+
+    def __post_init__(self) -> None:
+        _validate_notional(self.notional)
+
+
+@dataclass(frozen=True, slots=True)
+class OpenShort:
+    """回放中手动开空；按当根收盘成交，可选同时挂止损/止盈。"""
+
+    notional: float = 1.0
+    stop: float | None = None
+    target: float | None = None
+
+    def __post_init__(self) -> None:
+        _validate_notional(self.notional)
+
+
+@dataclass(frozen=True, slots=True)
+class CloseLong:
+    """回放中手动平掉全部多头。"""
+
+
+@dataclass(frozen=True, slots=True)
+class CloseShort:
+    """回放中手动平掉全部空头。"""
+
+
+@dataclass(frozen=True, slots=True)
+class CloseAll:
+    """回放中手动平掉全部持仓。"""
+
+
+@dataclass(frozen=True, slots=True)
+class SetStop:
+    """给在场持仓改止损；``None`` 表示撤销。"""
+
+    price: float | None
+
+
+@dataclass(frozen=True, slots=True)
+class SetTarget:
+    """给在场持仓改止盈；``None`` 表示撤销。"""
+
+    price: float | None
+
+
+ManualAction = OpenLong | OpenShort | CloseLong | CloseShort | CloseAll | SetStop | SetTarget
+"""回放里用户的手动动作；全部在当根收盘生效，与策略信号同一成交口径。"""
+
+
+def _validate_notional(notional: float) -> None:
+    if not np.isfinite(notional) or notional <= 0.0:
+        raise ValueError(f"名义必须为正的有限数，实际 {notional}")
 
 
 def frame_times(frame: DataFrame) -> NDArray[np.int64]:
