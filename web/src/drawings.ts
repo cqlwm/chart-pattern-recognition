@@ -1,9 +1,11 @@
 /** 绘图工具定义、数据模型与屏幕几何计算。 */
 
-import { INTERVALS, type Interval } from "./timeframes";
+import { INTERVALS, type Interval } from "./timeframes.ts";
 
 export type DrawingTool =
   | "measure"
+  | "long-position"
+  | "short-position"
   | "trend-line"
   | "ray"
   | "extended-line"
@@ -13,6 +15,9 @@ export type DrawingTool =
   | "cross-line"
   | "arrow"
   | "rectangle";
+
+/** 仓位工具：三点定义「入场 / 止盈 / 止损」的盈亏盒。 */
+export type PositionTool = "long-position" | "short-position";
 
 export type DrawingMode = DrawingTool | "cursor";
 
@@ -33,74 +38,95 @@ export interface Drawing {
 export interface DrawingToolSpec {
   id: DrawingTool;
   label: string;
-  /** 需要几个锚点：单点工具一次单击完成，两点工具两次单击完成。 */
-  points: 1 | 2;
-  hint: string;
+  /** 需要几个锚点：单点一次单击完成，三点工具逐次单击。 */
+  points: 1 | 2 | 3;
+  /** 已落点数为 index 时显示的提示；index 等于 points 时不会再出现。 */
+  hints: readonly string[];
 }
 
-const TWO_POINT_HINT = "单击起点，移动鼠标，再次单击完成 · Esc 取消";
 const ONE_POINT_HINT = "单击确定位置 · Esc 取消";
+const TWIN_HINTS = [
+  "单击起点，移动鼠标，再次单击完成 · Esc 取消",
+  "移动鼠标预览，再次单击完成 · Esc 取消",
+] as const;
+const POSITION_HINTS = [
+  "单击确定入场价与左边界 · Esc 取消",
+  "移动鼠标，再次单击确定止盈位（同时定右边界）",
+  "移动鼠标，第三次单击确定止损位 · Esc 取消",
+] as const;
 
 export const DRAWING_TOOLS: readonly DrawingToolSpec[] = [
+  {
+    id: "long-position",
+    label: "做多仓位",
+    points: 3,
+    hints: POSITION_HINTS,
+  },
+  {
+    id: "short-position",
+    label: "做空仓位",
+    points: 3,
+    hints: POSITION_HINTS,
+  },
   {
     id: "measure",
     label: "测量",
     points: 2,
-    hint: TWO_POINT_HINT,
+    hints: TWIN_HINTS,
   },
   {
     id: "trend-line",
     label: "线段",
     points: 2,
-    hint: TWO_POINT_HINT,
+    hints: TWIN_HINTS,
   },
   {
     id: "ray",
     label: "射线",
     points: 2,
-    hint: TWO_POINT_HINT,
+    hints: TWIN_HINTS,
   },
   {
     id: "extended-line",
     label: "延长线",
     points: 2,
-    hint: TWO_POINT_HINT,
+    hints: TWIN_HINTS,
   },
   {
     id: "horizontal-ray",
     label: "水平射线",
     points: 1,
-    hint: ONE_POINT_HINT,
+    hints: [ONE_POINT_HINT],
   },
   {
     id: "horizontal-line",
     label: "水平线",
     points: 1,
-    hint: ONE_POINT_HINT,
+    hints: [ONE_POINT_HINT],
   },
   {
     id: "vertical-line",
     label: "垂直线",
     points: 1,
-    hint: ONE_POINT_HINT,
+    hints: [ONE_POINT_HINT],
   },
   {
     id: "cross-line",
     label: "十字线",
     points: 1,
-    hint: ONE_POINT_HINT,
+    hints: [ONE_POINT_HINT],
   },
   {
     id: "arrow",
     label: "箭头",
     points: 2,
-    hint: TWO_POINT_HINT,
+    hints: TWIN_HINTS,
   },
   {
     id: "rectangle",
     label: "矩形",
     points: 2,
-    hint: TWO_POINT_HINT,
+    hints: TWIN_HINTS,
   },
 ];
 
@@ -118,6 +144,39 @@ export function drawingToolSpec(tool: DrawingTool): DrawingToolSpec {
 
 export function isDrawingTool(value: unknown): value is DrawingTool {
   return typeof value === "string" && TOOL_BY_ID.has(value as DrawingTool);
+}
+
+export function isPositionTool(tool: DrawingTool): tool is PositionTool {
+  return tool === "long-position" || tool === "short-position";
+}
+
+/**
+ * 仓位工具的止损只取价位：右边界由止盈锚点的时间决定，止损时间始终跟随它，
+ * 否则拖动止盈把右边界拉走时会留下一个歪斜的盒子。
+ */
+export function normalizeDrawingPoints(
+  tool: DrawingTool,
+  points: readonly DrawingPoint[],
+): DrawingPoint[] {
+  const copied = points.map((point) => ({ ...point }));
+  if (!isPositionTool(tool) || copied.length < 3) {
+    return copied;
+  }
+  const target = copied[1];
+  const stop = copied[2];
+  if (target === undefined || stop === undefined) {
+    return copied;
+  }
+  if (stop.time !== target.time) {
+    copied[2] = { time: target.time, price: stop.price };
+  }
+  return copied;
+}
+
+/** 原地归一化，供拖动等直接修改锚点的路径使用。 */
+export function normalizeDrawing(drawing: Drawing): void {
+  const normalized = normalizeDrawingPoints(drawing.tool, drawing.points);
+  drawing.points = normalized;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -192,7 +251,7 @@ export function parseDrawing(value: unknown): Drawing | null {
   return {
     id,
     tool,
-    points: parsedPoints,
+    points: normalizeDrawingPoints(tool, parsedPoints),
     visibleIntervals: normalizeVisibleIntervals(value["visibleIntervals"]),
   };
 }
@@ -205,11 +264,83 @@ export interface ScreenPoint {
 export interface ScreenSegment {
   a: ScreenPoint;
   b: ScreenPoint;
+  /** 以虚线绘制；仓位工具的入场线用它区别于止盈/止损边界。 */
+  dashed?: boolean;
+}
+
+export interface ScreenRect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
 }
 
 export interface ScreenBounds {
   width: number;
   height: number;
+}
+
+/** 仓位盒的屏幕几何：左边界取入场锚点、右边界取止盈锚点，止损锚点只贡献纵坐标。 */
+export interface PositionGeometry {
+  entryY: number;
+  targetY: number;
+  stopY: number;
+  left: number;
+  right: number;
+  /** 入场 → 止盈之间的区域（止盈区）。 */
+  targetRect: ScreenRect;
+  /** 入场 → 止损之间的区域（止损区）。 */
+  stopRect: ScreenRect;
+}
+
+function bandRect(left: number, right: number, fromY: number, toY: number): ScreenRect {
+  return {
+    left,
+    right,
+    top: Math.min(fromY, toY),
+    bottom: Math.max(fromY, toY),
+  };
+}
+
+export function positionGeometry(
+  anchors: readonly ScreenPoint[],
+): PositionGeometry | null {
+  const entry = anchors[0];
+  const target = anchors[1];
+  const stop = anchors[2];
+  if (entry === undefined || target === undefined || stop === undefined) {
+    return null;
+  }
+  const left = Math.min(entry.x, target.x);
+  const right = Math.max(entry.x, target.x);
+  return {
+    entryY: entry.y,
+    targetY: target.y,
+    stopY: stop.y,
+    left,
+    right,
+    targetRect: bandRect(left, right, entry.y, target.y),
+    stopRect: bandRect(left, right, entry.y, stop.y),
+  };
+}
+
+/** 命中检测用：点落在止盈区或止损区内即视为命中盒体。 */
+export function positionContainsPoint(
+  geometry: PositionGeometry,
+  x: number,
+  y: number,
+): boolean {
+  for (const rect of [geometry.targetRect, geometry.stopRect]) {
+    if (
+      x >= rect.left &&
+      x <= rect.right &&
+      y >= rect.top &&
+      y <= rect.bottom
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export interface DrawingProjection {
@@ -316,6 +447,44 @@ export function drawingSegments(
   }
   const segments: ScreenSegment[] = [];
   switch (drawing.tool) {
+    case "long-position":
+    case "short-position": {
+      // 尚未落完三个锚点时退化为「入场 → 光标」引导线，保证预览有反馈。
+      const geometry = positionGeometry(anchors);
+      if (geometry === null) {
+        const guide = throughPoints(p0, anchors[1], bounds, "segment");
+        if (guide !== null) {
+          segments.push(guide);
+        }
+        break;
+      }
+      const top = Math.min(geometry.targetY, geometry.stopY);
+      const bottom = Math.max(geometry.targetY, geometry.stopY);
+      segments.push(
+        {
+          a: { x: geometry.left, y: geometry.targetY },
+          b: { x: geometry.right, y: geometry.targetY },
+        },
+        {
+          a: { x: geometry.left, y: geometry.stopY },
+          b: { x: geometry.right, y: geometry.stopY },
+        },
+        {
+          a: { x: geometry.left, y: top },
+          b: { x: geometry.left, y: bottom },
+        },
+        {
+          a: { x: geometry.right, y: top },
+          b: { x: geometry.right, y: bottom },
+        },
+        {
+          a: { x: geometry.left, y: geometry.entryY },
+          b: { x: geometry.right, y: geometry.entryY },
+          dashed: true,
+        },
+      );
+      break;
+    }
     case "trend-line": {
       const segment = throughPoints(p0, anchors[1], bounds, "segment");
       if (segment !== null) {

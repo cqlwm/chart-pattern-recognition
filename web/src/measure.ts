@@ -1,7 +1,7 @@
 /** 测量工具的统计与标签格式化：只做纯计算，排版交给 drawingLayer。 */
 
-import type { DrawingPoint } from "./drawings";
-import { formatPrice } from "./priceFormat";
+import type { DrawingPoint } from "./drawings.ts";
+import { formatPrice } from "./priceFormat.ts";
 
 export interface MeasureStats {
   /** 两个锚点相隔的 K 线根数：按周期步长四舍五入。 */

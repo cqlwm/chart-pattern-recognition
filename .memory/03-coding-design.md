@@ -1422,8 +1422,11 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
   `drawingLayer.ts` 用 Liang–Barsky 把无限线/射线裁剪到主图矩形，矩形按四条边绘制；
   命中检测与渲染共用 `drawingSegments`，避免两套几何逻辑漂移。
   `drawingController.ts` 的交互状态机：工具模式用透明捕获层（与区间框选一致）接管
-  点击和移动，两次单击完成两点工具；光标模式在 `#chart` 捕获阶段先做命中检测，
-  命中则 `stopPropagation` 阻止图表平移并进入拖动，未命中则放行给 lightweight-charts。
+  点击和移动，按 `DrawingToolSpec.points`（1 / 2 / 3）泛化落点：已落点在 `pending` 里累积，
+  移动时把 `pending + 光标` 合成草稿，达到 `points` 立即提交，`spec.hints[已落点数]` 驱动分步提示；
+  不能再用「draft 是否为空」判断阶段，否则三点工具第二次单击会被当成提交。
+  光标模式在 `#chart` 捕获阶段先做命中检测，命中则 `stopPropagation` 阻止图表平移并进入拖动，
+  未命中则放行给 lightweight-charts；仓位工具额外把两个盒体区域都算作命中，便于整块拖动。
   选中后显示锚点手柄，支持拖动锚点、整体平移、Delete/Backspace 删除；
   绘图按 `drawingScopeKey`（market:symbol）分 key 存在 `cpr.drawings.v2:` 下，
   同一标的全部周期共享；每张图带 `visibleIntervals: Interval[] | null`
@@ -1431,6 +1434,20 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
   v1 的 `cpr.drawings.v1:market:symbol:interval` 在首次读取该标的时懒迁移：
   合并各周期数据、按 id 去重、统一置为全部周期可见，写入 v2 成功后再删除旧 key；
   写入失败时保留旧 key，下次重试。
+- **做多 / 做空仓位工具**（对齐 TradingView Long/Short Position）：三锚点
+  `[入场, 止盈, 止损]`，第一次单击定入场价与左边界、第二次定止盈价与右边界、第三次定止损价。
+  止损只存价位，`normalizeDrawingPoints` 把它的 `time` 强制对齐止盈锚点：拖动止盈改变右边界时
+  止损必须跟随，否则盒子会歪；落点、拖动、`parseDrawing` 读取旧数据三条路径都要归一化，
+  归一化函数返回新数组，原地版本 `normalizeDrawing` 仅供拖动使用，避免索引别名互相污染。
+  `positionTool.ts` 只做纯计算：盈亏点数取绝对值，百分比 `(价位 − 入场) / 入场` 带符号
+  （做空止盈为负是事实，不按工具方向翻符号），盈亏比 `reward / risk`，`risk === 0` 时为 null；
+  标签为「止盈 价 (+x.xx%)」「止损 价 (-x.xx%)」「入场 价」「盈亏比 x.xx」。
+  `drawings.ts` 的 `positionGeometry` 由入场/止盈画左右边界、止损只提供纵坐标，
+  产出止盈区与止损区两个 `ScreenRect`；`drawingSegments` 输出上下边界、左右竖边与一条
+  `dashed: true` 的入场线，`ScreenSegment.dashed` 让渲染层分段切换虚线，命中检测忽略该字段；
+  只有两个锚点时退化为「入场 → 光标」引导线，保证预览有反馈。
+  `drawingLayer.ts` 绿填止盈区、红填止损区；止盈/止损标签右对齐贴在各自区间的垂直中心，
+  区间过窄时移到线外，入场与盈亏比合成一张两行标签贴在入场线上方，全部标签按画布边界夹取。
 - **测量工具**：`measure` 是两点矩形工具，交互与线段/矩形一致——第一次单击定起点、
   移动鼠标实时预览、第二次单击完成，不引入单独的拖动手势。提交后按普通绘图保存，
   可继续选中、拖动锚点或整体平移、删除。`measure.ts` 的纯函数负责统计与格式化：

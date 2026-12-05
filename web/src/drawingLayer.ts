@@ -13,16 +13,21 @@ import type {
 import {
   arrowHeadPoints,
   drawingSegments,
+  isPositionTool,
+  positionGeometry,
   projectDrawingPoints,
   type Drawing,
   type DrawingProjection,
+  type PositionGeometry,
   type ScreenBounds,
+  type ScreenRect,
 } from "./drawings";
 import {
   measureLabelLines,
   measureStats,
   type MeasureStats,
 } from "./measure";
+import { positionLabels, type PositionLabels } from "./positionTool";
 
 const DEFAULT_COLOR = "#7dd3fc";
 const SELECTED_COLOR = "#f0f3f6";
@@ -39,10 +44,25 @@ const MEASURE_FILL_DOWN = "rgba(239, 83, 80, 0.10)";
 const MEASURE_LABEL_BG = "rgba(11, 16, 22, 0.94)";
 const MEASURE_LABEL_MUTED = "#aeb8c5";
 
+/** 仓位工具沿用测量工具的红绿语义：止盈区绿、止损区红。 */
+const POSITION_TARGET = "#3fb950";
+const POSITION_STOP = "#ef5350";
+const POSITION_TARGET_FILL = "rgba(63, 185, 80, 0.14)";
+const POSITION_STOP_FILL = "rgba(239, 83, 80, 0.14)";
+
 interface MeasureAnnotation {
   stats: MeasureStats;
   /** 价差方向：决定填充色与标签颜色。 */
   up: boolean;
+}
+
+/** 标签胶囊的度量：先量尺寸再决定落点，避免贴边时被裁掉。 */
+interface ChipMetrics {
+  width: number;
+  height: number;
+  lineHeight: number;
+  padX: number;
+  padY: number;
 }
 
 export interface DrawingRenderState {
@@ -186,18 +206,30 @@ class DrawingsPrimitive implements ISeriesPrimitive<Time> {
       );
     }
 
+    const position = isPositionTool(drawing.tool)
+      ? positionGeometry(anchors)
+      : null;
+    if (position !== null) {
+      this.paintPositionFills(
+        context,
+        position,
+        horizontalPixelRatio,
+        verticalPixelRatio,
+      );
+    }
+
     context.strokeStyle = color;
     context.lineWidth = Math.max(
       1,
       LINE_WIDTH * Math.max(horizontalPixelRatio, verticalPixelRatio),
     );
-    context.setLineDash(
-      dashed
-        ? [5 * horizontalPixelRatio, 4 * horizontalPixelRatio]
-        : [],
-    );
-    context.beginPath();
     for (const segment of segments) {
+      context.setLineDash(
+        dashed || segment.dashed === true
+          ? [5 * horizontalPixelRatio, 4 * horizontalPixelRatio]
+          : [],
+      );
+      context.beginPath();
       context.moveTo(
         segment.a.x * horizontalPixelRatio,
         segment.a.y * verticalPixelRatio,
@@ -206,8 +238,8 @@ class DrawingsPrimitive implements ISeriesPrimitive<Time> {
         segment.b.x * horizontalPixelRatio,
         segment.b.y * verticalPixelRatio,
       );
+      context.stroke();
     }
-    context.stroke();
     context.setLineDash([]);
 
     if (drawing.tool === "arrow") {
@@ -242,6 +274,17 @@ class DrawingsPrimitive implements ISeriesPrimitive<Time> {
       );
     }
 
+    if (position !== null) {
+      this.paintPositionLabels(
+        context,
+        drawing,
+        position,
+        bounds,
+        horizontalPixelRatio,
+        verticalPixelRatio,
+      );
+    }
+
     if (!selected) {
       return;
     }
@@ -262,8 +305,179 @@ class DrawingsPrimitive implements ISeriesPrimitive<Time> {
     }
   }
 
-  private measureOf(drawing: Drawing): MeasureAnnotation | null {
-    if (drawing.tool !== "measure") {
+  /** 止盈区与止损区分别填充半透明红绿，边框仍由 drawingSegments 统一描边。 */
+  private paintPositionFills(
+    context: CanvasRenderingContext2D,
+    geometry: PositionGeometry,
+    horizontalPixelRatio: number,
+    verticalPixelRatio: number,
+  ): void {
+    const fill = (rect: ScreenRect, color: string): void => {
+      const width = (rect.right - rect.left) * horizontalPixelRatio;
+      const height = (rect.bottom - rect.top) * verticalPixelRatio;
+      if (width <= 0 || height <= 0) {
+        return;
+      }
+      context.fillStyle = color;
+      context.fillRect(
+        rect.left * horizontalPixelRatio,
+        rect.top * verticalPixelRatio,
+        width,
+        height,
+      );
+    };
+    fill(geometry.targetRect, POSITION_TARGET_FILL);
+    fill(geometry.stopRect, POSITION_STOP_FILL);
+  }
+
+  /**
+   * 价位标签：止盈贴在止盈区内（空间不足时移到线外），止损同理，
+   * 入场与盈亏比合成一张两行标签贴在入场线上方，避免窄盒子里标签互相压住。
+   */
+  private paintPositionLabels(
+    context: CanvasRenderingContext2D,
+    drawing: Drawing,
+    geometry: PositionGeometry,
+    bounds: ScreenBounds,
+    horizontalPixelRatio: number,
+    verticalPixelRatio: number,
+  ): void {
+    const labels: PositionLabels | null = positionLabels(
+      drawing.points,
+      this.state.priceDigits,
+    );
+    if (labels === null) {
+      return;
+    }
+    const scale = Math.max(horizontalPixelRatio, verticalPixelRatio);
+    context.save();
+    context.textAlign = "left";
+    context.textBaseline = "top";
+
+    const inPixels = (rect: ScreenRect): ScreenRect => ({
+      left: rect.left * horizontalPixelRatio,
+      top: rect.top * verticalPixelRatio,
+      right: rect.right * horizontalPixelRatio,
+      bottom: rect.bottom * verticalPixelRatio,
+    });
+    const targetRect = inPixels(geometry.targetRect);
+    const stopRect = inPixels(geometry.stopRect);
+    const entryY = geometry.entryY * verticalPixelRatio;
+    const margin = 6 * scale;
+    const gap = 3 * scale;
+
+    const targetMetrics = this.chipMetrics(context, [labels.target], scale);
+    const targetY =
+      targetRect.bottom - targetRect.top >= targetMetrics.height + 6 * scale
+        ? targetRect.top + (targetRect.bottom - targetRect.top - targetMetrics.height) / 2
+        : targetRect.top - targetMetrics.height - gap;
+    this.drawChip(
+      context,
+      [labels.target],
+      targetMetrics,
+      targetRect.right - margin - targetMetrics.width,
+      targetY,
+      POSITION_TARGET,
+      bounds,
+      horizontalPixelRatio,
+      verticalPixelRatio,
+    );
+
+    const stopMetrics = this.chipMetrics(context, [labels.stop], scale);
+    const stopY =
+      stopRect.bottom - stopRect.top >= stopMetrics.height + 6 * scale
+        ? stopRect.top + (stopRect.bottom - stopRect.top - stopMetrics.height) / 2
+        : stopRect.bottom + gap;
+    this.drawChip(
+      context,
+      [labels.stop],
+      stopMetrics,
+      stopRect.right - margin - stopMetrics.width,
+      stopY,
+      POSITION_STOP,
+      bounds,
+      horizontalPixelRatio,
+      verticalPixelRatio,
+    );
+
+    const entryLines = [labels.entry, labels.ratio];
+    const entryMetrics = this.chipMetrics(context, entryLines, scale);
+    const entryAbove = entryY - entryMetrics.height - gap;
+    this.drawChip(
+      context,
+      entryLines,
+      entryMetrics,
+      targetRect.left + margin,
+      entryAbove >= 4 * scale ? entryAbove : entryY + gap,
+      MEASURE_LABEL_MUTED,
+      bounds,
+      horizontalPixelRatio,
+      verticalPixelRatio,
+    );
+    context.restore();
+  }
+
+  private chipMetrics(
+    context: CanvasRenderingContext2D,
+    lines: readonly string[],
+    scale: number,
+  ): ChipMetrics {
+    const fontSize = 11 * scale;
+    const lineHeight = 14 * scale;
+    const padX = 6 * scale;
+    const padY = 3 * scale;
+    context.font = `500 ${fontSize}px "IBM Plex Sans", -apple-system, "PingFang SC", sans-serif`;
+    const textWidth = Math.max(
+      ...lines.map((line) => context.measureText(line).width),
+    );
+    return {
+      width: textWidth + padX * 2,
+      height: padY * 2 + (lines.length - 1) * lineHeight + fontSize,
+      lineHeight,
+      padX,
+      padY,
+    };
+  }
+
+  private drawChip(
+    context: CanvasRenderingContext2D,
+    lines: readonly string[],
+    metrics: ChipMetrics,
+    x: number,
+    y: number,
+    color: string,
+    bounds: ScreenBounds,
+    horizontalPixelRatio: number,
+    verticalPixelRatio: number,
+  ): void {
+    const scale = Math.max(horizontalPixelRatio, verticalPixelRatio);
+    const maxX = bounds.width * horizontalPixelRatio - 4 * scale;
+    const maxY = bounds.height * verticalPixelRatio - 4 * scale;
+    const left = Math.max(
+      4 * scale,
+      Math.min(maxX - metrics.width, x),
+    );
+    const top = Math.max(4 * scale, Math.min(maxY - metrics.height, y));
+
+    context.beginPath();
+    context.roundRect(left, top, metrics.width, metrics.height, 4 * scale);
+    context.fillStyle = MEASURE_LABEL_BG;
+    context.fill();
+    context.strokeStyle = color;
+    context.lineWidth = Math.max(1, horizontalPixelRatio);
+    context.stroke();
+
+    context.fillStyle = color;
+    lines.forEach((line, index) => {
+      context.fillText(
+        line,
+        left + metrics.padX,
+        top + metrics.padY + index * metrics.lineHeight,
+      );
+    });
+  }
+
+  private measureOf(drawing: Drawing): MeasureAnnotation | null {    if (drawing.tool !== "measure") {
       return null;
     }
     const from = drawing.points[0];

@@ -11,6 +11,11 @@ import {
   drawingSegments,
   drawingToolSpec,
   isDrawingVisibleOn,
+  isPositionTool,
+  normalizeDrawing,
+  normalizeDrawingPoints,
+  positionContainsPoint,
+  positionGeometry,
   projectDrawingPoints,
   type Drawing,
   type DrawingMode,
@@ -80,6 +85,10 @@ const HANDLE_TOLERANCE = 9;
 
 const CURSOR_ICON = '<path d="m5 3 4.4 13 2.3-5.3L17 8.4z"/>';
 const ICONS: Record<DrawingTool, string> = {
+  "long-position":
+    '<rect x="3.5" y="2.5" width="13" height="6" rx="1"/><rect x="3.5" y="11.5" width="13" height="6" rx="1"/><path d="M10 7V4M8.8 5.2 10 4l1.2 1.2"/>',
+  "short-position":
+    '<rect x="3.5" y="2.5" width="13" height="6" rx="1"/><rect x="3.5" y="11.5" width="13" height="6" rx="1"/><path d="M10 13v3M8.8 14.8 10 16l1.2-1.2"/>',
   measure:
     '<path d="M3 12.5 12.5 3l4.5 4.5L7.5 17z"/><path d="m6 10 2 2M8.5 7.5l2 2M11 5l2 2"/>',
   "trend-line":
@@ -115,7 +124,12 @@ function isTypingTarget(target: EventTarget | null): boolean {
 }
 
 function draftDrawing(tool: DrawingTool, points: DrawingPoint[]): Drawing {
-  return { id: "draft", tool, points, visibleIntervals: null };
+  return {
+    id: "draft",
+    tool,
+    points: normalizeDrawingPoints(tool, points),
+    visibleIntervals: null,
+  };
 }
 
 function createId(): string {
@@ -132,6 +146,8 @@ export class DrawingController {
   private readonly allVisibilityButton: HTMLButtonElement;
   private drawings: Drawing[] = [];
   private selectedId: string | null = null;
+  /** 已落定、尚未提交的锚点；三点工具靠它记录「入场 → 止盈」进度。 */
+  private pending: DrawingPoint[] = [];
   private draft: Drawing | null = null;
   private drag: DragState | null = null;
   private mode: DrawingMode = "cursor";
@@ -212,6 +228,7 @@ export class DrawingController {
     }));
     this.selectedId = null;
     this.draft = null;
+    this.pending = [];
     if (this.mode !== "cursor") {
       this.setMode("cursor");
     } else {
@@ -266,6 +283,7 @@ export class DrawingController {
     this.mode = next;
     this.selectedId = null;
     this.draft = null;
+    this.pending = [];
     this.detachCapture();
     this.updateVisibilityPanel();
 
@@ -277,7 +295,7 @@ export class DrawingController {
       this.options.viewport.setInteractionEnabled(false);
       this.options.capture.hidden = false;
       this.options.hint.hidden = false;
-      this.options.hint.textContent = drawingToolSpec(next).hint;
+      this.updateHint();
       this.options.capture.addEventListener("click", this.handleCaptureClick);
       this.options.capture.addEventListener(
         "pointermove",
@@ -568,10 +586,11 @@ export class DrawingController {
     const drawing: Drawing = {
       id: createId(),
       tool,
-      points,
+      points: normalizeDrawingPoints(tool, points),
       visibleIntervals: null,
     };
     this.drawings = [...this.drawings, drawing];
+    this.pending = [];
     this.draft = null;
     this.options.onChange(this.drawings);
     this.setMode("cursor");
@@ -633,26 +652,28 @@ export class DrawingController {
     event.preventDefault();
     event.stopPropagation();
 
-    if (drawingToolSpec(mode).points === 1) {
-      this.commit(mode, [point]);
+    const spec = drawingToolSpec(mode);
+    if (this.pending.length >= spec.points) {
       return;
     }
-    const draft = this.draft;
-    if (draft === null) {
-      this.draft = draftDrawing(mode, [point]);
-      this.options.hint.textContent =
-        "移动鼠标预览，再次单击完成 · Esc 取消";
-      this.render();
+    const previous = this.pending[this.pending.length - 1];
+    if (
+      spec.points === 2 &&
+      previous !== undefined &&
+      previous.time === point.time &&
+      previous.price === point.price
+    ) {
       return;
     }
-    const first = draft.points[0];
-    if (first === undefined) {
+    const next = [...this.pending, point];
+    this.pending = next;
+    if (next.length >= spec.points) {
+      this.commit(mode, next);
       return;
     }
-    if (first.time === point.time && first.price === point.price) {
-      return;
-    }
-    this.commit(mode, [first, point]);
+    this.draft = draftDrawing(mode, next);
+    this.updateHint();
+    this.render();
   };
 
   private readonly handleCaptureMove = (event: PointerEvent): void => {
@@ -672,27 +693,35 @@ export class DrawingController {
     if (spec.points === 1) {
       this.draft = draftDrawing(mode, [point]);
     } else {
-      const first = this.draft?.points[0];
-      if (first === undefined) {
+      if (this.pending.length === 0) {
         return;
       }
-      this.draft = draftDrawing(mode, [first, point]);
+      this.draft = draftDrawing(mode, [...this.pending, point]);
     }
     this.render();
   };
 
   private readonly handleCaptureLeave = (): void => {
     const mode = this.mode;
-    if (!this.enabled || mode === "cursor" || this.draft === null) {
+    if (!this.enabled || mode === "cursor") {
       return;
     }
-    const first = this.draft.points[0];
     this.draft =
-      drawingToolSpec(mode).points === 2 && first !== undefined
-        ? draftDrawing(mode, [first])
+      this.pending.length > 0
+        ? draftDrawing(mode, this.pending)
         : null;
     this.render();
   };
+
+  /** 工具模式下按已落点数切换到下一步提示。 */
+  private updateHint(): void {
+    if (this.mode === "cursor") {
+      return;
+    }
+    const spec = drawingToolSpec(this.mode);
+    const index = Math.min(this.pending.length, spec.hints.length - 1);
+    this.options.hint.textContent = spec.hints[index] ?? "";
+  }
 
   private hitTest(x: number, y: number): DrawingHit | null {
     const bounds = {
@@ -730,11 +759,16 @@ export class DrawingController {
         continue;
       }
       const segments = drawingSegments(drawing, anchors, bounds);
-      if (
-        segments.some(
-          (segment) => distanceToSegment(x, y, segment) <= HIT_TOLERANCE,
-        )
-      ) {
+      const hitLine = segments.some(
+        (segment) => distanceToSegment(x, y, segment) <= HIT_TOLERANCE,
+      );
+      // 仓位工具整块区域都可拖动，不必精确点中细边框。
+      const geometry = isPositionTool(drawing.tool)
+        ? positionGeometry(anchors)
+        : null;
+      const hitBox =
+        geometry !== null && positionContainsPoint(geometry, x, y);
+      if (hitLine || hitBox) {
         return { drawing, anchorIndex: null };
       }
     }
@@ -825,6 +859,8 @@ export class DrawingController {
         price: anchor.price + deltaPrice,
       }));
     }
+    // 仓位工具的止损时间跟随止盈右边界，拖动后即时归一化。
+    normalizeDrawing(drawing);
     drag.moved =
       drag.moved ||
       Math.abs(rawX - drag.startX) > 1 ||
