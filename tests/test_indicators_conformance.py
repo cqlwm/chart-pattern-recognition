@@ -12,6 +12,9 @@ TA-Lib 已从运行时依赖降为 dev 依赖，只在这里充当「标准答�
    `alpha_value / trend / is_breakout / ema200` 必须逐位相等。这是真正的硬门禁：
    MFI 的 `>= 50` 分支会被 1 ulp 的偏差放大成整条趋势线不同。
 3. 真实数据：从 `.data/klines` 挑小体积数据集跑同样的对比，数据缺失时跳过。
+4. 截断等价（因果性）：`f(前 k 根)[..k]` 必须与 `f(全序列)[..k]` 逐位相等。指标与棘轮
+   都是递推/累计的，任何一处偷偷引入全局统计（全样本均值、分位数、末值归一化）都会
+   在这里立刻暴露，而这类未来函数在整段回测里极难发现。
 """
 
 from __future__ import annotations
@@ -272,3 +275,84 @@ def test_alpha_trend_v1_derived_columns_are_identical(name: str, bars: Bars) -> 
 @pytest.mark.skipif(not _REAL, reason=".data/klines 缺少可用数据集")
 def test_real_datasets_are_covered() -> None:
     assert _REAL, "真实数据门禁必须有数据集参与，否则等于没校验"
+
+
+def _truncation_points(n: int, period: int) -> tuple[int, ...]:
+    """挑三个前缀末位下标：warmup 刚过、中段、末段。"""
+    floor = period + 3
+    if n <= floor + 1:
+        return ()
+    candidates = {floor, n // 2, n - 1}
+    return tuple(sorted(point for point in candidates if floor <= point < n))
+
+
+def _assert_prefix_identical(
+    want: NDArray[Any], got: NDArray[Any], label: str
+) -> None:
+    """逐位相等；浮点允许 NaN 对 NaN，整型/布尔直接比。"""
+    assert got.shape == want.shape, f"{label}: 长度不一致 {got.shape} vs {want.shape}"
+    if want.dtype.kind == "f":
+        assert np.array_equal(want, got, equal_nan=True), (
+            f"{label}: 截断前后不一致，首个差异在第 "
+            f"{int(np.argmax(~((want == got) | (np.isnan(want) & np.isnan(got)))))} 位"
+        )
+        return
+    assert np.array_equal(want, got), f"{label}: 截断前后不一致"
+
+
+@pytest.mark.parametrize("name,bars", _ALL_CASES, ids=[name for name, _ in _ALL_CASES])
+@pytest.mark.parametrize("period", (8, 30))
+def test_atr_is_causal_under_truncation(name: str, bars: Bars, period: int) -> None:
+    full = wilders_atr(bars.high, bars.low, bars.close, period)
+
+    for point in _truncation_points(bars.close.size, period):
+        cut = bars._replace(
+            high=bars.high[: point + 1],
+            low=bars.low[: point + 1],
+            close=bars.close[: point + 1],
+        )
+        got = wilders_atr(cut.high, cut.low, cut.close, period)
+        _assert_prefix_identical(full[: point + 1], got, f"ATR/{name}/P={period}/k={point}")
+
+
+@pytest.mark.parametrize("name,bars", _ALL_CASES, ids=[name for name, _ in _ALL_CASES])
+@pytest.mark.parametrize("period", (8, 30))
+def test_ema_is_causal_under_truncation(name: str, bars: Bars, period: int) -> None:
+    full = sma_seeded_ema(bars.close, period)
+
+    for point in _truncation_points(bars.close.size, period):
+        got = sma_seeded_ema(bars.close[: point + 1], period)
+        _assert_prefix_identical(full[: point + 1], got, f"EMA/{name}/P={period}/k={point}")
+
+
+@pytest.mark.parametrize("name,bars", _ALL_CASES, ids=[name for name, _ in _ALL_CASES])
+@pytest.mark.parametrize("period", (8, 14))
+def test_mfi_is_causal_under_truncation(name: str, bars: Bars, period: int) -> None:
+    full = money_flow_index(bars.high, bars.low, bars.close, bars.volume, period)
+
+    for point in _truncation_points(bars.close.size, period):
+        cut = bars._replace(
+            high=bars.high[: point + 1],
+            low=bars.low[: point + 1],
+            close=bars.close[: point + 1],
+            volume=bars.volume[: point + 1],
+        )
+        got = money_flow_index(cut.high, cut.low, cut.close, cut.volume, period)
+        _assert_prefix_identical(full[: point + 1], got, f"MFI/{name}/P={period}/k={point}")
+
+
+@pytest.mark.parametrize("name,bars", _ALL_CASES, ids=[name for name, _ in _ALL_CASES])
+def test_alpha_trend_columns_are_causal_under_truncation(name: str, bars: Bars) -> None:
+    """棘轮与计数都是累计量，必须只依赖当根及以前。"""
+    frame = _frame(bars)
+    full = alpha_v1.alpha_trend_indicator(frame, period=8)
+
+    for point in _truncation_points(bars.close.size, 8):
+        got = alpha_v1.alpha_trend_indicator(frame.iloc[: point + 1], period=8)
+        prefix = full.iloc[: point + 1]
+        for column in ("alpha_value", "trend", "is_breakout"):
+            _assert_prefix_identical(
+                prefix[column].to_numpy(),
+                got[column].to_numpy(),
+                f"alpha/{name}/{column}/k={point}",
+            )
