@@ -12,6 +12,7 @@ import type {
 
 import {
   arrowHeadPoints,
+  drawingHandlePoints,
   drawingSegments,
   isPositionTool,
   positionGeometry,
@@ -27,7 +28,11 @@ import {
   measureStats,
   type MeasureStats,
 } from "./measure";
-import { positionLabels, type PositionLabels } from "./positionTool";
+import {
+  positionLabels,
+  positionLabelsFit,
+  type PositionLabels,
+} from "./positionTool";
 
 const DEFAULT_COLOR = "#7dd3fc";
 const SELECTED_COLOR = "#f0f3f6";
@@ -282,20 +287,26 @@ class DrawingsPrimitive implements ISeriesPrimitive<Time> {
         bounds,
         horizontalPixelRatio,
         verticalPixelRatio,
+        selected,
       );
     }
 
     if (!selected) {
       return;
     }
+    // 组合手柄（矩形四角、仓位四角与入场线两端）都按同一套定义投影。
+    const handles = drawingHandlePoints(drawing, anchors);
+    if (handles === null) {
+      return;
+    }
     context.fillStyle = HANDLE_FILL;
     context.strokeStyle = HANDLE_STROKE;
     context.lineWidth = Math.max(1, 1.5 * horizontalPixelRatio);
-    for (const anchor of anchors) {
+    for (const handle of handles) {
       context.beginPath();
       context.arc(
-        anchor.x * horizontalPixelRatio,
-        anchor.y * verticalPixelRatio,
+        handle.x * horizontalPixelRatio,
+        handle.y * verticalPixelRatio,
         HANDLE_RADIUS * horizontalPixelRatio,
         0,
         Math.PI * 2,
@@ -331,8 +342,13 @@ class DrawingsPrimitive implements ISeriesPrimitive<Time> {
   }
 
   /**
-   * 价位标签：止盈贴在止盈区内（空间不足时移到线外），止损同理，
-   * 入场与盈亏比合成一张两行标签贴在入场线上方，避免窄盒子里标签互相压住。
+   * 价位标签嵌在自己那条价格线上并右对齐：标签垂直居中于价格线，
+   * 近不透明的底色把线挡住，视觉上文字成为线的一部分。
+   * 止盈贴止盈线（做多时是上沿、做空时是下沿），止损贴止损线，
+   * 入场与盈亏比贴中间的入场线。
+   *
+   * 盒体容纳不下全部标签（宽度不足或纵向重叠）时默认隐藏，
+   * 选中该绘图时仍完整显示，便于拖动时读数。
    */
   private paintPositionLabels(
     context: CanvasRenderingContext2D,
@@ -341,6 +357,7 @@ class DrawingsPrimitive implements ISeriesPrimitive<Time> {
     bounds: ScreenBounds,
     horizontalPixelRatio: number,
     verticalPixelRatio: number,
+    selected: boolean,
   ): void {
     const labels: PositionLabels | null = positionLabels(
       drawing.points,
@@ -350,70 +367,66 @@ class DrawingsPrimitive implements ISeriesPrimitive<Time> {
       return;
     }
     const scale = Math.max(horizontalPixelRatio, verticalPixelRatio);
+    const margin = 6 * scale;
+    const maxY = bounds.height * verticalPixelRatio - 4 * scale;
+    const topFor = (lineY: number, height: number): number =>
+      Math.max(
+        4 * scale,
+        Math.min(maxY - height, lineY * verticalPixelRatio - height / 2),
+      );
+
+    const chips = [
+      {
+        lines: [labels.target],
+        color: POSITION_TARGET,
+        center: geometry.targetY,
+      },
+      {
+        lines: [labels.stop],
+        color: POSITION_STOP,
+        center: geometry.stopY,
+      },
+      {
+        lines: [labels.entry, labels.ratio],
+        color: MEASURE_LABEL_MUTED,
+        center: geometry.entryY,
+      },
+    ].map((chip) => {
+      const metrics = this.chipMetrics(context, chip.lines, scale);
+      const top = topFor(chip.center, metrics.height);
+      return { ...chip, metrics, top };
+    });
+
+    const fits = positionLabelsFit(
+      chips.map((chip) => ({
+        width: chip.metrics.width,
+        top: chip.top,
+        bottom: chip.top + chip.metrics.height,
+      })),
+      (geometry.right - geometry.left) * horizontalPixelRatio,
+      margin,
+    );
+    if (!fits && !selected) {
+      return;
+    }
+
     context.save();
     context.textAlign = "left";
     context.textBaseline = "top";
-
-    const inPixels = (rect: ScreenRect): ScreenRect => ({
-      left: rect.left * horizontalPixelRatio,
-      top: rect.top * verticalPixelRatio,
-      right: rect.right * horizontalPixelRatio,
-      bottom: rect.bottom * verticalPixelRatio,
-    });
-    const targetRect = inPixels(geometry.targetRect);
-    const stopRect = inPixels(geometry.stopRect);
-    const entryY = geometry.entryY * verticalPixelRatio;
-    const margin = 6 * scale;
-    const gap = 3 * scale;
-
-    const targetMetrics = this.chipMetrics(context, [labels.target], scale);
-    const targetY =
-      targetRect.bottom - targetRect.top >= targetMetrics.height + 6 * scale
-        ? targetRect.top + (targetRect.bottom - targetRect.top - targetMetrics.height) / 2
-        : targetRect.top - targetMetrics.height - gap;
-    this.drawChip(
-      context,
-      [labels.target],
-      targetMetrics,
-      targetRect.right - margin - targetMetrics.width,
-      targetY,
-      POSITION_TARGET,
-      bounds,
-      horizontalPixelRatio,
-      verticalPixelRatio,
-    );
-
-    const stopMetrics = this.chipMetrics(context, [labels.stop], scale);
-    const stopY =
-      stopRect.bottom - stopRect.top >= stopMetrics.height + 6 * scale
-        ? stopRect.top + (stopRect.bottom - stopRect.top - stopMetrics.height) / 2
-        : stopRect.bottom + gap;
-    this.drawChip(
-      context,
-      [labels.stop],
-      stopMetrics,
-      stopRect.right - margin - stopMetrics.width,
-      stopY,
-      POSITION_STOP,
-      bounds,
-      horizontalPixelRatio,
-      verticalPixelRatio,
-    );
-
-    const entryLines = [labels.entry, labels.ratio];
-    const entryMetrics = this.chipMetrics(context, entryLines, scale);
-    const entryAbove = entryY - entryMetrics.height - gap;
-    this.drawChip(
-      context,
-      entryLines,
-      entryMetrics,
-      targetRect.left + margin,
-      entryAbove >= 4 * scale ? entryAbove : entryY + gap,
-      MEASURE_LABEL_MUTED,
-      bounds,
-      horizontalPixelRatio,
-      verticalPixelRatio,
-    );
+    const right = geometry.right * horizontalPixelRatio - margin;
+    for (const chip of chips) {
+      this.drawChip(
+        context,
+        chip.lines,
+        chip.metrics,
+        right - chip.metrics.width,
+        chip.top,
+        chip.color,
+        bounds,
+        horizontalPixelRatio,
+        verticalPixelRatio,
+      );
+    }
     context.restore();
   }
 

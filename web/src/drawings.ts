@@ -365,6 +365,87 @@ export function projectDrawingPoints(
   return result;
 }
 
+/**
+ * 可拖动手柄的坐标来源：x 取自 anchors[xAnchor]，y 取自 anchors[yAnchor]。
+ * 大多数工具两者指向同一锚点；矩形与仓位工具用交叉组合派生更多手柄。
+ */
+export interface DrawingHandle {
+  xAnchor: number;
+  yAnchor: number;
+}
+
+/**
+ * 选中绘图后可拖动的手柄。
+ *
+ * 矩形只保存两个对角锚点，另外两个角通过交叉组合锚点坐标得到；
+ * 仓位工具由「入场时间 / 止盈时间」两条时间边界与「止盈价 / 止损价 / 入场价」
+ * 三条价格线组合出四角与入场线两端，共六个手柄。两者都不扩展数据模型。
+ */
+export function drawingHandles(drawing: Drawing): readonly DrawingHandle[] {
+  if (drawing.tool === "rectangle" && drawing.points.length === 2) {
+    return [
+      { xAnchor: 0, yAnchor: 0 },
+      { xAnchor: 1, yAnchor: 1 },
+      { xAnchor: 0, yAnchor: 1 },
+      { xAnchor: 1, yAnchor: 0 },
+    ];
+  }
+  if (isPositionTool(drawing.tool) && drawing.points.length === 3) {
+    return [
+      { xAnchor: 0, yAnchor: 1 },
+      { xAnchor: 1, yAnchor: 1 },
+      { xAnchor: 0, yAnchor: 2 },
+      { xAnchor: 1, yAnchor: 2 },
+      { xAnchor: 0, yAnchor: 0 },
+      { xAnchor: 1, yAnchor: 0 },
+    ];
+  }
+  return drawing.points.map((_, index) => ({
+    xAnchor: index,
+    yAnchor: index,
+  }));
+}
+
+/** 手柄的屏幕坐标；任一来源锚点缺失时返回 null。 */
+export function drawingHandlePoints(
+  drawing: Drawing,
+  anchors: readonly ScreenPoint[],
+): ScreenPoint[] | null {
+  const result: ScreenPoint[] = [];
+  for (const handle of drawingHandles(drawing)) {
+    const xSource = anchors[handle.xAnchor];
+    const ySource = anchors[handle.yAnchor];
+    if (xSource === undefined || ySource === undefined) {
+      return null;
+    }
+    result.push({ x: xSource.x, y: ySource.y });
+  }
+  return result;
+}
+
+/**
+ * 拖动手柄：时间与价格分别写回它引用的锚点。
+ * 组合手柄（矩形的隐式角、仓位的四角与入场线端）因此只改动被引用的坐标，
+ * 其余边界保持不动；仓位工具的止损时间由 normalizeDrawing 跟随止盈。
+ */
+export function moveDrawingHandle(
+  drawing: Drawing,
+  handleIndex: number,
+  point: DrawingPoint,
+): void {
+  const handle = drawingHandles(drawing)[handleIndex];
+  if (handle === undefined) {
+    return;
+  }
+  const xAnchor = drawing.points[handle.xAnchor];
+  const yAnchor = drawing.points[handle.yAnchor];
+  if (xAnchor === undefined || yAnchor === undefined) {
+    return;
+  }
+  xAnchor.time = point.time;
+  yAnchor.price = point.price;
+}
+
 type LineSpan = "segment" | "ray" | "line";
 
 /**

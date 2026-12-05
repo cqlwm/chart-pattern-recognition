@@ -1,7 +1,11 @@
 /** 做多/做空仓位的纯计算：盈亏点数、百分比、盈亏比与标签文案。 */
 
 import type { DrawingPoint } from "./drawings.ts";
-import { positionLabels, positionStats } from "./positionTool.ts";
+import {
+  positionLabels,
+  positionLabelsFit,
+  positionStats,
+} from "./positionTool.ts";
 
 function assert(condition: boolean, message: string): void {
   if (!condition) {
@@ -119,4 +123,29 @@ function points(entry: number, target: number, stop: number): DrawingPoint[] {
 {
   const labels = positionLabels(points(0.01234, 0.013, 0.0115), 5);
   assertEqual(labels?.target, "止盈 0.01300 (+5.35%)", "五位精度止盈");
+}
+
+// 8. 标签容纳判定：宽度不足或纵向重叠即视为放不下
+{
+  const bands = [
+    { width: 120, top: 0, bottom: 20 },
+    { width: 90, top: 40, bottom: 60 },
+    { width: 100, top: 80, bottom: 100 },
+  ];
+  assert(positionLabelsFit(bands, 200, 6), "宽盒且纵向分离应容纳");
+  assert(!positionLabelsFit(bands, 125, 6), "最宽标签加边距超出盒宽应拒绝");
+  assert(positionLabelsFit(bands, 126, 6), "最宽标签恰好贴左边界应容纳");
+
+  const overlap = [
+    { width: 100, top: 0, bottom: 20 },
+    { width: 100, top: 15, bottom: 35 },
+  ];
+  assert(!positionLabelsFit(overlap, 300, 6), "纵向重叠应拒绝");
+
+  const touching = [
+    { width: 100, top: 0, bottom: 20 },
+    { width: 100, top: 20, bottom: 40 },
+  ];
+  assert(positionLabelsFit(touching, 300, 6), "贴边不算重叠");
+  assert(positionLabelsFit([], 10, 6), "没有标签时视为容纳");
 }

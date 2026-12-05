@@ -8,10 +8,12 @@
 import {
   DRAWING_TOOLS,
   distanceToSegment,
+  drawingHandlePoints,
   drawingSegments,
   drawingToolSpec,
   isDrawingVisibleOn,
   isPositionTool,
+  moveDrawingHandle,
   normalizeDrawing,
   normalizeDrawingPoints,
   positionContainsPoint,
@@ -64,14 +66,14 @@ type ToolbarKey = DrawingMode | "magnet" | "hide" | "clear";
 
 interface DrawingHit {
   drawing: Drawing;
-  /** null 表示命中线身，数字表示命中该锚点手柄。 */
-  anchorIndex: number | null;
+  /** null 表示命中线身，数字表示命中该手柄（组合手柄也计入）。 */
+  handleIndex: number | null;
 }
 
 interface DragState {
   pointerId: number;
   drawingId: string;
-  anchorIndex: number | null;
+  handleIndex: number | null;
   startX: number;
   startY: number;
   startTime: number;
@@ -734,14 +736,16 @@ export class DrawingController {
     );
     if (selected !== undefined) {
       const anchors = projectDrawingPoints(selected, this.options.viewport);
-      if (anchors !== null) {
-        for (let index = 0; index < anchors.length; index += 1) {
-          const anchor = anchors[index];
+      const handles =
+        anchors === null ? null : drawingHandlePoints(selected, anchors);
+      if (handles !== null) {
+        for (let index = 0; index < handles.length; index += 1) {
+          const handle = handles[index];
           if (
-            anchor !== undefined &&
-            Math.hypot(x - anchor.x, y - anchor.y) <= HANDLE_TOLERANCE
+            handle !== undefined &&
+            Math.hypot(x - handle.x, y - handle.y) <= HANDLE_TOLERANCE
           ) {
-            return { drawing: selected, anchorIndex: index };
+            return { drawing: selected, handleIndex: index };
           }
         }
       }
@@ -769,7 +773,7 @@ export class DrawingController {
       const hitBox =
         geometry !== null && positionContainsPoint(geometry, x, y);
       if (hitLine || hitBox) {
-        return { drawing, anchorIndex: null };
+        return { drawing, handleIndex: null };
       }
     }
     return null;
@@ -803,7 +807,7 @@ export class DrawingController {
     this.drag = {
       pointerId: event.pointerId,
       drawingId: hit.drawing.id,
-      anchorIndex: hit.anchorIndex,
+      handleIndex: hit.handleIndex,
       startX: x,
       startY: y,
       startTime: point.time,
@@ -844,13 +848,8 @@ export class DrawingController {
     if (drawing === undefined) {
       return;
     }
-    if (drag.anchorIndex !== null) {
-      const anchor = drawing.points[drag.anchorIndex];
-      if (anchor === undefined) {
-        return;
-      }
-      anchor.time = point.time;
-      anchor.price = point.price;
+    if (drag.handleIndex !== null) {
+      moveDrawingHandle(drawing, drag.handleIndex, point);
     } else {
       const deltaTime = point.time - drag.startTime;
       const deltaPrice = point.price - drag.startPrice;

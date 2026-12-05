@@ -7,10 +7,12 @@
 
 import {
   DRAWING_TOOLS,
+  drawingHandlePoints,
   drawingSegments,
   drawingToolSpec,
   isDrawingTool,
   isPositionTool,
+  moveDrawingHandle,
   normalizeDrawing,
   normalizeDrawingPoints,
   parseDrawing,
@@ -188,4 +190,114 @@ function point(time: number, price: number): DrawingPoint {
   // 预览只落了入场与止盈时退化为引导线，用户能看到拖拽方向
   const preview = drawingSegments(drawing, anchors.slice(0, 2), BOUNDS);
   assertEqual(preview.length, 1, "两点预览引导线");
+}
+
+// 7. 矩形四角手柄：隐式角用两个锚点的时间/价格交叉组合，数据模型仍只有两个锚点
+{
+  const rectangle: Drawing = {
+    id: "rect-1",
+    tool: "rectangle",
+    points: [point(100, 100), point(400, 50)],
+    visibleIntervals: null,
+  };
+  const anchors = [
+    { x: 100, y: 300 },
+    { x: 400, y: 150 },
+  ];
+  const handles = drawingHandlePoints(rectangle, anchors);
+  assert(handles !== null, "矩形四角都应可投影出屏幕坐标");
+  if (handles !== null) {
+    assertEqual(handles.length, 4, "矩形手柄数量");
+    assertEqual(handles[2]?.x, 100, "隐式角 x 取自锚点 0");
+    assertEqual(handles[2]?.y, 150, "隐式角 y 取自锚点 1");
+    assertEqual(handles[3]?.x, 400, "对侧隐式角 x 取自锚点 1");
+    assertEqual(handles[3]?.y, 300, "对侧隐式角 y 取自锚点 0");
+  }
+
+  // 拖动隐式角只写回它引用的两个坐标，斜对角保持不动
+  moveDrawingHandle(rectangle, 2, point(120, 40));
+  assertEqual(rectangle.points[0]?.time, 120, "隐式角写入锚点 0 的时间");
+  assertEqual(rectangle.points[0]?.price, 100, "隐式角不改锚点 0 的价格");
+  assertEqual(rectangle.points[1]?.time, 400, "隐式角不改锚点 1 的时间");
+  assertEqual(rectangle.points[1]?.price, 40, "隐式角写入锚点 1 的价格");
+
+  moveDrawingHandle(rectangle, 3, point(500, 90));
+  assertEqual(rectangle.points[1]?.time, 500, "对侧隐式角写入锚点 1 的时间");
+  assertEqual(rectangle.points[0]?.price, 90, "对侧隐式角写入锚点 0 的价格");
+
+  // 非矩形工具仍是每个锚点一个手柄
+  const line: Drawing = {
+    id: "line-1",
+    tool: "trend-line",
+    points: [point(100, 100), point(400, 50)],
+    visibleIntervals: null,
+  };
+  assertEqual(drawingHandlePoints(line, anchors)?.length, 2, "线段手柄数量");
+  moveDrawingHandle(line, 0, point(110, 90));
+  assertEqual(line.points[0]?.time, 110, "线段手柄拖动时间");
+  assertEqual(line.points[0]?.price, 90, "线段手柄拖动价格");
+  assertEqual(line.points[1]?.time, 400, "线段另一端点不动");
+  assertEqual(
+    drawingHandlePoints(line, anchors.slice(0, 1)),
+    null,
+    "锚点投影缺失时手柄为空",
+  );
+
+}
+
+// 8. 仓位工具六手柄：四角 + 入场线两端；拖动只改手柄引用的时间/价位
+{
+  const position: Drawing = {
+    id: "pos-5",
+    tool: "long-position",
+    points: [point(300, 100), point(100, 50), point(100, 20)],
+    visibleIntervals: null,
+  };
+  const anchors = [
+    { x: 300, y: 300 },
+    { x: 100, y: 150 },
+    { x: 100, y: 500 },
+  ];
+  const handles = drawingHandlePoints(position, anchors);
+  assert(handles !== null, "仓位工具六手柄应可投影");
+  if (handles !== null) {
+    assertEqual(handles.length, 6, "仓位工具手柄数量");
+    // 四角：上下边界 × 左右两条时间边界
+    assertEqual(handles[0]?.x, 300, "上边-入场时间角 x");
+    assertEqual(handles[0]?.y, 150, "上边-入场时间角 y");
+    assertEqual(handles[1]?.x, 100, "上边-止盈时间角 x");
+    assertEqual(handles[1]?.y, 150, "上边-止盈时间角 y");
+    assertEqual(handles[2]?.x, 300, "下边-入场时间角 x");
+    assertEqual(handles[2]?.y, 500, "下边-入场时间角 y");
+    assertEqual(handles[3]?.x, 100, "下边-止盈时间角 x");
+    assertEqual(handles[3]?.y, 500, "下边-止盈时间角 y");
+    // 入场线两端：纵坐标取入场价
+    assertEqual(handles[4]?.x, 300, "入场线入场时间端 x");
+    assertEqual(handles[4]?.y, 300, "入场线入场时间端 y");
+    assertEqual(handles[5]?.x, 100, "入场线止盈时间端 x");
+    assertEqual(handles[5]?.y, 300, "入场线止盈时间端 y");
+  }
+
+  // 拖上边-入场时间角：改入场时间与止盈价，其余不动
+  moveDrawingHandle(position, 0, point(320, 60));
+  assertEqual(position.points[0]?.time, 320, "上角写入入场时间");
+  assertEqual(position.points[0]?.price, 100, "上角不改入场价");
+  assertEqual(position.points[1]?.time, 100, "上角不改正盈时间");
+  assertEqual(position.points[1]?.price, 60, "上角写入止盈价");
+  assertEqual(position.points[2]?.price, 20, "上角不改止损价");
+
+  // 拖下边-止盈时间角：改止盈时间与止损价，止损时间跟随止盈
+  moveDrawingHandle(position, 3, point(80, 10));
+  assertEqual(position.points[1]?.time, 80, "下角写入止盈时间");
+  assertEqual(position.points[1]?.price, 60, "下角不改止盈价");
+  assertEqual(position.points[2]?.price, 10, "下角写入止损价");
+  normalizeDrawing(position);
+  assertEqual(position.points[2]?.time, 80, "止损时间跟随止盈");
+
+  // 拖入场线入场时间端：同时改入场时间与入场价
+  moveDrawingHandle(position, 4, point(340, 110));
+  assertEqual(position.points[0]?.time, 340, "入场线端写入入场时间");
+  assertEqual(position.points[0]?.price, 110, "入场线端写入入场价");
+  assertEqual(position.points[1]?.price, 60, "入场线端不改止盈价");
+  assertEqual(position.points[1]?.time, 80, "入场线端不改正盈时间");
 }

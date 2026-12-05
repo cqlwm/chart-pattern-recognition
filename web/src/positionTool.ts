@@ -81,6 +81,38 @@ export interface PositionLabels {
   ratio: string;
 }
 
+/** 标签块的屏幕占位：宽度与纵向范围（像素）。 */
+export interface PositionLabelBand {
+  width: number;
+  top: number;
+  bottom: number;
+}
+
+/**
+ * 判断全部标签能否同时塞进盒体：右对齐后不越过左边界，且纵向互不重叠
+ * （贴边允许）。放不下时渲染层只在选中态显示标签。
+ */
+export function positionLabelsFit(
+  bands: readonly PositionLabelBand[],
+  boxWidth: number,
+  margin: number,
+): boolean {
+  for (const band of bands) {
+    if (band.width + margin > boxWidth) {
+      return false;
+    }
+  }
+  const sorted = [...bands].sort((a, b) => a.top - b.top);
+  let previousBottom = Number.NEGATIVE_INFINITY;
+  for (const band of sorted) {
+    if (band.top < previousBottom) {
+      return false;
+    }
+    previousBottom = Math.max(previousBottom, band.bottom);
+  }
+  return true;
+}
+
 export function positionLabels(
   points: readonly DrawingPoint[],
   precision: number,
