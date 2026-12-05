@@ -1100,6 +1100,9 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
    - 成交价 = 限价，不读 `open`、不模拟跳空改善；同根不得同时有 `entry_*` / `exit_*`。
    - 引擎跳过入场根本身的屏障，成交根不判止盈；止盈从下一根起算。
    - 同一根同时 long/short 成交或价格非有限 → `SignalFrame.__post_init__` 直接拒绝。
+2f. **最大并发（`SignalFrame.max_concurrent`）**：0=不限，仅 `INDEPENDENT` 生效；
+   引擎先处理屏障/出场再处理入场，当根释放的名额可被同一根收盘的新信号使用；达到
+   上限的入场直接丢弃。`PyramidPlan` 自带 `max_layers`（`concurrent` 口径），二者互斥。
 3. **引擎语义**（逐根收盘）：
    - 有仓且 `exit_*` → 平仓；
    - 有反向 `entry_*` → 在同一根收盘平旧仓并开新仓（翻转策略靠这条，不需要写 `exit_*`）；

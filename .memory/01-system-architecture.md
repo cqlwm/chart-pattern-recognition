@@ -451,9 +451,9 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 
 | 模块 | 职责 |
 | --- | --- |
-| `contracts.py` | `ParamSpec` / `SignalFrame`（四个布尔数组 + `cooldown_bars` + 可选 `PyramidPlan`）/ `LimitFills`（首触成交事件：long/short 标志 + 成交价）/ `Barriers`（止损/止盈/到期/`TrailingStop`/逐根结构下限 `trail_stop`）/ `PyramidPlan`（逐层加仓：首层/加仓名义、层数上限、层数计数累计/同时持有、价格模式任意/更优/更不利、可选单层百分比止损与止盈、组合净止盈与净止损）/ `CostModel` / `StrategyTrade`（含 `notional` 与 `pnl`）/ `OpenPosition` / `BacktestOutcome` / `Strategy` Protocol |
+| `contracts.py` | `ParamSpec` / `SignalFrame`（四个布尔数组 + `cooldown_bars` + `max_concurrent` + 可选 `PyramidPlan`）/ `LimitFills`（首触成交事件：long/short 标志 + 成交价）/ `Barriers`（止损/止盈/到期/`TrailingStop`/逐根结构下限 `trail_stop`）/ `PyramidPlan`（逐层加仓：首层/加仓名义、层数上限、层数计数累计/同时持有、价格模式任意/更优/更不利、可选单层百分比止损与止盈、组合净止盈与净止损）/ `CostModel` / `StrategyTrade`（含 `notional` 与 `pnl`）/ `OpenPosition` / `BacktestOutcome` / `Strategy` Protocol |
 | `levels.py` | 策略层共用关键位工具：`visible_pivot_series`（逐 bar 最近已确认同类折点价格）与 `select_key_level_target`（满足 `min_rr` 的最近对侧折点目标） |
-| `engine.py` | `run_backtest`：先出场后入场、反向信号同根平旧开新、单仓、收盘成交、固定 1 单位名义；`LimitFills` 非空时在信号出场后、市价入场前按限价成交（要求空仓且该根 low/high 触及限价）；支持可选移动止损（到达 breakeven_r 倍 R 后移保本、按 trail_r 追踪，R 始终以入场止损为分母）与逐根结构止损下限（`trail_stop[i]` 从 i+1 起生效、只收紧）；支持 `cooldown_bars` 按方向冷却；`PyramidPlan` 非空时由引擎独占管理逐层状态（首层/加仓名义、价格模式过滤、`max_layers` 按累计或同时持有计数、可选单层止损/止盈、收盘组合净止盈/净止损、全平后重置），策略只输出候选信号；返回已平仓成交 + 帧末未平仓 `open_positions` |
+| `engine.py` | `run_backtest`：先出场后入场、反向信号同根平旧开新、单仓、收盘成交、固定 1 单位名义；`LimitFills` 非空时在信号出场后、市价入场前按限价成交（要求空仓且该根 low/high 触及限价）；支持可选移动止损（到达 breakeven_r 倍 R 后移保本、按 trail_r 追踪，R 始终以入场止损为分母）与逐根结构止损下限（`trail_stop[i]` 从 i+1 起生效、只收紧）；支持 `cooldown_bars` 按方向冷却与 `max_concurrent` 并发上限（仅 `INDEPENDENT`，0=不限，屏障先处理后释放名额）；`PyramidPlan` 非空时由引擎独占管理逐层状态（首层/加仓名义、价格模式过滤、`max_layers` 按累计或同时持有计数、可选单层止损/止盈、收盘组合净止盈/净止损、全平后重置），策略只输出候选信号；返回已平仓成交 + 帧末未平仓 `open_positions` |
 | `stats.py` | `BacktestStats`、`summarize_trades`（复用 `evaluation/stats.py`）、`equity_curve` |
 | `registry.py` | `STRATEGIES` 注册表、`resolve_params` 参数校验（中文报错） |
 | `data.py` | `load_corpus`：只读 `.data/klines/{market}/{symbol}_{interval}.parquet`，缺语料抛 `CorpusNotFoundError` |
@@ -467,6 +467,7 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | `alpha_breakout_no_overlap_report.py` | 2×2 诊断：正向/反向 × 三线无重叠过滤开/关；v2 出场为折点极值止损 + 固定 3R 止盈；1h/14bp 主检验 + 2021–2024 确认窗口 + 1m 零成本诊断；写 `.data/trade-review/ALPHA_BREAKOUT_NO_OVERLAP_V2*.md/.json`，不写 evidence |
 | `alpha_breakout_no_overlap_levels_report.py` | 描述性水平位研究：无重叠确认后中间腿 `P1` 的触及/收盘突破生存率、趋势时长与 MFE/MAE，按距离分层对比 f1/f0；写 `.data/trade-review/ALPHA_BREAKOUT_NO_OVERLAP_LEVELS*.md/.json`，不写 evidence |
 | `builtins/alpha_flip.py` | `alpha_breakout_flip`（`is_breakout` 翻转，单仓） |
+| `builtins/alpha_accel_rebound.py` | `alpha_accel_rebound`：前一段 `|trend| >= min_prior_trend`（默认 8）的 AlphaTrend 翻转根收盘做反弹；止损取翻转确认的前段折点（多前低/空前高），止盈 `reward_multiple` R（默认 1:1）；反向翻转平旧仓，单仓 |
 | `builtins/alpha_trend_pyramid.py` | `alpha_trend_pyramid` v1.1.0（AlphaTrend 同向突破逐层加仓；首层 10U、后续每层 100U；同时最多 10 层，层离场释放名额；每层 1% 止损 / 10% 止盈，同根止损优先；只在更有利价格加仓；反向信号忽略；本轮扣成本净盈亏收盘 ≥10U 全平；层状态由引擎 `PyramidPlan` 维护） |
 | `builtins/alpha_fade_pyramid.py` | `alpha_fade_pyramid`（AlphaTrend 反向信号逐层加仓；多信号做空、空信号做多；每层 100U；只在更不利价格加仓；每层 +1% 盘中止盈；无单层止损；本轮扣成本净亏损收盘 ≥10U 全平；最多 10 层） |
 | `builtins/alpha_fade.py` | `alpha_fade_flip`（S1 结构趋势下逆翻转信号；止损取最近已确认前高/前低，无效跳过；反向翻转根平仓，单仓） |
@@ -476,6 +477,7 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | `builtins/setups.py` | S1/S2/S3：复用 `analysis/setups`，1/2 ATR 屏障，下个折点到期 |
 | `builtins/zone.py` | H3：4h 趋势掩码 + 1h 回撤区间，无期限、帧末按收盘计入 |
 | `builtins/smc.py` | SMC1 扫单 / SMC2 订单块：结构止损，pool/固定 R，200 根超时 |
+| `builtins/smc_structure_fvg.py` | `smc_structure_fvg`：BOS/CHoCH 收盘突破后，突破根或下一根形成同向 FVG 时市价入场；入场价 ∓1% 止损、+1R 后保本并按 1R（1%）追踪、无固定止盈；每笔独立，最多同时 3 笔（`max_concurrent=3`） |
 | `builtins/trendline.py` | 趋势线突破关键位：确认 Zigzag 趋势线收盘突破；止损破线 ±0.5 ATR，目标最近对侧关键位，要求 min_rr；不固定 R |
 | `builtins/breakout_trend.py` | `breakout_trend_long`：1h 收盘破前 20 根高点 + 收盘 > EMA200 且 EMA200 上行；止损/追踪 = 最近确认 swing low − 0.5 ATR；48 根到期；单仓 + 冷却 24 根；只做多 |
 | `builtins/symmetric_triangle.py` | `symmetric_triangle_breakout`：4h 已确认对称三角形按突破方向入场；确认根收盘成交；`stop_atr`（默认 1）止损、`target_r`（默认 3R）目标、72 根到期；每笔独立持仓（`INDEPENDENT`）；形态参数用 `DEFAULT_PATTERN_SPEC`，`min_score` 可由参数覆盖；同根多空冲突整根放弃；口径见 `.memory/27-preregistration-symmetric-triangle.md` |
@@ -497,6 +499,12 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 已实现盈亏与在场合计净盈亏。反向候选信号在一轮内直接忽略；全部层离场后本轮结束，
 下一次信号重新按首层名义开仓。与 `Barriers` / `LimitFills` / `cooldown_bars` 互斥，
 避免两套止损或成交语义叠加。
+
+**最大并发（`SignalFrame.max_concurrent`）同样是引擎级状态**：`0` 表示不限，只对
+`INDEPENDENT` 生效（`SINGLE` 天然最多 1 笔）。引擎在每根收盘先处理屏障与显式出场，
+再处理新入场，因此当根止损/止盈释放的名额可被同一根收盘的新信号使用；达到上限时
+新入场直接丢弃，不排队。`PyramidPlan` 用 `max_layers`（`slot_mode=concurrent`）表达
+并发上限，二者互斥，避免两个计数口径叠加。
 
 `alpha_double_break_fvg_report.py` 是**研究诊断**，不接 API：同一份 15m 信号跑
 `FVG 开/关 × 3R/无目标` 四臂，5m 缓存重采样 15m、4h 缓存做 FVG/ATR；写

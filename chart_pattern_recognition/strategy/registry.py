@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from math import isfinite
 
+from .builtins.alpha_accel_rebound import AlphaAccelRebound
 from .builtins.alpha_breakout_no_overlap import AlphaBreakoutNoOverlap
 from .builtins.alpha_double_break import (
     AlphaDoubleBreak,
@@ -35,6 +36,7 @@ from .builtins.daily_bias_structure import (
 from .builtins.htf_pullback import HtfPullback, HtfPullbackV2, HtfPullbackV3
 from .builtins.setups import RangeBreakout, RangeReversal, TrendPullback
 from .builtins.smc import LiquiditySweep, OrderBlockRetest
+from .builtins.smc_structure_fvg import SmcStructureFvg
 from .builtins.symmetric_triangle import SymmetricTriangleBreakout
 from .builtins.trendline import TrendlineBreakKeylevel
 from .builtins.zone import ZoneEntry
@@ -43,6 +45,7 @@ from .errors import InvalidParamsError, UnknownStrategyError
 
 _BUILTINS: tuple[Strategy, ...] = (
     AlphaBreakoutFlip(),
+    AlphaAccelRebound(),
     AlphaBreakoutNoOverlap(),
     AlphaTrendPyramid(),
     AlphaFadePyramid(),
@@ -68,6 +71,7 @@ _BUILTINS: tuple[Strategy, ...] = (
     ZoneEntry(),
     LiquiditySweep(),
     OrderBlockRetest(),
+    SmcStructureFvg(),
     TrendlineBreakKeylevel(),
     BreakoutTrendLong(),
     SymmetricTriangleBreakout(),

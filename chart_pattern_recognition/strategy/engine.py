@@ -14,7 +14,9 @@
 两种持仓模型：
 
 - `SINGLE`：单仓翻转，反向入场在同一根先平旧仓再开新仓，同向重复入场忽略。
-- `INDEPENDENT`：每笔入场独立持仓，各自带止损/止盈/到期根，允许并发与重叠。
+- `INDEPENDENT`：每笔入场独立持仓，各自带止损/止盈/到期根，允许并发与重叠；
+  `SignalFrame.max_concurrent > 0` 时最多同时持有该笔数，屏障先于入场处理，
+  当根释放的名额可被同一根收盘的新入场使用。
 
 逐层加仓（`SignalFrame.pyramid` 非空）时，引擎独占一轮内的方向、层数、最后成交价
 与已实现盈亏：首层/加仓按 `PyramidPlan` 名义开仓，同向候选按 `price_mode` 过滤
@@ -244,6 +246,7 @@ def run_backtest(
             signals.position,
             finish,
             cooldown_bars=signals.cooldown_bars,
+            max_concurrent=signals.max_concurrent,
             last_exit=last_exit,
         )
 
@@ -252,7 +255,9 @@ def run_backtest(
             if pyramid is None:
                 _enter(
                     open_positions, _LONG, i, close[i], barriers, signals.position, finish,
-                    cooldown_bars=signals.cooldown_bars, last_exit=last_exit,
+                    cooldown_bars=signals.cooldown_bars,
+                    max_concurrent=signals.max_concurrent,
+                    last_exit=last_exit,
                 )
             elif not basket_closed:
                 _enter_pyramid(
@@ -262,7 +267,9 @@ def run_backtest(
             if pyramid is None:
                 _enter(
                     open_positions, _SHORT, i, close[i], barriers, signals.position, finish,
-                    cooldown_bars=signals.cooldown_bars, last_exit=last_exit,
+                    cooldown_bars=signals.cooldown_bars,
+                    max_concurrent=signals.max_concurrent,
+                    last_exit=last_exit,
                 )
             elif not basket_closed:
                 _enter_pyramid(
@@ -465,6 +472,7 @@ def _fill_limits(
     finish: _Finish,
     *,
     cooldown_bars: int,
+    max_concurrent: int,
     last_exit: dict[int, int],
 ) -> None:
     """处理首触限价成交：成交根必须空仓，且价格必须被该根 low/high 触及。
@@ -490,6 +498,7 @@ def _fill_limits(
             policy,
             finish,
             cooldown_bars=cooldown_bars,
+            max_concurrent=max_concurrent,
             last_exit=last_exit,
         )
 
@@ -508,6 +517,7 @@ def _fill_limits(
             policy,
             finish,
             cooldown_bars=cooldown_bars,
+            max_concurrent=max_concurrent,
             last_exit=last_exit,
         )
 
@@ -522,12 +532,19 @@ def _enter(
     finish: _Finish,
     *,
     cooldown_bars: int,
+    max_concurrent: int,
     last_exit: dict[int, int],
 ) -> None:
     if cooldown_bars > 0:
         last = last_exit.get(direction)
         if last is not None and index < last + cooldown_bars:
             return
+    if (
+        policy is PositionPolicy.INDEPENDENT
+        and max_concurrent > 0
+        and len(open_positions) >= max_concurrent
+    ):
+        return
 
     stop = float(barriers.stop[index])
     target = float(barriers.target[index])

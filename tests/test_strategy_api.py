@@ -59,6 +59,7 @@ def test_strategies_endpoint_lists_flip_strategy() -> None:
     rows = response.json()["strategies"]
     assert [row["id"] for row in rows] == [
         "alpha_breakout_flip",
+        "alpha_accel_rebound",
         "alpha_breakout_no_overlap",
         "alpha_trend_pyramid",
         "alpha_fade_pyramid",
@@ -84,6 +85,7 @@ def test_strategies_endpoint_lists_flip_strategy() -> None:
         "h3_zone_entry",
         "smc1_liquidity_sweep",
         "smc2_order_block",
+        "smc_structure_fvg",
         "trendline_break_keylevel",
         "breakout_trend_long",
         "symmetric_triangle_breakout",

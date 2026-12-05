@@ -640,8 +640,9 @@ Binance `GET /api/v3/klines` 每行字段映射（只取前 6 个）：
 可选 `Barriers(stop, target, deadline, trail, trail_stop)` 按入场根给出止损/止盈/到期根
 （`NaN`/`-1` 表示没有）；`trail_stop[i]` 是第 i 根收盘可知的结构止损下限，从 i+1 根起
 生效且只收紧，`NaN` 表示该根不更新。`SignalFrame` 另带 `position`（`single` /
-`independent`）、`frame_end`（`drop` / `mark_open`）与 `cooldown_bars`（某方向平仓后
-多少根内忽略该方向的新入场；0 表示不冷却）。
+`independent`）、`frame_end`（`drop` / `mark_open`）、`cooldown_bars`（某方向平仓后
+多少根内忽略该方向的新入场；0 表示不冷却）与 `max_concurrent`（`INDEPENDENT` 下最多
+同时持有的笔数；0 表示不限；屏障先于入场处理，当根释放的名额可在同一根收盘复用）。
 
 可选 `PyramidPlan(first_notional, add_notional, max_layers, slot_mode, price_mode,
 stop_pct, take_profit_pct, target_net, max_loss_net)` 是逐层加仓的组合规则：首层与
@@ -707,8 +708,9 @@ stop_pct, take_profit_pct, target_net, max_loss_net)` 是逐层加仓的组合�
 不变式：
 
 1. **持仓方向**：`SINGLE` 任一时刻最多一个方向，反向信号在同根收盘平旧开新；
-   `INDEPENDENT` 允许逐笔并发；`PyramidPlan` 一轮内只持一个方向，层与层独立止损，
-   反向候选信号忽略。多空同时对冲不在 P0 范围。
+   `INDEPENDENT` 允许逐笔并发，`max_concurrent > 0` 时同时持仓数不超过该值；
+   `PyramidPlan` 一轮内只持一个方向，层与层独立止损，反向候选信号忽略。
+   多空同时对冲不在 P0 范围。
 2. **帧末未平仓**：`DROP` 不计入已实现统计，`MARK_OPEN` 按最后收盘估值并标
    `ExitKind.OPEN`；两种策略都通过 `open_positions` 暴露帧末持仓供图表显示。
 3. 收益是**固定 1 单位名义的小数收益**，统计用算术加总，不复利，不做美元换算。

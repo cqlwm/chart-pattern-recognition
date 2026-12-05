@@ -298,8 +298,10 @@ class SignalFrame:
     `exit_requires_profit`：为 True 时，`exit_long/exit_short` 只有在该方向持仓
     处于毛浮盈（收盘价优于入场价）时才生效；浮亏/打平时忽略并继续持有。
     `limits`：首触限价成交事件；None 表示全部按信号根收盘成交。
+    `max_concurrent`：`INDEPENDENT` 下最多同时持有的笔数；0 表示不限。屏障在
+    入场前处理，因此当根止损释放的名额可被同一根收盘的新入场使用。
     `pyramid`：逐层加仓计划；非 None 时由引擎独占层状态，且与 barriers /
-    limits / cooldown_bars 互斥，要求 `position=independent`。
+    limits / cooldown_bars / max_concurrent 互斥，要求 `position=independent`。
     """
 
     entry_long: NDArray[np.bool_]
@@ -312,6 +314,7 @@ class SignalFrame:
     cooldown_bars: int = 0
     exit_requires_profit: bool = False
     limits: LimitFills | None = None
+    max_concurrent: int = 0
     pyramid: PyramidPlan | None = None
 
     def __post_init__(self) -> None:
@@ -327,6 +330,8 @@ class SignalFrame:
             raise ValueError("barriers 长度必须与信号数组一致")
         if self.cooldown_bars < 0:
             raise ValueError(f"cooldown_bars 不能为负，实际 {self.cooldown_bars}")
+        if self.max_concurrent < 0:
+            raise ValueError(f"max_concurrent 不能为负，实际 {self.max_concurrent}")
         if self.limits is not None:
             _validate_limits(self)
         if self.pyramid is not None:
@@ -336,6 +341,10 @@ class SignalFrame:
                 raise ValueError("pyramid 模式不接受限价成交（limits）")
             if self.cooldown_bars != 0:
                 raise ValueError("pyramid 模式不支持 cooldown_bars")
+            if self.max_concurrent != 0:
+                raise ValueError(
+                    "pyramid 模式不接受 max_concurrent：并发层数由 PyramidPlan.max_layers 定义"
+                )
             if self.position is not PositionPolicy.INDEPENDENT:
                 raise ValueError("pyramid 模式要求 position=independent")
 
