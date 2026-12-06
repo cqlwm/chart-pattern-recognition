@@ -225,7 +225,29 @@ export interface TrendChannelBreak {
   second_time: number;
 }
 
-export type StudyKind = "alpha_trend" | "zigzag" | "trend_channel";
+export type StudyKind =
+  | "alpha_trend"
+  | "zigzag"
+  | "trend_channel"
+  | "structure_health";
+
+/** 结构健康度六档；只描述状态，不构成信号。 */
+export type StructureGrade =
+  | "pending"
+  | "invalid"
+  | "healthy"
+  | "watch"
+  | "alert"
+  | "failed";
+
+export interface StructureHealthPoint {
+  time: number;
+  grade: StructureGrade;
+  /** 1 = 上涨笔受回调威胁，-1 = 下跌笔受反弹威胁。 */
+  side: number;
+  ratio: number | null;
+  amplitude_atr: number | null;
+}
 
 export interface StudyWindow {
   first_time: number;
@@ -276,10 +298,20 @@ export interface TrendChannelStudyDataset {
   breaks: TrendChannelBreak[];
 }
 
+export interface StructureHealthStudyDataset {
+  key: string;
+  kind: "structure_health";
+  period: number;
+  atr_multiple: number;
+  version: string;
+  points: StructureHealthPoint[];
+}
+
 export type StudyDataset =
   | AlphaTrendStudyDataset
   | ZigzagStudyDataset
-  | TrendChannelStudyDataset;
+  | TrendChannelStudyDataset
+  | StructureHealthStudyDataset;
 
 export interface StudiesResponse {
   symbol: string;

@@ -333,8 +333,32 @@ class TrendChannelStudyDTO(BaseModel):
     breaks: list[TrendChannelBreakDTO]
 
 
+class StructureHealthPointDTO(BaseModel):
+    """一根 K 线的结构健康度；PENDING 时 ratio / amplitude_atr 为空。"""
+
+    time: int
+    grade: str
+    side: int
+    ratio: float | None
+    amplitude_atr: float | None
+
+
+class StructureHealthStudyDTO(BaseModel):
+    """结构健康度实例数据集：逐根一个点。"""
+
+    key: str
+    kind: Literal["structure_health"]
+    period: int
+    atr_multiple: float
+    version: str
+    points: list[StructureHealthPointDTO]
+
+
 StudyDatasetDTO = Annotated[
-    AlphaTrendStudyDTO | ZigzagStudyDTO | TrendChannelStudyDTO,
+    AlphaTrendStudyDTO
+    | ZigzagStudyDTO
+    | TrendChannelStudyDTO
+    | StructureHealthStudyDTO,
     Field(discriminator="kind"),
 ]
 

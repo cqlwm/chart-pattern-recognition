@@ -28,6 +28,7 @@ import type {
   Pattern,
   PatternPoint,
   PatternStatus,
+  StructureHealthPoint,
   VertexRole,
 } from "./types";
 import type { IndicatorDatum } from "./indicators";
@@ -46,6 +47,7 @@ import { chartViewKey, type ChartViewStateStore } from "./prefs";
 import { ReviewLayer, type ReviewOverlay } from "./reviewLayer";
 import { SmcLayer } from "./smcLayer";
 import { SessionLayer } from "./sessionLayer";
+import { StructureHealthLayer } from "./structureHealthLayer";
 import { TradeMarkerLayer } from "./tradeMarkerLayer";
 import type { MarkerContribution, OverlayLineSpec } from "./indicatorRender";
 import {
@@ -224,6 +226,7 @@ export class ChartView {
   private readonly reviewLayer: ReviewLayer;
   private readonly smcLayer: SmcLayer;
   private readonly sessionLayer: SessionLayer;
+  private readonly structureHealthLayer: StructureHealthLayer;
   private readonly tradeMarkerLayer: TradeMarkerLayer;
   private readonly trendSpeedLayer: TrendSpeedLayer;
   private readonly priceAxisTip: PriceAxisCrosshairTip;
@@ -330,6 +333,7 @@ export class ChartView {
     this.reviewLayer = new ReviewLayer(this.candles, () => this.priceDigits);
     this.smcLayer = new SmcLayer(this.candles);
     this.sessionLayer = new SessionLayer(this.candles);
+    this.structureHealthLayer = new StructureHealthLayer(this.candles);
     this.tradeMarkerLayer = new TradeMarkerLayer(this.candles);
     this.trendSpeedLayer = new TrendSpeedLayer(this.chart);
     this.drawingLayer = new DrawingLayer(this.candles, {
@@ -592,6 +596,11 @@ export class ChartView {
     this.sessionLayer.setData(data.bars, intervalSeconds(data.interval));
     this.sessionLayer.setVisible(this.sessionVisible);
     this.sessionLayer.setShowAsiaRange(this.sessionShowAsiaRange);
+    this.structureHealthLayer.setData(
+      data.bars,
+      [],
+      intervalSeconds(data.interval),
+    );
     this.trendSpeedLayer.setData(data.trend_speed ?? null);
     this.trendSpeedLayer.setVisible(this.trendSpeedVisible);
     // 回放期指标线是按整窗算出来的，含未来信息；一律撤掉，退出回放后再由
@@ -738,6 +747,20 @@ export class ChartView {
     this.sessionShowAsiaRange = showAsiaRange;
     this.sessionLayer.setVisible(visible);
     this.sessionLayer.setShowAsiaRange(showAsiaRange);
+  }
+
+  /** 结构健康度色带：可见性与逐根分级一起写入。 */
+  setStructureHealth(
+    points: readonly StructureHealthPoint[],
+    visible: boolean,
+  ): void {
+    const data = this.data;
+    this.structureHealthLayer.setData(
+      data === null ? [] : data.bars,
+      points,
+      data === null ? 0 : intervalSeconds(data.interval),
+    );
+    this.structureHealthLayer.setVisible(visible);
   }
 
   setTrendSpeedVisible(visible: boolean): void {

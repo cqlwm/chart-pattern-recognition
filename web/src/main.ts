@@ -2814,6 +2814,7 @@ function applyIndicatorsToPane(pane: ChartPane): void {
     pane.view.syncMarkerContributions("ind:", []);
     pane.view.setSmcVisible(false);
     pane.view.setSessionVisible(false, true);
+    pane.view.setStructureHealth([], false);
     pane.view.setVolume(false, [], null);
     return;
   }
@@ -2826,6 +2827,10 @@ function applyIndicatorsToPane(pane: ChartPane): void {
   pane.view.syncMarkerContributions("ind:", plan.markers);
   pane.view.setSmcVisible(plan.smcVisible);
   pane.view.setSessionVisible(plan.session.visible, plan.session.showAsiaRange);
+  pane.view.setStructureHealth(
+    plan.structureHealth.points,
+    plan.structureHealth.visible,
+  );
   pane.view.setVolume(
     plan.volume.visible,
     plan.volume.bars,

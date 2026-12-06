@@ -25,6 +25,7 @@
 | L4.5b Setup | 在 as-of 折点上判定可证伪的交易假设（趋势回撤/区间反转/区间突破） | `analysis/setups.py` |
 | L4.5b 摆动点 | 5 根分形高低点，`confirm_index` 决定可知时刻；SMC 结构事实 | `analysis/swings.py` |
 | L4.5b 结构事件 | 已确认摆动点的收盘突破；BOS/CHoCH 状态机，`level_confirm_index < break_index` | `analysis/structure_events.py` |
+| L4.5b 结构健康度 | 笔被反向段侵蚀的状态分级：比例阈值 × ATR 幅度门槛；输出状态不输出信号 | `analysis/structure_health.py` |
 | L4.5b 成交区间 | 最近确认高/低点构成的 dealing range；premium / discount / equilibrium | `analysis/dealing_range.py` |
 | L4.5b 流动性池 | 未扫摆动点 + 等高等低聚类；只做标注，不参与目标选择 | `analysis/liquidity.py` |
 | L4.5b 流动性扫单 | 摆动点被插针突破后收盘收回；止损放扫针外侧，预注册假设 `SMC1` | `analysis/liquidity_sweep.py` |
@@ -115,6 +116,8 @@ P0 只做**事实层**与**审计层**，不产生交易信号、不计算收益
 | `analysis/dealing_range.py` | `DealingRangeSpec` / `dealing_range`：最近确认高/低点构成的 dealing range，输出 premium/discount/equilibrium 分区与宽度 |
 | `analysis/trend_speed.py` | `TrendSpeedSpec` / `trend_speed`：最近一段已确认 zigzag 高低点的对数回归速度、首末累计幅度与通道宽度变化；输出趋势/收敛/扩散/混合分类 |
 | `analysis/structure_stats.py` | `StructureStatsSpec` / `classify_window` / `scan_containments` / `measure_forward` / `breakout_outcome`：三笔窗口四类结构（上升/下降/收敛/扩散）、包含事件、未来 N 笔结构与收盘突破；只做结构事实 |
+| `analysis/structure_transition.py` | `TransitionSpec` / `build_transition_table` / `survival_probability` / `wilson_interval` / `table_to_dict`：笔幅度层 × Fib 比例桶 × 后续第 k 根同向笔的破位率转移表；样本低于 `min_trials` 拒绝出概率；纯函数，不含行情 |
+| `analysis/fib_retrace_stats.py` | `FibRetraceSpec` / `scan_fib_retraces` / `bucket_for_ratio`：在已确认 zigzag 腿上度量反弹笔（或回调笔）相对前一笔的 Fibonacci 回撤比例并分桶，统计后续第 1/2/3 根同向笔的段内 `low`/`high` 是否影线刺破前一笔端点；右截尾显式标记，只做结构事实 |
 | `analysis/time_patterns.py` | `TimePatternSpec` / `build_buckets` / `generate_candidates` / `settle_candidate`：北京时间 1h 小时桶、5 日同向候选、年龄与 14bp 成本结算；只做结构事实 |
 | `analysis/trendline.py` | `TrendLineSpec` / `build_trendlines` / `detect_trend_events`：最近两个已确认同类折点的两点趋势线，回踩/突破事件；只做结构事实 |
 | `analysis/liquidity.py` | `LiquiditySpec` / `build_liquidity_pools` / `untapped_pools`：未扫摆动点 + 等高等低聚类；只是展示事实，不参与目标选择 |
@@ -162,6 +165,9 @@ P0 只做**事实层**与**审计层**，不产生交易信号、不计算收益
 | `mtf_pullback.py` | MTF 回抽：H3 1h 机会 × 15m CHoCH / HL 回抽入场，固定 2R/3R 与 15m 结构退出；写 `.data/trade-review/MTF_PULLBACK.md/.json`，仅诊断 |
 | `structure_scan.py` | 结构基率：同一 1 ATR 止损 + 2R/3R 目标比较 S1/S2/S3/H3 的命中率、超额、train/holdout；写 `.data/trade-review/STRUCTURE_SCAN.md/.json`，仅诊断 |
 | `structure_stats_report.py` | 包含结构统计：8 品种 5m × 未来 3/5/7/9 笔结构分布、收盘突破、同端点基线与品种广度；写 `.data/trade-review/STRUCTURE_CONTAINMENT_{market}_{interval}.md/.json`，仅诊断 |
+| `fib_retrace_report.py` | Fib 反弹幅度统计：单品种（默认 ETHUSDT usdm 15m）× 反弹/回调比例分桶 × 后续 1/2/3 根同向笔影线刺破，输出生存式分布与各笔边际率；写 `.data/trade-review/FIB_RETRACE_{market}_{interval}.md/.json`，仅诊断 |
+| `shi_transition_report.py` | SHI v2：建转移表 + 70/30 holdout 校准（Brier skill、可靠性斜率、评估样本门槛）；写 `.data/trade-review/SHI_{symbol}_{interval}.md/.json`，仅诊断，不接前端概率 |
+| `shi_walkforward.py` | SHI v2 G4：expanding window 滚动建表，逐折检验 skill、可靠性与单调性，聚合成放行判断；写 `.data/trade-review/SHI_{symbol}_{interval}_wf.md/.json`，仅诊断 |
 | `time_pattern_report.py` | 短时段规律：8 品种 1h × 北京时间小时桶 × 5 日同向候选；前向台账、同时段基线、年龄衰减、淘汰状态与每日候选板；写 `.data/transient-patterns/`，仅诊断/paper |
 | `trendline_report.py` | 趋势线回踩/突破诊断：8 品种 × 1h/4h，事件根收盘入场、1 ATR 止损、2R/3R、随机对照与预注册门槛；写 `.data/trade-review/TRENDLINE.md/.json`，仅诊断 |
 | `trendline_wide.py` | 趋势线宽括号消融：同一事件集比较 1 ATR / 10 ATR 止损与 2R/3R/5R 目标；写 `.data/trade-review/TRENDLINE_WIDE.md/.json`，仅探索性诊断 |
@@ -644,6 +650,12 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
   `web/src/indicatorRender.ts` 生成骨架、通道线与 marker 描述，`web/src/chart.ts` 按实例 id
   upsert 叠加层。与独立 Zigzag/AlphaTrend 实例互不影响，可同时显示多套折点结构；
   `lineCount`（默认 2）与 `showBreaks` 只影响展示，不触发重新计算；只做图表展示，不产生交易信号
+- 结构健康度（SHI）：`/api/studies` 的 `structure_health` study 逐根返回当前笔的侵蚀等级
+  （pending/invalid/healthy/watch/alert/failed、side、ratio、amplitude_atr）；规则在
+  `chart_pattern_recognition/analysis/structure_health.py`（纯函数），服务端只做逐根推进，
+  不做任何统计推断。`web/src/structureHealthLayer.ts` 用 series primitive 画整高背景色带，
+  作为「结构健康度」单例指标默认关闭。只做状态标注，不产生交易信号；
+  六档口径与验证门见 `.memory/33-indicator-structure-health.md`
 - 策略：`/api/strategies` 读取注册表；添加后按当前 symbol/interval 调 `/api/backtest`，
   交易标记按策略颜色叠加；帧末仍未平仓的持仓单独返回 `open_positions`，图上画入场箭头
   与最后一根的「持」标记，`exit_kind=open` 的估值成交不再画伪造的出场方块；

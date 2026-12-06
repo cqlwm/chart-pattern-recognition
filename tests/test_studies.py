@@ -12,6 +12,7 @@ from numpy.typing import ArrayLike
 
 from chart_pattern_recognition.alpha_trend_indicator import alpha_trend_indicator
 from chart_pattern_recognition.analysis.labels import PivotLabel
+from chart_pattern_recognition.analysis.structure_health import Grade
 from chart_pattern_recognition.analysis.trend_channel import (
     TREND_CHANNEL_VERSION,
     TrendChannel,
@@ -24,6 +25,7 @@ from chart_pattern_recognition.server.studies import (
     STUDY_MAX_CHANNEL_LINES,
     ZIGZAG_STUDY_VERSION,
     AlphaTrendStudy,
+    StructureHealthStudy,
     StudyKind,
     StudySpec,
     TrendChannelStudy,
@@ -271,3 +273,33 @@ def test_builder_does_not_mutate_input_frame() -> None:
         ],
     )
     pd.testing.assert_frame_equal(df, before)
+
+
+def test_structure_health_study_covers_every_bar() -> None:
+    df = _frame(300)
+    built = build_study_datasets(
+        df, [StudySpec(kind=StudyKind.STRUCTURE_HEALTH)]
+    )
+    assert len(built) == 1
+    dataset = built[0].dataset
+    assert isinstance(dataset, StructureHealthStudy)
+    assert dataset.version == "shi-v1"
+    assert [point.index for point in dataset.points] == list(range(len(df)))
+
+
+def test_structure_health_study_reports_known_grades() -> None:
+    df = _frame(300)
+    built = build_study_datasets(
+        df, [StudySpec(kind=StudyKind.STRUCTURE_HEALTH)]
+    )
+    dataset = built[0].dataset
+    assert isinstance(dataset, StructureHealthStudy)
+    grades = {point.grade for point in dataset.points}
+    assert Grade.PENDING in grades, "开头两根没有成对的已确认折点"
+    assert Grade.INVALID in grades, "小额笔应被判无效"
+    assert any(point.ratio is not None for point in dataset.points)
+
+
+def test_structure_health_key_is_stable() -> None:
+    spec = StudySpec(kind=StudyKind.STRUCTURE_HEALTH)
+    assert spec.key == "structure_health:8:1.000000"

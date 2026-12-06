@@ -6,6 +6,7 @@ export type IndicatorId =
   | "alpha_trend"
   | "zigzag"
   | "trend_channel"
+  | "structure_health"
   | "smc"
   | "session"
   | "ema"
@@ -187,6 +188,38 @@ export const INDICATORS: readonly IndicatorDef[] = [
         min: 1,
         max: 4,
         step: 1,
+      },
+    ],
+  },
+  {
+    id: "structure_health",
+    name: "结构健康度",
+    description:
+      "当前笔被反向段侵蚀的程度：反弹/回调相对笔幅度的比例。背景色带六档（pending/invalid/healthy/watch/alert/failed），只做状态标注，不产生交易信号。",
+    kind: "overlay",
+    color: "#38bdf8",
+    defaultVisible: false,
+    source: "study",
+    studyKind: "structure_health",
+    allowMultiple: false,
+    params: [
+      {
+        name: "period",
+        label: "周期",
+        kind: "int",
+        default: 8,
+        min: 2,
+        max: 200,
+        step: 1,
+      },
+      {
+        name: "atrMultiple",
+        label: "ATR 倍数",
+        kind: "float",
+        default: 1,
+        min: 0.1,
+        max: 10,
+        step: 0.1,
       },
     ],
   },

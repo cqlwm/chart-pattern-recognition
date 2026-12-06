@@ -130,6 +130,8 @@ from .schemas import (
     StrategyListResponse,
     StrategyParamDTO,
     StrategyRowDTO,
+    StructureHealthPointDTO,
+    StructureHealthStudyDTO,
     StudiesRequest,
     StudiesResponse,
     StudyChannelLineDTO,
@@ -149,6 +151,7 @@ from .schemas import (
 from .studies import (
     AlphaTrendStudy,
     BuiltStudy,
+    StructureHealthStudy,
     StudyPivot,
     StudySpec,
     ZigzagStudy,
@@ -1141,6 +1144,26 @@ def _studies_payload(
                     atr_multiple=item.spec.atr_multiple,
                     version=dataset.version,
                     pivots=_study_pivot_payload(dataset.pivots, times),
+                )
+            )
+        elif isinstance(dataset, StructureHealthStudy):
+            datasets.append(
+                StructureHealthStudyDTO(
+                    key=item.key,
+                    kind="structure_health",
+                    period=item.spec.period,
+                    atr_multiple=item.spec.atr_multiple,
+                    version=dataset.version,
+                    points=[
+                        StructureHealthPointDTO(
+                            time=int(times[point.index]),
+                            grade=str(point.grade),
+                            side=point.side,
+                            ratio=point.ratio,
+                            amplitude_atr=point.amplitude_atr,
+                        )
+                        for point in dataset.points
+                    ],
                 )
             )
         else:

@@ -19,6 +19,11 @@ from pandas import DataFrame
 
 from ..analysis.labels import PivotLabel, pivot_label
 from ..analysis.snapshot import DEFAULT_SNAPSHOT_SPEC
+from ..analysis.structure_health import (
+    DEFAULT_STRUCTURE_SPEC,
+    Grade,
+    structure_state,
+)
 from ..analysis.trend_channel import (
     TREND_CHANNEL_VERSION,
     ChannelBreak,
@@ -31,12 +36,15 @@ from ..zigzag import PivotKind, ZigzagPivot, ZigzagResult, zigzag_indicator
 
 __all__ = [
     "ALPHA_TREND_STUDY_VERSION",
+    "STRUCTURE_HEALTH_STUDY_VERSION",
     "STUDY_MAX_CHANNEL_LINES",
     "TREND_CHANNEL_STUDY_VERSION",
     "ZIGZAG_STUDY_VERSION",
     "AlphaSample",
     "AlphaTrendStudy",
     "BuiltStudy",
+    "StructureHealthStudy",
+    "StructurePoint",
     "StudyKind",
     "StudyPivot",
     "StudySpec",
@@ -48,6 +56,7 @@ __all__ = [
 ALPHA_TREND_STUDY_VERSION = "alpha-trend-v1"
 ZIGZAG_STUDY_VERSION = "zigzag-v1"
 TREND_CHANNEL_STUDY_VERSION = TREND_CHANNEL_VERSION
+STRUCTURE_HEALTH_STUDY_VERSION = DEFAULT_STRUCTURE_SPEC.version
 STUDY_MAX_CHANNEL_LINES = 10
 
 
@@ -57,6 +66,7 @@ class StudyKind(StrEnum):
     ALPHA_TREND = "alpha_trend"
     ZIGZAG = "zigzag"
     TREND_CHANNEL = "trend_channel"
+    STRUCTURE_HEALTH = "structure_health"
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,6 +119,25 @@ class ZigzagStudy:
 
 
 @dataclass(frozen=True, slots=True)
+class StructurePoint:
+    """一根 K 线上的结构健康度；PENDING 时 ratio/amplitude 为 None。"""
+
+    index: int
+    grade: Grade
+    side: int
+    ratio: float | None
+    amplitude_atr: float | None
+
+
+@dataclass(frozen=True, slots=True)
+class StructureHealthStudy:
+    """结构健康度实例的数据集：逐根一个点。"""
+
+    version: str
+    points: tuple[StructurePoint, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class TrendChannelStudy:
     """趋势通道实例的数据集：自己的骨架、最近 N 条线与全部破线。"""
 
@@ -119,7 +148,9 @@ class TrendChannelStudy:
     breaks: tuple[ChannelBreak, ...]
 
 
-StudyDataset = AlphaTrendStudy | ZigzagStudy | TrendChannelStudy
+StudyDataset = (
+    AlphaTrendStudy | ZigzagStudy | TrendChannelStudy | StructureHealthStudy
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -189,6 +220,8 @@ def build_study_datasets(
                 version=ZIGZAG_STUDY_VERSION,
                 pivots=_study_pivots(result.pivots, spec=spec, df=df),
             )
+        elif spec.kind is StudyKind.STRUCTURE_HEALTH:
+            dataset = _structure_health_study(result, df, spec=spec)
         else:
             dataset = _trend_channel_study(
                 result,
@@ -223,6 +256,80 @@ def _trend_channel_study(
             per_role=max_channel_lines,
         ),
         breaks=channel.breaks,
+    )
+
+
+def _structure_health_study(
+    result: ZigzagResult,
+    df: DataFrame,
+    *,
+    spec: StudySpec,
+) -> StructureHealthStudy:
+    """逐根判定：只用已确认折点构成 base 笔，未确认折点不推进。"""
+    high = df["high"].to_numpy(dtype=np.float64)
+    low = df["low"].to_numpy(dtype=np.float64)
+    atr = atr_series(df["high"], df["low"], df["close"], period=spec.period)
+    pivots = list(result.pivots)
+    points: list[StructurePoint] = []
+    cursor = -1
+    side = 0
+    extreme = 0.0
+    base_end = 0.0
+    for index in range(len(df)):
+        while cursor + 1 < len(pivots):
+            candidate = pivots[cursor + 1]
+            if candidate.index > index or not candidate.confirmed:
+                break
+            cursor += 1
+            side = -1 if candidate.kind is PivotKind.LOW else 1
+            base_end = candidate.price
+            extreme = candidate.price
+        if cursor < 1:
+            points.append(
+                StructurePoint(
+                    index=index,
+                    grade=Grade.PENDING,
+                    side=0,
+                    ratio=None,
+                    amplitude_atr=None,
+                )
+            )
+            continue
+        if side == -1:
+            extreme = max(extreme, float(high[index]))
+        else:
+            extreme = min(extreme, float(low[index]))
+        scale = float(atr[index])
+        if not isfinite(scale) or scale <= 0.0:
+            points.append(
+                StructurePoint(
+                    index=index,
+                    grade=Grade.INVALID,
+                    side=side,
+                    ratio=None,
+                    amplitude_atr=None,
+                )
+            )
+            continue
+        state = structure_state(
+            base_start=pivots[cursor - 1].price,
+            base_end=base_end,
+            live_extreme=extreme,
+            atr=scale,
+            side=side,
+        )
+        points.append(
+            StructurePoint(
+                index=index,
+                grade=state.grade,
+                side=state.side,
+                ratio=state.ratio_live,
+                amplitude_atr=state.amplitude_atr,
+            )
+        )
+    return StructureHealthStudy(
+        version=STRUCTURE_HEALTH_STUDY_VERSION,
+        points=tuple(points),
     )
 
 

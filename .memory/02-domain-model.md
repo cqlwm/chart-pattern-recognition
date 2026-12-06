@@ -111,6 +111,34 @@
 2. 相邻段共享边界：`segments[k].end_index + 1 == segments[k+1].start_index`。
 3. `segments` 与 `pivots` 一一对应、顺序相同；`pivots[k] is segments[k].pivot`。
 
+## FibRetraceEvent（派生对象，不落库，诊断研究）
+
+以三根连续已确认 zigzag 腿 `(s_prev, s_base, s_retrace)` 定义一个回撤事件：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| direction | int | `-1` 下降笔（度量反弹）/ `+1` 上升笔（度量回调） |
+| base_start_price | float | 前一笔起点：下降笔取前高 `H`，上升笔取前低 `L` |
+| base_end_price | float | 前一笔终点：下降笔取 `L`，上升笔取 `H` |
+| retrace_end_price | float | 反弹笔终点（高点）或回调笔终点（低点） |
+| ratio | float | `(retrace_end - base_end) / (base_start - base_end)`，可 <0 或 ≥1 |
+| bucket | str | 按 `FibRetraceSpec.levels` 分桶，左闭右开 |
+| confirm_index | int | 反弹/回调笔的 `confirm_index`，即事件可知时点 |
+| strokes | tuple[StrokePierce, ...] | 后续第 1/2/3 根同向笔的刺破结果 |
+
+不变式：
+
+1. 事件只使用 `confirmed=True` 且 `confirm_index <= as_of_index` 的三根腿。
+2. `ratio` 的分母是前一笔幅度 `|base_start - base_end|`，恒正。
+3. 分桶边界固定 `0.236 / 0.382 / 0.5 / 0.618 / 0.786 / 1.0`；
+   `<0` 与 `>=1` 单列，不并入相邻桶。
+4. "刺破" = 该腿 `[start_index, end_index]` 内逐根 `low`（下降笔）或
+   `high`（上升笔）越过前一笔端点。腿内极值即腿 `pivot.price`，因此与端点比较等价。
+5. 后续同向笔未确认或 `confirm_index > as_of_index` 时，该笔及其后各笔
+   记 `observed=False`（右截尾），不计入分母。
+6. 相邻事件观察窗口重叠：同一根同向笔既是事件 A 的第 k 根，也是事件 B 的前一笔；
+   描述性概率可直接看，但样本不独立，不得按二项分布做显著性检验。
+
 ## Swing（L4.5b，派生对象，不落库）
 
 SMC 结构事实层：5 根分形（`left_bars=2`、`right_bars=2`）识别的高低点。

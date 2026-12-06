@@ -307,4 +307,36 @@ function datasets(): Map<string, StudyDataset> {
   assertEqual(hidden.session.visible, false, "交易时段隐藏");
 }
 
-console.log("indicatorRender: 49 checks passed");
+// 11. 结构健康度：逐根分级进入 plan，自身不产生任何线
+{
+  const shi: StudyDataset = {
+    key: "structure_health:8:1.000000",
+    kind: "structure_health",
+    period: 8,
+    atr_multiple: 1,
+    version: "shi-v1",
+    points: [
+      { time: 100, grade: "healthy", side: -1, ratio: 0.21, amplitude_atr: 9.2 },
+      { time: 200, grade: "alert", side: -1, ratio: 0.81, amplitude_atr: 9.2 },
+      { time: 300, grade: "failed", side: -1, ratio: 1.4, amplitude_atr: 9.2 },
+    ],
+  };
+  const map = new Map<string, StudyDataset>([[shi.key, shi]]);
+  const plan = buildIndicatorRenderPlan(
+    [instance("shi", "structure_health")],
+    map,
+    BARS,
+  );
+  assertEqual(plan.structureHealth.visible, true, "结构健康度可见");
+  assertEqual(plan.structureHealth.points.length, 3, "逐根点全部带入");
+  assertEqual(plan.overlays.length, 0, "结构健康度不产生线");
+  const hidden = buildIndicatorRenderPlan(
+    [instance("shi", "structure_health", {}, false)],
+    map,
+    BARS,
+  );
+  assertEqual(hidden.structureHealth.visible, false, "隐藏时不渲染");
+  assertEqual(hidden.structureHealth.points.length, 0, "隐藏时点清空");
+}
+
+console.log("indicatorRender: 54 checks passed");

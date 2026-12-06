@@ -21,6 +21,7 @@ import {
 import type {
   Bar,
   Pivot,
+  StructureHealthPoint,
   StudyDataset,
   TrendChannelStudyDataset,
 } from "./types.ts";
@@ -53,6 +54,10 @@ export interface IndicatorRenderPlan {
   markers: MarkerContribution[];
   smcVisible: boolean;
   session: { visible: boolean; showAsiaRange: boolean };
+  structureHealth: {
+    visible: boolean;
+    points: readonly StructureHealthPoint[];
+  };
   volume: {
     visible: boolean;
     bars: readonly Bar[];
@@ -201,6 +206,10 @@ export function buildIndicatorRenderPlan(
   const overlays: OverlayLineSpec[] = [];
   const markers: MarkerContribution[] = [];
   let smcVisible = false;
+  let structureHealth: {
+    visible: boolean;
+    points: readonly StructureHealthPoint[];
+  } = { visible: false, points: [] };
   let session = { visible: false, showAsiaRange: true };
   let volume: {
     visible: boolean;
@@ -236,6 +245,16 @@ export function buildIndicatorRenderPlan(
         bars: bars ?? [],
         instanceId: instance.instanceId,
       };
+      continue;
+    }
+    if (def.id === "structure_health") {
+      if (instance.visible) {
+        const dataset = datasetFor(datasets, instance);
+        structureHealth =
+          dataset?.kind === "structure_health"
+            ? { visible: true, points: dataset.points }
+            : { visible: false, points: [] };
+      }
       continue;
     }
     if (!instance.visible) {
@@ -339,5 +358,5 @@ export function buildIndicatorRenderPlan(
     }
   }
 
-  return { overlays, markers, smcVisible, session, volume };
+  return { overlays, markers, smcVisible, session, volume, structureHealth };
 }
