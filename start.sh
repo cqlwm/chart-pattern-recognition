@@ -1,13 +1,20 @@
 #!/usr/bin/env bash
-# 启动入口，默认本地启动三个进程（职责隔离）：
-#   [back]   FastAPI / uvicorn，默认 8000（研究、图表、回测、交易 API）
-#   [web]    Vite，默认 5173（前端）
-#   [trader] 交易运行时，账本唯一写者（cpr trader run）
+# 启动入口：本地默认「API + 前端」，Docker 默认「只启动 API」。
 #
-# 用法：
-#   ./start.sh            本地启动（Ctrl+C 停止全部）
-#   ./start.sh --docker   使用 Docker Compose 构建并启动整套系统
-# 需要 bash（数组与进程组回收）；被其它 shell 调用时自动切换
+# 参数：
+#   --docker              使用 Docker Compose 构建并启动
+#   --service backend|web|both
+#                         启动哪些 Web 服务（默认：Docker=backend，本地=both）
+#   --role local|server   local 不启动 trader/jobs；server 启动全部常驻任务
+#   --server              --role server 的简写
+#   --trader              显式启动交易运行时（本地调试用）
+#   --foreground          Docker 模式前台运行并跟随日志（默认后台 -d）
+#   --dry-run             只打印解析结果与将执行的命令，不做任何检查
+#
+# 服务器标准用法：
+#   git pull && ./start.sh --docker --server
+#
+# 需要 bash（数组与进程组回收）；被其它 shell 调用时自动切换。
 if [ -z "${BASH_VERSION:-}" ]; then
   exec bash "$0" "$@"
 fi
@@ -21,22 +28,124 @@ FRONTEND_HOST="${FRONTEND_HOST:-127.0.0.1}"
 FRONTEND_PORT="${FRONTEND_PORT:-5173}"
 
 MODE="local"
-for arg in "$@"; do
-  case "$arg" in
+SERVICE=""
+ROLE="local"
+TRADER_REQUESTED=0
+FOREGROUND=0
+DRY_RUN=0
+
+usage() {
+  cat <<'EOF'
+用法: ./start.sh [--docker] [--service backend|web|both] [--role local|server]
+                 [--server] [--trader] [--foreground] [--dry-run]
+
+  --docker       使用 Docker Compose 构建并启动
+  --service      backend（只 API，Docker 默认）/ web / both（本地默认）
+  --role         local（默认，不启动 trader/jobs）/ server（启动全部）
+  --server       --role server 的简写
+  --trader       显式启动交易运行时（本地调试用）
+  --foreground   Docker 模式前台运行（默认 -d 后台）
+  --dry-run      只打印解析结果与命令
+EOF
+}
+
+while [ $# -gt 0 ]; do
+  case "$1" in
     --docker) MODE="docker" ;;
+    --service)
+      [ $# -ge 2 ] || {
+        echo "缺少 --service 的值" >&2
+        exit 2
+      }
+      SERVICE="$2"
+      shift
+      ;;
+    --service=*) SERVICE="${1#*=}" ;;
+    --role)
+      [ $# -ge 2 ] || {
+        echo "缺少 --role 的值" >&2
+        exit 2
+      }
+      ROLE="$2"
+      shift
+      ;;
+    --role=*) ROLE="${1#*=}" ;;
+    --server) ROLE="server" ;;
+    --local) ROLE="local" ;;
+    --trader) TRADER_REQUESTED=1 ;;
+    --foreground) FOREGROUND=1 ;;
+    --dry-run) DRY_RUN=1 ;;
     -h | --help)
-      echo "用法: ./start.sh [--docker]"
+      usage
       exit 0
       ;;
     *)
-      echo "未知参数: $arg（仅支持 --docker）" >&2
+      echo "未知参数: $1" >&2
+      usage >&2
       exit 2
       ;;
   esac
+  shift
 done
+
+case "$ROLE" in
+  local | server) ;;
+  *)
+    echo "无效 --role: ${ROLE}（仅支持 local / server）" >&2
+    exit 2
+    ;;
+esac
+
+case "$SERVICE" in
+  "") [ "$MODE" = "docker" ] && SERVICE="backend" || SERVICE="both" ;;
+  backend | web | both) ;;
+  *)
+    echo "无效 --service: ${SERVICE}（仅支持 backend / web / both）" >&2
+    exit 2
+    ;;
+esac
+
+START_API=1
+START_WEB=0
+START_TRADER=0
+START_JOBS=0
+[ "$SERVICE" != "backend" ] && START_WEB=1
+if [ "$ROLE" = "server" ]; then
+  START_TRADER=1
+  START_JOBS=1
+fi
+[ "$TRADER_REQUESTED" -eq 1 ] && START_TRADER=1
+
+yn() { [ "$1" -eq 1 ] && echo yes || echo no; }
+
+if [ "$DRY_RUN" -eq 1 ]; then
+  echo "mode=$MODE service=$SERVICE role=$ROLE" \
+    "api=$(yn "$START_API") web=$(yn "$START_WEB")" \
+    "trader=$(yn "$START_TRADER") jobs=$(yn "$START_JOBS")" \
+    "foreground=$(yn "$FOREGROUND")"
+  if [ "$MODE" = "docker" ]; then
+    services="api"
+    [ "$START_WEB" -eq 1 ] && services="$services web"
+    [ "$START_TRADER" -eq 1 ] && services="$services trader"
+    [ "$START_JOBS" -eq 1 ] && services="$services jobs"
+    if [ "$FOREGROUND" -eq 1 ]; then
+      echo "docker compose up --build $services"
+    else
+      echo "docker compose up -d --build $services"
+    fi
+  else
+    parts="uvicorn"
+    [ "$START_WEB" -eq 1 ] && parts="$parts vite"
+    [ "$START_TRADER" -eq 1 ] && parts="$parts cpr-trader"
+    [ "$START_JOBS" -eq 1 ] && parts="$parts cpr-jobs"
+    echo "local: $parts"
+  fi
+  exit 0
+fi
 
 SERVICE_NAMES=()
 SERVICE_PIDS=()
+STARTED_PID=""
 
 cleanup() {
   trap - EXIT INT TERM
@@ -77,8 +186,9 @@ start_service() {
       printf '[%-6s] %s\n' "$name" "$line"
     done
   ) &
+  STARTED_PID="$!"
   SERVICE_NAMES+=("$name")
-  SERVICE_PIDS+=("$!")
+  SERVICE_PIDS+=("$STARTED_PID")
 }
 
 wait_port() {
@@ -105,7 +215,7 @@ ensure_port_free() {
   fi
 }
 
-# ---------- Docker 模式：两容器（app + web），代码与数据卷见 docker-compose.yml ----------
+# ---------- Docker 模式：api / web / trader / jobs 四服务，数据卷见 docker-compose.yml ----------
 if [ "$MODE" = "docker" ]; then
   command -v docker >/dev/null 2>&1 || {
     echo "未找到 docker，请先安装 Docker Desktop 或 colima。" >&2
@@ -120,35 +230,50 @@ if [ "$MODE" = "docker" ]; then
     exit 1
   fi
 
-  ensure_port_free "$BACKEND_HOST" "$BACKEND_PORT"
-  ensure_port_free "$FRONTEND_HOST" "$FRONTEND_PORT"
+  DOCKER_SERVICES=(api)
+  [ "$START_WEB" -eq 1 ] && DOCKER_SERVICES+=(web)
+  [ "$START_TRADER" -eq 1 ] && DOCKER_SERVICES+=(trader)
+  [ "$START_JOBS" -eq 1 ] && DOCKER_SERVICES+=(jobs)
 
-  echo "Docker 构建并启动（首次构建较慢）："
-  echo "  前端      http://$FRONTEND_HOST:$FRONTEND_PORT"
-  echo "  后端 API  http://$BACKEND_HOST:$BACKEND_PORT"
-  echo "  Ctrl+C 停止容器。"
+  ensure_port_free "$BACKEND_HOST" "$BACKEND_PORT"
+  [ "$START_WEB" -eq 1 ] && ensure_port_free "$FRONTEND_HOST" "$FRONTEND_PORT"
+
   cd "$ROOT_DIR"
-  exec "${COMPOSE_COMMAND[@]}" up --build
+  if [ "$FOREGROUND" -eq 1 ]; then
+    echo "Docker 前台启动：${DOCKER_SERVICES[*]}（Ctrl+C 停止）"
+    exec "${COMPOSE_COMMAND[@]}" up --build "${DOCKER_SERVICES[@]}"
+  fi
+
+  echo "Docker 后台启动：${DOCKER_SERVICES[*]}"
+  "${COMPOSE_COMMAND[@]}" up -d --build "${DOCKER_SERVICES[@]}"
+  echo "就绪："
+  echo "  后端 API  http://$BACKEND_HOST:$BACKEND_PORT"
+  [ "$START_WEB" -eq 1 ] && echo "  前端      http://$FRONTEND_HOST:$FRONTEND_PORT"
+  [ "$START_JOBS" -eq 1 ] && echo "  常驻任务  衍生品 1h 采集 + 前向 paper 4h 更新"
+  echo "查看日志：${COMPOSE_COMMAND[*]} logs -f"
+  echo "停止：${COMPOSE_COMMAND[*]} down"
+  exit 0
 fi
 
+# ---------- 本地模式：API + 前端（默认），trader/jobs 需显式开启 ----------
 command -v uv >/dev/null 2>&1 || {
   echo "未找到 uv，请先安装：https://docs.astral.sh/uv/" >&2
   exit 1
 }
-
-command -v npm >/dev/null 2>&1 || {
-  echo "未找到 npm，请先安装 Node.js 20.19+ 或 22.12+" >&2
-  exit 1
-}
-
-# uv run 会自动同步 Python 依赖，前端依赖缺失时补装一次
-if [ ! -d "$ROOT_DIR/web/node_modules" ]; then
-  echo "安装前端依赖..."
-  (cd "$ROOT_DIR/web" && npm install)
+if [ "$START_WEB" -eq 1 ]; then
+  command -v npm >/dev/null 2>&1 || {
+    echo "未找到 npm，请先安装 Node.js 20.19+ 或 22.12+" >&2
+    exit 1
+  }
+  # uv run 会自动同步 Python 依赖，前端依赖缺失时补装一次
+  if [ ! -d "$ROOT_DIR/web/node_modules" ]; then
+    echo "安装前端依赖..."
+    (cd "$ROOT_DIR/web" && npm install)
+  fi
 fi
 
 ensure_port_free "$BACKEND_HOST" "$BACKEND_PORT"
-ensure_port_free "$FRONTEND_HOST" "$FRONTEND_PORT"
+[ "$START_WEB" -eq 1 ] && ensure_port_free "$FRONTEND_HOST" "$FRONTEND_PORT"
 
 trap cleanup EXIT
 trap on_signal INT TERM
@@ -157,18 +282,25 @@ set -m
 start_service back "$ROOT_DIR" uv run uvicorn \
   chart_pattern_recognition.server.app:app \
   --reload --host "$BACKEND_HOST" --port "$BACKEND_PORT"
-wait_port "后端" "$BACKEND_HOST" "$BACKEND_PORT" "${SERVICE_PIDS[0]}"
+wait_port "后端" "$BACKEND_HOST" "$BACKEND_PORT" "$STARTED_PID"
 
-start_service trader "$ROOT_DIR" uv run cpr trader run
-
-start_service web "$ROOT_DIR/web" npm run dev -- \
-  --host "$FRONTEND_HOST" --port "$FRONTEND_PORT" --strictPort
-wait_port "前端" "$FRONTEND_HOST" "$FRONTEND_PORT" "${SERVICE_PIDS[2]}"
+if [ "$START_TRADER" -eq 1 ]; then
+  start_service trader "$ROOT_DIR" uv run cpr trader run
+fi
+if [ "$START_JOBS" -eq 1 ]; then
+  start_service jobs "$ROOT_DIR" uv run cpr jobs run
+fi
+if [ "$START_WEB" -eq 1 ]; then
+  start_service web "$ROOT_DIR/web" npm run dev -- \
+    --host "$FRONTEND_HOST" --port "$FRONTEND_PORT" --strictPort
+  wait_port "前端" "$FRONTEND_HOST" "$FRONTEND_PORT" "$STARTED_PID"
+fi
 
 echo "就绪："
-echo "  图表/研究   http://$FRONTEND_HOST:$FRONTEND_PORT"
+[ "$START_WEB" -eq 1 ] && echo "  图表/研究   http://$FRONTEND_HOST:$FRONTEND_PORT"
 echo "  后端 API    http://$BACKEND_HOST:$BACKEND_PORT"
-echo "  交易运行时  .data/trading/trading.db（账本唯一写者）"
+[ "$START_TRADER" -eq 1 ] && echo "  交易运行时  .data/trading/trading.db（账本唯一写者）"
+[ "$START_JOBS" -eq 1 ] && echo "  常驻任务    衍生品 1h 采集 + 前向 paper 4h 更新"
 echo "按 Ctrl+C 停止全部服务。"
 
 while true; do

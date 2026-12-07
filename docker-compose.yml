@@ -1,25 +1,69 @@
 name: chart-pattern-recognition
 
+# 四个服务共用同一个后端镜像；start.sh 只启动需要的服务：
+#   backend（默认）→ api
+#   web / both      → api + web
+#   --server        → 追加 trader + jobs
+x-app: &app
+  build:
+    context: .
+    target: app
+  image: chart-pattern-recognition-app:local
+  environment:
+    TZ: UTC
+    CPR_QUERY_TOKEN: ${CPR_QUERY_TOKEN:-}
+  restart: unless-stopped
+
 services:
-  app:
-    build:
-      context: .
-      target: app
-    image: chart-pattern-recognition-app:local
-    environment:
-      TZ: UTC
+  api:
+    <<: *app
+    command:
+      - uvicorn
+      - chart_pattern_recognition.server.app:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
     volumes:
       - ./.data:/app/.data
       - ./evidence:/app/evidence
     ports:
       - "${BACKEND_PORT:-8000}:8000"
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/strategies"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/health"]
       interval: 10s
       timeout: 5s
       retries: 12
       start_period: 30s
-    restart: unless-stopped
+
+  trader:
+    <<: *app
+    command: ["cpr", "trader", "run"]
+    volumes:
+      - ./.data:/app/.data
+
+  jobs:
+    <<: *app
+    command: ["cpr", "jobs", "run"]
+    volumes:
+      - ./.data:/app/.data
+    healthcheck:
+      # 心跳由调度器每轮结束写入；超过 2 小时未更新视为卡死
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          import json, sys, time
+          try:
+              age = time.time() - json.load(open("/app/.data/jobs/heartbeat.json"))["updated_at"]
+          except Exception:
+              sys.exit(1)
+          sys.exit(0 if age < 7200 else 1)
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 300s
 
   web:
     build:
@@ -27,7 +71,7 @@ services:
       target: web
     image: chart-pattern-recognition-web:local
     depends_on:
-      app:
+      api:
         condition: service_healthy
     ports:
       - "${FRONTEND_PORT:-5173}:80"

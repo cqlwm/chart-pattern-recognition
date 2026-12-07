@@ -25,12 +25,16 @@
 
 ## 启动
 
-一键启动全部开发服务（后端、前端、交易运行时三个进程，Ctrl+C 同时停止；
-首次运行会自动补装前端依赖，日志按 `[back]` / `[web]` / `[trader]` 前缀分流）：
+一键启动本地开发服务（默认后端 + 前端，Ctrl+C 同时停止；首次运行会自动补装
+前端依赖，日志按 `[back]` / `[web]` / `[trader]` 前缀分流）：
 
 ```bash
-./start.sh
+./start.sh            # 后端 + 前端
+./start.sh --trader   # 追加交易运行时（本地模拟盘）
 ```
+
+本地默认**不启动**交易运行时会话与服务器任务，避免和服务器上的账本/前向数据
+产生两个写者；需要本地跑交易账本时显式加 `--trader`。
 
 端口可通过环境变量覆盖：`BACKEND_PORT` / `FRONTEND_PORT`。
 任一服务退出时，其余服务会一并停止。
@@ -55,14 +59,64 @@ npm run dev
 ### Docker 部署
 
 ```bash
-./start.sh --docker
+./start.sh --docker                      # 只启动 API（默认）
+./start.sh --docker --service both       # API + 前端
+./start.sh --docker --server             # 服务器：API + trader + jobs
+./start.sh --docker --server --service both   # 全部服务
 ```
 
-- 两个容器：`app`（uvicorn + 交易运行时，交易账本仍只有运行时写入）与 `web`
-  （nginx 托管前端生产构建，并把 `/api` 反代到 `app:8000`）。
-- 宿主端口仍由 `BACKEND_PORT`（默认 8000）/ `FRONTEND_PORT`（默认 5173）控制。
-- `.data/`（行情缓存、交易账本）与 `evidence/`（研究记录）以 bind mount 方式持久化。
-- Ctrl+C 停止容器；Docker 模式跑生产构建，无热更新，开发仍用本地模式。
+- 四个服务共用后端镜像：`api`（uvicorn）、`trader`（`cpr trader run`，账本唯一写者）、
+  `jobs`（衍生品 1h 采集 + 前向 paper 4h 更新）、`web`（nginx 托管生产构建，
+  反代 `/api` 到 `api:8000`）。
+- 默认后台启动（`up -d --build`）；`--foreground` 前台跟随日志。
+  查看日志 `docker compose logs -f`，停止 `docker compose down`。
+- `.data/`（行情缓存、采集数据、交易账本、jobs 运行记录）与 `evidence/` 以
+  bind mount 持久化；所有服务 `restart: unless-stopped`、`TZ=UTC`。
+- jobs 启动先补跑一轮，之后按 UTC 对齐：衍生品每小时 :05，前向 paper 每 4h 收盘后 :05。
+  单任务失败只写 `runs.jsonl` 并继续下一轮；心跳在 `.data/jobs/heartbeat.json`。
+- `jobs` 的 healthcheck 以心跳 2 小时未更新判死；`api` 用 `/api/health`。
+- 跨容器共享 `.data` 依赖 Linux 宿主的 POSIX 锁；macOS Docker Desktop 仅用于开发验证。
+
+服务器上的更新方式：
+
+```bash
+git pull && ./start.sh --docker --server
+```
+
+### 服务器查询接口与本地拉取
+
+服务器只保留不可回补的数据（衍生品滚动窗口约 30 天、前向 paper 台账、交易账本），
+K 线不长期存。接口只读、Bearer token 鉴权：
+
+```bash
+# 服务器启动时设置 token；未设置时仅允许回环地址访问
+export CPR_QUERY_TOKEN='<长随机串>'
+./start.sh --docker --server
+```
+
+```http
+GET /api/health
+GET /api/query/capabilities
+GET /api/query/derivatives/open_interest?symbol=BTCUSDT&period=1h&limit=1000
+GET /api/query/forward/records?limit=1000
+GET /api/query/trading/{accounts,runs,positions,fills,equity,heartbeats}
+GET /api/query/jobs/{runs,heartbeat}
+```
+
+本地按需拉回（不自动调度、只增不删、远端优先）：
+
+```bash
+export CPR_SERVER_URL='http://<server>:8000'
+export CPR_QUERY_TOKEN='<长随机串>'
+./CLI/cpr pull derivatives --since 2026-11-01
+./CLI/cpr pull forward
+```
+
+- 合并写入本地 `.data` 同格式；watermark 存 `.data/sync/watermarks.json`。
+- 裸 HTTP + API key 的 token 会明文过网，只适合受信网络或 SSH 隧道；
+  公网部署应加 TLS 反代。
+- **没有定期备份**：超过 30 天不拉取的衍生品数据会从服务器过期并永久丢失；
+  `capabilities` 返回的 `retention_start` 是当前最老可取时间。
 
 右侧图标栏保留「自选 / 决策 / 形态」三个抽屉，默认收起。「自选」列出默认 8 个主流
 USDT 交易对的最新价与 24h 涨跌幅，点击行直接切换图表 symbol、面板保持打开；可用
@@ -111,6 +165,8 @@ npm run preview
 ./CLI/cpr analyze ETHUSDT 5m --last 500
 ./CLI/cpr episode ETHUSDT 5m --at "2026-11-02 15:55"
 ./CLI/cpr study triangle ETHUSDT BTCUSDT --interval 5m --last 5000
+./CLI/cpr jobs run --once                      # 手动补跑一轮采集 + 前向 paper
+./CLI/cpr pull forward                         # 从服务器拉台账（读 CPR_SERVER_URL）
 ```
 
 `--offline` 只读 `.data/klines/` 缓存，`--json` 输出稳定 JSON。默认 `--engine plain`
@@ -973,7 +1029,8 @@ uv run python -m chart_pattern_recognition.evaluation.zone_entry_report
 ## 交易台（P0 模拟盘）
 
 在图表终端内接入受控执行层。P0 只支持本地模拟账户与币安 USDT-M 永续，
-不接实盘/测试网。`./start.sh` 已同时拉起下列三个进程，手动启动方式如下：
+不接实盘/测试网。`./start.sh --trader` 会同时拉起 API、前端与交易运行时；
+手动启动方式如下：
 
 ```bash
 # 1) 研究/图表服务（交易账本只读 + commands 写入）

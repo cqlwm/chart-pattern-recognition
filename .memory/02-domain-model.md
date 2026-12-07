@@ -1953,3 +1953,40 @@ runtime_heartbeats(run_id PK, status, last_bar_time, heartbeat_at, last_error)
 - `requires_htf=True` 的策略；
 - 同账户同标的多策略并行。
 
+## 服务器运行时数据（L0.3，2026-12-07）
+
+### JobOutcome（`.data/jobs/runs.jsonl`，append-only）
+
+`job / status / started_at / finished_at / detail / error`。
+
+- `job`：`derivatives` 或 `forward`；`status`：`ok` 或 `error`。
+- `started_at / finished_at` 为 UTC epoch 秒；`error` 非空时不写 `detail`。
+- 一行一次执行，只追加；单任务失败不中断另一任务，也不终止常驻进程。
+
+### Heartbeat（`.data/jobs/heartbeat.json`，原子覆盖写）
+
+`updated_at / pid / last_jobs[] / next_derivatives / next_forward`。
+
+- 每轮任务结束整体重写（临时文件 + replace）；`updated_at` 是健康检查依据。
+- `last_jobs[]` 只保留最近一轮的 `job / status / error / detail`。
+- 调度器启动先跑一轮，因此容器启动后很快就有心跳。
+
+### Watermark（`.data/sync/watermarks.json`）
+
+`dataset_key -> last_time`，键形如
+`derivatives.open_interest.BTCUSDT.1h` / `forward.records`。
+
+- 仅用于 `cpr pull` 下次的默认起点，不触发自动拉取。
+- 文件损坏按空处理；只增不删，远端行覆盖同键本地行。
+
+### 查询响应外层（`/api/query/*`）
+
+```
+{schema_version, dataset, first_time, last_time, retention_start, rows, next_cursor}
+```
+
+- `first_time / last_time` 描述**整个数据集**，不是当前页；`rows` 才是当前页。
+- 时间一律 UTC epoch 秒；衍生品 `rows` 列与 parquet 一致（`time` + 指标列）。
+- `retention_start`：当前最老可取时间；衍生品同时给 `retention_days=30`。
+- `next_cursor=null` 表示已到末尾；cursor 不透明，调用方不得解析。
+

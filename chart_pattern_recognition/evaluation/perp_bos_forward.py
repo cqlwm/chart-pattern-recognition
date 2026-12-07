@@ -51,11 +51,13 @@ __all__ = [
     "Spec",
     "Summary",
     "load_ledger",
+    "record_from_dict",
     "render_markdown",
     "resolve_record",
     "scan_signals",
     "spec_hash",
     "summarize",
+    "update",
     "update_ledger",
     "write_ledger",
 ]
@@ -490,9 +492,8 @@ def render_markdown(
     return "\n".join(lines) + "\n"
 
 
-def main(fetch: bool = False) -> None:
-    """运行一次前向 paper 更新。"""
-    now = int(datetime.now(UTC).timestamp())
+def update(now: int, *, fetch: bool = False) -> Summary:
+    """按给定时刻更新台账与报告，返回汇总；供 jobs 与 CLI 复用。"""
     spec = Spec()
     if fetch:
         sync_caches(now=now)
@@ -540,11 +541,19 @@ def main(fetch: bool = False) -> None:
         list(records.values()),
         summarize(list(records.values())),
         spec,
-        generated_at=datetime.now(UTC).isoformat(timespec="seconds"),
+        generated_at=datetime.fromtimestamp(now, tz=UTC).isoformat(
+            timespec="seconds"
+        ),
     )
     REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)
     REPORT_PATH.write_text(report, encoding="utf-8")
-    summary = summarize(list(records.values()))
+    return summarize(list(records.values()))
+
+
+def main(fetch: bool = False) -> None:
+    """运行一次前向 paper 更新并打印汇总。"""
+    now = int(datetime.now(UTC).timestamp())
+    summary = update(now, fetch=fetch)
     print(
         f"records={summary.total} settled={summary.n} "
         f"pending={summary.pending} open={summary.open} -> {REPORT_PATH}"
@@ -664,6 +673,11 @@ def _sync_funding(symbol: str, *, now: int) -> None:
     )
     path.parent.mkdir(parents=True, exist_ok=True)
     merged.to_parquet(path, index=False)
+
+
+def record_from_dict(data: Any) -> Record:
+    """把一条 JSONL/HTTP 记录解析为 `Record`，未知字段或缺失字段报错。"""
+    return _record_from_dict(data)
 
 
 def _record_from_dict(data: Any) -> Record:

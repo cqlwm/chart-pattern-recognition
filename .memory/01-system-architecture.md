@@ -602,6 +602,7 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | `replay_schemas.py` | 回放 API 的 Pydantic DTO：会话请求/响应、手动动作、单步请求、持仓、成交、账户、帧响应 |
 | `app.py` | FastAPI 应用，`GET /api/chart`（bars/pivots/patterns/smc/trend_speed；`start` 单独给出时覆盖到最新，`start`+`end` 闭区间上限 5000 根）、`GET /api/trend-bars`（AlphaTrend 翻转切段后的趋势 K 线，横轴为段序号）、`POST /api/studies`（与 chart 同窗口，批量计算指标实例数据）、`GET /api/analysis`、`GET /api/strategies`、`POST /api/backtest`、`POST /api/replay/session`、`POST /api/replay/step`、`DELETE /api/replay/session/{id}`、`GET /api/research/strategies`、`/overview`、`/trials`，参数校验 + 上游异常转 502 |
 | `research.py` | 只读 `evidence/*.json`、`trials.jsonl` 与 `evidence/samples/*.jsonl`；整理看板/台账/样本，并按样本切行情窗口；不做统计 |
+| `query_api.py` | 服务器只读查询面：`/api/health`（开放）与 `/api/query/*`（Bearer token）；衍生品 parquet、前向 JSONL、交易账本与 jobs 运行记录统一 `limit + cursor` 分页；`capabilities` 给出每个数据集的行数/首末时间/保留窗口 |
 
 只读公开行情接口，不需要 API Key。行情源可替换：`app` 通过模块级 `load_ohlcv`
 取行情，测试用 monkeypatch 注入假数据，不触网。
@@ -812,8 +813,12 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
 | `cpr patterns` | 形态明细：关键点、轨道、确认时点 |
 | `cpr episode` | 以 `--at` 为 as-of 回放一段行情，显示前后文与当时结构 |
 | `cpr study triangle` | 三角形首次/二次跌破的胜率、盈亏比、PF、期望与分组统计 |
+| `cpr trader run` | 交易运行时（账本唯一写者） |
+| `cpr jobs run [--once]` | 服务器常驻任务：衍生品 1h 采集 + 前向 paper 4h 更新 |
+| `cpr pull derivatives\|forward` | 从服务器只读接口增量拉回本地，合并只增不删，写 watermark |
 
-CLI 只读；唯一允许的写操作是 `data fetch` 通过 `load_ohlcv_range` 补 K 线缓存。
+CLI 只读；写操作仅限 `data fetch` 补 K 线缓存、`jobs` 写采集/前向产物、
+`pull` 合并本地数据与 `trader` 写交易账本。
 
 ## 依赖方向
 
@@ -1006,13 +1011,31 @@ P0 只有事实快照与日志；`MarketSnapshot` 不计算 R、不产出 setup�
 
 ## 运行形态
 
-```
-uv run uvicorn chart_pattern_recognition.server.app:app --port 8000   # 后端
-cd web && npm run dev                                                 # 前端 5173，/api 代理到 8000
+```bash
+./start.sh                    # 本地默认：API + 前端，不启动 trader/jobs
+./start.sh --trader           # 追加交易运行时（本地调试账本）
+./start.sh --docker           # Docker：只启动 API
+./start.sh --docker --server  # 服务器：api + trader + jobs 常驻
 ```
 
 页面不直接访问 Binance：行情、AlphaTrend、zigzag、形态与策略回测都在 Python 侧完成。
 图表展示层的 EMA/成交量由前端从已加载 K 线计算，只用于显示，不参与策略、证据或研究判定。
+
+参数矩阵（`start.sh --dry-run` 可打印解析结果）：
+
+| 命令 | api | web | trader | jobs |
+| --- | --- | --- | --- | --- |
+| `./start.sh` | ✅ | ✅ | ❌ | ❌ |
+| `./start.sh --trader` | ✅ | ✅ | ✅ | ❌ |
+| `./start.sh --docker` | ✅ | ❌ | ❌ | ❌ |
+| `./start.sh --docker --service both` | ✅ | ✅ | ❌ | ❌ |
+| `./start.sh --docker --server` | ✅ | ❌ | ✅ | ✅ |
+| `./start.sh --docker --server --service both` | ✅ | ✅ | ✅ | ✅ |
+
+- `--service backend|web|both` 只控制前端；Docker 默认 `backend`，本地默认 `both`。
+- `--role local|server` 控制运行时；本地默认 `local`（不启动 trader/jobs），
+  `--server` 是 `--role server` 的简写。
+- Docker 默认后台 `up -d --build`；`--foreground` 前台跟随日志。
 
 ## 复盘台（L4.9，2026-11-14 落地）
 
@@ -1124,21 +1147,56 @@ uv run cpr trader run
 两者共享 `.data/trading/trading.db`（WAL）。研究服务崩溃不应中断交易运行时；
 交易运行时崩溃后，下次启动按账本恢复运行与持仓，并从最新已收盘 bar 继续。
 
-### 部署形态（Docker）
+### 部署形态（Docker，2026-12-07 改为四服务）
 
-`./start.sh --docker` 使用 `docker-compose.yml` 构建两个容器：
+`docker-compose.yml` 定义四个服务，共用同一个后端镜像，由 `start.sh` 选择启动哪些：
 
 ```
-web(nginx) ──/api──▶ app(uvicorn + cpr trader run)
-                        └── bind mount：./.data、./evidence
+web(nginx) ──/api──▶ api(uvicorn)
+                       ├─ .data/、evidence/ bind mount
+trader(cpr trader run) ─┐
+jobs(cpr jobs run)      ─┴─ 共享同一份 .data bind mount
 ```
 
-- `app` 容器内仍是两个独立进程，交易账本只有 `cpr trader run` 写入；
-  不拆成三个容器，因为 SQLite WAL 与 parquet 行情缓存在跨容器 bind mount 上
-  的锁与 mmap 一致性不可靠。
-- 前端为 `npm run build` 产物，由 nginx 托管并反代 `/api`；无热更新。
-- 宿主端口由 `BACKEND_PORT` / `FRONTEND_PORT` 控制；`.data` 与 `evidence`
-  持久化到宿主机，与本地模式共用同一份数据。
+- `api`：只读研究/图表接口 + `/api/query/*`；不写账本。
+- `trader`：交易账本唯一写者，不暴露端口。
+- `jobs`：单进程顺序调度，避免并发写同一批文件：
+  - 衍生品采集：每小时第 5 分钟，8 品种 × 4 指标，`period=1h`，回看 30 天；
+  - 前向 paper：00/04/08/12/16/20 点第 5 分钟；
+  - 启动先各跑一次补停机缺口；单任务失败只记录、不杀进程；
+  - 运行记录 `.data/jobs/runs.jsonl`，心跳 `.data/jobs/heartbeat.json`，
+    compose healthcheck 以心跳 2 小时未更新判死。
+- `web`：`npm run build` 产物由 nginx 托管并反代 `/api` 到 `api:8000`；无热更新。
+- 所有服务 `restart: unless-stopped`、`TZ=UTC`；宿主端口由 `BACKEND_PORT` /
+  `FRONTEND_PORT` 控制。
+
+跨容器共享 `.data` 的前提是 Linux 宿主：SQLite WAL 与 parquet 的 POSIX 锁在
+bind mount 上可靠。macOS Docker Desktop 的 virtiofs 对跨容器锁支持不完整，
+只用于开发验证；生产服务器以 Linux 为准。
+
+### 服务器数据回流（HTTP，不做定期同步）
+
+服务器只负责“留住不可回补的数据”：滚动窗口衍生品（OI / basis / 多空 / taker，
+约 30 天）与前向 paper 台账。K 线不长期存，本地需要时直接向 Binance 拉。
+
+```
+GET /api/query/capabilities                        # 数据集概览与保留窗口
+GET /api/query/derivatives/{metric}?symbol=&period=1h&start=&end=&limit=&cursor=
+GET /api/query/forward/records?status=&limit=&cursor=
+GET /api/query/trading/{accounts,runs,positions,fills,equity,heartbeats}
+GET /api/query/jobs/{runs,heartbeat}
+```
+
+- 统一外层 `{schema_version, dataset, first_time, last_time, retention_start, rows,
+  next_cursor}`；时间一律 UTC epoch 秒。
+- 鉴权：`CPR_QUERY_TOKEN` 设置后要求 `Authorization: Bearer`；未设置时仅允许
+  回环地址。裸 HTTP + API key 的边界：token 会明文过网，只适合受信网络或
+  SSH 隧道；公网部署应加 TLS 反代。
+- 本地拉取：`cpr pull derivatives --since ...` / `cpr pull forward`，
+  合并规则为按 time/key 去重、远端优先、只增不删；watermark 存
+  `.data/sync/watermarks.json`，只作为下次默认起点，不自动调度。
+- 明确代价：B 类数据没有离线副本，超过 30 天不拉取，过期部分永久丢失；
+  `capabilities.retention_start` 暴露当前最老可取时间。
 
 ### P0 非目标
 

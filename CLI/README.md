@@ -1,7 +1,9 @@
 # CLI
 
-复用项目缓存、指标、折点与形态逻辑的只读命令行。源码在
+复用项目缓存、指标、折点与形态逻辑的命令行。源码在
 `chart_pattern_recognition/cli/`，本目录只放入口与说明，避免复制业务逻辑。
+查询类命令只读；写操作仅限 `data fetch`（补 K 线缓存）、`jobs`（采集/前向产物）、
+`pull`（合并本地数据）与 `trader`（交易账本）。
 
 ## 快速开始
 
@@ -58,6 +60,13 @@ uv sync --extra charts
 # 对称三角形跌破统计（只读，不写 evidence）
 ./CLI/cpr study triangle ETHUSDT BTCUSDT --interval 5m --last 5000
 ./CLI/cpr study triangle ETHUSDT --rule first_break --target 2r --json
+
+# 服务器任务：手动补跑一轮（衍生品采集 + 前向 paper）
+./CLI/cpr jobs run --once
+
+# 从服务器增量拉回本地（读 CPR_SERVER_URL / CPR_QUERY_TOKEN，只增不删）
+./CLI/cpr pull derivatives --since 2026-11-01
+./CLI/cpr pull forward
 ```
 
 ## 图表后端

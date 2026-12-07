@@ -121,6 +121,78 @@ def run_trader(args: Any, context: CommandContext) -> int:
     return int(ExitCode.OK)
 
 
+def run_jobs(args: Any, context: CommandContext) -> int:
+    """服务器常驻任务：衍生品 1h 采集 + 前向 paper 4h 更新。"""
+    del context
+    from ..jobs import main as jobs_main
+
+    return jobs_main(once=bool(args.once))
+
+
+def run_pull(args: Any, context: CommandContext) -> int:
+    """从服务器只读接口增量拉取数据到本地（只增不删）。"""
+    del context
+    from ..derivatives.contracts import DEFAULT_METRICS, MAJOR_SYMBOLS, Metric
+    from ..derivatives.store import DerivativeStore
+    from ..pull import (
+        PullError,
+        Watermarks,
+        build_client,
+        pull_derivatives,
+        pull_forward,
+        resolve_server,
+    )
+    from .timeparse import parse_utc
+
+    try:
+        base, secret = resolve_server(
+            server=cast(str | None, args.server),
+            token=cast(str | None, args.token),
+        )
+        watermarks = Watermarks.load(cast(Path, args.watermark))
+        command = cast(str, args.pull_command)
+        with build_client(base, secret) as client:
+            if command == "derivatives":
+                raw_metrics = cast(list[str] | None, args.metric)
+                metrics = (
+                    [Metric(value) for value in raw_metrics]
+                    if raw_metrics
+                    else list(DEFAULT_METRICS)
+                )
+                raw_symbols = cast(list[str] | None, args.symbol)
+                symbols = (
+                    [item.strip().upper() for item in raw_symbols]
+                    if raw_symbols
+                    else MAJOR_SYMBOLS
+                )
+                since_text = cast(str | None, args.since)
+                until_text = cast(str | None, args.until)
+                rows = pull_derivatives(
+                    client,
+                    store=DerivativeStore(cast(Path, args.data_dir)),
+                    symbols=symbols,
+                    metrics=metrics,
+                    period=cast(str, args.period),
+                    start=parse_utc(since_text) if since_text else None,
+                    until=parse_utc(until_text) if until_text else None,
+                    watermarks=watermarks,
+                    page_limit=cast(int, args.page_limit),
+                )
+                print(f"pull derivatives: {rows} 行 -> {cast(Path, args.data_dir)}")
+            else:
+                ledger = cast(Path, args.ledger)
+                rows = pull_forward(
+                    client,
+                    ledger_path=ledger,
+                    watermarks=watermarks,
+                    page_limit=cast(int, args.page_limit),
+                )
+                print(f"pull forward: {rows} 条 -> {ledger}")
+    except PullError as exc:
+        raise CliError(str(exc), ExitCode.ERROR) from exc
+    return int(ExitCode.OK)
+
+
 def run_study_triangle(args: Any, context: CommandContext) -> int:
     """对称三角形跌破统计：多品种、缓存优先、只读。"""
     spec = TriangleSpec(

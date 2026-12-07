@@ -32,11 +32,9 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/*
 
-COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
-RUN chmod +x /usr/local/bin/entrypoint.sh
-
 EXPOSE 8000
-ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
+# 默认只跑 API；compose 的 trader/jobs 服务用 command 覆盖
+CMD ["uvicorn", "chart_pattern_recognition.server.app:app", "--host", "0.0.0.0", "--port", "8000"]
 
 # ---------- 前端运行时 ----------
 FROM nginx:alpine AS web

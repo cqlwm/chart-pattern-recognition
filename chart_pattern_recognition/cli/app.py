@@ -7,8 +7,11 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from ..derivatives.contracts import Metric
+from ..evaluation.perp_bos_forward import LEDGER_PATH
 from ..instruments import Market
 from ..intervals import SUPPORTED_INTERVALS
+from ..pull import DEFAULT_WATERMARK_PATH
 from ..server.klines_store import DEFAULT_CACHE_DIR
 from .commands import (
     make_context,
@@ -18,7 +21,9 @@ from .commands import (
     run_data_show,
     run_data_status,
     run_episode,
+    run_jobs,
     run_patterns,
+    run_pull,
     run_study_triangle,
     run_trader,
 )
@@ -41,6 +46,7 @@ def build_parser() -> argparse.ArgumentParser:
             "  cpr chart ETHUSDT 5m --last 300 --engine plotext --color always\n"
             "  cpr study triangle ETHUSDT BTCUSDT --interval 5m --last 5000\n"
             "  cpr trader run --db .data/trading/trading.db\n"
+            "  cpr jobs run --once\n"
         ),
     )
     _add_global_options(parser)
@@ -129,6 +135,80 @@ def build_parser() -> argparse.ArgumentParser:
         help="轮询间隔秒数（默认 2）",
     )
     trader_run.set_defaults(handler=run_trader)
+
+    jobs = sub.add_parser("jobs", help="服务器常驻任务（衍生品采集 + 前向 paper）")
+    _add_global_options(jobs, suppress=True)
+    jobs_sub = jobs.add_subparsers(dest="jobs_command", required=True)
+    jobs_run = jobs_sub.add_parser("run", help="启动调度循环（服务器角色）")
+    _add_global_options(jobs_run, suppress=True)
+    jobs_run.add_argument(
+        "--once",
+        action="store_true",
+        help="只执行一轮后退出（用于冒烟与手动补跑）",
+    )
+    jobs_run.set_defaults(handler=run_jobs)
+
+    pull = sub.add_parser("pull", help="从服务器增量拉取数据到本地")
+    _add_global_options(pull, suppress=True)
+    pull_sub = pull.add_subparsers(dest="pull_command", required=True)
+
+    pull_derivatives = pull_sub.add_parser(
+        "derivatives", help="拉取衍生品指标（只增不删）"
+    )
+    _add_global_options(pull_derivatives, suppress=True)
+    pull_derivatives.add_argument(
+        "--server",
+        help="服务器地址，如 http://203.0.113.10:8000（默认读 CPR_SERVER_URL）",
+    )
+    pull_derivatives.add_argument("--token", help="查询 token（默认读 CPR_QUERY_TOKEN）")
+    pull_derivatives.add_argument("--symbol", action="append", help="只拉该品种，可重复")
+    pull_derivatives.add_argument(
+        "--metric",
+        action="append",
+        choices=[metric.value for metric in Metric],
+        help="只拉该指标，可重复",
+    )
+    pull_derivatives.add_argument("--period", default="1h")
+    pull_derivatives.add_argument("--since", help="起始时间（UTC），默认用水位")
+    pull_derivatives.add_argument("--until", help="结束时间（UTC）")
+    pull_derivatives.add_argument(
+        "--data-dir",
+        type=Path,
+        default=Path(".data/derivatives"),
+        help="本地 parquet 根目录（默认 .data/derivatives）",
+    )
+    pull_derivatives.add_argument(
+        "--watermark",
+        type=Path,
+        default=DEFAULT_WATERMARK_PATH,
+        help="水位文件（默认 .data/sync/watermarks.json）",
+    )
+    pull_derivatives.add_argument("--page-limit", type=int, default=1000)
+    pull_derivatives.set_defaults(handler=run_pull)
+
+    pull_forward = pull_sub.add_parser(
+        "forward", help="拉取前向 paper 台账（远端优先合并）"
+    )
+    _add_global_options(pull_forward, suppress=True)
+    pull_forward.add_argument(
+        "--server",
+        help="服务器地址，如 http://203.0.113.10:8000（默认读 CPR_SERVER_URL）",
+    )
+    pull_forward.add_argument("--token", help="查询 token（默认读 CPR_QUERY_TOKEN）")
+    pull_forward.add_argument(
+        "--ledger",
+        type=Path,
+        default=LEDGER_PATH,
+        help="本地台账路径（默认 .data/forward/perp_bos_short.jsonl）",
+    )
+    pull_forward.add_argument(
+        "--watermark",
+        type=Path,
+        default=DEFAULT_WATERMARK_PATH,
+        help="水位文件（默认 .data/sync/watermarks.json）",
+    )
+    pull_forward.add_argument("--page-limit", type=int, default=1000)
+    pull_forward.set_defaults(handler=run_pull)
 
     study = sub.add_parser("study", help="样本统计（只读，不写证据）")
     _add_global_options(study, suppress=True)

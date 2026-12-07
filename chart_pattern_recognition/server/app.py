@@ -72,6 +72,8 @@ from .binance import (
     start_keepalive,
     stop_keepalive,
 )
+from .query_api import health_router as query_health_router
+from .query_api import router as query_router
 from .quotes import load_ohlcv, load_ohlcv_range
 from .replay import (
     ReplaySessionEntry,
@@ -185,6 +187,8 @@ app = FastAPI(
 app.include_router(audit_router)
 app.include_router(review_router)
 app.include_router(trading_router)
+app.include_router(query_health_router)
+app.include_router(query_router)
 
 
 _MAX_CHART_BARS = 50_000

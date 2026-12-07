@@ -28,6 +28,36 @@ def test_parser_trader_run() -> None:
     assert args.poll == pytest.approx(1.5)
 
 
+def test_parser_jobs_run_once() -> None:
+    args = build_parser().parse_args(["jobs", "run", "--once"])
+    assert args.handler is not None
+    assert args.once is True
+    assert args.jobs_command == "run"
+
+
+def test_parser_pull_derivatives() -> None:
+    args = build_parser().parse_args(
+        [
+            "pull",
+            "derivatives",
+            "--server",
+            "http://server:8000",
+            "--token",
+            "secret",
+            "--symbol",
+            "BTCUSDT",
+            "--metric",
+            "open_interest",
+            "--since",
+            "2026-11-01",
+        ]
+    )
+    assert args.handler is not None
+    assert args.pull_command == "derivatives"
+    assert args.symbol == ["BTCUSDT"]
+    assert args.metric == ["open_interest"]
+
+
 def test_parser_accepts_global_options_before_subcommand() -> None:
     args = build_parser().parse_args(["--json", "--offline", "data", "status"])
     assert args.json is True
