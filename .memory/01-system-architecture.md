@@ -14,8 +14,10 @@
 | L1 指标 | 波动率自适应趋势线与方向状态 | `alpha_trend_indicator.py` |
 | L2 信号 | 单仓持仓状态机 entry/exit（含门禁与止盈止损） | `strategy/`（`SignalFrame` + 引擎持仓策略） |
 | L3 结构 | 趋势段 → zigzag 折点 | `zigzag.py` |
-| L3.5 腿 | 折点 → 量化腿（过滤、合并、ATR 归一化） | `legs.py`（规划中） |
-| L3.6 编码 | 腿序列 → 结构窗口（特征向量 + 符号串） | `structure.py`（规划中） |
+| L3.4 市场结构框架 | MSF v1：折点/原始笔/三笔结构/重叠/破坏的术语、因果与级别 | `.memory/34-market-structure-framework.md` |
+| L3.5 量化腿 | 折点 → 量化腿（过滤、合并、ATR 归一化）；不是 MSF 的原始笔 | `legs.py`（规划中） |
+| L3.5b 市场结构对象 | MSF：原始笔 / 三笔结构 / 重叠区 / 结构突破；全部带 `known_at` | `analysis/market_structure.py` |
+| L3.6 编码 | 腿序列 → 结构窗口（特征向量 + 符号串）；不是 MSF 的三笔结构 | `structure.py`（规划中） |
 | L3.7 趋势K线 | AlphaTrend 翻转切段 → 每段聚合为一根 OHLCV；仅展示事实 | `trend_bars.py` |
 | L4.0 评估 | 段 → Episode（三重屏障、MFE/MAE、regime），基线、lift、闸门 | `evaluation/` |
 | L4a 规则形态 | 基于折点 + ATR + 收盘价的确定性几何谓词（头肩/双顶/三角/楔形） | `patterns.py` |
@@ -25,6 +27,7 @@
 | L4.5b Setup | 在 as-of 折点上判定可证伪的交易假设（趋势回撤/区间反转/区间突破） | `analysis/setups.py` |
 | L4.5b 摆动点 | 5 根分形高低点，`confirm_index` 决定可知时刻；SMC 结构事实 | `analysis/swings.py` |
 | L4.5b 结构事件 | 已确认摆动点的收盘突破；BOS/CHoCH 状态机，`level_confirm_index < break_index` | `analysis/structure_events.py` |
+| L4.5b Zigzag 结构突破 | AlphaTrend 折点的收盘突破；只留最近高/低点、level 消费、破位距离/确认滞后/结构止损 | `analysis/structure_breakout.py` |
 | L4.5b 结构健康度 | 笔被反向段侵蚀的状态分级：比例阈值 × ATR 幅度门槛；输出状态不输出信号 | `analysis/structure_health.py` |
 | L4.5b 成交区间 | 最近确认高/低点构成的 dealing range；premium / discount / equilibrium | `analysis/dealing_range.py` |
 | L4.5b 流动性池 | 未扫摆动点 + 等高等低聚类；只做标注，不参与目标选择 | `analysis/liquidity.py` |
@@ -36,6 +39,14 @@
 | L4.5b 趋势通道 | 最近两个已确认高点/低点的线性通道 + 顺势收盘破线标记；仅图表事实 | `analysis/trend_channel.py` |
 | L4.5b 屏障模拟 | 入场/止损/目标 + 时间屏障的逐根成交模拟（R 按真实风险归一） | `analysis/barriers.py` |
 | L4.5c Setup 证据 | setup 样本、方向匹配基线、CI/置换检验/FDR/holdout 与 kill list | `evaluation/setup_*.py` |
+| L4.5c 结构突破事件表 | Zigzag BOS/CHoCH × ATR 屏障 × 随机/flip 对照 × 分年/破位距离分层；block CI | `evaluation/structure_breakout_report.py` |
+| L4.5c MSF 突破事件表 | 三笔结构 trend/range/counter × 同口径屏障 × 随机/flip 对照 × 预注册 7 条主判据 | `evaluation/msf_break_report.py` |
+| L4.5c MSF 增量检验 | 以 level BOS 为基线、MSF trend 为条件；层内置换 + 时间块 bootstrap + 三态预注册 | `evaluation/msf_incremental_report.py` |
+| L4.5c 回抽入场检验 | level 破位后的回抽守住 vs 破位收盘；同出场配对 + 符号翻转/块 bootstrap + 双三态 | `evaluation/retest_report.py` |
+| L4.5c 压缩增量检验 | 破位前 10/40 区间宽度比 × tight/loose；分层标签置换 + 时间块 bootstrap + 双三态 | `evaluation/compression_report.py` |
+| L4.5c BOS 方向审计 | 4h level BOS 多空拆分；多头/空头各自 6 条判据 + 时间块 bootstrap + 四态 | `evaluation/level_bos_direction_report.py` |
+| L4.5c 永续资金费审计 | USDT-M 4h BOS 多空 × 毛利/手续费/真实资金费/净 R；覆盖门槛 + 6 条判据 | `evaluation/perp_bos_funding_report.py` |
+| L4.5c 前向 paper 台账 | 冻结后只记录新信号；已收盘 4h bar、1 ATR/2 ATR/60 根、真实资金费；JSONL 追加与幂等 | `evaluation/perp_bos_forward.py` |
 | L4.5c 扫单证据 | 8 品种 1h/4h × 三档 target × 同几何对照组；写 `evidence/liquidity_sweep.json` | `evaluation/liquidity_sweep_report.py` |
 | L4.5c 订单块证据 | 8 品种 1h/4h × pool/2R × 同腿同色对照；写 `evidence/order_block.json` | `evaluation/order_block_report.py` |
 | L4.5c 逐笔复盘 | 读样本与行情，重算入场前后结构、核对规则、归因盈亏，写 `.data/trade-review/` | `evaluation/trade_review.py` |
@@ -71,6 +82,17 @@ long-short / taker / aggTrades / forceOrders；`probe()` 发一次小样本请�
 可用性清单。不写行情库、不做分页、不做清洗；forceOrders 是 USER_DATA 且
 需要签名，骨架只标记 `auth_required`，不发请求。清单见
 `.memory/13-data-availability.md`。
+
+### MSF v1（L3.4/L3.5b，已落地）
+
+- 术语与对象框架：`.memory/34-market-structure-framework.md`（msf-v1.1，2026-12-06）。
+- 实现：`analysis/market_structure.py` —— `build_raw_legs` / `build_structures` /
+  `detect_structure_breakouts`；产出 `Leg`、`Structure`、`Overlap`、`StructureBreak`。
+- 核心区分：MSF 的“原始笔 / 三笔结构”不等于 `legs.py` 的量化腿，也不等于
+  `structure.py` 的相似性编码窗口。前者是市场结构事实，后两者是形态/相似性的加工层。
+- 因果口径：所有对象带 `known_at`；末笔/末结构为 provisional，不参与信号。
+- BOS/CHoCH 按形状趋势 `Structure.bias` 判定（RISING=+1 / FALLING=-1 / 收敛扩散=0，
+  无趋势记 BOS），不是第一笔方向；每个结构只取首个边界突破。
 
 ### legs.py（L3.5，规划中）
 

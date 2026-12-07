@@ -1,5 +1,9 @@
 # 领域模型
 
+> 市场结构的术语、原始笔 / 三笔结构 / 重叠 / 破坏的对象框架见
+> `.memory/34-market-structure-framework.md`（MSF v1.1）。本文件只定义已落地或已冻结的
+> 领域对象；MSF 的原始笔与三笔结构已落地于 `analysis/market_structure.py`。
+
 ## OHLCVBar
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -94,6 +98,33 @@
 > `confirm_index` 是**时点正确性**的唯一来源。任何历史类比（L4b）必须以它而非 `index`
 > 作为"当时能知道什么"的锚，否则 kNN 的历史分布本身就偷看未来。
 
+## MSF v1 对象（已落地，派生对象，不落库）
+
+完整定义见 `.memory/34-market-structure-framework.md`；实现位于
+`analysis/market_structure.py`，与 L3.5 的量化腿 `legs.py`、L3.6 的编码
+`structure.py` 区分。入口：`build_raw_legs` / `build_structures` /
+`detect_structure_breakouts`。
+
+| 对象 | 定义 | 关键字段 |
+| --- | --- | --- |
+| 原始笔 `Leg` | 相邻两个 Zigzag 折点之间的价格段 | direction、start/end pivot、`known_at`、`amplitude_atr`、bars、slope、`end_label`、status、degree |
+| 三笔结构 `Structure` | 包装 `structure_stats.StructureWindow`；分类逻辑复用不重写 | window、legs、direction（第一笔）、bias（形状趋势）、structure_high/low、overlap、`known_at`、status |
+| 重叠区 `Overlap` | 三笔的共同价格区 | low、high、width、width_atr、ratio |
+| 结构突破 `StructureBreak` | 收盘越过三笔结构的 high/low | kind（BOS/CHoCH）、direction、level_price/kind、break_distance_atr、bars_since_known、reclaim_within_bars |
+| 级别代理 `LegDegree` | 笔幅度分层：<4 / 4–6 / 6–9 / 9–14 / >=14 ATR | MINOR/SMALL/MEDIUM/LARGE/MAJOR |
+
+不变式：
+
+1. 所有对象带 `known_at`（笔 = 终点折点 `confirm_index`，结构 = 末折点 `confirm_index`）；
+   末笔/末结构为 provisional，`amplitude_atr` / `width_atr` 为空，不参与结构突破。
+2. `direction` 是第一笔方向（U-D-U=+1、D-U-D=-1），只描述形状；BOS/CHoCH 按
+   `bias`（RISING=+1、FALLING=-1、收敛扩散=0）判定，无趋势记 BOS。
+3. 长度一律 ATR 归一化，锚点用 `confirm_index` 的 ATR；标签一律走 `pivot_label`
+   （ATR(8) + 0.1 ATR），provisional 笔的 `end_label` 为 NA。
+4. 每个结构只产生首个边界突破；扫描区间为 `[known_at, 下一个不重叠结构的 known_at)`。
+5. 重叠滚动窗口按“起点不早于上一个保留窗口的终点折点”去重；部分窗口及其折点
+   level 不进入结构突破层，单折点 level 突破仍由 `structure_breakout.py` 覆盖。
+
 ## ZigzagSegment（L4.7，派生对象，不落库）
 
 `ZigzagPivot` 的段视图，供「段内首个 FVG」这类查询使用；不改变折点语义。
@@ -185,6 +216,140 @@ BOS / CHoCH = 已确认摆动点被**收盘价**突破。只描述结构状态�
 4. 趋势未确定（`NEUTRAL`）时首次突破记为 `BOS`；趋势已确定时顺势为 `BOS`、逆势为 `CHoCH`。
 5. 摆动点在确认时若已被收盘穿越（高点 `close[confirm_index] > price`，低点镜像），属于陈旧 level，直接丢弃，不参与后续突破。
 6. 同一根最多一个事件；被破一侧所有低于（高于）突破收盘的未消费 level 一并消费，避免陈旧 level 再次触发。收盘突破 + 因果确认下，同一根同时突破上下两个有效 level 不可能发生；代码保留防脏数据的双向分支，但不作为有效场景。
+
+## ZigzagStructureBreak（Zigzag 结构突破，派生对象，不落库）
+
+`analysis/structure_breakout.py` 的 BOS/CHoCH 事件：已确认 AlphaTrend Zigzag 折点被
+**收盘价**突破。与 `StructureEvent` 的区别是 level 来源为 Zigzag，且只保留最近一个
+已确认高点/低点，不做全历史 level 消费。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| kind | StructureEventKind | `bos` 顺势延续 / `choch` 逆势反转 |
+| direction | int | `+1` 上破 / `-1` 下破 |
+| index / close | int / float | 突破根与收盘价 |
+| level_price / level_kind | float / PivotKind | 被破折点价格与类型 |
+| level_index / level_confirm_index | int / int | 折点极值根与可知时刻 |
+| level_label | PivotLabel | 相对前一个同类已确认折点：HH/HL/LH/LL/EQH/EQL/NA |
+| level_delta_atr | float \| None | 与前一个同类折点的价格差 / ATR |
+| break_distance_atr | float | 收盘越过 level 的距离 / ATR |
+| bars_since_confirm | int | 突破根 − level 可知时刻 |
+| trend_before / trend_after | TrendBias | 突破前后的结构方向 |
+| structure_stop | float \| None | 最近反向折点；做多取 LOW，做空取 HIGH |
+| stop_distance_atr | float \| None | 入场到结构止损 / ATR |
+| reclaim_within_bars | bool \| None | 事后标签：`reclaim_bars` 根内收盘是否回到 level 内 |
+
+不变式：
+
+1. 第 `i` 根只吸收 `confirm_index < i` 的已确认折点；未确认折点不参与。
+2. 同侧只保留最新折点；新折点替换旧折点，旧 level 不再触发。
+3. 每个 level 只消费一次；消费后要等同侧新折点确认才能再次触发。
+4. 收盘突破，影线不算；`buffer_atr` 要求越过 level 至少该 ATR 倍数。
+5. `structure_stop` 不是被破 level 本身；若止损落在入场价错误一侧则置空。
+6. `reclaim_within_bars` 是事后标签，不参与信号，只用于研究分层。
+
+## RetestEvent（破位后回抽守住，派生对象，不落库）
+
+`analysis/retest.py` 的派生事件：`ZigzagStructureBreak` 之后，价格在窗口内
+**影线触碰被破 level、收盘仍守住**，于该根收盘入场。与 `ZigzagStructureBreak`
+的区别是它不产生新方向，只给已有破位事件一个更晚的入场根。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| source | StructureBreakEvent | 触发本次回抽的 level 破位事件 |
+| index | int | fill 根（回抽守住根） |
+| lag | int | fill 根 − 破位根，恒 >= 1 |
+| entry | float | fill 根收盘价 |
+| level_price | float | 被破 level |
+| direction | int | 与破位方向一致：`+1` 上破 / `-1` 下破 |
+| entry_diff_atr | float \| None | `direction × (entry − source.close) / ATR[fill]`；正=更差，负=更优 |
+| kind | StructureEventKind | 沿用 source 的 BOS / CHoCH，只读属性 |
+
+不变式：
+
+1. 从破位根后一根开始扫描；只使用 `j` 根及之前的 OHLC，无前视。
+2. 上破：`low[j] <= level` 且 `close[j] > level`；下破镜像。必须同一根。
+3. 首次收盘穿回 level（上破 `close < level`，下破 `close > level`）即取消，
+   后续回抽不再计入。
+4. 窗口内出现任何新的 level 破位事件（BOS 或 CHoCH）即取消。
+5. 窗口结束仍未 fill 则作废；窗口长度由研究口径固定（当前 1h 20 / 4h 10）。
+6. `entry_diff_atr` 只是描述量；ATR 无效时为 None，不影响 fill 判定。
+7. 每个 `RetestEvent` 只对应一个 source；source 的 level 不会被本事件再次消费。
+
+## CompressionSpec / 压缩比（派生对象，不落库）
+
+`analysis/compression.py` 的破位前区间压缩度量：
+
+```text
+compression[i] = width(high/low, [i−short, i−1]) / width(high/low, [i−long, i−1])
+width = max(high) − min(low)
+```
+
+| 字段 / 参数 | 类型 | 说明 |
+| --- | --- | --- |
+| short_window | int | 短窗口根数，默认 10，必须 >= 1 |
+| long_window | int | 长窗口根数，默认 40，必须 > short_window |
+| compression_ratio(...) | float \| None | 历史不足、宽度非有限或长窗口宽度 <= 0 时为 None |
+
+不变式：
+
+1. 两个窗口都严格在 `index` 之前，不含破位根；`index == long_window` 时
+   恰好用满长窗口。
+2. 压缩比是宽度比，不是拟合线斜率/R²；与 `RangeShape` 的标签口径不是一回事。
+3. 该对象只描述破位前状态，不含方向；tight/loose 阈值属于研究 spec，不写进对象。
+
+## FundingSeries（永续资金费序列，派生对象，不落库）
+
+`evaluation/smc_ob_v2.py` 的资金费序列；`evaluation/perp_bos_funding_report.py`
+复用它做永续成本核算。缓存位于 `.data/funding/{symbol}.parquet`，来源为
+Binance Vision 月度 `fundingRate` 归档；前向 paper 用 `fapi` REST 增量补齐
+最新结算点。时间戳与行情 `time` 同为秒。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| symbol | str | 交易对 |
+| times | int64[] | 资金费结算时间（秒） |
+| rates | float64[] | 每次结算的费率（小数，不是百分比） |
+
+| 方法 | 语义 |
+| --- | --- |
+| `cost(entry_time, exit_time, direction, notional)` | `direction × Σrate × notional`，结算点严格在 `(entry_time, exit_time]`；正数=支出，负数=收入 |
+| `coverage(start, end)` | 序列首尾覆盖 `[start,end]` 的比例，用于剔除数据缺口事件 |
+
+不变式：
+
+1. 结算点落在入场之前或出场之后都不计入；出场当根不持有到下一次结算。
+2. 方向 `+1` 为多、`-1` 为空；正费率对空头是收入，对多头是支出。
+3. 覆盖不足时调用方应剔除事件，不得把缺失结算当成 0。
+4. 永续与 spot 共用价格历史，但资金费只属于永续；spot 结果不得复用该成本。
+
+## ForwardRecord（前向 paper 记录，落盘 JSONL）
+
+`evaluation/perp_bos_forward.py` 的前向台账记录；每行一个 JSON 对象，
+按 `key` 去重，已结算记录不重写。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| key | str | `symbol:signal_time:direction` |
+| symbol | str | 交易对 |
+| signal_time | int | 信号根的开盘时间（秒），同时是入场根 |
+| direction | int | 固定 `-1`（空头） |
+| entry / atr | float | 信号根收盘价与 ATR(8) |
+| stop / target | float | `entry + 1 ATR` / `entry − 2 ATR` |
+| status | str | `open` / `stop` / `target` / `timeout` |
+| exit_time / exit_price / bars | int/float/int | 出场时间、价格、持有根数 |
+| gross_r / fee_r | float | 毛利 R 与往返成本 R |
+| funding_r | float \| None | 资金费 R；正数=支出，负数=收入 |
+| funding_status | str | `pending` / `settled` |
+| net_r | float \| None | `gross_r − fee_r − funding_r`；资金费未结算时为 None |
+
+不变式：
+
+1. 只有 `signal_time ≥ spec.registered_at` 的信号才允许进入台账。
+2. 只有已收盘 bar 才能被扫描或结算；未收盘 bar 先截断。
+3. `funding_status != settled` 的记录不参与收益统计。
+4. 已结算记录只读；重复运行不得改写 `net_r` 或状态。
+5. 改任何 `Spec` 参数即新 spec、新台账，不能沿用旧记录。
 
 ## DealingRange（SMC 成交区间，派生对象，不落库）
 
