@@ -14,6 +14,44 @@
 | volume | float | 是 | 成交量（AlphaTrend 的 MFI 需要） |
 | datetime | Timestamp / str | 否 | 仅用于高周期对齐与折点时间戳 |
 
+## ContractInfo（宇宙快照，落盘 JSON）
+
+来自 `/fapi/v1/exchangeInfo` 的单条合约目录；只描述“有什么”，不描述收益。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| symbol | str | 官方 symbol |
+| base_asset / quote_asset / margin_asset | str | 标的、报价、保证金资产 |
+| underlying_type | UnderlyingType | `COIN` / `EQUITY` / `HK_EQUITY` / `KR_EQUITY` / `TW_EQUITY` / `CN_EQUITY` / `COMMODITY` / `PREMARKET` / `INDEX` / `FX` / `UNKNOWN` |
+| underlying_sub_type | str | 原始列表用 `,` 连接；空字符串表示无 |
+| contract_type | ContractType | `PERPETUAL` / `TRADIFI_PERPETUAL` / `CURRENT_QUARTER` / `NEXT_QUARTER` / `UNKNOWN` |
+| status | ContractStatus | `TRADING` / `SETTLING` / `PENDING_TRADING` / `UNKNOWN` |
+| onboard_ms / delivery_ms | int \| None | 上市/交割时间（UTC 毫秒） |
+| tick_size / step_size / min_notional | float \| None | 来自 filters；缺失为 None |
+
+不变式：
+
+- `underlying_type` 未知记 `UNKNOWN`，不得静默并入 `COIN`。
+- `status != TRADING` 不属于可交易池；`SETTLING` 只是**近期**退市代理。
+- `onboard_ms` 是上市时间，不是首根 K 线；历史长度不得用 K 线首根冒充。
+
+## Ticker24h（宇宙快照，落盘 JSON）
+
+来自 `/fapi/v1/ticker/24hr` 的当前 24h 摘要。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| symbol | str | 官方 symbol |
+| last_price / high / low | float | 最新价与 24h 高低 |
+| change_pct | float | 24h 涨跌幅（百分数，3.5 = +3.5%） |
+| quote_volume | float | 24h 报价资产成交额 |
+| count | int | 24h 成交笔数 |
+
+不变式：
+
+- 端点**不返回 bid/ask**，因此不定义 spread；需要点差另取 bookTicker。
+- 快照只代表抓取时刻，不能当历史截面；历史排序研究必须重建 as-of 截面。
+
 ## AlphaTrend 输出
 
 | 字段 | 类型 | 说明 |
@@ -350,6 +388,40 @@ Binance Vision 月度 `fundingRate` 归档；前向 paper 用 `fapi` REST 增量
 3. `funding_status != settled` 的记录不参与收益统计。
 4. 已结算记录只读；重复运行不得改写 `net_r` 或状态。
 5. 改任何 `Spec` 参数即新 spec、新台账，不能沿用旧记录。
+
+## Quote / StopFill / GapStats（L4 执行成本，派生对象，不落库）
+
+| 对象 | 字段 | 说明 |
+| --- | --- | --- |
+| Quote | symbol / bid / ask / time | 一次 bookTicker 快照；落盘 `.data/execution/book_*.json` |
+| StopFill | gap_bp / overshoot_bp | 止损出场的成交区间：开盘穿价（下界）与盘中极值（上界） |
+| GapStats | symbol / n / gap_p50 / gap_p90 / gap_share / over_p50 / over_p90 | 一个品种的穿价分布 |
+| ScenarioRow | name / extra_bp / net_r / note | 一种执行假设下的重定价结果 |
+
+不变式：`gap_share` 是 gap>0 的比例；`overshoot_bp ≥ gap_bp`；重定价只扣
+`extra_bp / stop_pct`，不改信号与出场。
+
+## PortfolioSpec / PortfolioTrade / EquityPoint（L5 paper，派生对象，不落库）
+
+`evaluation/portfolio_paper.py` 把“信号流”翻译成“账户曲线”，只做纸面组合，
+不接 live、不进台账。
+
+| 对象 | 字段 | 说明 |
+| --- | --- | --- |
+| PortfolioTrade | symbol / entry_time / exit_time / r_net / stop_pct / direction | 输入的一笔已结算交易；`stop_pct` 是止损占价格 |
+| PortfolioSpec | initial_equity / risk_pct / max_positions / max_total_risk / max_side_risk / max_notional_pct / throttle | 冻结的组合规则 |
+| Position | trade / risk_amount / notional / effective_risk_pct | 已开仓，按 `exit_time` 释放 |
+| EquityPoint | time / equity / drawdown | 每次结算后的已实现权益与回撤 |
+| PaperResult | spec / taken / skipped / equity / final_equity / max_drawdown / skips_by_reason | 一次运行的结果 |
+
+不变式：
+
+1. **按 `exit_time` 释放仓位**，不使用盘中标记市值；回撤是已实现回撤，会低估真实回撤。
+2. 单笔风险 = 当前权益 × `risk_pct` × 节流系数；名义 = 风险 / `stop_pct`。
+3. 名义超过 `max_notional_pct × 权益` 时**缩减风险**，不改止损。
+4. 同向合计风险 ≤ `max_side_risk`；全组合 ≤ `max_total_risk`；并发 ≤ `max_positions`。
+5. 节流只影响新仓：回撤 ≥ 10% 半仓、≥ 20% 停新仓；不影响已开仓。
+6. 权益只在结算时复利；同一时刻多笔结算按 `exit_time`、`symbol` 排序。
 
 ## DealingRange（SMC 成交区间，派生对象，不落库）
 

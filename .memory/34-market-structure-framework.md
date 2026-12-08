@@ -1,6 +1,6 @@
 # 市场结构分析框架（MSF v1）
 
-- **状态**：v1.6，2026-12-07；P0 已落地（`analysis/market_structure.py`），定义仍按 v1 冻结。三笔结构对 level BOS **无可用增量**（R-MSF-INCR-001），宽度压缩比也**无可观测正效应**（R-COMPRESSION-001）；4h level BOS 的方向审计显示**只有空边通过、spot 多头不成立**（R-BOS-DIR-001）；永续 + 资金费复核后空边仍为候选（R-PERP-BOS-001，不是 OOS）。已启动前向 paper（预注册 41）检验冻结后的新信号。本框架降级为事实/描述层，不再作为独立 edge 候选。
+- **状态**：v1.7，2026-12-07；P0 已落地（`analysis/market_structure.py`），定义仍按 v1 冻结。证伪 atlas（预注册 42，`msf-atlas-v1`，指纹 `b971e65565016cef`）已执行：在“破位时已有可见结构”的 4h level 破位上扫 27 格，**0 格存活**（25 killed / 2 insufficient，最小 p_adj 0.72）。MSF 事实层维持描述层，`msf-falsify` family 关闭，不再枚举。三笔结构对 level BOS **无可用增量**（R-MSF-INCR-001），宽度压缩比也**无可观测正效应**（R-COMPRESSION-001）；4h level BOS 的方向审计显示**只有空边通过、spot 多头不成立**（R-BOS-DIR-001）；永续 + 资金费复核后空边仍为候选（R-PERP-BOS-001，不是 OOS）。已启动前向 paper（预注册 41）检验冻结后的新信号。本框架降级为事实/描述层，不再作为独立 edge 候选。
 - **定位**：AlphaTrend Zigzag 折点上的市场结构事实层；目标是让“结构”可复现、可证伪、无前视。
 - **不是**：缠论全实现、信号库、形态百科。
 - **演进**：定义改动必须升版本并写入第十二节；未冻结的条目在“开放问题”里，不要先在代码里实现。
@@ -177,6 +177,7 @@
 | 破位前压缩比 | `analysis/compression.py` | 已实现；10/40 宽度比，不含破位根 |
 | 压缩增量检验 | `evaluation/compression_report.py` | 已实现；预注册 38，日志 R-COMPRESSION-001；**无可观测压缩效应** |
 | 级别代理 `LegDegree` | `market_structure.py::leg_degree` | 已实现；挂在本框架的 `Leg` 上 |
+| 证伪 atlas | `evaluation/msf_atlas.py` / `evaluation/msf_falsify_report.py` | 已实现；预注册 42，日志 R-MSF-FALSIFY-001；**0/27 格存活，事实层无增量** |
 
 **命名区分**：L3.5 的 `legs.py`（量化腿）与 L3.6 的 `structure.py`（相似性编码）
 都已规划，但**不是**本框架的原始笔 / 三笔结构。三笔结构复用
@@ -253,3 +254,4 @@
 | msf-v1.4 | 2026-12-07 | R-BOS-DIR-001 完成：4h level BOS 多头 +0.093R、CI [−0.080,+0.257] 未通过；空头 +0.339R、CI [+0.124,+0.562] 通过 6 条判据。4h BOS 只能作为空边候选，spot 多头不成立；空头尚未计资金费，不能写成可交易 |
 | msf-v1.5 | 2026-12-07 | R-PERP-BOS-001 完成：USDT-M 4h BOS 空头毛 +0.348R、手续费 0.058、资金费 0.001，净 +0.288R、CI [+0.015,+0.540]，6 条判据全过；多头净 −0.030R 未通过。空边在可执行成本下仍是候选，但同源价格、非 OOS，2026 −0.301R，不能写成 edge |
 | msf-v1.6 | 2026-12-07 | 前向 paper 启动（预注册 41，`perp-bos-short-forward-v1`，指纹 `162388c84f89876e`）：冻结后只记录新信号，1 ATR/2 ATR/60 根/14bp + 真实资金费，台账 `.data/forward/perp_bos_short.jsonl`。首次运行 0 条（冻结后尚无已收盘 4h bar），不构成新证据 |
+| msf-v1.7 | 2026-12-07 | 证伪 atlas 执行（预注册 42，`msf-atlas-v1`，指纹 `b971e65565016cef`）：4h level 破位（1,269 可用）按 27 个 MSF 状态格子扫描，BH-FDR + 同方向随机 + 层内置换；**0 SURVIVES / 25 KILLED / 2 INSUFFICIENT**，最小 p_adj 0.7219。`msf-falsify` family 关闭，事实层无观测增量；台账 global M 22→49 |

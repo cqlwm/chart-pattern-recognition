@@ -106,6 +106,7 @@ def _sample(direction: int = -1, r: float = 1.0, year: int = 2024, symbol: str =
         r_net=r - 0.14 + 0.1,
         bars_held=1,
         funding_pct=-0.001,
+        risk_pct=0.023,
     )
 
 

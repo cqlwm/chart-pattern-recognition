@@ -103,6 +103,7 @@ class Sample:
     r_net: float
     bars_held: int
     funding_pct: float
+    risk_pct: float
 
 
 @dataclass(frozen=True, slots=True)
@@ -251,6 +252,7 @@ def simulate_trade(
         r_net=outcome.r_gross - outcome.cost_r - funding_r,
         bars_held=outcome.bars_held,
         funding_pct=funding_r * risk / entry,
+        risk_pct=risk / entry,
     )
 
 
@@ -307,6 +309,7 @@ def load_samples() -> tuple[list[Sample], int]:
                     r_net=sample.r_net,
                     bars_held=sample.bars_held,
                     funding_pct=sample.funding_pct,
+                    risk_pct=sample.risk_pct,
                 )
             )
     return samples, candidates

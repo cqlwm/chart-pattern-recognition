@@ -1,5 +1,7 @@
 # 系统架构
 
+> 先读 `.memory/47-system-book.md`（总纲：结论、分层现状、下一步）；本文只写模块与代码入口。
+
 ## 定位
 
 以 OHLCV K 线 DataFrame 为输入的技术分析指标库：产出可绘制曲线、交易信号与价格结构折点，
@@ -11,6 +13,7 @@
 | --- | --- | --- |
 | L0 输入 | OHLCV 行情（high/low/close/volume 必填，datetime 可选） | 调用方 DataFrame |
 | L0.1 数据探测 | 只读探测 Binance 衍生品端点：可用性、时间范围、字段、鉴权；不写行情库 | `data_probe.py` |
+| L0.3 宇宙普查 | `exchangeInfo` + `ticker/24hr` → 合约目录/类别/上市日/状态/流动性；与本地缓存 join，只输出覆盖事实 | `derivatives/universe.py`、`evaluation/universe_census_report.py` |
 | L1 指标 | 波动率自适应趋势线与方向状态 | `alpha_trend_indicator.py` |
 | L2 信号 | 单仓持仓状态机 entry/exit（含门禁与止盈止损） | `strategy/`（`SignalFrame` + 引擎持仓策略） |
 | L3 结构 | 趋势段 → zigzag 折点 | `zigzag.py` |
@@ -51,6 +54,7 @@
 | L4.5c 订单块证据 | 8 品种 1h/4h × pool/2R × 同腿同色对照；写 `evidence/order_block.json` | `evaluation/order_block_report.py` |
 | L4.5c 逐笔复盘 | 读样本与行情，重算入场前后结构、核对规则、归因盈亏，写 `.data/trade-review/` | `evaluation/trade_review.py` |
 | L4.5c 出场对照 | 同一入场 × 多套止盈止损的诊断对照；不写证据、不改 Tier | `evaluation/exit_variants.py` |
+| L4.5c 成本前沿 | 同一入场 × 止损宽度 × 盈亏比，毛/成本/净 R 曲面；描述性、无 p 值、不进台账 | `evaluation/cost_frontier.py` |
 | L4.5c 形态共振 | S3 样本 × 触发根同向已确认形态；诊断 n/均值/train-holdout，n<30 标 INSUFFICIENT | `evaluation/pattern_confluence.py` |
 | L4.5c MTF 回抽 | 1h H3 回调机会 × 15m CHoCH/HL 回抽入场与结构退出；诊断 | `evaluation/mtf_pullback.py` |
 | L4.5c 结构基率 | 同一 1 ATR 止损 / 2R·3R 目标下比较 S1/S2/S3/H3 的命中率与超额 | `evaluation/structure_scan.py` |
@@ -67,6 +71,8 @@
 | L4.6 回放审计 | 用未来污染验证快照的 as-of 不变性 | `analysis/invariance.py` |
 | L4.7 策略回测 | 策略注册表：信号+屏障 → 统一撮合（单仓/并发）→ 双口径统计；状态与证据 | `strategy/` |
 | L4.8 审计 | 案件注册、产物指纹、校验状态、人工审计记录 | `evaluation/manifest.py`、`evaluation/reviews.py`、`server/audit.py` |
+| L4.1 执行成本 | 盘口快照点差 + 止损 gap/盘中极值 + 三场景重定价；审计，不进台账 | `evaluation/execution_cost.py` |
+| L5.0 组合 paper | 信号流 → 账户曲线：单笔风险、并发/同向/总风险上限、名义上限、回撤节流；已实现复利 | `evaluation/portfolio_paper.py` |
 | L4.10 逐根回放 | TradingView 式 K 线回放：市场视图（as-of 快照一次预计算 + 帧缓存）与持仓视图（步进器，手动/策略两种模式）合成逐帧输出 | `replay/` |
 | L5 展示 | 行情获取、HTTP API、图表页面 | `server/`、`web/` |
 | L5.1 CLI | 只读命令行：缓存盘点/补齐、as-of 快照、折点/形态、终端 K 线、区间回放、形态统计 | `cli/` |
@@ -82,6 +88,36 @@ long-short / taker / aggTrades / forceOrders；`probe()` 发一次小样本请�
 可用性清单。不写行情库、不做分页、不做清洗；forceOrders 是 USER_DATA 且
 需要签名，骨架只标记 `auth_required`，不发请求。清单见
 `.memory/13-data-availability.md`。
+
+### 宇宙普查（L0.3）
+
+`derivatives/universe.py` 只解析两个公开端点：`/fapi/v1/exchangeInfo` 给出合约目录、
+`underlyingType`/`underlyingSubType`、`contractType`、`status`、`onboardDate`、filters；
+`/fapi/v1/ticker/24hr` 给出当前成交额、涨跌与高低价。它不判断收益、不写台账。
+`evaluation/universe_census_report.py` 把快照与 `.data/klines/usdm/` 的本地缓存 join，
+输出类别概览、上市年龄、流动性分桶、状态分布与“高成交额但未缓存”的补数清单。
+口径与闸门见 `.memory/43-universe-census.md`。
+
+### 交易系统基调（L0，2026-12-08）
+
+- `.memory/44-trading-system.md`：五条基调（净 R 计、R 倍数取舍、先毛后仓、
+  周期=止损尺度、分层验收）、L1–L7 分层与验收标准、仓位四约束。
+- `.memory/45-cost-frontier.md`：`cost-frontier-v1`（指纹 `1837c834afee3068`）
+  冻结的 5×4 止损×盈亏比曲面；`evaluation/cost_frontier.py` 只做描述，不做检验。
+
+### L4 执行成本（2026-12-08）
+
+- `evaluation/execution_cost.py`：`spread_bp` / `stop_fill` / `reprice_net_r` 纯函数，
+  `fetch_quotes` 拉一次 `bookTicker` 快照落盘 `.data/execution/`。
+- 只量化点差与跳空穿价；冲击不建模。口径与首跑见 `.memory/46-execution-cost.md`。
+
+### L5 组合 paper（2026-12-08）
+
+- `evaluation/portfolio_paper.py`：`run(spec, trades) -> PaperResult` 是纯函数，
+  输入已结算的 `PortfolioTrade`（含 `stop_pct`），输出已实现权益曲线、回撤、
+  跳过原因。不改信号、不写台账、不接 live。
+- 口径：`.memory/44-trading-system.md` 第五节；对象见 `.memory/02-domain-model.md`
+  的 PortfolioSpec 段。
 
 ### MSF v1（L3.4/L3.5b，已落地）
 

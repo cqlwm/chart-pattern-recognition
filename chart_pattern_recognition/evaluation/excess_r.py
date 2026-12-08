@@ -60,9 +60,12 @@ __all__ = [
     "Plan",
     "bar_seconds",
     "controls",
+    "cost_in_r",
     "evaluate",
     "horizon_bars",
     "main",
+    "round_trip_cost",
+    "simulate_gross",
     "simulate_plan",
 ]
 
@@ -120,17 +123,26 @@ def bar_seconds(interval: str) -> int:
     return _BAR_SECONDS[interval]
 
 
-def simulate_plan(
+def round_trip_cost(price: float) -> float:
+    """每单位名义的往返成本（双边手续费 + 双边滑点）。"""
+    return price * (2.0 * _FEE + 2.0 * _SLIPPAGE)
+
+
+def cost_in_r(frame: Frame, entry_index: int, plan: Plan) -> float:
+    """把往返成本折成 R；风险单位是 ``stop_atr × ATR``。"""
+    risk = plan.stop_atr * float(frame.atr[entry_index])
+    if not (np.isfinite(risk) and risk > 0.0):
+        raise ValueError(f"无效风险单位：stop_atr={plan.stop_atr}")
+    return round_trip_cost(float(frame.close[entry_index])) / risk
+
+
+def simulate_gross(
     frame: Frame,
     entry_index: int,
     direction: int,
     plan: Plan,
 ) -> float | None:
-    """按统一屏障模拟一笔，返回净 R（含费滑）。
-
-    止损恒为 -1R，止盈为 ``target_atr / stop_atr`` R；风险单位是
-    ``stop_atr × ATR``，所以放大止损不会改变单笔风险的 R 计价。
-    """
+    """按统一屏障模拟一笔，返回毛 R（不扣费滑）。"""
     n = len(frame.close)
     a = float(frame.atr[entry_index])
     if not (0 <= entry_index < n - 1) or not (np.isfinite(a) and a > 0):
@@ -151,12 +163,27 @@ def simulate_plan(
     sl_at = int(np.argmax(hit_sl)) if bool(hit_sl.any()) else None
     tp_at = int(np.argmax(hit_tp)) if bool(hit_tp.any()) else None
     if sl_at is not None and (tp_at is None or sl_at <= tp_at):
-        gross = -1.0
-    elif tp_at is not None:
-        gross = plan.target_atr / plan.stop_atr
-    else:
-        gross = direction * (float(frame.close[end]) - entry) / risk
-    return gross - entry * (2 * _FEE + 2 * _SLIPPAGE) / risk
+        return -1.0
+    if tp_at is not None:
+        return plan.target_atr / plan.stop_atr
+    return direction * (float(frame.close[end]) - entry) / risk
+
+
+def simulate_plan(
+    frame: Frame,
+    entry_index: int,
+    direction: int,
+    plan: Plan,
+) -> float | None:
+    """按统一屏障模拟一笔，返回净 R（含费滑）。
+
+    止损恒为 -1R，止盈为 ``target_atr / stop_atr`` R；风险单位是
+    ``stop_atr × ATR``，所以放大止损不会改变单笔风险的 R 计价。
+    """
+    gross = simulate_gross(frame, entry_index, direction, plan)
+    if gross is None:
+        return None
+    return gross - cost_in_r(frame, entry_index, plan)
 
 
 def _load(symbol: str, interval: str) -> Frame | None:

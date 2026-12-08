@@ -67,3 +67,43 @@ def test_horizon_table_covers_supported_intervals() -> None:
     assert ex.horizon_bars("15m") == 800
     assert ex.bar_seconds("15m") == 900
     assert ex.bar_seconds("4h") == 14_400
+
+
+def test_net_equals_gross_minus_cost() -> None:
+    frame = _frame(
+        [100.0, 104.0, 104.0], [100.0, 99.0, 99.0], [100.0, 100.0, 100.0], 1.0
+    )
+    plan = ex.Plan(stop_atr=2.0, target_atr=4.0)
+
+    gross = ex.simulate_gross(frame, 0, 1, plan)
+    cost = ex.cost_in_r(frame, 0, plan)
+    net = ex.simulate_plan(frame, 0, 1, plan)
+
+    assert gross is not None and net is not None
+    assert net == pytest.approx(gross - cost)
+
+
+def test_cost_in_r_halves_when_stop_doubles() -> None:
+    frame = _frame(
+        [100.0, 100.0, 100.0], [100.0, 100.0, 100.0], [100.0, 100.0, 100.0], 1.0
+    )
+
+    narrow = ex.cost_in_r(frame, 0, ex.Plan(stop_atr=1.0, target_atr=2.0))
+    wide = ex.cost_in_r(frame, 0, ex.Plan(stop_atr=2.0, target_atr=4.0))
+
+    assert narrow == pytest.approx(0.14)
+    assert wide == pytest.approx(0.07)
+    assert wide == pytest.approx(narrow / 2.0)
+
+
+def test_cost_in_r_uses_price_notional_per_unit_risk() -> None:
+    frame = _frame(
+        [250.0, 250.0, 250.0],
+        [250.0, 250.0, 250.0],
+        [250.0, 250.0, 250.0],
+        5.0,
+    )
+
+    cost = ex.cost_in_r(frame, 0, ex.Plan(stop_atr=2.0, target_atr=4.0))
+
+    assert cost == pytest.approx(250.0 * 0.0014 / 10.0)
