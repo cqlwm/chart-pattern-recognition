@@ -73,6 +73,7 @@
 | L4.8 审计 | 案件注册、产物指纹、校验状态、人工审计记录 | `evaluation/manifest.py`、`evaluation/reviews.py`、`server/audit.py` |
 | L4.1 执行成本 | 盘口快照点差 + 止损 gap/盘中极值 + 三场景重定价；审计，不进台账 | `evaluation/execution_cost.py` |
 | L5.0 组合 paper | 信号流 → 账户曲线：单笔风险、并发/同向/总风险上限、名义上限、回撤节流；已实现复利 | `evaluation/portfolio_paper.py` |
+| L5.0 滚仓前沿 | 单仓位复利 × 四臂（风险恒定加仓/浮盈加仓/单层/随机对照）；首达概率与已实现回撤；描述性、不产候选 | `evaluation/roll_pyramid.py` |
 | L4.10 逐根回放 | TradingView 式 K 线回放：市场视图（as-of 快照一次预计算 + 帧缓存）与持仓视图（步进器，手动/策略两种模式）合成逐帧输出 | `replay/` |
 | L5 展示 | 行情获取、HTTP API、图表页面 | `server/`、`web/` |
 | L5.1 CLI | 只读命令行：缓存盘点/补齐、as-of 快照、折点/形态、终端 K 线、区间回放、形态统计 | `cli/` |
