@@ -17,7 +17,7 @@ import { saveWorkspaceState, type ChartViewStateStore } from "./prefs";
 import { createStudyWorkspace, type StudyWorkspace } from "./studyWorkspace";
 import { enhanceSelect } from "./themedSelect";
 import { INTERVALS, type Interval } from "./timeframes";
-import type { AnalysisResponse, ChartResponse } from "./types";
+import type { ChartResponse } from "./types";
 import {
   createWorkspaceState,
   MAX_PANES,
@@ -33,9 +33,6 @@ export interface ChartPane {
   interval: string;
   data: ChartResponse | null;
   query: ChartQuery | null;
-  analysis: AnalysisResponse | null;
-  analysisError: string | null;
-  analysisSeq: number;
   studyWorkspace: StudyWorkspace;
   studyAbort: AbortController | null;
   refreshWindow: { start: number; data: ChartResponse } | null;
@@ -191,12 +188,6 @@ export class ChartWorkspace {
       config.symbol = instrument.symbol;
     }
     for (const pane of this.panes) {
-      if (
-        pane.instrument.market !== instrument.market ||
-        pane.instrument.symbol !== instrument.symbol
-      ) {
-        this.resetAnalysis(pane);
-      }
       pane.instrument = { ...instrument };
       pane.updateHeader();
     }
@@ -220,7 +211,6 @@ export class ChartWorkspace {
       pane.updateHeader();
       return false;
     }
-    this.resetAnalysis(pane);
     this.syncConfig(pane);
     this.persist();
     return true;
@@ -380,12 +370,6 @@ export class ChartWorkspace {
     config.interval = pane.interval;
   }
 
-  private resetAnalysis(pane: ChartPane): void {
-    pane.analysisSeq += 1;
-    pane.analysis = null;
-    pane.analysisError = null;
-  }
-
   private persist(): void {
     for (const pane of this.panes) {
       this.syncConfig(pane);
@@ -407,9 +391,6 @@ class ChartPaneImpl implements ChartPane {
   interval: string;
   data: ChartResponse | null = null;
   query: ChartQuery | null = null;
-  analysis: AnalysisResponse | null = null;
-  analysisError: string | null = null;
-  analysisSeq = 0;
   studyWorkspace: StudyWorkspace = createStudyWorkspace();
   studyAbort: AbortController | null = null;
   refreshWindow: { start: number; data: ChartResponse } | null = null;
@@ -557,7 +538,6 @@ class ChartPaneImpl implements ChartPane {
 
   dispose(): void {
     this.seq += 1;
-    this.analysisSeq += 1;
     this.studyAbort?.abort();
     this.studyAbort = null;
     this.loading = false;

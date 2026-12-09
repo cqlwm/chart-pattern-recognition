@@ -566,50 +566,44 @@
           </section>
 
           <section
-            id="panel-analysis"
-            class="side-panel"
+            id="panel-overview"
+            class="side-panel overview-panel"
             role="tabpanel"
-            aria-labelledby="rail-analysis"
+            aria-labelledby="rail-overview"
+            hidden
           >
             <header class="drawer-head">
               <div>
-                <span class="drawer-eyebrow">市场状态</span>
-                <h2>决策面板</h2>
+                <span class="drawer-eyebrow">多周期事实</span>
+                <h2>行情概览</h2>
               </div>
-              <button class="ghost-icon side-close" type="button" aria-label="关闭决策面板">
-                ×
-              </button>
+              <div class="market-overview-actions">
+                <button
+                  id="overview-refresh"
+                  class="ghost-icon"
+                  type="button"
+                  aria-label="刷新行情概览"
+                  title="刷新"
+                >
+                  ↻
+                </button>
+                <button
+                  class="ghost-icon side-close"
+                  type="button"
+                  aria-label="关闭行情概览"
+                >
+                  ×
+                </button>
+              </div>
             </header>
 
-            <div class="decision-head">
-              <div>
-                <div class="decision-label">当前指导</div>
-                <div id="analysis-action" class="decision-action">加载中…</div>
-              </div>
-              <div id="analysis-asof" class="decision-asof"></div>
+            <div id="overview-status" class="market-overview-status">
+              等待加载…
             </div>
-
-            <dl id="analysis-summary" class="analysis-summary"></dl>
-            <div id="analysis-quality" class="analysis-quality">等待分析…</div>
-
-            <section class="analysis-section">
-              <h3>关键位</h3>
-              <ul id="analysis-levels" class="analysis-list"></ul>
-              <p id="analysis-levels-empty" class="analysis-empty" hidden>无可用关键位</p>
-            </section>
-
-            <section class="analysis-section">
-              <h3>不交易理由</h3>
-              <ul id="analysis-reasons" class="analysis-list"></ul>
-            </section>
-
-            <section class="analysis-section">
-              <h3>情景（描述，不是建议）</h3>
-              <ul id="analysis-scenarios" class="analysis-list"></ul>
-              <p id="analysis-scenarios-empty" class="analysis-empty" hidden>无可用情景</p>
-            </section>
-
-            <p id="analysis-disclaimer" class="analysis-disclaimer"></p>
+            <div id="overview-rows" class="market-overview-rows"></div>
+            <p id="overview-empty" class="market-overview-empty" hidden>
+              暂无行情概览
+            </p>
           </section>
 
           <section
@@ -974,18 +968,19 @@
             </svg>
           </button>
           <button
-            id="rail-analysis"
+            id="rail-overview"
             class="rail-btn"
             type="button"
-            title="决策面板"
-            aria-label="决策面板"
+            title="行情概览"
+            aria-label="行情概览"
             aria-expanded="false"
-            aria-controls="panel-analysis"
+            aria-controls="panel-overview"
           >
             <svg viewBox="0 0 18 18" aria-hidden="true">
-              <circle cx="9" cy="9" r="6.2" />
-              <circle cx="9" cy="9" r="2.2" />
-              <path d="M9 2.8v2M9 13.2v2M2.8 9h2M13.2 9h2" />
+              <rect x="2.8" y="2.8" width="5" height="5" rx="1" />
+              <rect x="10.2" y="2.8" width="5" height="5" rx="1" />
+              <rect x="2.8" y="10.2" width="5" height="5" rx="1" />
+              <rect x="10.2" y="10.2" width="5" height="5" rx="1" />
             </svg>
           </button>
           <button

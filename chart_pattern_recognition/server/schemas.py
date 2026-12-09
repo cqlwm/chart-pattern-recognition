@@ -2,18 +2,21 @@
 
 from __future__ import annotations
 
+from enum import StrEnum
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field
 
 from ..analysis.dealing_range import DealingZone
-from ..analysis.guidance import (
-    Guidance,
-    GuidanceAction,
-    GuidanceReasonCode,
-    ScenarioDirection,
-)
 from ..analysis.liquidity import LiquidityKind
+from ..analysis.overview import (
+    AlphaTrendState,
+    BarDirection,
+    FormingLabelStatus,
+    OverviewLevelSource,
+    TimeframeOverview,
+    TouchFact,
+)
 from ..analysis.range import RangeContext, RangeLocation, RangeShape
 from ..analysis.snapshot import (
     DataQuality,
@@ -490,42 +493,131 @@ class MarketSnapshotDTO(BaseModel):
     quality: DataQualityDTO
 
 
-class GuidanceReasonDTO(BaseModel):
-    """一条可展示的否决理由。"""
+class OverviewStatus(StrEnum):
+    """行情概览行的数据状态；error 行只表示取数或计算失败。"""
 
-    code: GuidanceReasonCode
-    message: str
-
-
-class ScenarioDTO(BaseModel):
-    """描述性情景。"""
-
-    direction: ScenarioDirection
-    trigger_price: float
-    invalidation_price: float | None
-    label: str
+    OK = "ok"
+    ERROR = "error"
 
 
-class GuidanceDTO(BaseModel):
-    """P1 指导输出。"""
+class BarFactDTO(BaseModel):
+    """最后一根已收盘 K 线的涨跌、振幅与 ATR。"""
 
-    action: GuidanceAction
-    reasons: list[GuidanceReasonDTO]
-    scenarios: list[ScenarioDTO]
-    watch_levels: list[float]
-    snapshot_hash: str
-    snapshot_version: str
-    disclaimer: str
+    direction: BarDirection
+    change: float | None
+    change_pct: float | None
+    amplitude_pct: float | None
+    atr: float | None
+    atr_pct: float | None
 
 
-class AnalysisResponse(BaseModel):
-    """`/api/analysis` 的完整载荷。"""
+class AlphaTrendFactDTO(BaseModel):
+    """AlphaTrend 当前段与价格相对 AlphaValue 的事实。"""
 
-    symbol: str
+    state: AlphaTrendState
+    alpha_value: float | None
+    side: TrendSide
+    distance_atr: float | None
+    distance_pct: float | None
+    touch: TouchFact | None
+    segment_bars: int | None
+
+
+class EmaZigzagIntersectionDTO(BaseModel):
+    """EMA200 与已确认 zigzag 线段的几何交叉。"""
+
+    segments_checked: int
+    crossings: int
+    last_time: int | None
+    last_price: float | None
+
+
+class EmaFactDTO(BaseModel):
+    """EMA200 位置与交叉事实。"""
+
+    value: float | None
+    side: TrendSide
+    distance_atr: float | None
+    distance_pct: float | None
+    zigzag_intersection: EmaZigzagIntersectionDTO
+
+
+class FormingLabelFactDTO(BaseModel):
+    """forming 折点的标签事实：价格未确认，标签可能已确定。"""
+
+    label: PivotLabel | None
+    status: FormingLabelStatus
+    delta_atr: float | None
+    previous_price: float | None
+    running_price: float | None
+
+
+class RangeFactDTO(BaseModel):
+    """概览区间事实；provisional 标签只参与形状，不参与 confirmed 边界。"""
+
+    shape: RangeShape
+    location: RangeLocation
+    high: float | None
+    low: float | None
+    width_atr: float | None
+    upper_touches: int
+    lower_touches: int
+    label_sequence: list[PivotLabel]
+    provisional: bool
+    provisional_label: PivotLabel | None
+
+
+class ZigzagFactDTO(BaseModel):
+    """AlphaTrendZigzag 的结构事实。"""
+
+    state: StructureState
+    last_high_label: PivotLabel | None
+    last_low_label: PivotLabel | None
+    last_confirmed: PivotFactDTO | None
+    forming: PivotFactDTO | None
+    forming_label: FormingLabelFactDTO
+    range: RangeFactDTO
+
+
+class OverviewLevelDTO(BaseModel):
+    """概览关键位；距离以现价为基准。"""
+
+    price: float
+    kind: LevelKind
+    source: OverviewLevelSource
+    distance_atr: float | None
+    distance_pct: float | None
+
+
+class TimeframeOverviewDTO(BaseModel):
+    """单周期事实行；status=error 时其余事实字段为空。"""
+
     interval: str
+    status: OverviewStatus
+    error: str | None = None
+    as_of_index: int | None = None
+    as_of_time: int | None = None
+    last_price: float | None = None
+    bar: BarFactDTO | None = None
+    alpha_trend: AlphaTrendFactDTO | None = None
+    ema200: EmaFactDTO | None = None
+    zigzag: ZigzagFactDTO | None = None
+    patterns: list[PatternFactDTO] = Field(default_factory=list[PatternFactDTO])
+    levels: list[OverviewLevelDTO] = Field(default_factory=list[OverviewLevelDTO])
+    quality: DataQualityDTO | None = None
+    stale: bool = False
+    data_age_seconds: int | None = None
+    warning: str | None = None
+
+
+class MarketOverviewResponse(BaseModel):
+    """`/api/overview` 的完整载荷：symbol 级固定五周期事实行。"""
+
+    version: str
+    symbol: str
     market: Market
-    snapshot: MarketSnapshotDTO
-    guidance: GuidanceDTO
+    generated_at: int
+    timeframes: list[TimeframeOverviewDTO]
 
 
 def snapshot_dto(snapshot: MarketSnapshot) -> MarketSnapshotDTO:
@@ -566,27 +658,109 @@ def snapshot_dto(snapshot: MarketSnapshot) -> MarketSnapshotDTO:
     )
 
 
-def guidance_dto(guidance: Guidance) -> GuidanceDTO:
-    """Domain Guidance → API DTO。"""
-    return GuidanceDTO(
-        action=guidance.action,
-        reasons=[
-            GuidanceReasonDTO(code=reason.code, message=reason.message)
-            for reason in guidance.reasons
+def timeframe_overview_dto(
+    overview: TimeframeOverview,
+    *,
+    stale: bool,
+    data_age_seconds: int | None,
+    warning: str | None,
+) -> TimeframeOverviewDTO:
+    """Domain TimeframeOverview → API DTO。"""
+    return TimeframeOverviewDTO(
+        interval=overview.interval,
+        status=OverviewStatus.OK,
+        as_of_index=overview.as_of_index,
+        as_of_time=overview.as_of_time,
+        last_price=overview.last_price,
+        bar=BarFactDTO(
+            direction=overview.bar.direction,
+            change=overview.bar.change,
+            change_pct=overview.bar.change_pct,
+            amplitude_pct=overview.bar.amplitude_pct,
+            atr=overview.bar.atr,
+            atr_pct=overview.bar.atr_pct,
+        ),
+        alpha_trend=AlphaTrendFactDTO(
+            state=overview.alpha_trend.state,
+            alpha_value=overview.alpha_trend.alpha_value,
+            side=overview.alpha_trend.side,
+            distance_atr=overview.alpha_trend.distance_atr,
+            distance_pct=overview.alpha_trend.distance_pct,
+            touch=overview.alpha_trend.touch,
+            segment_bars=overview.alpha_trend.segment_bars,
+        ),
+        ema200=EmaFactDTO(
+            value=overview.ema200.value,
+            side=overview.ema200.side,
+            distance_atr=overview.ema200.distance_atr,
+            distance_pct=overview.ema200.distance_pct,
+            zigzag_intersection=EmaZigzagIntersectionDTO(
+                segments_checked=overview.ema200.zigzag_intersection.segments_checked,
+                crossings=overview.ema200.zigzag_intersection.crossings,
+                last_time=overview.ema200.zigzag_intersection.last_time,
+                last_price=overview.ema200.zigzag_intersection.last_price,
+            ),
+        ),
+        zigzag=ZigzagFactDTO(
+            state=overview.zigzag.state,
+            last_high_label=overview.zigzag.last_high_label,
+            last_low_label=overview.zigzag.last_low_label,
+            last_confirmed=(
+                None
+                if overview.zigzag.last_confirmed is None
+                else _pivot_dto(overview.zigzag.last_confirmed)
+            ),
+            forming=(
+                None
+                if overview.zigzag.forming is None
+                else _pivot_dto(overview.zigzag.forming)
+            ),
+            forming_label=FormingLabelFactDTO(
+                label=overview.zigzag.forming_label.label,
+                status=overview.zigzag.forming_label.status,
+                delta_atr=overview.zigzag.forming_label.delta_atr,
+                previous_price=overview.zigzag.forming_label.previous_price,
+                running_price=overview.zigzag.forming_label.running_price,
+            ),
+            range=RangeFactDTO(
+                shape=overview.zigzag.range.shape,
+                location=overview.zigzag.range.location,
+                high=overview.zigzag.range.high,
+                low=overview.zigzag.range.low,
+                width_atr=overview.zigzag.range.width_atr,
+                upper_touches=overview.zigzag.range.upper_touches,
+                lower_touches=overview.zigzag.range.lower_touches,
+                label_sequence=list(overview.zigzag.range.label_sequence),
+                provisional=overview.zigzag.range.provisional,
+                provisional_label=overview.zigzag.range.provisional_label,
+            ),
+        ),
+        patterns=[
+            _pattern_fact_dto(pattern) for pattern in overview.patterns
         ],
-        scenarios=[
-            ScenarioDTO(
-                direction=scenario.direction,
-                trigger_price=scenario.trigger_price,
-                invalidation_price=scenario.invalidation_price,
-                label=scenario.label,
+        levels=[
+            OverviewLevelDTO(
+                price=level.price,
+                kind=level.kind,
+                source=level.source,
+                distance_atr=level.distance_atr,
+                distance_pct=level.distance_pct,
             )
-            for scenario in guidance.scenarios
+            for level in overview.levels
         ],
-        watch_levels=list(guidance.watch_levels),
-        snapshot_hash=guidance.snapshot_hash,
-        snapshot_version=guidance.snapshot_version,
-        disclaimer=guidance.disclaimer,
+        quality=_quality_dto(overview.quality),
+        stale=stale,
+        data_age_seconds=data_age_seconds,
+        warning=warning,
+    )
+
+
+def error_timeframe_dto(interval: str, message: str) -> TimeframeOverviewDTO:
+    """取数/计算失败的单行占位。"""
+    return TimeframeOverviewDTO(
+        interval=interval,
+        status=OverviewStatus.ERROR,
+        error=message,
     )
 
 

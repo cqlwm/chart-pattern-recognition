@@ -1,8 +1,8 @@
 import "./style.css";
 
 import {
-  fetchAnalysis,
   fetchChart,
+  fetchOverview,
   fetchTrendBars,
   type ChartQuery,
   type TrendBarsQuery,
@@ -52,6 +52,7 @@ import {
   type Instrument,
 } from "./instrument";
 import { isLayoutId } from "./layout";
+import { MarketOverviewPanel } from "./overviewPanel";
 import {
   createChartViewStateStore,
   createDrawingStateStore,
@@ -111,26 +112,17 @@ import { TrendChartView } from "./trendChart";
 import { formatZigzagStructure } from "./zigzagStructure";
 import { defaultWorkspaceState } from "./workspaceState";
 import type {
-  AnalysisResponse,
   BacktestRequest,
   BacktestResponse,
   BacktestSegment,
   BacktestTrade,
   ChartResponse,
-  GuidanceAction,
-  LevelKind,
-  LevelSource,
   Pattern,
-  RangeLocation,
-  RangeShape,
   StrategyRow,
-  StructureState,
   TrendBarsResponse,
   TrendShape,
   TrendSpeed,
   TrialRow,
-  TrendSide,
-  VolBand,
 } from "./types";
 
 const LIMIT = 1000;
@@ -159,40 +151,6 @@ const FORMING_TITLES: Record<
   no_breakout: "结构已完成，等待突破确认",
 };
 
-const ACTION_LABELS: Record<GuidanceAction, string> = {
-  no_trade: "不交易",
-  watch: "观察",
-  trade: "交易",
-};
-
-const STATE_LABELS: Record<StructureState, string> = {
-  uptrend: "上升结构",
-  downtrend: "下降结构",
-  range: "区间",
-  unknown: "结构不足",
-};
-
-const VOL_LABELS: Record<VolBand, string> = {
-  low: "低波动",
-  mid: "中波动",
-  high: "高波动",
-  na: "波动未知",
-};
-
-const TREND_LABELS: Record<TrendSide, string> = {
-  above: "EMA200 上方",
-  below: "EMA200 下方",
-  na: "EMA 未就绪",
-};
-
-const SHAPE_LABELS: Record<RangeShape, string> = {
-  expanding: "扩散",
-  contracting: "收敛",
-  box: "箱体",
-  mixed: "混合",
-  none: "—",
-};
-
 const TREND_SHAPE_LABELS: Record<TrendShape, string> = {
   uptrend: "上升趋势",
   downtrend: "下降趋势",
@@ -200,29 +158,6 @@ const TREND_SHAPE_LABELS: Record<TrendShape, string> = {
   expanding: "扩散",
   mixed: "混合 / 震荡",
 };
-
-const LOCATION_LABELS: Record<RangeLocation, string> = {
-  na: "—",
-  inside: "区间内",
-  upper_edge: "上沿",
-  lower_edge: "下沿",
-  breakout_up: "上破",
-  breakout_down: "下破",
-};
-
-const LEVEL_LABELS: Record<LevelKind, string> = {
-  support: "支撑",
-  resistance: "阻力",
-};
-
-const SOURCE_LABELS: Record<LevelSource, string> = {
-  pivot: "折点",
-  alpha: "AlphaTrend",
-};
-
-const PRICE_FORMAT = new Intl.NumberFormat("en-US", {
-  maximumFractionDigits: 2,
-});
 
 const ICONS = {
   eye: '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2.5 9s2.4-4.2 6.5-4.2S15.5 9 15.5 9s-2.4 4.2-6.5 4.2S2.5 9 2.5 9Z"/><circle cx="9" cy="9" r="2.1"/></svg>',
@@ -300,13 +235,13 @@ const patternStrictnessValue = requireElement<HTMLElement>(
 );
 const side = requireElement<HTMLElement>("#side");
 const panelWatchlist = requireElement<HTMLElement>("#panel-watchlist");
-const panelAnalysis = requireElement<HTMLElement>("#panel-analysis");
+const panelOverview = requireElement<HTMLElement>("#panel-overview");
 const panelSpeed = requireElement<HTMLElement>("#panel-speed");
 const panelPatterns = requireElement<HTMLElement>("#panel-patterns");
 const panelTrading = requireElement<HTMLElement>("#panel-trading");
 const panelReplay = requireElement<HTMLElement>("#panel-replay");
 const railWatchlist = requireElement<HTMLButtonElement>("#rail-watchlist");
-const railAnalysis = requireElement<HTMLButtonElement>("#rail-analysis");
+const railOverview = requireElement<HTMLButtonElement>("#rail-overview");
 const railSpeed = requireElement<HTMLButtonElement>("#rail-speed");
 const railPatterns = requireElement<HTMLButtonElement>("#rail-patterns");
 const railTrading = requireElement<HTMLButtonElement>("#rail-trading");
@@ -408,23 +343,6 @@ const settingsReset = requireElement<HTMLButtonElement>("#settings-reset");
 const settingsCancel = requireElement<HTMLButtonElement>("#settings-cancel");
 const settingsClose = requireElement<HTMLButtonElement>("#settings-close");
 const settingsApply = requireElement<HTMLButtonElement>("#settings-apply");
-const analysisAction = requireElement<HTMLDivElement>("#analysis-action");
-const analysisAsOf = requireElement<HTMLDivElement>("#analysis-asof");
-const analysisSummary = requireElement<HTMLDListElement>("#analysis-summary");
-const analysisQuality = requireElement<HTMLDivElement>("#analysis-quality");
-const analysisLevels = requireElement<HTMLUListElement>("#analysis-levels");
-const analysisLevelsEmpty = requireElement<HTMLParagraphElement>(
-  "#analysis-levels-empty",
-);
-const analysisReasons = requireElement<HTMLUListElement>("#analysis-reasons");
-const analysisScenarios = requireElement<HTMLUListElement>("#analysis-scenarios");
-const analysisScenariosEmpty = requireElement<HTMLParagraphElement>(
-  "#analysis-scenarios-empty",
-);
-const analysisDisclaimer = requireElement<HTMLParagraphElement>(
-  "#analysis-disclaimer",
-);
-
 enhanceSelects(document);
 observeThemedSelects();
 
@@ -452,7 +370,7 @@ workspace = new ChartWorkspace(
       }
     },
     onPaneCreate: (pane) => {
-      void loadPane(pane, { analysis: false, rerun: false });
+      void loadPane(pane, { rerun: false });
     },
     onLoadMore: (pane) => {
       void loadMoreHistory(pane);
@@ -690,6 +608,21 @@ const tradingPanel = new TradingPanel(panelTrading, {
   confirm: (request) => confirmDialog.open(request),
 });
 tradingPanel.mount();
+const overviewPanel = new MarketOverviewPanel(panelOverview, {
+  currentInstrument: () => currentInstrument,
+  load: (instrument, signal) =>
+    fetchOverview(
+      { market: instrument.market, symbol: instrument.symbol },
+      signal,
+    ),
+});
+overviewPanel.mount();
+
+function setCurrentInstrument(instrument: Instrument): void {
+  currentInstrument = instrument;
+  overviewPanel.instrumentChanged();
+}
+
 const replayPanel = new ReplayPanel(panelReplay, {
   scope: () =>
     currentInstrument === null || currentData === null
@@ -770,7 +703,7 @@ const drawingController = new DrawingController({
 });
 
 type SidePanel =
-  | "analysis"
+  | "overview"
   | "patterns"
   | "watchlist"
   | "speed"
@@ -1016,149 +949,8 @@ function persistStrategies(): void {
   });
 }
 
-function formatPrice(value: number): string {
-  return PRICE_FORMAT.format(value);
-}
-
-function formatAtr(value: number | null): string {
-  if (value === null) {
-    return "ATR —";
-  }
-  const sign = value >= 0 ? "+" : "";
-  return `${sign}${value.toFixed(2)} ATR`;
-}
-
-function formatAsOf(seconds: number | null): string {
-  if (seconds === null) {
-    return "as_of —";
-  }
-  const iso = new Date(seconds * 1000).toISOString();
-  return `as_of ${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`;
-}
-
 function formatPercent(value: number): string {
   return `${(value * 100).toFixed(2)}%`;
-}
-
-function appendSummaryRow(label: string, value: string): void {
-  const term = document.createElement("dt");
-  term.textContent = label;
-  const detail = document.createElement("dd");
-  detail.textContent = value;
-  analysisSummary.append(term, detail);
-}
-
-function renderQuality(snapshot: AnalysisResponse["snapshot"]): void {
-  const quality = snapshot.quality;
-  const missing: string[] = [];
-  if (!quality.warmup_ok) {
-    missing.push("历史不足");
-  }
-  if (!quality.atr_ready) {
-    missing.push("ATR 未就绪");
-  }
-  if (!quality.ema_ready) {
-    missing.push("EMA200 未就绪");
-  }
-  analysisQuality.classList.toggle("warn", missing.length > 0);
-  analysisQuality.textContent =
-    missing.length === 0
-      ? `数据就绪：${quality.bars} 根 K 线`
-      : `数据警告：${missing.join(" · ")}`;
-}
-
-function renderLevels(snapshot: AnalysisResponse["snapshot"]): void {
-  analysisLevels.replaceChildren();
-  analysisLevelsEmpty.hidden = snapshot.levels.length > 0;
-  for (const level of snapshot.levels) {
-    const item = document.createElement("li");
-    const title = document.createElement("span");
-    title.className = "level-title";
-    title.textContent = `${LEVEL_LABELS[level.kind]} ${formatPrice(level.price)}`;
-    const meta = document.createElement("span");
-    meta.className = "level-meta";
-    meta.textContent = `${SOURCE_LABELS[level.source]} · ${formatAtr(level.distance_atr)}`;
-    item.append(title, meta);
-    analysisLevels.append(item);
-  }
-}
-
-function renderReasons(reasons: AnalysisResponse["guidance"]["reasons"]): void {
-  analysisReasons.replaceChildren();
-  for (const reason of reasons) {
-    const item = document.createElement("li");
-    item.textContent = reason.message;
-    item.title = reason.code;
-    analysisReasons.append(item);
-  }
-}
-
-function renderScenarios(
-  scenarios: AnalysisResponse["guidance"]["scenarios"],
-): void {
-  analysisScenarios.replaceChildren();
-  analysisScenariosEmpty.hidden = scenarios.length > 0;
-  for (const scenario of scenarios) {
-    const item = document.createElement("li");
-    const title = document.createElement("span");
-    title.textContent = scenario.label;
-    const meta = document.createElement("span");
-    meta.className = "level-meta";
-    meta.textContent =
-      scenario.invalidation_price === null
-        ? "无明确失效位"
-        : `失效 ${formatPrice(scenario.invalidation_price)}`;
-    item.append(title, meta);
-    analysisScenarios.append(item);
-  }
-}
-
-function renderAnalysis(data: AnalysisResponse): void {
-  const snapshot = data.snapshot;
-  const guidance = data.guidance;
-  analysisAction.textContent = ACTION_LABELS[guidance.action];
-  analysisAction.className = `decision-action ${guidance.action}`;
-  analysisAsOf.textContent = formatAsOf(snapshot.as_of_time);
-
-  analysisSummary.replaceChildren();
-  appendSummaryRow("结构", STATE_LABELS[snapshot.structure.state]);
-  const range = snapshot.structure.range;
-  appendSummaryRow("区间形态", range ? SHAPE_LABELS[range.shape] : "—");
-  appendSummaryRow("区间位置", range ? LOCATION_LABELS[range.location] : "—");
-  if (range !== null && range.width_atr !== null) {
-    appendSummaryRow(
-      "区间宽度",
-      `${range.width_atr.toFixed(2)} ATR · 上${range.upper_touches}/下${range.lower_touches}`,
-    );
-  }
-  appendSummaryRow("波动", VOL_LABELS[snapshot.regime.vol]);
-  appendSummaryRow("趋势位置", TREND_LABELS[snapshot.regime.trend]);
-  appendSummaryRow("现价", formatPrice(snapshot.last_price));
-  appendSummaryRow("已确认形态", `${snapshot.patterns.length} 个`);
-
-  renderQuality(snapshot);
-  renderLevels(snapshot);
-  renderReasons(guidance.reasons);
-  renderScenarios(guidance.scenarios);
-  analysisDisclaimer.textContent = guidance.disclaimer;
-}
-
-function renderAnalysisError(message: string): void {
-  analysisAction.textContent = "分析不可用";
-  analysisAction.className = "decision-action";
-  analysisAsOf.textContent = "";
-  analysisSummary.replaceChildren();
-  analysisQuality.textContent = message;
-  analysisQuality.classList.add("warn");
-  analysisLevels.replaceChildren();
-  analysisLevelsEmpty.hidden = false;
-  analysisReasons.replaceChildren();
-  const item = document.createElement("li");
-  item.textContent = message;
-  analysisReasons.append(item);
-  analysisScenarios.replaceChildren();
-  analysisScenariosEmpty.hidden = false;
-  analysisDisclaimer.textContent = "";
 }
 
 function createPatternItem(pattern: Pattern): HTMLLIElement {
@@ -1330,22 +1122,23 @@ function setSidePanel(next: SidePanel): void {
   side.classList.toggle("watchlist-active", next === "watchlist");
   side.classList.toggle("trading-active", next === "trading");
   side.classList.toggle("replay-active", next === "replay");
+  side.classList.toggle("overview-active", next === "overview");
   appRoot.classList.toggle("replay-panel-open", next === "replay");
   panelWatchlist.hidden = next !== "watchlist";
-  panelAnalysis.hidden = next !== "analysis";
+  panelOverview.hidden = next !== "overview";
   panelSpeed.hidden = next !== "speed";
   panelPatterns.hidden = next !== "patterns";
   panelTrading.hidden = next !== "trading";
   panelReplay.hidden = next !== "replay";
   railWatchlist.classList.toggle("active", next === "watchlist");
-  railAnalysis.classList.toggle("active", next === "analysis");
+  railOverview.classList.toggle("active", next === "overview");
   railSpeed.classList.toggle("active", next === "speed");
   railPatterns.classList.toggle("active", next === "patterns");
   railTrading.classList.toggle("active", next === "trading");
   railReplay.classList.toggle("active", next === "replay");
   tradingToggle.classList.toggle("active", next === "trading");
   railWatchlist.setAttribute("aria-expanded", String(next === "watchlist"));
-  railAnalysis.setAttribute("aria-expanded", String(next === "analysis"));
+  railOverview.setAttribute("aria-expanded", String(next === "overview"));
   railSpeed.setAttribute("aria-expanded", String(next === "speed"));
   railPatterns.setAttribute("aria-expanded", String(next === "patterns"));
   railTrading.setAttribute("aria-expanded", String(next === "trading"));
@@ -1362,6 +1155,11 @@ function setSidePanel(next: SidePanel): void {
     tradingPanel.start();
   } else {
     tradingPanel.stop();
+  }
+  if (next === "overview") {
+    overviewPanel.start();
+  } else {
+    overviewPanel.stop();
   }
   if (next !== "replay") {
     void replayPanel.abort();
@@ -1786,7 +1584,7 @@ async function loadTrend(
     );
   }
   currentTrendData = data;
-  currentInstrument = { market: data.market, symbol: data.symbol };
+  setCurrentInstrument({ market: data.market, symbol: data.symbol });
   tradingPanel.instrumentChanged();
   currentInterval = data.interval;
   syncTrendHeader(data);
@@ -1960,7 +1758,6 @@ function handleSymbol(): Instrument | null {
 }
 
 interface LoadPaneOptions {
-  analysis?: boolean;
   rerun?: boolean;
 }
 
@@ -1979,7 +1776,7 @@ async function load(): Promise<void> {
     setLoading(true);
     hideError();
     workspace.setInstrument(instrument);
-    currentInstrument = instrument;
+    setCurrentInstrument(instrument);
     try {
       await loadTrend(instrument, currentInterval, true);
     } catch (error) {
@@ -1995,16 +1792,13 @@ async function load(): Promise<void> {
   setLoading(true);
   hideError();
   workspace.setInstrument(instrument);
-  currentInstrument = instrument;
+  setCurrentInstrument(instrument);
   syncTopbarFromActive();
 
   try {
     await Promise.all(
       workspace.visiblePanes().map((pane) =>
-        loadPane(pane, {
-          analysis: pane.id === workspace.active.id,
-          rerun: pane.id === workspace.active.id,
-        }),
+        loadPane(pane, { rerun: pane.id === workspace.active.id }),
       ),
     );
   } finally {
@@ -2018,7 +1812,7 @@ async function loadActivePane(): Promise<void> {
   setLoading(true);
   hideError();
   try {
-    await loadPane(workspace.active, { analysis: true, rerun: true });
+    await loadPane(workspace.active, { rerun: true });
   } finally {
     setLoading(false);
     scheduleAutoRefresh();
@@ -2047,41 +1841,12 @@ async function loadPane(
   pane.loadingMore = false;
   pane.historyExhausted = false;
   pane.updateLoadMore();
-  if (pane.data !== null && pane.data.interval !== interval) {
-    pane.analysisSeq += 1;
-    pane.analysis = null;
-    pane.analysisError = null;
-  }
 
   try {
-    const [chartResult, analysisResult] = await Promise.allSettled([
-      fetchChart(query),
-      options.analysis === true ? fetchAnalysis(query) : Promise.resolve(null),
-    ]);
+    const data = await fetchChart(query);
     if (seq !== pane.seq || chartMode !== "time") {
       return;
     }
-
-    if (analysisResult.status === "fulfilled" && analysisResult.value !== null) {
-      pane.analysisSeq += 1;
-      pane.analysis = analysisResult.value;
-      pane.analysisError = null;
-      if (pane.id === workspace.active.id) {
-        renderAnalysis(analysisResult.value);
-      }
-    } else if (analysisResult.status === "rejected") {
-      pane.analysisSeq += 1;
-      pane.analysis = null;
-      pane.analysisError = errorMessage(analysisResult.reason);
-      if (pane.id === workspace.active.id) {
-        renderAnalysisError(pane.analysisError);
-      }
-    }
-
-    if (chartResult.status === "rejected") {
-      throw chartResult.reason;
-    }
-    const data = chartResult.value;
     if (
       data.market !== instrument.market ||
       data.symbol !== instrument.symbol ||
@@ -2135,7 +1900,7 @@ function handlePaneIntervalChange(
   if (pane.id === workspace.active.id) {
     void loadActivePane();
   } else {
-    void loadPane(pane, { analysis: false, rerun: false });
+    void loadPane(pane, { rerun: false });
   }
   return true;
 }
@@ -2435,7 +2200,7 @@ function applyPaneChart(
     activePane = pane;
     view = pane.view;
     currentData = data;
-    currentInstrument = pane.instrument;
+    setCurrentInstrument(pane.instrument);
     currentInterval = data.interval;
     syncTopbarFromActive();
   }
@@ -2501,7 +2266,7 @@ function activatePane(pane: ChartPane): void {
   view = pane.view;
   currentData = pane.data;
   currentInterval = pane.interval;
-  currentInstrument = pane.instrument;
+  setCurrentInstrument(pane.instrument);
   syncTopbarFromActive();
   if (rangeSelection.isActive) {
     rangeSelection.cancel();
@@ -2546,55 +2311,7 @@ function activatePane(pane: ChartPane): void {
     renderLegend();
     results.hide();
   }
-  void ensurePaneAnalysis(pane);
   requestAnimationFrame(() => pane.view.refreshLayout());
-}
-
-/** 活动面板缺少分析时补拉；非活动面板不阻塞加载。 */
-async function ensurePaneAnalysis(pane: ChartPane): Promise<void> {
-  if (pane.data === null) {
-    return;
-  }
-  if (pane.analysis !== null) {
-    if (pane.id === workspace.active.id) {
-      renderAnalysis(pane.analysis);
-    }
-    return;
-  }
-  if (pane.analysisError !== null) {
-    if (pane.id === workspace.active.id) {
-      renderAnalysisError(pane.analysisError);
-    }
-    return;
-  }
-  const seq = ++pane.analysisSeq;
-  const query: ChartQuery = {
-    market: pane.data.market,
-    symbol: pane.data.symbol,
-    interval: pane.data.interval,
-    limit: LIMIT,
-    patternMinScore,
-  };
-  try {
-    const analysis = await fetchAnalysis(query);
-    if (seq !== pane.analysisSeq) {
-      return;
-    }
-    pane.analysis = analysis;
-    pane.analysisError = null;
-    if (pane.id === workspace.active.id) {
-      renderAnalysis(analysis);
-    }
-  } catch (error) {
-    if (seq !== pane.analysisSeq) {
-      return;
-    }
-    pane.analysis = null;
-    pane.analysisError = errorMessage(error);
-    if (pane.id === workspace.active.id) {
-      renderAnalysisError(pane.analysisError);
-    }
-  }
 }
 
 /** 非活动面板只读渲染同一份绘图；选中态与草稿只属于活动面板。 */
@@ -3487,7 +3204,7 @@ document.addEventListener("pointerdown", (event) => {
 });
 
 railWatchlist.addEventListener("click", () => toggleSidePanel("watchlist"));
-railAnalysis.addEventListener("click", () => toggleSidePanel("analysis"));
+railOverview.addEventListener("click", () => toggleSidePanel("overview"));
 railSpeed.addEventListener("click", () => toggleSidePanel("speed"));
 railPatterns.addEventListener("click", () => toggleSidePanel("patterns"));
 railTrading.addEventListener("click", () => toggleSidePanel("trading"));

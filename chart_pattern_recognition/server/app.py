@@ -16,10 +16,14 @@ from numpy.typing import NDArray
 from pandas import DataFrame
 
 from ..analysis.dealing_range import dealing_range
-from ..analysis.guidance import build_guidance
 from ..analysis.labels import PivotLabel, pivot_label
 from ..analysis.liquidity import build_liquidity_pools, untapped_pools
-from ..analysis.snapshot import DEFAULT_SNAPSHOT_SPEC, snapshot_from_frame
+from ..analysis.overview import (
+    DEFAULT_OVERVIEW_SPEC,
+    OverviewSpec,
+    build_timeframe_overview,
+)
+from ..analysis.snapshot import DEFAULT_SNAPSHOT_SPEC
 from ..analysis.structure_events import (
     detect_structure_events,
     structure_events_visible_at,
@@ -106,7 +110,6 @@ from .schemas import (
     AccountStatsDTO,
     AlphaPoint,
     AlphaTrendStudyDTO,
-    AnalysisResponse,
     BacktestOpenPositionDTO,
     BacktestRequest,
     BacktestResponse,
@@ -117,6 +120,7 @@ from .schemas import (
     ChartResponse,
     EquityPointDTO,
     LedgerStatusDTO,
+    MarketOverviewResponse,
     Pattern,
     PatternLine,
     PatternPoint,
@@ -139,6 +143,7 @@ from .schemas import (
     StudyChannelLineDTO,
     StudyDatasetDTO,
     StudyWindowDTO,
+    TimeframeOverviewDTO,
     TrendBarDTO,
     TrendBarsResponse,
     TrendChannelBreakDTO,
@@ -147,8 +152,8 @@ from .schemas import (
     TrendSpeedLineDTO,
     TrialRowDTO,
     ZigzagStudyDTO,
-    guidance_dto,
-    snapshot_dto,
+    error_timeframe_dto,
+    timeframe_overview_dto,
 )
 from .studies import (
     AlphaTrendStudy,
@@ -378,31 +383,14 @@ def post_studies(request: StudiesRequest) -> StudiesResponse:
     )
 
 
-@app.get("/api/analysis", response_model=AnalysisResponse)
-def get_analysis(
+@app.get("/api/overview", response_model=MarketOverviewResponse)
+def get_overview(
     market: Annotated[Market, Query()],
     symbol: str = Query(default="BTCUSDT", min_length=5, max_length=20),
-    interval: str = Query(default="1h"),
-    limit: int = Query(default=500, ge=50, le=1000),
-    pattern_min_score: float = Query(
-        default=DEFAULT_PATTERN_SPEC.min_score, ge=0.0, le=1.0
-    ),
-) -> AnalysisResponse:
-    """返回 as-of 快照与 P1 指导；指导恒为 no_trade。"""
+) -> MarketOverviewResponse:
+    """返回 symbol 级固定五周期的行情概览；只描述事实，不提供交易动作。"""
     instrument = _instrument_from_request(symbol, market)
-    _validate_interval(interval)
-
-    try:
-        result = load_ohlcv(instrument, interval, limit)
-    except BinanceError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-
-    return build_analysis_response(
-        result.frame,
-        instrument,
-        interval,
-        pattern_min_score=pattern_min_score,
-    )
+    return build_market_overview_response(instrument)
 
 
 @app.get("/api/strategies", response_model=StrategyListResponse)
@@ -896,33 +884,38 @@ def build_chart_response(
     )
 
 
-def build_analysis_response(
-    df: DataFrame,
+def build_market_overview_response(
     instrument: Instrument,
-    interval: str,
     *,
-    pattern_min_score: float = DEFAULT_PATTERN_SPEC.min_score,
-) -> AnalysisResponse:
-    """把 OHLCV 转换为 as-of 快照 + P1 指导。
-
-    `as_of_index` 取倒数第二根（最后一根通常未收盘），与 `/api/chart` 的
-    `settled_index` 口径一致。
-    """
-    as_of_index = max(len(df) - 2, 0)
-    snapshot = snapshot_from_frame(
-        df,
-        instrument.symbol,
-        interval,
-        as_of_index=as_of_index,
-        period=_ATR_PERIOD,
-        pattern_min_score=pattern_min_score,
-    )
-    return AnalysisResponse(
+    spec: OverviewSpec = DEFAULT_OVERVIEW_SPEC,
+) -> MarketOverviewResponse:
+    """把 symbol 的固定五周期行情转换为事实行；单周期失败只影响该行。"""
+    rows: list[TimeframeOverviewDTO] = []
+    for interval in spec.intervals:
+        try:
+            result = load_ohlcv(instrument, interval, spec.bar_limit)
+            overview = build_timeframe_overview(
+                result.frame,
+                symbol=instrument.symbol,
+                interval=interval,
+                spec=spec,
+            )
+            rows.append(
+                timeframe_overview_dto(
+                    overview,
+                    stale=result.stale,
+                    data_age_seconds=result.age_seconds,
+                    warning=result.warning,
+                )
+            )
+        except (BinanceError, ValueError) as exc:
+            rows.append(error_timeframe_dto(interval, str(exc)))
+    return MarketOverviewResponse(
+        version=spec.version,
         symbol=instrument.symbol,
-        interval=interval,
         market=instrument.market,
-        snapshot=snapshot_dto(snapshot),
-        guidance=guidance_dto(build_guidance(snapshot)),
+        generated_at=int(time.time()),
+        timeframes=rows,
     )
 
 

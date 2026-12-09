@@ -484,35 +484,35 @@ P0 只记录 `no_trade` / `watch` / `trade`、理由、快照哈希与证据引�
 > P0 不追求“有用信号”。它的成功标准是：**以后任何一个快照字段被问“当时知道吗”，
 > 都能用一条 replay 测试回答“知道”。**
 
-## 十六、P1：最小决策面
+## 十六、行情概览（事实面）
 
-P1 把快照接到 API 与页面，但**仍然不产生证据、不产生交易卡**。
+行情概览把 symbol 的 1d/4h/1h/15m/5m 五个周期接到 API 与页面，**只描述事实，不产生证据、不产生交易卡、不提供建议**。
 
 ### 输出契约
 
-- `Guidance.action` 恒为 `no_trade`；`watch` / `trade` 只为后续阶段保留。
-- 理由至少包含 `no_validated_setup`，并按数据质量、结构可判性、关键位可得性追加。
-- 情景只描述“站上阻力 / 跌破支撑后结构如何变化”，不包含仓位、止损、目标或买卖建议。
-- `/api/analysis` 只读：不写决策日志、不改状态；`/api/chart` 保持原样。
+- 固定五行，每行独立 as-of（该周期最后一根已收盘 K 线）；不同周期不共享时间戳。
+- 每行：bar 涨跌/振幅/ATR(8)、AlphaTrend 多头/空头段与触及、EMA200 位置与 zigzag 交叉、
+  zigzag 结构与未确认折点、confirmed 形态、关键位、数据质量与 stale/warning。
+- `forming` 折点显式标记未确认、可能变化；confirmed 结构与关键位只来自快照。
+- `/api/overview` 只读：不写决策日志、不改状态；单周期失败为该行 error，其余行正常。
 
 ### 验收标准
 
 | 条件 | 要求 |
 | --- | --- |
-| 指导 | 任何快照都返回 `no_trade`，理由非空且可展示 |
-| 情景 | 有阻力/支撑才生成对应情景；没有关键位不硬凑 |
-| API | 正常载荷、symbol 大写、非法参数 422、上游错误 502 |
-| 解耦 | 分析请求失败不影响图表渲染 |
-| 前端 | `npm run typecheck` 与 `npm run build` 通过；决策面不显示胜率/置信度 |
-| 边界 | 不出现 entry / stop / target / size 字段 |
+| 五行 | 固定 1d/4h/1h/15m/5m，顺序稳定 |
+| as-of | 每行 `as_of_index` 与 `quality.bars` 一致；未来污染不改变结果 |
+| 失败隔离 | 单周期 `BinanceError`/`ValueError` 只影响该行；symbol/market 非法 422 |
+| 解耦 | 概览请求失败不影响图表渲染；切图表周期不重新请求概览 |
+| 前端 | `npm run typecheck` 与 `npm run build` 通过；不显示胜率/置信度 |
+| 边界 | 不出现 action / entry / stop / target / size / 建议 |
 
-> P1 的价值是“让系统把不交易的理由说清楚”，不是“让系统开始给交易建议”。
-> 在 P2 的证据闸门通过之前，任何 `trade` 动作都不允许出现。
+> 行情概览的价值是让“当时事实是什么”一眼可见，而不是把判断换一个字段名。
 
 ## 十七、P2：Setup 证据闸门
 
 P2 注册三个 pivot-anchored setup，用与 P0/P1 相同的 `r_net` 口径评估；结论写入
-`evidence/setup_evidence.json`。P2 不接前端、不改 `/api/analysis`。
+`evidence/setup_evidence.json`。P2 不接前端、不改 `/api/overview`。
 
 ### Setup 与基线
 
@@ -565,7 +565,7 @@ P2 注册三个 pivot-anchored setup，用与 P0/P1 相同的 `r_net` 口径评�
 | 因果 | setup 触发只用 `confirm_index` 及之前的数据；基线同口径 |
 | 统计 | 每个 setup 有 n、CI、lift、p_adj、train/holdout、符号/周期一致性 |
 | 结论 | 明确列出 Tier A/B/C/REJECTED/INSUFFICIENT 与 kill list |
-| 边界 | P2 不修改 `/api/analysis`、前端与任何交易动作 |
+| 边界 | P2 不修改 `/api/overview`、前端与任何交易动作 |
 
 ### 首轮结果（2026-10-28）
 
@@ -1166,7 +1166,7 @@ uv run python -m chart_pattern_recognition.evaluation.trendline_wide
 3. S3 + 形态共振只有 11 笔，先不注册；把品种池扩大、共振样本 ≥30 后再预注册。
 4. 新 spec 必须重新走 70/30、FDR、广度/周期一致性与台账预算；不能在 35 笔上
    反复挑参数。
-5. S3 的 Tier B 只允许小仓 / paper；`/api/analysis` 的 guidance 仍不产生交易卡。
+5. S3 的 Tier B 只允许小仓 / paper；`/api/overview` 只展示事实，不产生交易卡。
 6. 性能：`setup_samples` 改为一次性计算全历史 facts，再按 `confirm_index` 前缀切片，
    把 O(P²) 降到 O(P log P)；16 个数据集的样本生成从 >11 分钟降到约 1 分钟。
 7. 结构出场（前高前低 / 测量幅度 / AlphaValue / 4h 跟踪）在 1519 事件上全部未能

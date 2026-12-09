@@ -1,7 +1,9 @@
 """Range 结构上下文：形状、位置、宽度与边界触碰。
 
 `RangeContext` 只描述 `state=range` 时的结构，不识别经典形态，也不产生交易信号。
-所有输入必须是 `<= as_of` 的 confirmed 折点、`atr[as_of]` 与 `close[as_of]`。
+`range_context` 的所有输入必须是 `<= as_of` 的 confirmed 折点、`atr[as_of]` 与
+`close[as_of]`；`shape_from_labels` 允许调用方追加显式 provisional 标签（行情概览用），
+但不得把 provisional 价格当作 confirmed 区间边界。
 """
 
 from __future__ import annotations
@@ -123,6 +125,19 @@ def range_context(
         lower_touches=lower,
         label_sequence=labels,
     )
+
+
+def shape_from_labels(
+    facts: Sequence[PivotFact],
+    spec: RangeSpec = DEFAULT_RANGE_SPEC,
+) -> RangeShape:
+    """由调用方给定的折点计算区间形状，可含显式 provisional 标签。
+
+    `range_context` 只接受 confirmed 折点；本函数供行情概览在 confirmed 折点后追加
+    一个 provisional 折点时使用。调用方必须保证 provisional 只用于标签，不用于
+    区间高低边界。
+    """
+    return _shape(facts, spec)
 
 
 def _width_atr(high: float, low: float, atr_at: float) -> float | None:

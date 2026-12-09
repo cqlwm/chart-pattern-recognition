@@ -49,7 +49,7 @@ chart_pattern_recognition/
     trade_card.py               # L4.5d P3-paper/live 交易卡
     paper_monitor.py            # L4.6 P4 纸面交易监控
     cases.py                    # ETH 2026-10-27 case_study fixture
-    guidance.py                 # L4.5d 最小指导：NO_TRADE + 理由 + 情景
+    overview.py                 # L4.5 行情概览：symbol 级五周期事实行
     invariance.py               # L4.6 未来污染与 as-of 不变性审计
     decision_log.py             # L4.5e 决策记录与 JSONL 日志
   legs.py                       # L3.5 腿：过滤 + 归一化（L4b 用，规划中）
@@ -151,7 +151,7 @@ tests/
   test_order_block_report.py    # 订单块证据：基线、切分、Tier、台账
   test_pools.py                 # 目标池：最近可用、已破/未确认排除、固定 R
   test_trailing_exits.py        # 移动止损：只上移、不用当根高点、按追踪价成交、空头镜像
-  test_guidance.py              # L4.5d 最小指导：NO_TRADE、理由、情景
+  test_overview.py              # L4.5 行情概览：事实行、as-of、EMA×zigzag、未来污染
   test_snapshot_replay.py       # L4.6 未来污染审计
   test_replay_session.py        # L4.10 市场视图：预计算 ≡ 物理截断、帧幂等、滑窗反例、按时间定位
   test_replay_trader.py         # L4.10 持仓视图：手动/策略模式、U 换算、跨根推进、估值口径
@@ -398,35 +398,43 @@ def snapshot_hash(snapshot) -> str: ...
 | 回放 | 因果数据在采样点全部通过；故意泄漏的 snapshot 函数必须被审计捕获 |
 | 日志 | `decision_id` 稳定、JSONL append/read 往返、坏行报错 |
 
-## L4.5d 最小指导层设计
+## L4.5 行情概览设计
 
 ```python
-def build_guidance(snapshot: MarketSnapshot) -> Guidance: ...
+def build_timeframe_overview(df, *, symbol, interval, as_of_index=None, spec=...) -> TimeframeOverview: ...
 ```
 
-P1 的指导层只有一个职责：**把事实快照翻译成“不交易 + 为什么 + 哪些价位会改变判断”**。
-它不读取 setup 注册表、不读取证据库、不计算收益。
+概览层只做一件事：把单个周期在 as-of 上的事实整理成一行；symbol 级聚合由 server 固定五行完成。
+它不读取证据库、不计算收益、不产出动作。
 
-1. **动作恒为 `no_trade`**：`watch` / `trade` 枚举保留，但 P1 不返回；没有证据闸门，
-   任何交易动作都是叙事。
-2. **理由可解释**：`no_validated_setup` 始终存在；数据质量、结构不可判、无关键位
-   分别追加对应 code。UI 直接展示 `message`，不自己编理由。
-3. **情景只描述结构**：上行情景用最近阻力作 trigger、最近支撑作 invalidation；
-   下行镜像。没有关键位就不生成情景，不硬凑。
-4. **无交易卡**：不输出 entry / stop / target / size；这些只能在 P3 的证据闸门之后出现。
-5. **纯函数**：只吃 `MarketSnapshot`，不做 IO；`snapshot_hash` 直接透传。
+1. **只描述事实**：bar 涨跌/振幅/ATR、AlphaTrend 段状态与触及、EMA200 位置与 zigzag 交叉、
+   zigzag 结构/未确认折点、confirmed 形态、关键位；无 action/entry/stop/target/size。
+2. **as-of 唯一时钟**：先 `df.iloc[:as_of+1]` 再 `prepare_inputs`；forming 折点的**价格**只能
+   显式标记“未确认、可能变化”，不能进入 confirmed 结构/关键位。但 running low/high 已越过
+   前一个同类 confirmed 折点超过 `epsilon_atr` 时，`forming_label` 可以提前给出 LL/HH；
+   该标签只用于 `RangeFact.shape`，不改变 confirmed 边界。
+3. **每行独立**：固定 1d/4h/1h/15m/5m，各自最后一根已收盘 K 线；不按行号跨周期对齐。
+4. **复用 snapshot**：结构/regime/关键位/形态/质量直接来自 `MarketSnapshot`；overview 只补
+   bar 涨跌、AlphaTrend 段、EMA×zigzag 交叉、EMA 关键位与 provisional label/range。
+5. **纯函数**：`build_timeframe_overview` 不 import FastAPI；`ema_zigzag_intersection` /
+   `overview_levels` 可单独测试。
+6. **provisional 只在概览层**：`forming_label` 与 `RangeFact` 不改 `MarketSnapshot` /
+   `snapshot-v2`，也不进入 `detect_patterns`、策略或证据链；`RangeFact.high/low` 仍只用
+   confirmed 折点，provisional 只参与 `shape` 的标签序列。
 
-### 指导测试清单
+### 概览测试清单
 
 | 场景 | 用例 |
 | --- | --- |
-| 正常路径 | 有支撑/阻力：action=no_trade，含 no_validated_setup，上下两个情景 |
-| 边界：warmup | ATR/EMA 未就绪：追加 atr_not_ready / ema_not_ready / warmup_incomplete |
-| 边界：结构不足 | state=unknown：追加 structure_unknown |
-| 边界：无关键位 | levels 为空：追加 no_key_levels，scenarios 为空 |
-| 镜像 | 只有阻力或只有支撑时，只生成对应方向情景，invalidation 为 None |
-| 幂等 | 同一快照重复调用结果完全一致，snapshot_hash 一致 |
-| 边界 | 不出现 trade/watch，不出现 entry/stop/target 字段 |
+| 正常路径 | 五周期行字段与 snapshot 一致；bar/alpha/ema/zigzag/levels 手算一致 |
+| 边界：as-of | `as_of=0` 无前收；显式末根允许；越界报错 |
+| 边界：warmup | ATR/EMA 未就绪时显式 NA/None，不伪造 |
+| 未来污染 | 截断帧 vs 全帧（污染未来）逐字段相等；forming 折点不被未来行改写 |
+| 优先级 | 收盘穿越 > 影线触及 > none；关键位按 abs distance 排序、最多 4 |
+| 幂等 | 同一帧重复调用结果一致 |
+| 空值 | 空 patterns/levels、零 crossings、flat bar |
+| provisional | running low/high 越过前一个同类 confirmed 折点：LL/HH guaranteed；容差内 borderline；未破位 unknown；confirmed-only mixed vs +provisional expanding |
+| 失败 | 单周期失败为该行 error，不影响其他行 |
 
 ## L4.5a RangeContext 设计
 
@@ -1071,7 +1079,7 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
    收盘；成本按全仓位计一次。
 5. **案例隔离**：`cases.py` 的 ETH 参数只用于 fixture 与 CLI demo，不进入
    `evaluation/setup_*` 统计；它的 evidence_tier 固定为 `INSUFFICIENT`。
-6. **不接 live API**：P3-paper 先走 CLI/库；`/api/analysis` 仍只返回 no_trade，直到
+6. **不接 live API**：P3-paper 先走 CLI/库；`/api/overview` 只展示事实，直到
    有 Tier A/B 的 setup。
 
 ### P3/P4 测试清单
@@ -1405,12 +1413,12 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
    由 `POST /api/studies` 显式传入，不得回退到 `_ATR_PERIOD`。
 8. **形态 index→time 映射**：与 `pivots` 同口径，用 `times[pivot.index]`，不依赖
    DataFrame 标签；`patterns` 必填，空数组表示未命中。
-9. **`/api/analysis` 只读**：复用参数校验与 `fetch_ohlcv`，调用
-   `snapshot_from_frame` + `build_guidance`；不写决策日志、不产生副作用。
-   DTO 在 `schemas.py` 显式转换，不把 domain dataclass 直接暴露为 API 契约。
-10. **图表与分析解耦**：`/api/chart` 只负责 bars/pivots/patterns/smc/trend_speed 等绘图事实；
-    指标实例数据走 `/api/studies`，两者共用同一窗口解析与 loader；前端并行请求，分析或
-    study 失败不能阻断 K 线与形态渲染。
+9. **`/api/overview` 只读**：symbol + market 固定五周期，逐周期 `load_ohlcv` →
+   `build_timeframe_overview`；单周期 `BinanceError` / `ValueError` 转该行 error，其余行正常。
+   不写决策日志、不产生副作用；DTO 在 `schemas.py` 显式转换，不把 domain dataclass 直接暴露。
+10. **图表与概览解耦**：`/api/chart` 只负责 bars/pivots/patterns/smc/trend_speed 等绘图事实；
+    概览按 symbol 级独立请求，与图表当前周期无关；前端切周期不重新请求概览，概览或 study
+    失败不能阻断 K 线与形态渲染。
 11. **策略端点**：`GET /api/strategies` 只读注册表；`POST /api/backtest` 是**唯一会写盘**
     的端点（仅 holdout 写台账），请求体走 Pydantic 校验，业务错误在 `app.py` 显式映射：
     缺语料 404、holdout 已消费/预算耗尽 409、参数非法 422。
@@ -1586,18 +1594,19 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
 - **研究页是策略研究台**：表格列 = 策略 / 状态 / Tier / n / 均值R / 胜率 / 尝试 / 数据窗口；
   状态标签由后端推导，前端只渲染；选中后右侧详情可内联跑 `POST /api/backtest`（segment=full，不写台账）。
   已删除逐笔样本浏览器与 `researchApi.ts` / `sampleChart.ts`。
-- **侧栏为右侧图标栏驱动的三面板**：`自选 / 决策 / 形态` 互斥切换，默认收起；
+- **侧栏为右侧图标栏驱动的四面板**：`自选 / 行情概览 / 趋势速度 / 形态` 互斥切换，默认收起；
   策略回测结果仍在图下方抽屉展示。自选列表点击行切换 symbol、不关闭面板；
   行内 `×` 移除并写回 localStorage；行情按 60 秒 TTL 缓存，4 路并发拉取。
   图表页不再展示「信号（Setup / 假设）」列表，也不再画信号 marker（2026-11-02 移除，
   `analysis/signal_scan.py` 一并删除）。
-  决策面只展示事实、`NO_TRADE` 理由、关键位与情景，不展示“胜率/置信度”。
-- `fetchAnalysis` 与 `fetchChart` 并行请求；用 `Promise.allSettled`，图表失败才整体报错，
-  分析失败只把决策面置为错误态，不影响 K 线与形态列表。
-- 决策面必须显式展示 `as_of`、数据质量、`no_trade` 与理由；没有关键位时显示“无可用
-  关键位”，不要用默认价位填充。
+- 行情概览是 symbol 级事实面板：固定 1d/4h/1h/15m/5m 五行，每行独立 as-of；只展示
+  bar/AlphaTrend/EMA200/zigzag/形态/关键位，不展示 action、理由、情景或“胜率/置信度”。
+- 概览请求与 `fetchChart` 独立；打开面板或切换 symbol/market 时刷新，切换图表周期不请求。
+  单周期失败只把该行置为错误态，不影响其他行和图表。
+- 概览必须显式展示每行 as-of、数据质量与 stale/warning；没有关键位/形态时显示“无/—”，
+  不要用默认值填充。
 - 形态列表仍展示 `/api/chart` 的 confirmed + forming；它是“结构图”，不是交易建议。
-  决策面只引用快照中的 confirmed 形态数量，不把 `score` 当胜率。
+  概览只引用快照中的 confirmed 形态数量，不把 `score` 当胜率。
 
 ### 多图工作区（2026-12-02）
 
@@ -1877,10 +1886,10 @@ L4c 交易计划全部手工构造 `PatternMatch / bars / atr / pivots / alpha`�
 后端测试：
 
 - `httpx.MockTransport` 校验请求路径/参数并返回构造的 K 线，覆盖非 200、非列表、短行、空数组。
-- `TestClient` 覆盖 `/api/chart` 与 `/api/analysis` 正常载荷、symbol 大写化、
-  非法 symbol/interval（422）、上游 `BinanceError`（502）。
-- `/api/analysis` 额外断言 `guidance.action == no_trade`、快照 `as_of_index` 与
-  `quality.bars` 一致、理由含 `no_validated_setup`，且响应不含 entry/stop/target。
+- `TestClient` 覆盖 `/api/chart` 与 `/api/overview` 正常载荷、symbol 大写化、
+  非法 symbol/market（422）、上游 `BinanceError` 的单周期 per-row error。
+- `/api/overview` 额外断言五行固定顺序、每行 `as_of_index` 与 `quality.bars` 一致、
+  单周期失败只影响该行，且响应不含 guidance/action/entry/stop/target。
 - API 载荷直接与 `alpha_trend_indicator` / `zigzag_indicator` / `build_trend_channel` 结果比对，
   确认服务端没有二次实现指标；`POST /api/studies` 额外覆盖同参去重、实例 period 标签、
   通道 N 条线不影响 breaks、窗口参数校验与不修改输入 DataFrame。

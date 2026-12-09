@@ -63,11 +63,11 @@
 | L4.5c 结构出场对照 | 同事件 × 前高前低/测量幅度/AlphaValue/4h 结构跟踪；诊断 | `evaluation/structural_exits.py` |
 | L4.5c FVG 限价入场 | 突破根 FVG 上沿/50%/远边限价 vs 市价；maker/taker 双成本口径 | `evaluation/fvg_entry.py` |
 | L4.5c FVG 触及概率 | 趋势向 FVG 首次触及后 ±1 ATR 对称竞速；同深度非 FVG 回抽作对照 | `evaluation/fvg_hold.py` |
-| L4.5d 最小指导 | 快照 → `NO_TRADE` + 理由 + 情景树；P1 不产生交易卡 | `analysis/guidance.py` |
+| L4.5 行情概览 | 快照 + AlphaTrend/EMA200 → symbol 级固定五周期的事实矩阵；含 forming 折点的保证标签与 provisional 区间形状；不产生交易动作 | `analysis/overview.py` |
 | L4.5d 假设注册 | 注册多周期反转假设（H1），记录状态与证据引用 | `analysis/hypotheses.py` |
 | L4.5d P3-paper | 把假设意图翻译成纸面交易卡；live 只允许 Tier A/B | `analysis/trade_card.py` |
 | L4.6 P4 监控 | 对纸面交易逐根计算 target/stop/timeout 与 MFE/MAE | `analysis/paper_monitor.py` |
-| L4.5e 决策日志 | 记录 no-trade/watch/trade 决策、理由与快照哈希 | `analysis/decision_log.py` |
+| L4.5e 决策日志 | 记录决策动作、理由与快照哈希；当前无 UI 生产者，保留审计层 | `analysis/decision_log.py` |
 | L4.6 回放审计 | 用未来污染验证快照的 as-of 不变性 | `analysis/invariance.py` |
 | L4.7 策略回测 | 策略注册表：信号+屏障 → 统一撮合（单仓/并发）→ 双口径统计；状态与证据 | `strategy/` |
 | L4.8 审计 | 案件注册、产物指纹、校验状态、人工审计记录 | `evaluation/manifest.py`、`evaluation/reviews.py`、`server/audit.py` |
@@ -166,7 +166,7 @@ P0 只做**事实层**与**审计层**，不产生交易信号、不计算收益
 | `analysis/snapshot.py` | `prepare_inputs` 组装指标/折点/形态与时间轴（`SnapshotInputs.times`，int64 秒，一次向量化）；`build_snapshot` 纯函数，只读 `<= as_of_index`，折点时间直接按下标取时间轴而不是逐个 `iloc`；`snapshot_from_frame` 为线上/回放包装器；`snapshot_to_dict` / `snapshot_hash` 为稳定序列化 |
 | `analysis/range.py` | `RangeSpec` / `RangeContext` / `range_context`：区间形状、位置、宽度、边界触碰；snapshot 与 setups 共用 |
 | `analysis/setups.py` | `detect_setups`：在单个 as-of 折点上判定 S1/S2/S3，只返回触发；复用 `range_context`；可选传入可见 facts 供批量扫描避免 O(P²) |
-| `analysis/guidance.py` | `build_guidance`：P1 固定 `no_trade`，输出失败门槛、观察位与上下行情景；不产出交易卡 |
+| `analysis/overview.py` | `OverviewSpec` / `build_timeframe_overview`：symbol 级固定 1d/4h/1h/15m/5m 的事实行；复用 snapshot，补 bar 涨跌/振幅、AlphaTrend 段状态与触及、EMA200×zigzag 交叉、关键位；`forming_label` 在 running extreme 越过前一个同类 confirmed 折点时提前给出 LL/HH，`RangeFact` 用 confirmed labels + 该 provisional 标签算区间形状，但不改 snapshot/形态/证据；不产出动作/理由/情景 |
 | `analysis/hypotheses.py` | H1/H3 注册表：假设、版本、状态、证据引用；不做触发 |
 | `analysis/zone_entry.py` | `ZoneEntrySpec` / `detect_zone_setups` / `simulate_zone_trade`：4h 多头下的 1h 回调区间入场，纯函数、只看已收盘 |
 | `analysis/swings.py` | `SwingSpec` / `detect_swings` / `swings_visible_at`：5 根分形摆动点，`confirm_index = index + right_bars`，不重绘、不删除已确认点 |
@@ -198,11 +198,11 @@ P0 只做**事实层**与**审计层**，不产生交易信号、不计算收益
   未来 K 线改写，不作为快照事实。
 - 形态只保留 confirmed 且 `confirmed_at_index <= as_of_index`，并受 `pattern_max_age_bars`
   限制；forming 不进入 P0。
-- P1 的 `Guidance.action` 恒为 `no_trade`：没有通过证据闸门的 setup，任何“买入/卖出”
-  都是叙事而不是证据。`watch` / `trade` 只为后续阶段保留。
-- `NO_TRADE` 必须给出理由：`no_validated_setup` 始终存在，其余按数据质量、结构是否
-  可判、关键位是否可得追加。
-- 情景树只描述“若价格触及某关键位，结构判断如何变化”，不写“建议在 X 买入”。
+- 行情概览只描述事实：每周期独立 as-of（最后一根已收盘 K 线），固定
+  1d/4h/1h/15m/5m，与图表当前周期解耦；不输出 action / entry / stop / target / size / 建议。
+- `build_timeframe_overview` 必须先截断到 `as_of_index` 再 `prepare_inputs`；forming 折点只能
+  作为“未确认、可能变化”的事实展示，不能进入 confirmed 结构/关键位。
+- 周期行失败只影响该行：`BinanceError` / `ValueError` 转成 per-row error，不拖垮整个概览。
 - `snapshot_to_dict` 是稳定契约，字段增删必须提升 `SnapshotSpec.version`；`snapshot_hash` 只对规范化 JSON 取 SHA-256。
 - P2 的 setup 只做**离线证据**：`detect_setups` 只给触发，`evaluation/setup_samples.py` 才给收益；
   两者不得互相 import 反向逻辑。
@@ -243,7 +243,7 @@ P0 只做**事实层**与**审计层**，不产生交易信号、不计算收益
 | `trailing_exits.py` | 诊断：同一入场 × 固定止盈 vs 移动止损（2/4/6 ATR），输出实现盈亏比与美元账本；写 `.data/trade-review/TRAILING_EXITS.md/.json` |
 | `samples.py` | 逐笔样本：`SampleRecord` + JSONL 读写；只描述当时发生了什么（供复盘脚本使用） |
 
-P2 不接 `/api/analysis`、不改前端；它只回答“哪些 setup 有资格进入 P3”。
+P2 不接 `/api/overview`、不改前端；它只回答“哪些 setup 有资格进入 P3”。
 
 ### evaluation/trade_review.py（L4.5c 复盘）
 
@@ -420,7 +420,7 @@ P2 不接 `/api/analysis`、不改前端；它只回答“哪些 setup 有资格
 - ETH 2026-10-27 的案例是 **case_study fixture**，不是 P2 证据；它的 `evidence_tier` 为
   `INSUFFICIENT`，只能生成 `mode=paper` 的交易卡。
 - `TradeCard` 的 live 分支由 `evidence_tier ∈ {A, B}` 硬门禁；P2 当前无 A/B，因此
-  `/api/analysis` 仍只输出 `no_trade`。
+  `/api/overview` 只输出事实行，不产生交易动作。
 - P4 的 `paper_monitor` 只消费交易卡与后续 K 线，不依赖证据层；它的输出用于观察
   fill/MFE/MAE/漂移，不构成 live 授权。
 - 案例 fixture 放在 `analysis/cases.py`，不写进 `evaluation/` 的统计样本；否则会把
@@ -633,11 +633,11 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | `keepalive.py` | 连接保活 `ConnectionKeepalive`：活跃期内每 4 秒 ping，`idle_timeout` 后自动停；时钟与 ping 可注入 |
 | `klines_store.py` | 磁盘缓存 `KlineStore`：`.data/klines/{market}/{symbol}_{interval}.parquet`，只存已收盘 K 线，按相邻间距判定缺口，记录头部核实下界 `earliest_verified`；`continuous_start` 定位最后一个空洞之后的可用起点 |
 | `quotes.py` | 行情读取编排 `load_ohlcv`：内存 → 磁盘 → 缺口补拉，缓存键为 `(instrument, interval, limit)`；尾部失败时返回 `stale/last_bar_time/age_seconds/warning` |
-| `schemas.py` | API 层 Pydantic DTO（Bar / TrendBar / AlphaPoint / Pivot / Pattern / SmcDTO / TrendSpeedDTO / ChartResponse / Study 系列 / AnalysisResponse / 研究面 DTO） |
+| `schemas.py` | API 层 Pydantic DTO（Bar / TrendBar / AlphaPoint / Pivot / Pattern / SmcDTO / TrendSpeedDTO / ChartResponse / Study 系列 / MarketOverviewResponse / 研究面 DTO） |
 | `studies.py` | 纯组装层：给定同一窗口的 DataFrame 与 `{kind, period, atr_multiple}` 列表，按参数去重计算 AlphaTrend/Zigzag/趋势通道，输出带标签折点与最近 N 条通道线；不 import FastAPI |
 | `replay.py` | 逐根回放会话编排：`ReplaySessionStore`（TTL 1800s + LRU 上限 16，淘汰即关闭会话）、`create_session`（钉住图表窗口、策略参数解析、手动模式 `unit_notional=1`）、`step`（按 index 跨步或推进一根并应用手动动作）、`to_manual_action`（字段白名单：`open_*` 必须 `notional`，`set_*` 必须 `price`）、`delete_session`；账户 DTO 在此换算成 U |
 | `replay_schemas.py` | 回放 API 的 Pydantic DTO：会话请求/响应、手动动作、单步请求、持仓、成交、账户、帧响应 |
-| `app.py` | FastAPI 应用，`GET /api/chart`（bars/pivots/patterns/smc/trend_speed；`start` 单独给出时覆盖到最新，`start`+`end` 闭区间上限 5000 根）、`GET /api/trend-bars`（AlphaTrend 翻转切段后的趋势 K 线，横轴为段序号）、`POST /api/studies`（与 chart 同窗口，批量计算指标实例数据）、`GET /api/analysis`、`GET /api/strategies`、`POST /api/backtest`、`POST /api/replay/session`、`POST /api/replay/step`、`DELETE /api/replay/session/{id}`、`GET /api/research/strategies`、`/overview`、`/trials`，参数校验 + 上游异常转 502 |
+| `app.py` | FastAPI 应用，`GET /api/chart`（bars/pivots/patterns/smc/trend_speed；`start` 单独给出时覆盖到最新，`start`+`end` 闭区间上限 5000 根）、`GET /api/trend-bars`（AlphaTrend 翻转切段后的趋势 K 线，横轴为段序号）、`POST /api/studies`（与 chart 同窗口，批量计算指标实例数据）、`GET /api/overview`（symbol 级固定五周期事实行；单周期失败为该行 error）、`GET /api/strategies`、`POST /api/backtest`、`POST /api/replay/session`、`POST /api/replay/step`、`DELETE /api/replay/session/{id}`、`GET /api/research/strategies`、`/overview`、`/trials`，参数校验 + 上游异常转 502 |
 | `research.py` | 只读 `evidence/*.json`、`trials.jsonl` 与 `evidence/samples/*.jsonl`；整理看板/台账/样本，并按样本切行情窗口；不做统计 |
 | `query_api.py` | 服务器只读查询面：`/api/health`（开放）与 `/api/query/*`（Bearer token）；衍生品 parquet、前向 JSONL、交易账本与 jobs 运行记录统一 `limit + cursor` 分页；`capabilities` 给出每个数据集的行数/首末时间/保留窗口 |
 
@@ -764,17 +764,17 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
   和前一个同类确认折点计算。选择周期后打开可拖动/缩放浮窗，
   显示目标周期 K 线 + Zigzag，并叠加主图周期已确认折点；浮窗先取 120 根 warmup
   计算指标，再用 `setVisibleRange` 锁定选区；选区过短时至少展示 6 根目标周期 K 线
-- 右侧图标栏提供「自选 / 决策 / 趋势速度 / 形态」四个抽屉，默认收起；研究页、审计页已退役。
+- 右侧图标栏提供「自选 / 行情概览 / 趋势速度 / 形态」四个抽屉，默认收起；研究页、审计页已退役。
   自选列表只读 `/api/chart`（1h 窗口）提取最新价与 24h 涨跌幅，点击行切换 symbol，
   列表持久化在 localStorage，默认 8 个主流 USDT 交易对、上限 20 个。
   策略结果抽屉的「研究记录」页签读取 `/api/research/trials` 并按 family 过滤；
   `/api/audit/*` 保留为只读 API，但前端不再提供独立审计入口
-- 数据：`/api/chart` 与 `/api/analysis` 并行请求；图表失败才整体报错，分析失败只把
-  决策面置为错误态，不影响图表与形态列表
+- 数据：`/api/chart` 与 `/api/overview` 相互独立；概览按 symbol 级固定五周期请求，
+  打开面板或切换 symbol/market 时刷新，切换图表周期不请求；单周期失败只把该行置为错误态
 - 自动刷新：顶部开关控制每 30 秒拉一次 `/api/chart`，默认开启，选择存
   `cpr.auto-refresh.v1`。以当前窗口首根 K 线为固定起点向右延伸到最新（固定起点避免
   后端对齐余量让窗口逐轮变长），因此折点索引与形态 id 稳定；不重跑策略回测、不刷新
-  决策面板。重绘时保持视口：右边缘贴住最新则继续跟随，停在历史则按时间锚定，
+  行情概览面板（概览只在打开/切换 symbol 时刷新）。重绘时保持视口：右边缘贴住最新则继续跟随，停在历史则按时间锚定，
   全览（fitContent）则继续全览。复盘模式、页面切到后台、绘图/框选进行中、手动加载
   进行中都会跳过本轮
 - 本地缓存（localStorage，`web/src/prefs.ts`）：上次的 `{market, symbol, interval}`；
@@ -873,7 +873,7 @@ analysis/snapshot.py ──→ zigzag.py + atr.py + patterns.py + analysis/range
 analysis/setups.py ──→ analysis/snapshot.py + analysis/range.py
 replay/session.py ──→ analysis/snapshot.py（只组合，不含快照逻辑）
 replay/trader.py ──→ strategy/{engine,contracts}.py（只组合，不含撮合逻辑）
-analysis/guidance.py ──→ analysis/snapshot.py
+analysis/overview.py ──→ analysis/snapshot.py + analysis/range.py + atr.py + patterns.py
 analysis/hypotheses.py ──→ 无（纯注册表）
 analysis/zone_entry.py ──→ atr.py（纯核心；HTF 掩码由调用方传入）
 analysis/swings.py ──→ zigzag.py（仅取 PivotKind 值对象）
@@ -920,7 +920,7 @@ evaluation/trendline_report.py ──→ analysis/trendline.py + analysis/barrie
 evaluation/trendline_wide.py ──→ evaluation/trendline_report.py + analysis/trendline.py + analysis/barriers.py
 evaluation/trend_breakout_retest.py ──→ analysis/zone_entry.py + atr.py + episodes.py
 evaluation/breakout_filters.py ──→ evaluation/trend_breakout_retest.py
-server/app.py ──→ analysis/snapshot.py + analysis/guidance.py
+server/app.py ──→ analysis/snapshot.py + analysis/overview.py
 server/app.py ──→ strategy/service.py + strategy/registry.py
 strategy/contracts.py ──→ 无（纯值对象）
 strategy/levels.py ──→ zigzag.py（PivotKind / ZigzagPivot）
@@ -1007,12 +1007,12 @@ Binance REST ──→ fetch_ohlcv ──→ zigzag_indicator + atr_series
 
 OHLCV + pivots + atr + ema + alpha + patterns
   └─ build_snapshot(as_of_index) ──→ MarketSnapshot
-        ├─ build_guidance ──→ Guidance（P1 恒 no_trade）
+        ├─ build_timeframe_overview ──→ TimeframeOverview（事实行）
         ├─ snapshot_to_dict / snapshot_hash ──→ DecisionRecord ──→ JSONL 日志
         └─ invariance.assert_asof_invariance（全历史输入 + 未来污染）
 
-server/app.py ──→ fetch_ohlcv ──→ snapshot_from_frame ──→ build_guidance
-                                   └─→ GET /api/analysis（snapshot + guidance）
+server/app.py ──→ fetch_ohlcv × 5 周期 ──→ build_timeframe_overview
+                                   └─→ GET /api/overview（五行事实，无 guidance）
 
 offline P2：
 OHLCV + pivots + atr + ema

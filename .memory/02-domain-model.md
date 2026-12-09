@@ -1054,7 +1054,9 @@ stop_pct, take_profit_pct, target_net, max_loss_net)` 是逐层加仓的组合�
 | Pattern | id, kind, name, direction, status, forming_reason, score, start_time, end_time, confirmed_at_time, points, lines | 一次形态命中 |
 | TrendSpeedLine | role, start_time, start_value, end_time, end_value | 高点/低点的拟合轨道线；role 为 `"high"` / `"low"` |
 | TrendSpeedDTO | version, shape, high_speed_pct, low_speed_pct, high_change_pct, low_change_pct, width_speed_pct, width_change_pct, high_r2, low_r2, high_count, low_count, span_bars, start_time, end_time, lines | 最近一段高低点速度；百分比字段以 100 表示 100% |
-| AnalysisResponse | symbol, interval, market, snapshot, guidance | `/api/analysis`；`market` 必填且回显请求市场 |
+| MarketOverviewResponse | version, symbol, market, generated_at, timeframes | `/api/overview`；symbol 级固定 1d/4h/1h/15m/5m，无 interval 参数 |
+| TimeframeOverview | interval, status, error, as_of_index, as_of_time, last_price, bar, alpha_trend, ema200, zigzag, patterns, levels, quality, stale, data_age_seconds, warning | 一行=一个周期；`status="error"` 时 `error` 非空、其余事实字段为空 |
+| BarFact / AlphaTrendFact / EmaFact / ZigzagFact / OverviewLevel | 见「MarketOverview」章节 | 概览事实子对象；百分比字段为小数 |
 | ChartResponse | symbol, interval, market, bars, pivots, patterns, smc, trend_speed, stale, last_bar_time, data_age_seconds, warning | 图表一次请求拿全量；`market` 为 `spot` / `usdm`；`trend_speed` 可为 null；`alpha_trend` / `trend_channel` 已移出，改由 `POST /api/studies` 按指标实例返回；尾部行情拉取失败且缓存滞后 >2 个周期时 `stale=true`，`warning` 给出最后一根已收盘 K 线与滞后时长 |
 | StudyComputeSpec | kind, period, atr_multiple | kind 为 `alpha_trend` / `zigzag` / `trend_channel`；period 2..200，atr_multiple 0.1..10 |
 | StudiesRequest | market, symbol, interval, limit, start, end, studies | 窗口语义与 `/api/chart` 完全一致；一次最多 32 个 spec |
@@ -1072,10 +1074,14 @@ stop_pct, take_profit_pct, target_net, max_loss_net)` 是逐层加仓的组合�
 
 - `pivots`、`patterns[].points`、`patterns[].lines` 的 `time` 都由 `index` 映射到对应
   K 线的 `time`，不使用 DataFrame 标签，避免索引类型差异。
-- `AnalysisResponse.snapshot` 与 `MarketSnapshot` 一一对应；pivot 的 `kind` 用
-  `"high" / "low"`，其余枚举用值字符串；`guidance` 与 `Guidance` 一一对应。
+- `MarketOverviewResponse.timeframes` 与 `TimeframeOverview` 一一对应；pivot 的 `kind` 用
+  `"high" / "low"`，其余枚举用值字符串。每行的事实对象直接映射领域 dataclass。
+- `BarFact/AlphaTrendFact/EmaFact/OverviewLevel` 的 `*_pct` 为**小数**（`0.0123 = 1.23%`），
+  不是百分数；`level.distance_atr` 为 `(price-close)/atr`，`ema200.distance_atr` 为
+  `(close-ema)/atr`。
 - zigzag 折线由前端用 `pivots` 直接连线，服务端不重复输出折线列。
 - `patterns` 必填（可以是空数组），不做缺省兼容。
+- 概览不包含 action / entry / stop / target / size / 概率；`status="error"` 行只表示取数或计算失败。
 
 ## MarketSnapshot（L4.5a，派生对象，不落库）
 
@@ -1476,42 +1482,66 @@ status 固定为 `INSUFFICIENT`，只能走 paper。
 不变式：同一根同时触及 target 与 stop 时按 stop；`open` 时收益字段为空；
 `r_net <= r_gross`（成本非负）；只使用 `entry_time` 之后的 K 线。
 
-## Guidance（L4.5d，派生对象，不落库）
+## MarketOverview（L4.5 行情概览，派生对象，不落库）
 
-P1 的最小指导对象。它不是交易卡：没有入场、止损、目标、仓位，只回答
-“现在能不能交易、不能的理由是什么、哪些价位会改变结构判断”。
+Symbol 级、固定 1d/4h/1h/15m/5m 的事实行集合。它不是决策对象：不回答“能不能交易”，
+不输出 action / 理由 / 情景 / 入场 / 止损 / 目标 / 仓位 / 概率。每行只描述该周期在
+各自 as-of（最后一根已收盘 K 线）上的价格、AlphaTrend、EMA200、zigzag 结构、形态与关键位。
 
 ### 枚举
 
 | 枚举 | 取值 |
 | --- | --- |
-| `GuidanceAction` | `no_trade / watch / trade` |
-| `GuidanceReasonCode` | `no_validated_setup / warmup_incomplete / atr_not_ready / ema_not_ready / structure_unknown / no_key_levels` |
-| `ScenarioDirection` | `up / down` |
+| `OverviewStatus` | `ok / error` |
+| `BarDirection` | `up / down / flat / unknown` |
+| `AlphaTrendState` | `bullish / bearish / unknown` |
+| `TouchFact` | `close_breach / wick / none` |
+| `OverviewLevelSource` | `pivot / alpha / ema` |
+| `FormingLabelStatus` | `guaranteed / borderline / unknown` |
 
 ### 字段
 
 | 对象 | 字段 | 说明 |
 | --- | --- | --- |
-| `GuidanceReason` | `code, message` | 一个否决理由；message 必须能直接展示 |
-| `Scenario` | `direction, trigger_price, invalidation_price, label` | 条件情景：收盘触及 trigger 后结构如何变化；invalidation 可为 None |
-| `Guidance` | `action, reasons, scenarios, watch_levels, snapshot_hash, snapshot_version, disclaimer` | 一次指导；P1 的 action 恒为 `no_trade` |
+| `BarFact` | `direction, change, change_pct, amplitude_pct, atr, atr_pct` | 最后一根已收盘 vs 前一根；振幅 `(high-low)/prev_close`；ATR(8) |
+| `AlphaTrendFact` | `state, alpha_value, side, distance_atr, distance_pct, touch, segment_bars` | `state` 由 `trend` 符号决定；`distance_*` 为 `(close-alpha)/...`；`touch` 只看 as-of 当根 |
+| `EmaZigzagIntersection` | `segments_checked, crossings, last_time, last_price` | 只扫 confirmed 折点的最近 N 条线段；`crossings` 为符号翻转次数 |
+| `EmaFact` | `value, side, distance_atr, distance_pct, zigzag_intersection` | `distance_atr=(close-ema)/atr` |
+| `ZigzagFact` | `state, last_high_label, last_low_label, last_confirmed, forming, forming_label, range` | `forming` 是未确认折点，`confirmed=False`、`label=NA`，价格可能变化；`forming_label` 是可能提前确定的标签 |
+| `FormingLabelFact` | `label, status, delta_atr, previous_price, running_price` | 只有 running low/high 超过前一个同类 confirmed 折点 `epsilon_atr` 时才给 LL/HH；`delta_atr` 带符号 |
+| `RangeFact` | `shape, location, high, low, width_atr, upper_touches, lower_touches, label_sequence, provisional, provisional_label` | `shape` 可由 confirmed labels + 可选 provisional 标签计算；高低边界仍只来自 confirmed 折点 |
+| `OverviewLevel` | `price, kind, source, distance_atr, distance_pct` | `source=pivot/alpha/ema`；距离为 `(price-close)/...` |
+| `TimeframeOverview` | `interval, as_of_index, as_of_time, last_price, bar, alpha_trend, ema200, zigzag, patterns, levels, quality` | 单周期事实行；`status/error/stale/warning` 在 API DTO 上 |
+| `MarketOverview` | `version, symbol, market, generated_at, timeframes` | symbol 级聚合；行顺序固定 |
 
 ### 不变式
 
-1. P1 中 `action == no_trade`，且 `reasons` 非空、必含 `no_validated_setup`。
-2. 数据质量不满足时追加 `warmup_incomplete` / `atr_not_ready` / `ema_not_ready`；
-   结构不可判追加 `structure_unknown`；没有任何关键位追加 `no_key_levels`。
-3. `watch_levels` 来自快照 `levels`，按 `abs(distance_atr)` 升序，只做展示，不是挂单价。
-4. `Scenario` 只描述“站上阻力 / 跌破支撑后结构如何变化”，不包含仓位、止损、目标或
-   “建议买入/卖出”。上行情景 `trigger=最近阻力`、`invalidation=最近支撑`；下行镜像。
-5. `snapshot_hash` 必须等于对应 `MarketSnapshot` 的 `snapshot_hash`；`snapshot_version`
-   与快照版本一致。
-6. `disclaimer` 固定说明“P1 只提供事实与观察位，不构成交易建议”。
+1. 每行 as-of 是该周期自己的最后一根已收盘 K 线；不同周期不共享时间戳，也不按行号对齐。
+2. `BarFact` 的涨跌/振幅只取最后一根已收盘 vs 前一根；`atr` 用 ATR(8)，`*_pct` 为小数。
+3. `AlphaTrendFact.state` 由 `trend` 符号决定；`segment_bars` 从最近 `is_breakout` 起算；
+   `touch` 优先级：收盘穿越 > 影线触及 > none；alpha/trend 不可得时 touch 为 null。
+4. `ZigzagFact` 的结构/标签/最近确认折点只来自 snapshot 的 confirmed 折点；`forming` 显式
+   标记未确认，不能参与结构判定或关键位。
+5. `EmaZigzagIntersection` 只扫 confirmed 折点，不含 forming 腿；NaN EMA 跳过；同一点
+   不重复计数。
+6. `OverviewLevel` 来自 `snapshot.levels`（已含最近折点支撑/阻力与 AlphaValue）**再加一次
+   EMA200**；不得重复追加 Alpha；按 `abs(distance_atr)` 升序，最多 4 条。
+7. 形态只复用 snapshot 的 confirmed 形态（最近 60 根、最多 4 个）；forming 不进入概览。
+8. 输出不含 action / entry / stop / target / size / 概率 / 建议；版本为 `overview-v1`，
+   字段增删或语义变化必须提升版本。
+9. forming 折点的**价格**永远不是 confirmed 事实；只有 `forming_label` 可以在破位超过
+   `epsilon_atr` 时提前给出 LL/HH。HL/LH/EQL/EQH 在段结束前不能提前确定。
+10. `forming_label.status=guaranteed` 仅当 running low/high 相对前一个同类 confirmed 折点
+    超过 `epsilon_atr`（用 as-of ATR 近似）；容差内为 `borderline`；未破位为 `unknown`。
+11. `RangeFact.shape` 用 confirmed labels + 可选的 guaranteed forming label 计算；
+    `provisional=True` 且 `provisional_label` 非空时才表示“含未确认标签”。
+    `high/low/width/touches/location` 仍只来自 confirmed 折点。
+12. provisional 事实不进入 `MarketSnapshot`、`detect_patterns`、策略或证据链；
+    `snapshot-v2` 契约不变。
 
 ## DecisionRecord（L4.5e，落库日志）
 
-一次决策记录，append-only。P0 阶段通常只有 `no_trade`，但字段按最终形态定义。
+一次决策记录，append-only。当前 `Guidance` 已退役，无 UI 生产者；字段保留给后续审计/研究。
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
@@ -1520,7 +1550,7 @@ P1 的最小指导对象。它不是交易卡：没有入场、止损、目标�
 | `as_of_index` | int | 决策时点 |
 | `as_of_time` | int \| None | UTC 秒 |
 | `action` | `DecisionAction` | `no_trade / watch / trade` |
-| `reason` | str | 人类可读理由；no-trade 必须写清失败的门槛 |
+| `reason` | str | 人类可读理由，由写入方约定 |
 | `snapshot_version` | str | 快照契约版本 |
 | `snapshot_hash` | str | 快照规范化 JSON 的 SHA-256 |
 | `evidence_refs` | tuple[str, ...] | 证据行 ID；P0 为空 |

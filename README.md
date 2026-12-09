@@ -11,11 +11,11 @@
   结构完成且收盘突破触发线为已确认，否则标记为形成中。几何硬条件 + 连续评分，
   形态面板可用「严格度」滑杆调整最低评分。
 - **API**：FastAPI 从 Binance 公共接口（现货 / U 本位合约）拉取 K 线，服务端计算指标、折点与形态后返回 JSON；
-  `/api/analysis` 额外返回 as-of 快照与 P1 最小指导。
+  `/api/overview` 返回 symbol 级固定 1d/4h/1h/15m/5m 的事实行（只描述行情，不提供交易动作）。
 - **页面**：Vite + TypeScript + lightweight-charts v5，展示 K 线、AlphaTrend、zigzag 与折点标记；
   顶部可添加指标（AlphaTrend / Zigzag / 趋势通道 / EMA / 成交量）与策略。同一指标可多次添加，
   每个实例独立设置参数；趋势通道自带自己的 AlphaTrend + Zigzag 骨架，可与独立 Zigzag 同时显示。
-  图例区支持显隐、参数设置与移除；右侧保留「自选 / 决策 / 形态」三个可收起抽屉。
+  图例区支持显隐、参数设置与移除；右侧保留「自选 / 行情概览 / 趋势速度 / 形态」四个可收起抽屉。
   策略回测结果在图下方抽屉展示。
 
 ## 环境
@@ -118,11 +118,12 @@ export CPR_QUERY_TOKEN='<长随机串>'
 - **没有定期备份**：超过 30 天不拉取的衍生品数据会从服务器过期并永久丢失；
   `capabilities` 返回的 `retention_start` 是当前最老可取时间。
 
-右侧图标栏保留「自选 / 决策 / 形态」三个抽屉，默认收起。「自选」列出默认 8 个主流
+右侧图标栏保留「自选 / 行情概览 / 趋势速度 / 形态」四个抽屉，默认收起。「自选」列出默认 8 个主流
 USDT 交易对的最新价与 24h 涨跌幅，点击行直接切换图表 symbol、面板保持打开；可用
 「+ 当前」加入当前交易对、行内 `×` 移除，列表与顺序持久化在 localStorage（上限 20 个）。
-「决策」展示当前结构、regime、关键位、
-不交易理由与上下行情景；「形态」列出当前行情识别到的形态，可按中文名称或类型搜索，点击条目
+「行情概览」固定展示 1d/4h/1h/15m/5m 五个周期各自的结构、AlphaTrend、EMA200、
+形态与关键位；每行独立 as-of，与图表当前周期无关，只描述事实，不给交易动作。
+「形态」列出当前行情识别到的形态，可按中文名称或类型搜索，点击条目
 会跳转到形态区间，并用蓝色背景、颈线/轨道与关键点 marker 标出结构。标记为「形成中」的条目
 可能随新 K 线变化。指标与策略通过顶部按钮添加，在图例区管理；策略结果在图下方抽屉展示。
 指标实例（`cpr.indicators.v2`，含参数与显隐）与策略的参数、回测窗口、成本、显隐和选中项
@@ -135,7 +136,8 @@ spec hash、方向、入场/出场时间与价格、持仓根数、净回报、M
 时间统一 UTC，价格与参数保留原始精度，方便粘贴给外部复查。
 
 顶部「自动刷新」开关默认开启，每 30 秒拉取一次最新 K 线：保持当前缩放与横向位置（停在
-历史时按时间锚定、贴住最新时继续跟随），不重跑策略回测，也不刷新「决策」面板；
+历史时按时间锚定、贴住最新时继续跟随），不重跑策略回测，也不刷新「行情概览」面板
+（概览只在打开或切换 symbol/market 时请求）；
 关闭后只在点「加载」或切周期时更新。开关状态持久化在 localStorage。
 
 跨周期观察：点击顶部「区间」，先在主图单击第一个角点，移动鼠标预览矩形，再单击确定对角，
@@ -340,15 +342,7 @@ GET /api/chart?symbol=BTCUSDT&market=spot&interval=1h&limit=500
   `width_speed_pct` / `width_change_pct` 为通道宽度的变化率，负值收敛、正值扩散；
   `lines` 为高点/低点两条拟合轨道。样本不足时为 `null`，只做展示，不产生交易信号。
 - 服务端以倒数第二根 K 线作为已收盘边界，突破只认收盘价。
-- `signals` 是图上标注用的触发点：`setup` 来自 S1/S2/S3，`hypothesis` 目前只有 H3。
-  两者都带 `entry/stop/target`，但来源不同：`basis="rule"` 是预注册规则自带的价位，
-  `basis="barrier"` 是 setup 没有价位时套用的 P2 评估屏障（1 ATR 止损 / 2 ATR 止盈）。
-  它们**不是交易建议**，H3 仍是 `paper_only`。
-- 1h 图会额外拉一次 4h 计算 H3 所需的 EMA200 上下文；其他周期只有 setup 信号。
-- 决策面「信号」按时间倒序，每张卡片给出开仓/止损/目标三档价位与百分比、盈亏比；
-  点选后图表定位到该根 K 线，并从该根向右画出仓位区间（红=风险、绿=收益、
-  蓝虚线=开仓），区间右边界是止损与目标先到的那根 K 线。图上不写文字，
-  文字全部在卡片里。
+- 旧版「信号」列表与图上信号 marker 已于 2026-11-02 移除；当前图表只画结构，不画信号。
 
 上游失败返回 502，参数非法返回 422。
 
@@ -430,50 +424,106 @@ GET /api/chart?symbol=BTCUSDT&market=spot&interval=1h&limit=500
   历史线画到 `draw_end_time`。前端 `lineCount` 只截取展示，不会重新计算或改变 `breaks`。
 - `window` 必须与 `/api/chart` 的首/末 K 线时间与根数一致；不一致时前端丢弃本次结果。
 
-### `GET /api/analysis`
+### `GET /api/overview`
 
-参数与 `/api/chart` 相同；返回 as-of 快照与 P1 指导：
+参数只有 `market` + `symbol`；返回 symbol 级固定 1d/4h/1h/15m/5m 五个周期的事实行。
+每行独立 as-of（该周期最后一根已收盘 K 线），`timeframes` 顺序固定：
 
 ```json
 {
+  "version": "overview-v1",
   "symbol": "BTCUSDT",
-  "interval": "1h",
   "market": "spot",
-  "snapshot": {
-    "version": "snapshot-v1",
-    "symbol": "BTCUSDT",
-    "interval": "1h",
-    "as_of_index": 498,
-    "as_of_time": 1793170800,
-    "last_price": 81082.0,
-    "alpha_value": 80612.7,
-    "regime": { "vol": "low", "trend": "above", "atr_pct": 0.0032, "ema_distance_atr": 0.03 },
-    "structure": {
-      "state": "range",
-      "pivots": [],
-      "last_confirmed": null,
-      "forming": null,
-      "last_high_label": null,
-      "last_low_label": null
-    },
-    "levels": [{ "price": 80612.7, "kind": "support", "source": "alpha", "index": 498, "time": 1793170800, "distance_atr": -1.2 }],
-    "patterns": [],
-    "quality": { "bars": 499, "first_time": 1696118400, "last_time": 1793170800, "warmup_ok": true, "atr_ready": true, "ema_ready": true }
-  },
-  "guidance": {
-    "action": "no_trade",
-    "reasons": [{ "code": "no_validated_setup", "message": "P1 尚未注册通过证据闸门的 setup；默认不交易。" }],
-    "scenarios": [{ "direction": "up", "trigger_price": 82000.0, "invalidation_price": 80612.7, "label": "收盘站上 82000.00 后结构转强" }],
-    "watch_levels": [80612.7],
-    "snapshot_hash": "…",
-    "snapshot_version": "snapshot-v1",
-    "disclaimer": "P1 只提供事实与观察位，不构成交易建议。"
-  }
+  "generated_at": 1793170800,
+  "timeframes": [
+    {
+      "interval": "1h",
+      "status": "ok",
+      "error": null,
+      "as_of_index": 498,
+      "as_of_time": 1793170800,
+      "last_price": 81082.0,
+      "bar": {
+        "direction": "up",
+        "change": 420.0,
+        "change_pct": 0.0052,
+        "amplitude_pct": 0.0091,
+        "atr": 540.0,
+        "atr_pct": 0.0067
+      },
+      "alpha_trend": {
+        "state": "bullish",
+        "alpha_value": 80612.7,
+        "side": "above",
+        "distance_atr": 0.87,
+        "distance_pct": 0.0058,
+        "touch": "wick",
+        "segment_bars": 7
+      },
+      "ema200": {
+        "value": 79800.0,
+        "side": "above",
+        "distance_atr": 2.37,
+        "distance_pct": 0.0158,
+        "zigzag_intersection": {
+          "segments_checked": 4,
+          "crossings": 2,
+          "last_time": 1793167200,
+          "last_price": 80600.0
+        }
+      },
+      "zigzag": {
+        "state": "uptrend",
+        "last_high_label": "HH",
+        "last_low_label": "HL",
+        "last_confirmed": {
+          "index": 490,
+          "time": 1793167200,
+          "price": 80900.0,
+          "kind": "high",
+          "confirmed": true,
+          "confirm_index": 492,
+          "label": "HH",
+          "amplitude_atr": 1.8
+        },
+        "forming": {
+          "index": 497,
+          "time": 1793170000,
+          "price": 80400.0,
+          "kind": "low",
+          "confirmed": false,
+          "confirm_index": null,
+          "label": "NA",
+          "amplitude_atr": null
+        }
+      },
+      "patterns": [],
+      "levels": [
+        { "price": 80612.7, "kind": "support", "source": "alpha", "distance_atr": -0.87, "distance_pct": -0.0058 },
+        { "price": 79800.0, "kind": "support", "source": "ema", "distance_atr": -2.37, "distance_pct": -0.0158 }
+      ],
+      "quality": {
+        "bars": 499,
+        "first_time": 1696118400,
+        "last_time": 1793170800,
+        "warmup_ok": true,
+        "atr_ready": true,
+        "ema_ready": true
+      },
+      "stale": false,
+      "data_age_seconds": null,
+      "warning": null
+    }
+  ]
 }
 ```
 
-- P1 的 `action` 恒为 `no_trade`；不返回 entry / stop / target / size。
-- `snapshot` 只含已确认折点与已确认形态，避免未确认值被未来 K 线改写。
+- `timeframes` 固定五行，其余四行同构；`status="error"` 时只有 `interval/status/error` 有值。
+- 每行 as-of 是该周期自己的最后一根已收盘 K 线；切换图表周期不会改变概览。
+- 只复用 snapshot 的已确认折点/形态；`zigzag.forming` 是显式标记的未确认折点，价格可能变化。
+- `zigzag.forming_label` 是 forming 折点的**标签**事实：running low/high 越过前一个同类 confirmed 折点超过 0.1 ATR 时，标签可提前确定（`status="guaranteed"`，LL/HH）；容差内 `borderline`，未破位 `unknown`。它只影响区间形状，不把 forming 价格当 confirmed。
+- `zigzag.range` 用 confirmed labels + 可选 `provisional_label` 计算 `shape`；`provisional=true` 表示“含未确认标签”，`high/low` 仍只来自 confirmed 折点。例：ETHUSDT 1d 的 running low 跌破前低 1505.68 约 1.05 ATR 时，`forming_label={label:"LL",status:"guaranteed",delta_atr:-1.05,...}`，`range={shape:"expanding",provisional:true,provisional_label:"LL",...}`。
+- 不含 action / entry / stop / target / size / 胜率 / 建议；单周期失败只影响该行。
 - 该端点只读，不写决策日志；`/api/chart` 继续只负责绘图数据。
 
 ## 结构出场评估
@@ -510,16 +560,16 @@ uv run python -m chart_pattern_recognition.evaluation.walk_forward_report
 
 > 结构出场目前是评估能力，尚未接入 `/api/chart` 与页面；先验证出场口径，再决定是否展示。
 
-## P0/P1：as-of 快照与最小决策面
+## P0/P1：as-of 快照与行情概览
 
 `analysis/snapshot.py` 把行情、折点、ATR/EMA 与形态折叠成只含事实的 `MarketSnapshot`；
-`analysis/guidance.py` 将它翻译成 P1 指导（恒 `no_trade` + 理由 + 情景）；
-`analysis/replay.py` 用未来污染审计快照；`analysis/decision_log.py` 记录
-`no_trade / watch / trade` 与快照哈希。快照只收已确认折点与已确认形态，未确认值可能被
-未来 K 线改写，不作为事实；P1 不生成入场、不计算收益，也不输出仓位/止损/目标。
+`analysis/overview.py` 在每个周期上复用快照，补充 bar 涨跌/振幅、AlphaTrend 段状态与触及、
+EMA200×zigzag 交叉和关键位，组装成 symbol 级固定五周期的事实行；
+`analysis/invariance.py` 用未来污染审计快照；`analysis/decision_log.py` 记录决策动作与快照哈希
+（当前无 UI 生产者，保留审计层）。快照只收已确认折点与已确认形态，未确认值可能被
+未来 K 线改写，不作为事实；概览不生成入场、不计算收益，也不输出仓位/止损/目标。
 
-P1 已接入 `/api/analysis` 与页面「决策」标签；指导动作恒为 `no_trade`，直到 P2 的
-setup 注册与证据闸门通过。
+行情概览已接入 `/api/overview` 与页面「行情概览」标签；只展示事实，不提供交易动作。
 
 ```python
 from chart_pattern_recognition.analysis.snapshot import snapshot_from_frame
@@ -1000,7 +1050,7 @@ MFE/MAE 与浮盈 R。P4 只读 `entry_time` 之后的 K 线；同一根双触�
 
 live 路径由 `evidence_tier ∈ {A, B}` 硬门禁。S3 现在为 `B`，按枚举可生成 live 卡，
 但它的 CI 跨 0、中位数为负、周期一致性不足；策略上仍按“小仓 / paper”对待，
-不能把 Tier B 当成 A 级授权。`/api/analysis` 的 guidance 仍只输出 `no_trade`。
+不能把 Tier B 当成 A 级授权。`/api/overview` 只展示事实，不产生交易卡。
 
 ## H3_ZONE_ENTRY：趋势回调的区间入场（预注册）
 

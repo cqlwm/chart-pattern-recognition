@@ -500,16 +500,6 @@ def test_build_chart_response_honors_pattern_min_score() -> None:
     assert strict.patterns == [], "高于满分的门槛不应留下任何形态"
 
 
-def test_build_analysis_response_honors_pattern_min_score() -> None:
-    frame = _triangle_frame()
-
-    strict = api_module.build_analysis_response(
-        frame, _SPOT, "1h", pattern_min_score=1.01
-    )
-
-    assert strict.snapshot.patterns == []
-
-
 def test_build_chart_response_includes_smc() -> None:
     frame = _smc_frame()
     result = api_module.build_chart_response(frame, _SPOT, "1h")
@@ -924,7 +914,7 @@ def test_chart_endpoint_start_caps_at_max_bars(
     )
 
 
-def test_chart_and_analysis_reuse_cached_ohlcv(
+def test_chart_reuses_cached_ohlcv(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
@@ -965,7 +955,6 @@ def test_chart_and_analysis_reuse_cached_ohlcv(
     params = {"symbol": "BTCUSDT", "market": "spot", "interval": "1h", "limit": 50}
 
     assert client.get("/api/chart", params=params).status_code == 200
-    assert client.get("/api/analysis", params=params).status_code == 200
     assert client.get("/api/chart", params=params).status_code == 200
 
     assert calls == [("1h", 2)], (
@@ -1516,136 +1505,3 @@ def test_studies_endpoint_returns_502_on_upstream_error(
 
     assert response.status_code == 502
     assert "studies 行情不可用" in response.json()["detail"]
-
-
-# ---------------------------------------------------------------------------
-# /api/analysis
-# ---------------------------------------------------------------------------
-
-
-def test_analysis_endpoint_returns_snapshot_and_no_trade(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(api_module, "load_ohlcv", _stub_fetch)
-
-    response = TestClient(api_module.app).get(
-        "/api/analysis",
-        params={"symbol": "BTCUSDT", "market": "spot", "interval": "1h", "limit": 500},
-    )
-
-    assert response.status_code == 200
-    payload = response.json()
-    assert payload["symbol"] == "BTCUSDT"
-    assert payload["market"] == "spot"
-    snapshot = payload["snapshot"]
-    assert snapshot["symbol"] == "BTCUSDT"
-    assert snapshot["as_of_index"] == 118
-    assert snapshot["quality"]["bars"] == 119
-    assert isinstance(snapshot["structure"]["state"], str)
-    assert isinstance(snapshot["levels"], list)
-
-    range_ctx = snapshot["structure"]["range"]
-    assert range_ctx is not None, "三角波应落在 range 并返回区间上下文"
-    assert set(range_ctx) == {
-        "shape",
-        "location",
-        "high",
-        "low",
-        "width_atr",
-        "upper_touches",
-        "lower_touches",
-        "label_sequence",
-    }
-    assert range_ctx["shape"] in {
-        "expanding",
-        "contracting",
-        "box",
-        "mixed",
-        "none",
-    }
-    assert range_ctx["label_sequence"], "标签序列不得为空"
-
-    guidance = payload["guidance"]
-    assert guidance["action"] == "no_trade"
-    codes = [reason["code"] for reason in guidance["reasons"]]
-    assert "no_validated_setup" in codes
-    assert len(guidance["snapshot_hash"]) == 64
-    assert guidance["snapshot_version"] == snapshot["version"]
-
-
-def test_analysis_endpoint_uppercases_symbol(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    seen: list[str] = []
-
-    def fake_fetch(
-        instrument: Instrument,
-        interval: str,
-        limit: int,
-    ) -> OhlcvResult:
-        seen.append(instrument.symbol)
-        return OhlcvResult(instrument, _triangle_frame())
-
-    monkeypatch.setattr(api_module, "load_ohlcv", fake_fetch)
-    response = TestClient(api_module.app).get(
-        "/api/analysis",
-        params={"symbol": "btcusdt", "market": "spot", "interval": "1h", "limit": 500},
-    )
-
-    assert response.status_code == 200
-    assert seen == ["BTCUSDT"]
-
-
-def test_analysis_endpoint_rejects_invalid_interval(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(api_module, "load_ohlcv", _stub_fetch)
-
-    response = TestClient(api_module.app).get(
-        "/api/analysis",
-        params={"symbol": "BTCUSDT", "market": "spot", "interval": "7h", "limit": 500},
-    )
-
-    assert response.status_code == 422
-
-
-def test_analysis_endpoint_returns_502_on_upstream_error(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def boom(
-        instrument: Instrument,
-        interval: str,
-        limit: int,
-    ) -> OhlcvResult:
-        raise BinanceError("行情源不可用")
-
-    monkeypatch.setattr(api_module, "load_ohlcv", boom)
-
-    response = TestClient(api_module.app).get(
-        "/api/analysis",
-        params={"symbol": "BTCUSDT", "market": "spot", "interval": "1h", "limit": 500},
-    )
-
-    assert response.status_code == 502
-    assert "行情源不可用" in response.json()["detail"]
-
-
-def test_build_analysis_response_has_no_trade_card_fields() -> None:
-    response = api_module.build_analysis_response(
-        _triangle_frame(),
-        _SPOT,
-        "1h",
-    )
-
-    guidance = response.guidance
-    assert guidance.action.value == "no_trade"
-    names = set(guidance.model_dump())
-    assert names == {
-        "action",
-        "reasons",
-        "scenarios",
-        "watch_levels",
-        "snapshot_hash",
-        "snapshot_version",
-        "disclaimer",
-    }

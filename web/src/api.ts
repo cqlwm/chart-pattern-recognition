@@ -1,7 +1,7 @@
 import type {
-  AnalysisResponse,
   ChartResponse,
   Market,
+  MarketOverviewResponse,
   TrendBarsResponse,
 } from "./types";
 
@@ -55,15 +55,25 @@ export async function fetchTrendBars(
   return (await response.json()) as TrendBarsResponse;
 }
 
-/** 请求 as-of 快照与 P1 指导；与图表请求相互独立。 */
-export async function fetchAnalysis(
-  query: ChartQuery,
-): Promise<AnalysisResponse> {
-  const response = await fetch(`/api/analysis?${queryString(query)}`);
+export interface OverviewQuery {
+  market: Market;
+  symbol: string;
+}
+
+/** 请求 symbol 级固定五周期行情概览；与图表当前周期无关。 */
+export async function fetchOverview(
+  query: OverviewQuery,
+  signal?: AbortSignal,
+): Promise<MarketOverviewResponse> {
+  const params = new URLSearchParams({
+    market: query.market,
+    symbol: query.symbol,
+  });
+  const response = await fetch(`/api/overview?${params.toString()}`, { signal });
   if (!response.ok) {
     throw new Error(await readError(response));
   }
-  return (await response.json()) as AnalysisResponse;
+  return (await response.json()) as MarketOverviewResponse;
 }
 
 function queryString(query: ChartQuery): string {

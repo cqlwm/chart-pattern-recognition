@@ -447,46 +447,116 @@ export interface AnalysisSnapshot {
   quality: AnalysisQuality;
 }
 
-export type GuidanceAction = "no_trade" | "watch" | "trade";
+export type OverviewStatus = "ok" | "error";
 
-export type GuidanceReasonCode =
-  | "no_validated_setup"
-  | "warmup_incomplete"
-  | "atr_not_ready"
-  | "ema_not_ready"
-  | "structure_unknown"
-  | "no_key_levels";
+export type BarDirection = "up" | "down" | "flat" | "unknown";
 
-export type ScenarioDirection = "up" | "down";
+export type AlphaTrendState = "bullish" | "bearish" | "unknown";
 
-export interface GuidanceReason {
-  code: GuidanceReasonCode;
-  message: string;
+export type TouchFact = "close_breach" | "wick" | "none";
+
+export type OverviewLevelSource = "pivot" | "alpha" | "ema";
+
+export interface BarFact {
+  direction: BarDirection;
+  change: number | null;
+  change_pct: number | null;
+  amplitude_pct: number | null;
+  atr: number | null;
+  atr_pct: number | null;
 }
 
-export interface Scenario {
-  direction: ScenarioDirection;
-  trigger_price: number;
-  invalidation_price: number | null;
-  label: string;
+export interface AlphaTrendFact {
+  state: AlphaTrendState;
+  alpha_value: number | null;
+  side: TrendSide;
+  distance_atr: number | null;
+  distance_pct: number | null;
+  touch: TouchFact | null;
+  segment_bars: number | null;
 }
 
-export interface Guidance {
-  action: GuidanceAction;
-  reasons: GuidanceReason[];
-  scenarios: Scenario[];
-  watch_levels: number[];
-  snapshot_hash: string;
-  snapshot_version: string;
-  disclaimer: string;
+export interface EmaZigzagIntersection {
+  segments_checked: number;
+  crossings: number;
+  last_time: number | null;
+  last_price: number | null;
 }
 
-export interface AnalysisResponse {
-  symbol: string;
+export interface EmaFact {
+  value: number | null;
+  side: TrendSide;
+  distance_atr: number | null;
+  distance_pct: number | null;
+  zigzag_intersection: EmaZigzagIntersection;
+}
+
+export type FormingLabelStatus = "guaranteed" | "borderline" | "unknown";
+
+export interface FormingLabelFact {
+  label: PivotLabel | null;
+  status: FormingLabelStatus;
+  delta_atr: number | null;
+  previous_price: number | null;
+  running_price: number | null;
+}
+
+export interface RangeFact {
+  shape: RangeShape;
+  location: RangeLocation;
+  high: number | null;
+  low: number | null;
+  width_atr: number | null;
+  upper_touches: number;
+  lower_touches: number;
+  label_sequence: PivotLabel[];
+  provisional: boolean;
+  provisional_label: PivotLabel | null;
+}
+
+export interface ZigzagFact {
+  state: StructureState;
+  last_high_label: PivotLabel | null;
+  last_low_label: PivotLabel | null;
+  last_confirmed: AnalysisPivot | null;
+  forming: AnalysisPivot | null;
+  forming_label: FormingLabelFact;
+  range: RangeFact;
+}
+
+export interface OverviewLevel {
+  price: number;
+  kind: LevelKind;
+  source: OverviewLevelSource;
+  distance_atr: number | null;
+  distance_pct: number | null;
+}
+
+export interface TimeframeOverview {
   interval: string;
+  status: OverviewStatus;
+  error: string | null;
+  as_of_index: number | null;
+  as_of_time: number | null;
+  last_price: number | null;
+  bar: BarFact | null;
+  alpha_trend: AlphaTrendFact | null;
+  ema200: EmaFact | null;
+  zigzag: ZigzagFact | null;
+  patterns: AnalysisPattern[];
+  levels: OverviewLevel[];
+  quality: AnalysisQuality | null;
+  stale: boolean;
+  data_age_seconds: number | null;
+  warning: string | null;
+}
+
+export interface MarketOverviewResponse {
+  version: string;
+  symbol: string;
   market: Market;
-  snapshot: AnalysisSnapshot;
-  guidance: Guidance;
+  generated_at: number;
+  timeframes: TimeframeOverview[];
 }
 
 export type StrategyParamKind = "int" | "float" | "bool";
