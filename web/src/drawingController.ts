@@ -25,6 +25,10 @@ import {
   type DrawingTool,
 } from "./drawings";
 import type { DrawingRenderState } from "./drawingLayer";
+import {
+  cloneDrawings,
+  createDrawingHistory,
+} from "./drawingHistory.ts";
 import { INTERVALS, intervalSeconds, type Interval } from "./timeframes";
 
 export interface DrawingViewport {
@@ -79,6 +83,8 @@ interface DragState {
   startTime: number;
   startPrice: number;
   origin: DrawingPoint[];
+  /** 拖动开始前的整表快照；拖动有实际位移时作为一条历史入栈。 */
+  before: Drawing[];
   moved: boolean;
 }
 
@@ -158,6 +164,7 @@ export class DrawingController {
   private magnet: boolean;
   private clearing = false;
   private interval = "";
+  private readonly history = createDrawingHistory();
 
   constructor(options: DrawingControllerOptions) {
     this.options = options;
@@ -213,21 +220,55 @@ export class DrawingController {
     return this.drawings;
   }
 
+  get canUndo(): boolean {
+    return this.history.canUndo;
+  }
+
+  get canRedo(): boolean {
+    return this.history.canRedo;
+  }
+
+  /** 撤销上一次绘图变更；无历史或正在拖动时不响应。 */
+  undo(): void {
+    if (!this.enabled || this.drag !== null) {
+      return;
+    }
+    const snapshot = this.history.undo(this.drawings);
+    if (snapshot !== null) {
+      this.applySnapshot(snapshot);
+    }
+  }
+
+  /** 重做被撤销的绘图变更。 */
+  redo(): void {
+    if (!this.enabled || this.drag !== null) {
+      return;
+    }
+    const snapshot = this.history.redo(this.drawings);
+    if (snapshot !== null) {
+      this.applySnapshot(snapshot);
+    }
+  }
+
+  private applySnapshot(drawings: Drawing[]): void {
+    this.drawings = drawings;
+    this.selectedId = null;
+    this.draft = null;
+    this.pending = [];
+    this.render();
+    this.updateVisibilityPanel();
+    this.updateToolbar();
+    this.options.onChange(this.drawings);
+  }
+
   get isVisible(): boolean {
     return this.visible;
   }
 
-  /** 切换标的/周期时整体替换绘图；当前工具与选中态一并复位。 */
+  /** 切换标的/周期时整体替换绘图；当前工具与选中态一并复位，历史栈清空。 */
   setDrawings(drawings: readonly Drawing[]): void {
-    this.drawings = drawings.map((drawing) => ({
-      id: drawing.id,
-      tool: drawing.tool,
-      points: drawing.points.map((point) => ({ ...point })),
-      visibleIntervals:
-        drawing.visibleIntervals === null
-          ? null
-          : [...drawing.visibleIntervals],
-    }));
+    this.drawings = cloneDrawings(drawings);
+    this.history.reset();
     this.selectedId = null;
     this.draft = null;
     this.pending = [];
@@ -408,6 +449,7 @@ export class DrawingController {
     if (drawing === undefined) {
       return;
     }
+    this.history.push(this.drawings);
     drawing.visibleIntervals = next === null ? null : [...next];
     this.options.onChange(this.drawings);
     this.render();
@@ -558,6 +600,7 @@ export class DrawingController {
       if (!confirmed) {
         return;
       }
+      this.history.push(this.drawings);
       this.drawings = [];
       this.selectedId = null;
       this.draft = null;
@@ -576,6 +619,7 @@ export class DrawingController {
     if (next.length === this.drawings.length) {
       return;
     }
+    this.history.push(this.drawings);
     this.drawings = next;
     this.selectedId = null;
     this.render();
@@ -591,6 +635,7 @@ export class DrawingController {
       points: normalizeDrawingPoints(tool, points),
       visibleIntervals: null,
     };
+    this.history.push(this.drawings);
     this.drawings = [...this.drawings, drawing];
     this.pending = [];
     this.draft = null;
@@ -813,6 +858,7 @@ export class DrawingController {
       startTime: point.time,
       startPrice: point.price,
       origin: hit.drawing.points.map((anchor) => ({ ...anchor })),
+      before: cloneDrawings(this.drawings),
       moved: false,
     };
     window.addEventListener("pointermove", this.handleDragMove);
@@ -877,6 +923,7 @@ export class DrawingController {
     window.removeEventListener("pointerup", this.handleDragEnd);
     window.removeEventListener("pointercancel", this.handleDragEnd);
     if (drag.moved) {
+      this.history.push(drag.before);
       this.options.onChange(this.drawings);
     }
     this.render();
@@ -887,6 +934,21 @@ export class DrawingController {
       isTypingTarget(event.target) ||
       document.querySelector(".modal:not([hidden])") !== null
     ) {
+      return;
+    }
+    const modifier = event.ctrlKey || event.metaKey;
+    if (modifier && (event.key === "z" || event.key === "Z")) {
+      event.preventDefault();
+      if (event.shiftKey) {
+        this.redo();
+      } else {
+        this.undo();
+      }
+      return;
+    }
+    if (modifier && (event.key === "y" || event.key === "Y")) {
+      event.preventDefault();
+      this.redo();
       return;
     }
     if (event.key === "Escape") {
