@@ -40,7 +40,9 @@
 | L4.5b 背离 | 价格-only 折点上相邻同类折点的价格/振荡器关系；隐藏=延续、常规=反转；同几何对照；预注册假设 `H-DIVERGENCE-001/002` | `analysis/divergence.py` |
 | L4.5b FVG | 三根无重叠缺口 + 收盘失效 + 年龄 + HTF/LTF 因果映射；只做结构事实 | `analysis/fvg.py` |
 | L4.5b 趋势通道 | 最近两个已确认高点/低点的线性通道 + 顺势收盘破线标记；仅图表事实 | `analysis/trend_channel.py` |
+| L4.5b 收敛内破 | 外层上升笔 + 递减高点/递增低点的收敛结构 + 跌破最近内部低点但守住外层低点的终低点；仅结构事实 | `analysis/convergent_spring.py` |
 | L4.5b 屏障模拟 | 入场/止损/目标 + 时间屏障的逐根成交模拟（R 按真实风险归一） | `analysis/barriers.py` |
+| L4.5b 开盘区间突破 | 按会话时区构造 60 分钟开盘区间、首笔收盘突破与对侧区间止损；只做执行层事实与成交模拟 | `analysis/session_range.py` |
 | L4.5c Setup 证据 | setup 样本、方向匹配基线、CI/置换检验/FDR/holdout 与 kill list | `evaluation/setup_*.py` |
 | L4.5c 结构突破事件表 | Zigzag BOS/CHoCH × ATR 屏障 × 随机/flip 对照 × 分年/破位距离分层；block CI | `evaluation/structure_breakout_report.py` |
 | L4.5c MSF 突破事件表 | 三笔结构 trend/range/counter × 同口径屏障 × 随机/flip 对照 × 预注册 7 条主判据 | `evaluation/msf_break_report.py` |
@@ -63,6 +65,8 @@
 | L4.5c 结构出场对照 | 同事件 × 前高前低/测量幅度/AlphaValue/4h 结构跟踪；诊断 | `evaluation/structural_exits.py` |
 | L4.5c FVG 限价入场 | 突破根 FVG 上沿/50%/远边限价 vs 市价；maker/taker 双成本口径 | `evaluation/fvg_entry.py` |
 | L4.5c FVG 触及概率 | 趋势向 FVG 首次触及后 ±1 ATR 对称竞速；同深度非 FVG 回抽作对照 | `evaluation/fvg_hold.py` |
+| L4.5c 收敛内破统计 | 8 品种 5m × 终低点确认入场 × 可配置盈亏比（默认 1:1）无时间屏障；胜率/Wilson/成本 R/年份与品种广度；只写 `.data/trade-review/` | `evaluation/convergent_spring_report.py` |
+| L4.5c ORB-NY 诊断 | 8 品种 5m × NY 09:30 + 3 个安慰剂时段；季度 block bootstrap、广度、2025/2026 分层与安慰剂 lift；仅诊断 | `evaluation/orb_report.py` |
 | L4.5 行情概览 | 快照 + AlphaTrend/EMA200 → symbol 级固定五周期的事实矩阵；含 forming 折点的保证标签与 provisional 区间形状；不产生交易动作 | `analysis/overview.py` |
 | L4.5d 假设注册 | 注册多周期反转假设（H1），记录状态与证据引用 | `analysis/hypotheses.py` |
 | L4.5d P3-paper | 把假设意图翻译成纸面交易卡；live 只允许 Tier A/B | `analysis/trade_card.py` |
@@ -175,6 +179,7 @@ P0 只做**事实层**与**审计层**，不产生交易信号、不计算收益
 | `analysis/dealing_range.py` | `DealingRangeSpec` / `dealing_range`：最近确认高/低点构成的 dealing range，输出 premium/discount/equilibrium 分区与宽度 |
 | `analysis/trend_speed.py` | `TrendSpeedSpec` / `trend_speed`：最近一段已确认 zigzag 高低点的对数回归速度、首末累计幅度与通道宽度变化；输出趋势/收敛/扩散/混合分类 |
 | `analysis/structure_stats.py` | `StructureStatsSpec` / `classify_window` / `scan_containments` / `measure_forward` / `breakout_outcome`：三笔窗口四类结构（上升/下降/收敛/扩散）、包含事件、未来 N 笔结构与收盘突破；只做结构事实 |
+| `analysis/convergent_spring.py` | `ConvergentSpringSpec` / `detect_convergent_springs` / `spec_hash`：外层上升笔 → 至少 2 个递减高点 + 2 个递增低点的收敛结构 → 跌破最近内部低点但守住外层低点的终低点；只做结构事实，不计算收益 |
 | `analysis/structure_transition.py` | `TransitionSpec` / `build_transition_table` / `survival_probability` / `wilson_interval` / `table_to_dict`：笔幅度层 × Fib 比例桶 × 后续第 k 根同向笔的破位率转移表；样本低于 `min_trials` 拒绝出概率；纯函数，不含行情 |
 | `analysis/fib_retrace_stats.py` | `FibRetraceSpec` / `scan_fib_retraces` / `bucket_for_ratio`：在已确认 zigzag 腿上度量反弹笔（或回调笔）相对前一笔的 Fibonacci 回撤比例并分桶，统计后续第 1/2/3 根同向笔的段内 `low`/`high` 是否影线刺破前一笔端点；右截尾显式标记，只做结构事实 |
 | `analysis/time_patterns.py` | `TimePatternSpec` / `build_buckets` / `generate_candidates` / `settle_candidate`：北京时间 1h 小时桶、5 日同向候选、年龄与 14bp 成本结算；只做结构事实 |
@@ -184,6 +189,7 @@ P0 只做**事实层**与**审计层**，不产生交易信号、不计算收益
 | `analysis/order_block.py` | `OrderBlockSpec` / `detect_order_block_events`：位移腿最后一根反向 K 线成区，首次回踩收盘入场，附带同腿同色对照 |
 | `analysis/fvg.py` | `FvgSide` / `Fvg` / `detect_fvgs` / `active_fvgs_by_bar` / `select_fvg` / `map_ltf_to_htf_bar`：三根 FVG 的几何、收盘失效、年龄与 HTF/LTF 因果映射；不计算收益 |
 | `analysis/barriers.py` | `BarrierSpec` / `simulate_barrier`：目标/止损/超时/未决四态，同根双触按止损，R 以 `entry-stop` 归一 |
+| `analysis/session_range.py` | `SessionRangeSpec` / `detect_session_ranges` / `scan_breakouts` / `simulate_orb_trade`：`zoneinfo` 会话时钟（DST）、区间缺口、首笔收盘突破、0.5–3 ATR 风险过滤与 60 根 / 16:00 ET 屏障；不 import `server/` |
 | `analysis/pools.py` | `PoolIndex` / `nearest_pool` / `resolve_target` / `TargetRule`：按价格排序的对侧摆动点池，目标价与"未被突破"判定共用 |
 | `analysis/event.py` | `EventRole`：`primary` 本体 / `control` 对照，扫单与订单块共用 |
 | `analysis/trade_card.py` | `build_trade_card`：TradeIntent → paper/live 交易卡；live 需要 Tier A/B |
@@ -224,6 +230,8 @@ P0 只做**事实层**与**审计层**，不产生交易信号、不计算收益
 | `mtf_pullback.py` | MTF 回抽：H3 1h 机会 × 15m CHoCH / HL 回抽入场，固定 2R/3R 与 15m 结构退出；写 `.data/trade-review/MTF_PULLBACK.md/.json`，仅诊断 |
 | `structure_scan.py` | 结构基率：同一 1 ATR 止损 + 2R/3R 目标比较 S1/S2/S3/H3 的命中率、超额、train/holdout；写 `.data/trade-review/STRUCTURE_SCAN.md/.json`，仅诊断 |
 | `structure_stats_report.py` | 包含结构统计：8 品种 5m × 未来 3/5/7/9 笔结构分布、收盘突破、同端点基线与品种广度；写 `.data/trade-review/STRUCTURE_CONTAINMENT_{market}_{interval}.md/.json`，仅诊断 |
+| `convergent_spring_report.py` | 收敛内破统计：8 品种 5m × 终低点确认根收盘入场 × 可配置盈亏比（默认 1:1）无时间屏障；胜率、Wilson 区间、毛/净 R、成本/R、风险 ATR、年份与品种广度；写 `.data/trade-review/CONVERGENT_SPRING_{market}_{interval}[_R{reward_r}].md/.json`，仅诊断 |
+| `orb_report.py` | ORB-NY 诊断：8 品种 5m × 4 个时段（NY 09:30 + 安慰剂 05:30/13:30/伦敦 03:00 ET）；季度聚类 bootstrap、广度、2025/2026 分层与安慰剂 lift；写 `.data/trade-review/ORB_NY_{market}_5m.md/.json`，仅诊断 |
 | `fib_retrace_report.py` | Fib 反弹幅度统计：单品种（默认 ETHUSDT usdm 15m）× 反弹/回调比例分桶 × 后续 1/2/3 根同向笔影线刺破，输出生存式分布与各笔边际率；写 `.data/trade-review/FIB_RETRACE_{market}_{interval}.md/.json`，仅诊断 |
 | `shi_transition_report.py` | SHI v2：建转移表 + 70/30 holdout 校准（Brier skill、可靠性斜率、评估样本门槛）；写 `.data/trade-review/SHI_{symbol}_{interval}.md/.json`，仅诊断，不接前端概率 |
 | `shi_walkforward.py` | SHI v2 G4：expanding window 滚动建表，逐折检验 skill、可靠性与单调性，聚合成放行判断；写 `.data/trade-review/SHI_{symbol}_{interval}_wf.md/.json`，仅诊断 |
@@ -879,6 +887,7 @@ analysis/zone_entry.py ──→ atr.py（纯核心；HTF 掩码由调用方传�
 analysis/swings.py ──→ zigzag.py（仅取 PivotKind 值对象）
 analysis/trendline.py ──→ zigzag.py（仅取 PivotKind / ZigzagPivot）
 analysis/trend_channel.py ──→ zigzag.py（仅取 PivotKind / ZigzagPivot）
+analysis/convergent_spring.py ──→ zigzag.py（仅取 PivotKind / ZigzagPivot）
 analysis/structure_stats.py ──→ zigzag.py（仅取 PivotKind / ZigzagPivot）
 analysis/time_patterns.py ──→ 无（纯时间桶与开收盘）
 analysis/barriers.py ──→ 无（纯屏障模拟）
@@ -915,6 +924,7 @@ evaluation/pattern_confluence.py ──→ evaluation/trade_review.py + evaluati
 evaluation/mtf_pullback.py ──→ evaluation/zone_entry_report.py + evaluation/setup_samples.py + evaluation/trade_review.py
 evaluation/structure_scan.py ──→ evaluation/samples.py + evaluation/trade_review.py + evaluation/episodes.py
 evaluation/structure_stats_report.py ──→ analysis/structure_stats.py + zigzag.py + atr.py + evaluation/corpus.py
+evaluation/convergent_spring_report.py ──→ analysis/{convergent_spring,barriers}.py + zigzag.py + atr.py + evaluation/corpus.py
 evaluation/time_pattern_report.py ──→ analysis/time_patterns.py + evaluation/{corpus,stats}.py
 evaluation/trendline_report.py ──→ analysis/trendline.py + analysis/barriers.py + atr.py + zigzag.py
 evaluation/trendline_wide.py ──→ evaluation/trendline_report.py + analysis/trendline.py + analysis/barriers.py

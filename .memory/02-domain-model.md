@@ -1231,6 +1231,32 @@ P0 只收 **confirmed** 折点与 **confirmed** 形态：未确认折点的价�
 10. 样本窗口天然重叠，Wilson 置信区间只作描述；不得据此直接生成交易信号或
     写入 evidence；若要转为策略，必须先按项目规范预注册。
 
+## ConvergentSpring（L4.5b，派生对象，不落库）
+
+已确认 Zigzag 折点上的收敛内破结构：外层上升笔 → 递减高点/递增低点的收敛结构 →
+跌破最近内部低点但守住外层低点的终低点。只做结构事实与描述统计，不产生交易信号、
+不计算收益、不写 evidence。
+
+| 对象 | 字段 | 说明 |
+| --- | --- | --- |
+| `ConvergentSpringSpec` | `version, min_internal_highs, min_internal_lows, require_break_below_all_internal_lows` | 默认 `convergent-spring-v1`、2、2、False |
+| `ConvergentSpring` | `outer_low, outer_high, internal_highs, internal_lows, final_low, confirm_index` | 一次结构；`pattern_id = convergent-spring-{outer_low.index}-{final_low.index}` |
+
+不变式：
+
+1. 只使用 `confirmed=True` 且 `confirm_index <= settled_index` 的折点；
+   `index` 严格递增、`kind` 严格交替。
+2. `outer_low.kind == LOW`、`outer_high.kind == HIGH`、
+   `outer_high.price > outer_low.price`。
+3. 内部高点严格递减且全部低于 `outer_high`；内部低点严格递增且全部高于
+   `outer_low`；数量分别不少于 `min_internal_highs` / `min_internal_lows`。
+4. `final_low.kind == LOW`，`final_low.price < 最近内部低点`，且
+   `outer_low.price < final_low.price`；严格口径还要求低于全部内部低点。
+5. 事件可知时点 = `final_low.confirm_index`；同一终低点被多个外层低点解释时
+   只保留最近外层低点，避免重复计数。
+6. 该对象不计算收益；确认根收盘入场、终低点止损、`reward_r : 1` 目标
+   （默认 1:1）属于报告层口径，不进入该对象。
+
 ## TimePattern（L4.5b / L4.5c，短时段规律，不落库）
 
 北京时间小时桶的短时段规律与逐日前向台账。只做研究/paper，不产生交易信号、

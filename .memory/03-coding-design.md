@@ -43,6 +43,7 @@ chart_pattern_recognition/
     liquidity_sweep.py          # L4.5b 流动性扫单：首次刺破消费 + 同几何对照
     order_block.py              # L4.5b 订单块：位移腿反向 K 线 + 回踩入场
     barriers.py                 # 叶子：目标/止损/超时/未决的逐根屏障模拟
+    session_range.py            # L4.5b 开盘区间：会话时钟 + 首笔收盘突破 + 结构止损
     event.py                    # 叶子：primary / control 角色
     pools.py                    # 叶子：对侧摆动点池与目标价规则
     hypotheses.py               # L4.5b 多周期假设注册表（H1）
@@ -79,6 +80,7 @@ chart_pattern_recognition/
     exit_variants.py            # L4.5c 出场对照：同一入场 × 多套 SL/TP（仅诊断）
     pattern_confluence.py       # L4.5c 形态共振：S3 × 同向确认形态（仅诊断）
     mtf_pullback.py             # L4.5c MTF 回抽：1h 机会 × 15m 入场/出场（仅诊断）
+    orb_report.py               # L4.5c ORB-NY：NY + 3 安慰剂时段 × 季度 bootstrap（仅诊断）
     structure_scan.py           # L4.5c 结构基率：统一 1 ATR / 2R·3R 比较
     trend_breakout_retest.py    # L4.5c 趋势突破回抽：4h 趋势 + 1h 突破回抽
     breakout_filters.py         # L4.5c 突破回抽过滤器：预声明维度分箱
