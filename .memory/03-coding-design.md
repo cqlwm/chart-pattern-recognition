@@ -81,6 +81,9 @@ chart_pattern_recognition/
     pattern_confluence.py       # L4.5c 形态共振：S3 × 同向确认形态（仅诊断）
     mtf_pullback.py             # L4.5c MTF 回抽：1h 机会 × 15m 入场/出场（仅诊断）
     orb_report.py               # L4.5c ORB-NY：NY + 3 安慰剂时段 × 季度 bootstrap（仅诊断）
+    alpha_flip_context.py       # L4.5c 翻转上下文：MACD/量能/OBV/背离 × 五分位/AUC/FDR（仅诊断）
+    alpha_pullback_report.py    # L4.5c alpha_value 回踩事件：首次回踩 vs 近失/随机对照 × MFE/MAE/翻转止损
+    candidate_beta_audit.py     # L4.5c 候选 Beta 归因：同窗口篮子基准 × OLS/块重采样/前向状态
     structure_scan.py           # L4.5c 结构基率：统一 1 ATR / 2R·3R 比较
     trend_breakout_retest.py    # L4.5c 趋势突破回抽：4h 趋势 + 1h 突破回抽
     breakout_filters.py         # L4.5c 突破回抽过滤器：预声明维度分箱

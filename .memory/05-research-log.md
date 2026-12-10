@@ -3851,3 +3851,189 @@ NY 2R 相对安慰剂平均：净 R lift +0.152，胜率 lift +0.1pp；2025/2026
 **结论**：`KILLED`：n 与 lift 两条过，净均值、CI、广度三条不过；不启动
 forward、不接 live。本 spec 不再调参。若继续 ORB 方向，必须新预注册，
 并正面解决确认滞后导致的止损过宽（更近的止损锚点或盘中触发入场）。
+
+---
+
+## 2026-12-10 · R-ALPHA-FLIP-CONTEXT-001 翻转前技术面上下文（诊断，EXPLORATORY）
+
+**问题**：AlphaTrend `is_breakout` 翻转时，翻转前已可见的 MACD、量能、
+OBV、MFI/MACD 背离与摆动结构，能否区分"会走远"和"立刻被反手"的翻转？
+
+**实现**：`evaluation/alpha_flip_context.py`（纯诊断，不写 evidence）：
+翻转口径与 `alpha_breakout_5m.flip_trades` 完全一致（突破根收盘入场、
+下一反向突破根收盘平仓、单仓永远在场）；`r_net = r_gross − 14bp × entry / ATR`；
+特征只用 `<= entry_index` 的 K 线；背离复用 `analysis/swings` 与
+`analysis/divergence`（取 confirm_index 可见的最近事件）。每个数值特征做
+五分位 + AUC + Mann-Whitney p + BH-FDR，并给训练/末段 holdout 与跨年稳定性；
+23 项测试，pyright/ruff 全绿。
+
+**复现**：
+```bash
+uv run python -m chart_pattern_recognition.evaluation.alpha_flip_context --market usdm --interval 4h
+uv run python -m chart_pattern_recognition.evaluation.alpha_flip_context --market usdm --interval 1h
+uv run python -m chart_pattern_recognition.evaluation.alpha_flip_context --market spot --interval 5m
+```
+产物：`.data/trade-review/ALPHA_FLIP_CONTEXT_{usdm_4h,usdm_1h,spot_5m}.{md,json}`。
+
+**结果（8 主流品种）**：
+
+| 口径 | n | 胜率 | 毛 R | 净 R | 95% CI | 备注 |
+| --- | ---: | ---: | ---: | ---: | --- | --- |
+| usdm 4h | 2540 | 36.0% | +0.805 | +0.736 | [+0.423, +1.079] | 中位 −1.110R；多头 +1.527 / 空头 −0.055 |
+| usdm 1h | 3834 | 35.1% | +0.295 | +0.131 | [−0.067, +0.331] | 中位 −1.37R，CI 跨 0 |
+| spot 5m | 44821 | 27.9% | +0.006 | −0.815 | [−0.865, −0.765] | 毛期望≈0，成本主导 |
+
+4h 正期望集中在 2020/2021/2023/2024 的多头端；2025 净 +0.113、2026 −0.055，
+说明主体是趋势 beta，不是翻转本身的结构 edge。1h/5m 无稳定正期望。
+
+**单变量结论**：
+
+1. **只有 compression 通过 BH-FDR（4h，q=9.3e-05，AUC 0.554）**：
+   近 10 根区间宽度 / 近 40 根区间宽度的五分位净 R 从 +0.25 单调升到 +1.23；
+   holdout 最优箱 +1.12R。跨年看，2022/2024/2025/2026 "高" 优于 "低"，
+   2020/2021/2023 反向——方向是**区间扩张**（突破发生在波动放大时）优于
+   窄幅盘整中的翻转，但不是每年都成立。
+2. **MACD 趋势强度只有弱信号**：4h MACD 线 / ATR 最高箱 +2.35R，但 q=0.47；
+   trend_align q=0.059；vol_z 最高箱 +1.69R，q=0.19；三者 holdout 最优箱
+   +0.97/+0.01/+0.86，均不足以证明可重复。
+3. **背离作为"否决器"比"触发器"更像样，但不稳定**：4h regular_aligned
+   MFI/MACD 净 +0.97/+0.99R，hidden_opposite 最弱 +0.75/+0.36R；1h
+   hidden_opposite 为 −0.25/−0.23R。跨年看同一类别在 +2.0R 与 −0.3R 之间
+   反复翻转（如 4h MACD hidden_opposite：2024 +2.05、2025 −0.23），
+   更像行情状态而非可交易规律。
+4. **5m 的高波动分箱只是成本几何**：ATR 分位最高箱净 −0.32R、最低 −1.30R，
+   但毛 R 几乎持平（+0.13 vs +0.02）；14bp 成本在低 ATR 下折算成 1R 以上，
+   没有任何特征能把 5m 净期望翻正。
+
+**结论**：`EXPLORATORY`，不进入前向验证、不接 live。翻转是否盈利主要由
+趋势/方向暴露与成本决定；翻转前的 MACD/量能/OBV/背离对结果的单变量解释力
+很弱（AUC 0.48–0.55），唯一相对稳定的分层是"区间扩张 vs 盘整"。若要把
+"压缩/扩张 + 背离对齐"做成过滤器，必须按项目规范重新预注册，在独立样本上
+验证，不得直接复用本报告的分箱。
+
+---
+
+## 2026-12-10 · R-ALPHA-RETEST-001 alpha_value 回踩事件研究（Phase 0，EXPLORATORY）
+
+**问题**：4h 趋势中，价格回踩 `alpha_value` 能否作为支撑/阻力？即回踩后的
+MFE/MAE 是否优于同一趋势段内"没有触碰该线"的时点？本阶段不涉及低级别
+ZigZag 入场与止盈。
+
+**实现**：`evaluation/alpha_pullback_report.py`：趋势段按 `trend` 符号切分；
+水平使用**上一根已收盘**的 alpha 与 ATR（当前 K 线内冻结）；每段只取首次
+回踩（`low <= alpha + 0.15 ATR`，前一根收盘在线上方）；未来 40 根统计
+MFE/MAE、±1/2 ATR 竞速（同根同时触及按止损优先）、到下一次 HTF 翻转的
+距离。对照有两组：同段随机未触碰点，以及"近失"点（距线 0.15–0.6 ATR、
+未触碰）——后者用于剥离"回踩=更低入场价"的天然优势。12 项测试，pyright/
+ruff 全绿。
+
+**复现**：
+```bash
+uv run python -m chart_pattern_recognition.evaluation.alpha_pullback_report
+```
+产物：`.data/trade-review/ALPHA_PULLBACK_BASE_RATE_usdm_4h.{md,json}`。
+
+**结果（usdm 4h，8 品种，2633 个趋势段）**：
+
+| 组 | n | 均值 MFE | 均值 MAE | +1ATR 竞速命中 |
+| --- | ---: | ---: | ---: | ---: |
+| 首次回踩 | 2632 | +3.40 | −1.68 | 51.0% |
+| 守住 | 2226 | +3.60 | −1.77 | 52.3% |
+| 跌破/突破 | 406 | +2.29 | −1.19 | 44.1% |
+| 近失（0.15–0.6 ATR） | 2413 | +3.75 | −1.93 | 51.3% |
+| 同段随机对照 | 9967 | +2.82 | −2.41 | 49.4% |
+
+- **回踩几乎是普遍事件**：2632/2633 个趋势段都出现首次回踩（100%），
+  alpha 作为"事件筛选器"没有选择性。
+- **相对随机对照的 +1.30R MFE 优势是假象**：回踩点必然更接近趋势内的低点，
+  入场价更低；与近失点相比，MFE 差 **−0.095R**（CI [−0.197, +0.015]），
+  即触碰 alpha 并没有比"接近但没碰到"更好。MAE 差 +0.289R（回撤更小）、
+  +1ATR 竞速差 +0.087（CI [+0.036, +0.141]），这只是更深入场价的机械结果。
+- **判定 `alpha_support=False`**：对近失对照的 MFE 差与 +1ATR 差未同时满足
+  CI 下界 > 0，不能认为 alpha 本身有特殊支撑作用。
+- **翻转止损宽度比预想窄**：从回踩收盘到下次 HTF 翻转，中位 −0.96 ATR，
+  P75 +1.04 ATR，仅 21.9% 超过 3 ATR；"彻底翻转"止损在风险上可执行，
+  但约五分之一会超出项目 3 ATR 上限。
+- 分年、分方向结果见报告；2020–2026 均未出现"回踩显著优于近失"的年份。
+
+**决策**：`EXPLORATORY`，不进入 Phase 1 的"alpha 特殊支撑"路线。若继续，
+必须把假设改写为"HTF 趋势内的低级别回调结束择时"，并预注册以下对照：
+无 alpha 位置约束的同规则 LTF 入场、随机位置入场；否则无法区分 alpha
+与普通趋势回调。不得在本样本上用"守住/跌破"或 LTF 确认事后挑选分箱。
+
+---
+
+## 2026-12-10 · R-CANDIDATE-BETA-001 候选 Beta 归因与前向状态（Tier 1 诊断）
+
+**问题**：现有候选的正净 R，有多少只是"同期市场朝交易方向走"？把每笔
+交易与同一入场→出场窗口的 8 主流等权篮子对齐，做
+`strategy_R ~ α + β · benchmark_R`，看扣除 beta 后是否还有残差 alpha。
+
+**实现**：`evaluation/candidate_beta_audit.py`（纯诊断，不写 evidence、不改
+Tier、不产候选）：
+
+- 基准 = 8 主流等权篮子，同窗口收盘收益；`benchmark_R = direction × 收益 /
+  risk_frac`，`risk_frac = 风险距离 / 入场价`；BTC 单列。
+- 候选：alpha_flip 4h（多/空/合计）、perp BOS short 4h、symmetric_triangle
+  spot 4h（多/空/合计）、boundary_momentum 1h（当前 0 结算）。
+- 交易 R 沿用各候选成本口径：翻转/三角 14bp，BOS 含真实资金费。
+- CI = 30 天时间块重采样 2000 次的 2.5%/97.5% 分位；判定冻结为
+  `α 下界 > 0 且 β 上界 < 1` 才算 `RESIDUAL_ALPHA`，否则 `BETA`，n<30
+  记 `INSUFFICIENT`。
+- 前向 n 只来自真实台账：回测里"预注册之后"的 K 线仍是已看窗口，不计入前向。
+- 17 项单元测试；全量 2855 passed / pyright 0 / ruff 通过。
+
+**复现**：
+```bash
+uv run python -m chart_pattern_recognition.evaluation.candidate_beta_audit
+```
+产物：`.data/trade-review/CANDIDATE_BETA_AUDIT.md` / `.json`。
+
+**结果**：
+
+| 候选 | 口径 | n | 净 R | 篮子 R | α（95% CI） | β（95% CI） | R² | 结论 |
+| --- | --- | ---: | ---: | ---: | --- | --- | ---: | --- |
+| alpha_flip_4h | 多 | 1271 | +1.527 | +1.428 | +0.055 [−0.107,+0.229] | 1.031 [0.838,1.243] | 0.58 | BETA |
+| alpha_flip_4h | 空 | 1269 | −0.055 | −0.103 | +0.026 [−0.085,+0.136] | 0.798 [0.722,0.862] | 0.67 | BETA |
+| alpha_flip_4h | 合计 | 2540 | +0.736 | +0.663 | +0.082 [−0.028,+0.211] | 0.987 [0.833,1.147] | 0.59 | BETA |
+| perp_bos_short_4h | 空 | 207 | +0.288 | +0.317 | +0.079 [−0.047,+0.218] | 0.658 [0.565,0.788] | 0.62 | BETA |
+| symmetric_triangle_4h | 多 | 74 | +0.225 | +0.263 | +0.098 [−0.228,+0.499] | 0.484 [0.305,0.939] | 0.28 | BETA |
+| symmetric_triangle_4h | 空 | 40 | +0.970 | +0.401 | +0.702 [+0.157,+1.280] | 0.667 [0.428,0.974] | 0.43 | RESIDUAL_ALPHA |
+| symmetric_triangle_4h | 合计 | 114 | +0.486 | +0.312 | +0.316 [+0.007,+0.662] | 0.548 [0.362,0.861] | 0.32 | RESIDUAL_ALPHA |
+| boundary_momentum_1h | 合计 | 0 | — | — | — | — | — | INSUFFICIENT |
+
+**解读**：
+
+1. **alpha_flip 4h 是趋势 beta 的教科书案例**：合计 β=0.987，篮子在同窗口
+   就贡献 +0.663R，残差 α 的 CI 跨 0；多头 β=1.03、空头 β=0.80，空头在扣除
+   同窗口市场后只剩 0 附近。2025/2026 策略 +0.113/−0.055，同期基准
+   +0.238/−0.180，没有出现"市场不涨时仍赚钱"的证据。不能再把它当作独立
+   alpha 候选讨论。
+2. **perp BOS short 有 0.34 的非市场方差，但 α 不显著**：β=0.658，
+   α=+0.079 CI [−0.047,+0.218]；207 笔全部是已看窗口，前向台账 0 条结算。
+   结论只能是"待前向"，不能给风险预算。
+3. **对称三角形是唯一触发残差判据的候选，但结论集中在空头**：合计
+   α=+0.316 [0.007,+0.662]、β=0.548 [0.362,0.861]；多头单独看是 BETA，
+   空头 40 笔 α=+0.702 [0.157,1.280]。预注册时已经记录"空头优势未在独立集
+   单独验证"，这里再次出现小样本空头驱动，不能据此上线。4h 单口径 n=114，
+   与预注册合并 327 笔（2h/4h/6h/12h 事件高度重叠）不是同一证据强度。
+4. **boundary momentum 仍无结算样本**：台账 1 条未结算，前向 n=0，
+   `INSUFFICIENT`。
+
+**前向状态**：alpha_flip 无前向台账；perp BOS 冻结于 2026-12-07、已结算 0；
+symmetric triangle 2026-12-03 预注册通过但 paper 未启动；boundary momentum
+2026-11-02 预注册、已结算 0。
+
+**决策**：诊断性结论，不写 evidence、不改 Tier。alpha_flip 4h 与 perp BOS
+short 归为 `BETA`，不再作为独立 alpha 候选；symmetric triangle 是唯一
+`RESIDUAL_ALPHA`，但必须等前向 paper（空头单独记账）验证，不能直接给风险
+预算。
+
+**下一步**：
+
+1. 启动/补齐 symmetric triangle paper 前向，长空分列；达到预注册判据前不加仓。
+2. perp BOS 按既定流程更新前向台账，不做参数调整。
+3. 若未来要给 alpha_flip / BOS 风险预算，必须找到能提高残差 α 的新机制并
+   重新预注册；不得在本报告样本上调参。
+
+

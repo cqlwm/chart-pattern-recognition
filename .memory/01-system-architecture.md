@@ -61,6 +61,9 @@
 | L4.5c MTF 回抽 | 1h H3 回调机会 × 15m CHoCH/HL 回抽入场与结构退出；诊断 | `evaluation/mtf_pullback.py` |
 | L4.5c 结构基率 | 同一 1 ATR 止损 / 2R·3R 目标下比较 S1/S2/S3/H3 的命中率与超额 | `evaluation/structure_scan.py` |
 | L4.5c 趋势突破回抽 | 4h 趋势 + 1h 整理突破 + 回抽确认；固定/结构止损 × 2R/3R 基率扫描 | `evaluation/trend_breakout_retest.py` |
+| L4.5c 翻转上下文诊断 | AlphaTrend 翻转前 MACD/量能/OBV/MFI·MACD 背离/摆动结构 × 五分位/AUC/FDR/跨年稳定性；诊断不写证据 | `evaluation/alpha_flip_context.py` |
+| L4.5c alpha 回踩诊断 | HTF alpha_value 首次回踩 vs 近失/随机对照 × 未来 MFE/MAE/±ATR 竞速/翻转止损距离；Phase 0 不写证据 | `evaluation/alpha_pullback_report.py` |
+| L4.5c 候选 Beta 归因 | 候选逐笔净 R 对同窗口 8 主流等权篮子做 OLS：β、残差 α、R²；30 天块重采样 CI；前向 n 只取真实台账；诊断不写证据 | `evaluation/candidate_beta_audit.py` |
 | L4.5c 突破过滤器 | 突破回抽的预声明维度分箱扫描；只标 PASS，不做全组合 | `evaluation/breakout_filters.py` |
 | L4.5c 结构出场对照 | 同事件 × 前高前低/测量幅度/AlphaValue/4h 结构跟踪；诊断 | `evaluation/structural_exits.py` |
 | L4.5c FVG 限价入场 | 突破根 FVG 上沿/50%/远边限价 vs 市价；maker/taker 双成本口径 | `evaluation/fvg_entry.py` |
