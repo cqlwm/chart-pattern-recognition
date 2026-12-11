@@ -237,6 +237,7 @@ def _candidate_dto(
         state=candidate.state.value,
         level=candidate.level.value,
         score=candidate.structure.score,
+        volume=candidate.volume,
         direction=(
             None if candidate.direction is None else candidate.direction.value
         ),

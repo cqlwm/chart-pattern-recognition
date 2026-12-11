@@ -32,6 +32,8 @@ export interface ConvergenceCandidate {
   state: ConvergenceState;
   level: ConvergenceLevel;
   score: number;
+  /** 24h 报价成交额；面板按它降序排列。 */
+  volume: number;
   direction: "up" | "down" | null;
   disposition: ConvergenceDisposition;
   bars_to_apex: number;

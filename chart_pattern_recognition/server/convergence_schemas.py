@@ -29,6 +29,7 @@ class ConvergenceCandidateDTO(_Model):
     state: str
     level: str
     score: float
+    volume: float
     direction: str | None = None
     disposition: str
     bars_to_apex: int

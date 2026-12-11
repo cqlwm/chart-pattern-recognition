@@ -11,6 +11,7 @@ import {
   distanceLabel,
   distanceTone,
   formatPriceValue,
+  formatQuoteVolume,
   formatScore,
   formatWidthRatio,
   isActiveState,
@@ -37,6 +38,7 @@ function candidate(
     state: "forming",
     level: "confirmed_6pt",
     score: 0.8,
+    volume: 1e8,
     direction: null,
     disposition: "none",
     bars_to_apex: 12,
@@ -77,6 +79,9 @@ function candidate(
   assertEqual(formatPriceValue(0.1234567), "0.12346", "小数价格");
   assertEqual(formatPriceValue(0.000012345), "0.0000123", "微型价格");
   assertEqual(formatPriceValue(null), "—", "空价格");
+  assertEqual(formatQuoteVolume(2.5e8), "2.5亿", "亿级成交额");
+  assertEqual(formatQuoteVolume(3.4e7), "3400万", "万级成交额");
+  assertEqual(formatQuoteVolume(0), "—", "零成交额");
   assertEqual(formatWidthRatio(candidate()), "60%", "宽度收缩比");
   assertEqual(
     widthRatio(candidate({ width_start: 0 })),
@@ -104,14 +109,22 @@ function candidate(
 }
 
 {
-  const near = candidate({ id: 1, bars_to_apex: 2 });
-  const far = candidate({ id: 2, bars_to_apex: 30 });
-  const handled = candidate({ id: 3, bars_to_apex: 1, disposition: "handled" });
-  const sorted = selectCandidates([far, handled, near], "all");
+  const low = candidate({ id: 1, volume: 1e7, bars_to_apex: 2 });
+  const high = candidate({ id: 2, volume: 9e8, bars_to_apex: 30 });
+  const mid = candidate({ id: 3, volume: 5e7, bars_to_apex: 1 });
+  const sorted = selectCandidates([low, high, mid], "all");
 
-  assertEqual(sorted[0]?.id, 1, "未处理且最近的排最前");
-  assertEqual(sorted[1]?.id, 2, "未处理但较远排第二");
-  assertEqual(sorted[2]?.id, 3, "已处理沉底");
+  assertEqual(sorted[0]?.id, 2, "成交额最高的排最前");
+  assertEqual(sorted[1]?.id, 3, "成交额其次");
+  assertEqual(sorted[2]?.id, 1, "成交额最低排最后");
+}
+
+{
+  const near = candidate({ id: 1, volume: 1e8, bars_to_apex: 2 });
+  const far = candidate({ id: 2, volume: 1e8, bars_to_apex: 30 });
+  const sorted = selectCandidates([far, near], "all");
+
+  assertEqual(sorted[0]?.id, 1, "同成交额按距顶点升序");
 }
 
 {

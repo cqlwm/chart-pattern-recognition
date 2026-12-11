@@ -19,6 +19,7 @@ import {
   distanceTone,
   dispositionLabel,
   formatPriceValue,
+  formatQuoteVolume,
   formatScore,
   formatWidthRatio,
   levelLabel,
@@ -267,6 +268,10 @@ export class ConvergencePanel {
       textSpan(
         `convergence-fact ${distanceTone(candidate.bars_to_apex)}`,
         distanceLabel(candidate.bars_to_apex),
+      ),
+      textSpan(
+        "convergence-fact",
+        `成交额 ${formatQuoteVolume(candidate.volume)}`,
       ),
       textSpan("convergence-fact", `评分 ${formatScore(candidate.score)}`),
       textSpan(

@@ -30,6 +30,7 @@ from chart_pattern_recognition.convergence_jobs import (
     Detection,
     FetchFn,
     ScanSpec,
+    UniverseEntry,
     UniverseFn,
     rank_usdm,
 )
@@ -116,8 +117,18 @@ class _Recorder:
         return OhlcvResult(instrument, _frame())
 
 
-def _universe() -> list[Instrument]:
-    return [Instrument.usdm("AAAUSDT"), Instrument.usdm("BBBUSDT")]
+def _entry(symbol: str, volume: float = 1e9) -> UniverseEntry:
+    return UniverseEntry(
+        instrument=Instrument.usdm(symbol), quote_volume=volume
+    )
+
+
+def _universe() -> list[UniverseEntry]:
+    return [_entry("AAAUSDT"), _entry("BBBUSDT")]
+
+
+def _empty_universe() -> list[UniverseEntry]:
+    return []
 
 
 def _scanner(
@@ -202,7 +213,7 @@ def test_fetch_failure_is_isolated() -> None:
         ),
         fetch=fetch,
         detect=_no_structure,
-        universe=lambda: [Instrument.usdm("AAAUSDT"), Instrument.usdm("BADUSDT")],
+        universe=lambda: [_entry("AAAUSDT"), _entry("BADUSDT")],
     )
 
     report = scanner.tick(_NOW)
@@ -233,9 +244,9 @@ def test_rate_limit_aborts_remaining_batch() -> None:
         fetch=fetch,
         detect=_no_structure,
         universe=lambda: [
-            Instrument.usdm("AAAUSDT"),
-            Instrument.usdm("BBBUSDT"),
-            Instrument.usdm("CCCUSDT"),
+            _entry("AAAUSDT"),
+            _entry("BBBUSDT"),
+            _entry("CCCUSDT"),
         ],
     )
 
@@ -266,7 +277,7 @@ def test_failed_pair_retries_on_next_bar() -> None:
         ),
         fetch=fetch,
         detect=_no_structure,
-        universe=lambda: [Instrument.usdm("AAAUSDT")],
+        universe=lambda: [_entry("AAAUSDT")],
     )
 
     scanner.tick(_NOW)
@@ -278,7 +289,7 @@ def test_failed_pair_retries_on_next_bar() -> None:
 def test_universe_failure_does_not_raise() -> None:
     store = ConvergenceStore(None)
 
-    def broken_universe() -> list[Instrument]:
+    def broken_universe() -> list[UniverseEntry]:
         raise BinanceError("universe down")
 
     scanner = ConvergenceScanner(
@@ -331,13 +342,32 @@ def test_broken_out_structure_is_not_created_from_scratch() -> None:
         )
 
     scanner = _scanner(
-        store, detect=detect, universe=lambda: [Instrument.usdm("AAAUSDT")]
+        store, detect=detect, universe=lambda: [_entry("AAAUSDT")]
     )
 
     report = scanner.tick(_NOW)
 
     assert report.created == 0, "首次发现即已突破不应补建候选"
     assert store.list_candidates(active_only=False) == []
+
+
+def test_tick_persists_universe_volume() -> None:
+    store = ConvergenceStore(None)
+
+    def detect(_: DataFrame, __: str, ___: int) -> Detection:
+        return Detection(close=100.0, evaluation=_evaluation())
+
+    scanner = _scanner(
+        store,
+        detect=detect,
+        universe=lambda: [_entry("AAAUSDT", 7.5e8)],
+    )
+
+    scanner.tick(_NOW)
+
+    candidates = store.list_candidates(active_only=True)
+    assert len(candidates) == 1
+    assert candidates[0].volume == pytest.approx(7.5e8)
 
 
 def test_missing_structure_invalidates_active_candidate() -> None:
@@ -352,7 +382,7 @@ def test_missing_structure_invalidates_active_candidate() -> None:
         return detections.pop(0)
 
     scanner = _scanner(
-        store, detect=detect, universe=lambda: [Instrument.usdm("AAAUSDT")]
+        store, detect=detect, universe=lambda: [_entry("AAAUSDT")]
     )
 
     scanner.tick(_NOW)
@@ -376,7 +406,7 @@ def test_breakout_marks_candidate_broken_out() -> None:
         return detections.pop(0)
 
     scanner = _scanner(
-        store, detect=detect, universe=lambda: [Instrument.usdm("AAAUSDT")]
+        store, detect=detect, universe=lambda: [_entry("AAAUSDT")]
     )
 
     scanner.tick(_NOW)
@@ -399,7 +429,7 @@ def test_tick_sweeps_expired_candidates() -> None:
         now=_NOW - 10 * _STEP,
     )
 
-    scanner = _scanner(store, universe=list)
+    scanner = _scanner(store, universe=_empty_universe)
     report = scanner.tick(_NOW)
 
     assert report.expired == 1
@@ -435,7 +465,7 @@ def test_rank_usdm_skips_invalid_symbols() -> None:
         [("BTCUSDT", 3.0), ("牛来USDT", 2.0), ("ETHUSDT", 1.0)], 5
     )
 
-    assert [item.symbol for item in ranked] == ["BTCUSDT", "ETHUSDT"]
+    assert [item.instrument.symbol for item in ranked] == ["BTCUSDT", "ETHUSDT"]
 
 
 def test_rank_usdm_applies_size_after_filtering() -> None:
@@ -449,13 +479,13 @@ def test_rank_usdm_applies_size_after_filtering() -> None:
         2,
     )
 
-    assert [item.symbol for item in ranked] == ["AAAUSDT", "BBBUSDT"]
+    assert [item.instrument.symbol for item in ranked] == ["AAAUSDT", "BBBUSDT"]
 
 
 def test_rank_usdm_orders_by_quote_volume() -> None:
     ranked = rank_usdm([("AAAUSDT", 1.0), ("BBBUSDT", 5.0)], 2)
 
-    assert [item.symbol for item in ranked] == ["BBBUSDT", "AAAUSDT"]
+    assert [item.instrument.symbol for item in ranked] == ["BBBUSDT", "AAAUSDT"]
 
 
 def test_limiter_starts_at_three_per_second() -> None:

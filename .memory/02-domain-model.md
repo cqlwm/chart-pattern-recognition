@@ -2269,6 +2269,7 @@ width_start / width_end / score / bars_to_apex`。
 | 字段 | 含义 |
 | --- | --- |
 | `state / level / direction` | 结构状态、完整度、突破方向 |
+| `volume` | 该品种 24h 报价成交额，面板排序主键；老库由 `ALTER TABLE` 补列，默认 0 |
 | `anchors` | JSON `[[time, price, kind], ...]`，绝对时间 |
 | `upper_slope / lower_slope / apex_time` | 边界线与顶点 |
 | `expires_at` | 顶点所在 bar 的收盘时刻，到期扫描依据 |
@@ -2282,6 +2283,8 @@ width_start / width_end / score / bars_to_apex`。
 2. 已终结（`broken_out / invalidated / expired`）的行不会被重叠扫描复活。
 3. `superseded` 不是独立状态：新结构出现时，旧活跃行直接写 `invalidated`。
 4. `sweep_expired` 只扫活跃状态且 `expires_at <= now`，每 tick 一条 SQL，不重算结构。
+5. 面板排序：**活跃优先 → 成交额降序 → 距顶点升序**；人工处置只作为徽章展示，不参与排序。
+   成交额来自扫描时的宇宙快照，随每根 bar 的 upsert 刷新。
 
 ### 事件表 `convergence_events`
 

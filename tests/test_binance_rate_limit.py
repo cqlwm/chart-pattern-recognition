@@ -13,6 +13,7 @@ from chart_pattern_recognition.analysis.convergence_store import (
 from chart_pattern_recognition.convergence_jobs import (
     ConvergenceScanner,
     ScanSpec,
+    UniverseEntry,
 )
 from chart_pattern_recognition.instruments import Instrument
 from chart_pattern_recognition.server import binance
@@ -124,7 +125,11 @@ def test_observer_is_cleared_after_tick() -> None:
         fetch=lambda instrument, interval, limit: binance.fetch_ohlcv(
             instrument, interval, limit, client=client
         ),
-        universe=lambda: [Instrument.usdm("AAAUSDT")],
+        universe=lambda: [
+            UniverseEntry(
+                instrument=Instrument.usdm("AAAUSDT"), quote_volume=1e9
+            )
+        ],
     )
 
     scanner.tick(1_700_000_000)

@@ -52,6 +52,7 @@ CREATE TABLE IF NOT EXISTS convergence_candidates (
     state TEXT NOT NULL,
     level TEXT NOT NULL,
     score REAL NOT NULL,
+    volume REAL NOT NULL DEFAULT 0,
     anchors TEXT NOT NULL,
     upper_slope REAL NOT NULL,
     lower_slope REAL NOT NULL,
@@ -114,6 +115,7 @@ class ConvergenceCandidate:
     state: ConvergenceState
     level: ConvergenceLevel
     structure: ConvergenceStructure
+    volume: float
     expires_at: int
     direction: ConvergenceDirection | None
     disposition: ConvergenceDisposition
@@ -159,6 +161,10 @@ class ConvergenceStore:
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA busy_timeout = 5000")
         connection.executescript(_SCHEMA)
+        # 老库补列：CREATE TABLE IF NOT EXISTS 不会给已存在的表加字段。
+        _ensure_column(
+            connection, "convergence_candidates", "volume", "REAL NOT NULL DEFAULT 0"
+        )
         self._conn: sqlite3.Connection | None = connection
         self._lock = threading.Lock()
 
@@ -185,14 +191,15 @@ class ConvergenceStore:
         interval: str,
         evaluation: ConvergenceEvaluation,
         now: int,
+        volume: float = 0.0,
     ) -> UpsertResult:
-        """按结构指纹幂等写入；返回命中的候选与本次事件。"""
+        """按结构指纹幂等写入；`volume` 为 24h 报价成交额，用于面板排序。"""
         structure = evaluation.structure
         with self._lock:
             latest = self._latest_locked(market, symbol, interval)
             if latest is None:
                 candidate_id = self._insert(
-                    market, symbol, interval, evaluation, now
+                    market, symbol, interval, evaluation, now, volume
                 )
                 return UpsertResult(
                     candidate_id, (self._event(candidate_id, ConvergenceEventKind.CREATED, now),)
@@ -201,7 +208,7 @@ class ConvergenceStore:
                 if structure.first_anchor_time <= latest.structure.last_anchor_time:
                     return UpsertResult(latest.id, ())
                 candidate_id = self._insert(
-                    market, symbol, interval, evaluation, now
+                    market, symbol, interval, evaluation, now, volume
                 )
                 return UpsertResult(
                     candidate_id,
@@ -212,7 +219,7 @@ class ConvergenceStore:
                     latest.id, ConvergenceState.INVALIDATED, None, now
                 )
                 candidate_id = self._insert(
-                    market, symbol, interval, evaluation, now
+                    market, symbol, interval, evaluation, now, volume
                 )
                 created = self._event(
                     candidate_id, ConvergenceEventKind.CREATED, now
@@ -221,7 +228,9 @@ class ConvergenceStore:
                     (invalidated,) if invalidated is not None else ()
                 ) + (created,)
                 return UpsertResult(candidate_id, events)
-            return UpsertResult(latest.id, self._update_active(latest, evaluation, now))
+            return UpsertResult(
+                latest.id, self._update_active(latest, evaluation, now, volume)
+            )
 
     def apply_state(
         self,
@@ -339,7 +348,10 @@ class ConvergenceStore:
         sql = "SELECT * FROM convergence_candidates"
         if clauses:
             sql += " WHERE " + " AND ".join(clauses)
-        sql += " ORDER BY bars_to_apex ASC, id DESC LIMIT ?"
+        sql += (
+            " ORDER BY CASE WHEN state IN ('forming','approaching') THEN 0 ELSE 1 END,"
+            " volume DESC, bars_to_apex ASC, id DESC LIMIT ?"
+        )
         params.append(limit)
         with self._lock:
             rows = self._fetchall_locked(sql, tuple(params))
@@ -382,15 +394,16 @@ class ConvergenceStore:
         interval: str,
         evaluation: ConvergenceEvaluation,
         now: int,
+        volume: float,
     ) -> int:
         structure = evaluation.structure
         cursor = self._connection().execute(
             "INSERT INTO convergence_candidates ("
-            "market, symbol, interval, state, level, score, anchors, "
+            "market, symbol, interval, state, level, score, volume, anchors, "
             "upper_slope, lower_slope, apex_time, expires_at, bars_to_apex, "
             "width_start, width_end, direction, disposition, disposition_at, "
             "created_at, updated_at"
-            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 market.value,
                 symbol,
@@ -398,6 +411,7 @@ class ConvergenceStore:
                 evaluation.state.value,
                 structure.level.value,
                 structure.score,
+                volume,
                 _encode_anchors(structure.anchors),
                 structure.upper_slope,
                 structure.lower_slope,
@@ -425,6 +439,7 @@ class ConvergenceStore:
         latest: ConvergenceCandidate,
         evaluation: ConvergenceEvaluation,
         now: int,
+        volume: float,
     ) -> tuple[ConvergenceEventKind, ...]:
         structure = evaluation.structure
         events: list[ConvergenceEventKind] = []
@@ -449,13 +464,14 @@ class ConvergenceStore:
 
         self._connection().execute(
             "UPDATE convergence_candidates SET state = ?, level = ?, score = ?, "
-            "anchors = ?, upper_slope = ?, lower_slope = ?, apex_time = ?, "
+            "volume = ?, anchors = ?, upper_slope = ?, lower_slope = ?, apex_time = ?, "
             "expires_at = ?, bars_to_apex = ?, width_start = ?, width_end = ?, "
             "direction = ?, updated_at = ? WHERE id = ?",
             (
                 evaluation.state.value,
                 structure.level.value,
                 structure.score,
+                volume,
                 _encode_anchors(structure.anchors),
                 structure.upper_slope,
                 structure.lower_slope,
@@ -535,6 +551,16 @@ class ConvergenceStore:
         return self._conn.execute(sql, params).fetchone()
 
 
+def _ensure_column(
+    connection: sqlite3.Connection, table: str, column: str, definition: str
+) -> None:
+    """给老库补列；`CREATE TABLE IF NOT EXISTS` 不会修改已存在的表结构。"""
+    rows = connection.execute(f"PRAGMA table_info({table})").fetchall()
+    if any(str(row["name"]) == column for row in rows):
+        return
+    connection.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+
+
 def _expires_at(apex_time: int, interval: str) -> int:
     """顶点所在 bar 的收盘时刻：再给一根的容差，避免顶点当根抖动。"""
     return next_open(interval, bar_open(interval, apex_time))
@@ -580,6 +606,7 @@ def _candidate_from_row(row: sqlite3.Row) -> ConvergenceCandidate:
         state=ConvergenceState(row["state"]),
         level=structure.level,
         structure=structure,
+        volume=float(row["volume"]),
         expires_at=int(row["expires_at"]),
         direction=None if direction is None else ConvergenceDirection(direction),
         disposition=ConvergenceDisposition(row["disposition"]),

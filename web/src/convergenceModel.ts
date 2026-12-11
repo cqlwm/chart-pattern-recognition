@@ -71,6 +71,19 @@ export function formatScore(score: number): string {
   return `${Math.round(score * 100)}%`;
 }
 
+export function formatQuoteVolume(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) {
+    return "—";
+  }
+  if (value >= 1e8) {
+    return `${(value / 1e8).toFixed(1)}亿`;
+  }
+  if (value >= 1e4) {
+    return `${(value / 1e4).toFixed(0)}万`;
+  }
+  return value.toFixed(0);
+}
+
 export function formatPriceValue(value: number | null): string {
   if (value === null || !Number.isFinite(value)) {
     return "—";
@@ -108,7 +121,7 @@ export function formatWidthRatio(candidate: ConvergenceCandidate): string {
 }
 
 /**
- * 过滤 + 排序：活跃优先 → 未处理优先 → 距顶点更近优先；
+ * 过滤 + 排序：活跃优先 → **成交额高优先** → 距顶点更近优先；
  * 已终结的按更新时间倒序，避免旧候选沉不下来。
  */
 export function selectCandidates(
@@ -131,10 +144,8 @@ export function compareCandidates(
   if (leftActive !== rightActive) {
     return leftActive ? -1 : 1;
   }
-  const dispositionDelta =
-    Number(left.disposition !== "none") - Number(right.disposition !== "none");
-  if (dispositionDelta !== 0) {
-    return dispositionDelta;
+  if (left.volume !== right.volume) {
+    return right.volume - left.volume;
   }
   if (leftActive && rightActive) {
     if (left.bars_to_apex !== right.bars_to_apex) {

@@ -386,6 +386,48 @@ def test_list_events_since_id(store: ConvergenceStore) -> None:
     assert [event.event for event in tail] == [ConvergenceEventKind.APPROACHED]
 
 
+def test_upsert_persists_quote_volume(store: ConvergenceStore) -> None:
+    result = store.upsert(
+        market=Market.USDM,
+        symbol="ETHUSDT",
+        interval="1h",
+        evaluation=_evaluation(),
+        now=1_100,
+        volume=123_456_789.0,
+    )
+
+    candidate = store.get(result.candidate_id)
+
+    assert candidate is not None
+    assert candidate.volume == pytest.approx(123_456_789.0)
+
+
+def test_list_candidates_orders_by_volume(store: ConvergenceStore) -> None:
+    store.upsert(
+        market=Market.USDM,
+        symbol="LOWUSDT",
+        interval="1h",
+        evaluation=_evaluation(),
+        now=1_100,
+        volume=1e7,
+    )
+    store.upsert(
+        market=Market.USDM,
+        symbol="HIGHUSDT",
+        interval="1h",
+        evaluation=_evaluation(),
+        now=1_100,
+        volume=9e8,
+    )
+
+    candidates = store.list_candidates(active_only=True)
+
+    assert [candidate.symbol for candidate in candidates] == [
+        "HIGHUSDT",
+        "LOWUSDT",
+    ]
+
+
 def test_list_candidates_orders_by_urgency(store: ConvergenceStore) -> None:
     store.upsert(
         market=Market.USDM,

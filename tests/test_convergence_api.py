@@ -112,6 +112,7 @@ def test_candidates_return_geometry(
     assert row["state"] == "forming"
     assert row["level"] == "confirmed_6pt"
     assert row["disposition"] == "none"
+    assert row["volume"] == 0.0
     assert len(row["anchors"]) == 4
     assert [anchor["kind"] for anchor in row["anchors"]] == [
         "high",

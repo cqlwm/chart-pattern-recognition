@@ -62,6 +62,7 @@ __all__ = [
     "FetchFn",
     "ScanSpec",
     "TickReport",
+    "UniverseEntry",
     "UniverseFn",
     "detect_frame",
     "fetch_top_usdm",
@@ -81,8 +82,16 @@ _RATE_STEP = 0.1
 
 FetchFn = Callable[[Instrument, str, int], OhlcvResult]
 DetectFn = Callable[[DataFrame, str, int], "Detection | None"]
-UniverseFn = Callable[[], Sequence[Instrument]]
+UniverseFn = Callable[[], Sequence["UniverseEntry"]]
 ClockFn = Callable[[], int]
+
+
+@dataclass(frozen=True, slots=True)
+class UniverseEntry:
+    """一个可扫描标的：行情身份 + 24h 报价成交额，后者用于候选排序。"""
+
+    instrument: Instrument
+    quote_volume: float
 
 
 @dataclass(frozen=True, slots=True)
@@ -201,25 +210,28 @@ def detect_frame(
 
 def rank_usdm(
     quoted: Sequence[tuple[str, float]], size: int
-) -> list[Instrument]:
-    """按成交额取前 N 个合法 USDT 永续。
+) -> list[UniverseEntry]:
+    """按成交额取前 N 个合法 USDT 永续，并保留成交额供候选排序。
 
     交易所目录里存在非 ASCII 交易对（如 `牛来USDT`），`Instrument` 会拒绝；
     这里逐个跳过而不是让一个脏 symbol 打断整轮扫描。
     """
     ordered = sorted(quoted, key=lambda item: item[1], reverse=True)
-    result: list[Instrument] = []
-    for symbol, _ in ordered:
+    result: list[UniverseEntry] = []
+    for symbol, volume in ordered:
         try:
-            result.append(Instrument.usdm(symbol))
+            instrument = Instrument.usdm(symbol)
         except InstrumentError:
             continue
+        result.append(
+            UniverseEntry(instrument=instrument, quote_volume=volume)
+        )
         if len(result) >= size:
             break
     return result
 
 
-def fetch_top_usdm(size: int) -> list[Instrument]:
+def fetch_top_usdm(size: int) -> list[UniverseEntry]:
     """按 24h 报价成交额取 Top N 的 USDT 永续。"""
     try:
         snapshot = fetch_snapshot(shared_client())
@@ -260,7 +272,7 @@ class ConvergenceScanner:
         self._clock: ClockFn = clock if clock is not None else _wall_clock
         self._heartbeat_path = heartbeat_path
         self._last_seen: dict[tuple[str, str], int] = {}
-        self._symbols: list[Instrument] = []
+        self._symbols: list[UniverseEntry] = []
         self._universe_at = -1
         self._limiter = AdaptiveLimiter(spec.requests_per_second)
 
@@ -296,10 +308,10 @@ class ConvergenceScanner:
         fetched, rate_limited = self._fetch_batch(batch)
         scanned = 0
         sample_error: str | None = None
-        for (instrument, interval, closed_open), outcome in zip(
+        for (entry, interval, closed_open), outcome in zip(
             batch[: len(fetched)], fetched, strict=True
         ):
-            self._last_seen[(instrument.symbol, interval)] = closed_open
+            self._last_seen[(entry.instrument.symbol, interval)] = closed_open
             if outcome.result is None:
                 counts["failed"] += 1
                 if sample_error is None:
@@ -307,7 +319,7 @@ class ConvergenceScanner:
                 continue
             scanned += 1
             try:
-                self._handle(instrument, interval, outcome.result, now, counts)
+                self._handle(entry, interval, outcome.result, now, counts)
             except Exception as exc:  # noqa: BLE001 - 单对失败不拖垮整轮
                 counts["failed"] += 1
                 if sample_error is None:
@@ -354,7 +366,7 @@ class ConvergenceScanner:
 
     # ------------------------------------------------------------------ 内部
 
-    def _symbols_at(self, now: int) -> list[Instrument]:
+    def _symbols_at(self, now: int) -> list[UniverseEntry]:
         fresh = (
             self._symbols
             and now - self._universe_at < self._spec.universe_ttl_seconds
@@ -367,23 +379,23 @@ class ConvergenceScanner:
         return symbols
 
     def _due_pairs(
-        self, symbols: Sequence[Instrument], now: int
-    ) -> list[tuple[Instrument, str, int]]:
-        pairs: list[tuple[Instrument, str, int]] = []
+        self, symbols: Sequence[UniverseEntry], now: int
+    ) -> list[tuple[UniverseEntry, str, int]]:
+        pairs: list[tuple[UniverseEntry, str, int]] = []
         for interval in self._spec.intervals:
             current = bar_open(interval, now)
             closed_open = shift_open(interval, current, -1)
             if closed_open < 0:
                 continue
-            for instrument in symbols:
-                key = (instrument.symbol, interval)
+            for entry in symbols:
+                key = (entry.instrument.symbol, interval)
                 if self._last_seen.get(key, -1) >= closed_open:
                     continue
-                pairs.append((instrument, interval, closed_open))
+                pairs.append((entry, interval, closed_open))
         return pairs
 
     def _fetch_batch(
-        self, pairs: Sequence[tuple[Instrument, str, int]]
+        self, pairs: Sequence[tuple[UniverseEntry, str, int]]
     ) -> tuple[list[_Fetched], bool]:
         """分批并发拉取；一旦出现 418/429 立即停止提交后续批次。
 
@@ -398,12 +410,12 @@ class ConvergenceScanner:
             limited = False
             with ThreadPoolExecutor(max_workers=self._spec.max_workers) as pool:
                 futures: list[Future[OhlcvResult]] = []
-                for instrument, interval, _ in block:
+                for entry, interval, _ in block:
                     self._limiter.wait()
                     futures.append(
                         pool.submit(
                             self._fetch,
-                            instrument,
+                            entry.instrument,
                             interval,
                             self._spec.history_bars,
                         )
@@ -424,7 +436,7 @@ class ConvergenceScanner:
 
     def _handle(
         self,
-        instrument: Instrument,
+        entry: UniverseEntry,
         interval: str,
         result: OhlcvResult,
         now: int,
@@ -434,8 +446,8 @@ class ConvergenceScanner:
         if detection is None:
             return
         evaluation = detection.evaluation
-        market = instrument.market
-        symbol = instrument.symbol
+        market = entry.instrument.market
+        symbol = entry.instrument.symbol
         if evaluation is not None:
             if evaluation.state is ConvergenceState.BROKEN_OUT:
                 active = self._store.latest(
@@ -451,6 +463,7 @@ class ConvergenceScanner:
                 interval=interval,
                 evaluation=evaluation,
                 now=now,
+                volume=entry.quote_volume,
             )
             if ConvergenceEventKind.CREATED in upsert.events:
                 counts["created"] += 1
@@ -538,7 +551,7 @@ def _default_fetch(
 
 
 def _universe_loader(size: int) -> UniverseFn:
-    def load() -> list[Instrument]:
+    def load() -> list[UniverseEntry]:
         return fetch_top_usdm(size)
 
     return load
