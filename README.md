@@ -7,13 +7,17 @@
 - **AlphaTrend**：ATR 通道 + MFI 方向的棘轮趋势线，输出 `alpha_value / trend / is_breakout` 与交易信号。
 - **Zigzag**：把 `trend` 的连续同号区间视为趋势段，空头段取最低 `low`、多头段取最高 `high`，
   按段序连成高低交替的折线；末段折点标记为未确认，避免误用会重绘的信号。
+- **缠论结构（图表指标）**：以 AlphaTrend 折点腿为笔，经特征序列划分线段、线段重叠成中枢，
+  输出走势、MACD 背驰与三类买卖点；线段按方向着色（向上绿、向下玫红），图例显示方向与笔数。
+  只做结构标注，不进入策略、回测与 `evidence/`。
 - **形态识别**：在折点窗口上识别头肩顶/底、双顶/底、对称三角形、上升/下降楔形；
   结构完成且收盘突破触发线为已确认，否则标记为形成中。几何硬条件 + 连续评分，
   形态面板可用「严格度」滑杆调整最低评分。
 - **API**：FastAPI 从 Binance 公共接口（现货 / U 本位合约）拉取 K 线，服务端计算指标、折点与形态后返回 JSON；
   `/api/overview` 返回 symbol 级固定 1d/4h/1h/15m/5m 的事实行（只描述行情，不提供交易动作）。
 - **页面**：Vite + TypeScript + lightweight-charts v5，展示 K 线、AlphaTrend、zigzag 与折点标记；
-  顶部可添加指标（AlphaTrend / Zigzag / 趋势通道 / EMA / 成交量）与策略。同一指标可多次添加，
+  顶部可添加指标（AlphaTrend / Zigzag / 趋势通道 / 缠论结构 / SMC / 结构健康度 / EMA / 成交量）与策略。
+  同一指标可多次添加，
   每个实例独立设置参数；趋势通道自带自己的 AlphaTrend + Zigzag 骨架，可与独立 Zigzag 同时显示。
   图例区支持显隐、参数设置与移除；右侧保留「自选 / 行情概览 / 趋势速度 / 形态」四个可收起抽屉。
   策略回测结果在图下方抽屉展示。
@@ -328,7 +332,7 @@ GET /api/chart?symbol=BTCUSDT&market=spot&interval=1h&limit=500
 ```
 
 - `time` 一律为 UTC 秒，页面按 UTC+0 展示。
-- 指标实例数据（AlphaTrend / Zigzag / 趋势通道）不在这里返回，改由 `POST /api/studies` 按实例参数计算。
+- 指标实例数据（AlphaTrend / Zigzag / 趋势通道 / 结构健康度 / 缠论结构）不在这里返回，改由 `POST /api/studies` 按实例参数计算。
 - `pivots` 是全局默认 `period=8 / atr_multiple=1.0` 的结构事实，供形态、复制折点与浮窗使用；
   指标实例可以有自己的 `period/atr_multiple`，互不影响。
 - `patterns` 为空数组表示当前区间未识别到形态；`status` 为 `forming` 时
@@ -355,7 +359,7 @@ GET /api/chart?symbol=BTCUSDT&market=spot&interval=1h&limit=500
 | --- | --- | --- |
 | `market` / `symbol` / `interval` | 同 `/api/chart` | 必填 |
 | `limit` / `start` / `end` | 同 `/api/chart` | 与产生当前图表的请求保持一致 |
-| `studies` | 最多 32 个 | `{kind, period, atr_multiple}`；`kind` 为 `alpha_trend` / `zigzag` / `trend_channel` |
+| `studies` | 最多 32 个 | `{kind, period, atr_multiple}`；`kind` 为 `alpha_trend` / `zigzag` / `trend_channel` / `structure_health` / `chanlun` |
 | `period` | 2-200 | AlphaTrend 的 ATR/MFI 周期与折点标签 ATR 周期 |
 | `atr_multiple` | 0.1-10.0 | AlphaTrend 通道倍数 |
 
@@ -418,10 +422,13 @@ GET /api/chart?symbol=BTCUSDT&market=spot&interval=1h&limit=500
 ```
 
 - `key` 固定为 `kind:period:atr_multiple`（6 位小数），前端按 key 把 dataset 映射到实例。
-- 同一 `(period, atr_multiple)` 只计算一次 zigzag，AlphaTrend / Zigzag / 趋势通道共享；
-  不同参数的实例各自独立。
+- 同一 `(period, atr_multiple)` 只计算一次 zigzag，AlphaTrend / Zigzag / 趋势通道 /
+  结构健康度 / 缠论共享；不同参数的实例各自独立。
 - `trend_channel` 的 `lines` 最多返回每边最近 10 条：`valid_until_time=null` 是当前线，
   历史线画到 `draw_end_time`。前端 `lineCount` 只截取展示，不会重新计算或改变 `breaks`。
+- `chanlun` 返回 `bis` / `segments` / `zhongshus` / `trends` / `divergences` / `signals`
+  六组结构，时间均为 UTC 秒；`known_time` 是首次可知时点，中枢延伸后可能早于 `end_time`。
+  只做结构标注，不产生交易信号。
 - `window` 必须与 `/api/chart` 的首/末 K 线时间与根数一致；不一致时前端丢弃本次结果。
 
 ### `GET /api/overview`

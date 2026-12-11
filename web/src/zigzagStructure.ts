@@ -1,11 +1,11 @@
-/** 将选区内的确认 zigzag 折点整理为可复制的线段表。 */
+/** 将选区内的确认 zigzag 折点整理为可复制的折线段表。 */
 
-import type { RangeSelection } from "./rangeSelection";
-import { formatPrice } from "./priceFormat";
-import { formatRangeTime } from "./timeframes";
-import type { Pivot, PivotLabel } from "./types";
+import type { RangeSelection } from "./rangeSelection.ts";
+import { formatPrice } from "./priceFormat.ts";
+import { formatRangeTime } from "./timeframes.ts";
+import type { Pivot, PivotLabel } from "./types.ts";
 
-export interface ZigzagSegment {
+export interface ZigzagLeg {
   startTime: number;
   startPrice: number;
   startLabel: PivotLabel;
@@ -16,12 +16,12 @@ export interface ZigzagSegment {
   low: number;
 }
 
-export function buildZigzagSegments(
+export function buildZigzagLegs(
   pivots: readonly Pivot[],
   selection: RangeSelection,
-): ZigzagSegment[] {
+): ZigzagLeg[] {
   const confirmed = pivots.filter((pivot) => pivot.confirmed);
-  const segments: ZigzagSegment[] = [];
+  const legs: ZigzagLeg[] = [];
   for (let index = 1; index < confirmed.length; index += 1) {
     const start = confirmed[index - 1];
     const end = confirmed[index];
@@ -34,7 +34,7 @@ export function buildZigzagSegments(
     ) {
       continue;
     }
-    segments.push({
+    legs.push({
       startTime: start.time,
       startPrice: start.value,
       startLabel: start.label,
@@ -45,7 +45,7 @@ export function buildZigzagSegments(
       low: Math.min(start.value, end.value),
     });
   }
-  return segments;
+  return legs;
 }
 
 export function formatZigzagStructure(
@@ -55,28 +55,28 @@ export function formatZigzagStructure(
   pivots: readonly Pivot[],
   priceDigits: number,
 ): string {
-  const segments = buildZigzagSegments(pivots, selection);
-  if (segments.length === 0) {
+  const legs = buildZigzagLegs(pivots, selection);
+  if (legs.length === 0) {
     return "";
   }
   const lines = [
     `${symbol} ${interval}`,
     `选区: ${formatRangeTime(selection.startTime)} → ${formatRangeTime(selection.coverEndTime)}`,
     `价格: ${formatPrice(selection.lowPrice, priceDigits)} → ${formatPrice(selection.highPrice, priceDigits)}`,
-    `段数: ${segments.length}`,
-    "说明: 与选区时间相交的已确认线段（含跨界）；标签按 ATR(8) 与前一个同类确认折点计算。",
+    `折线段数: ${legs.length}`,
+    "说明: 与选区时间相交的已确认 Zigzag 折线段（含跨界）；标签按 ATR(8) 与前一个同类确认折点计算。",
     "",
     "开始时间\t开始价格\t开始标签\t结束时间\t结束价格\t结束标签\t段高\t段低",
-    ...segments.map(
-      (segment) =>
-        `${formatRangeTime(segment.startTime)}\t` +
-        `${formatPrice(segment.startPrice, priceDigits)}\t` +
-        `${segment.startLabel}\t` +
-        `${formatRangeTime(segment.endTime)}\t` +
-        `${formatPrice(segment.endPrice, priceDigits)}\t` +
-        `${segment.endLabel}\t` +
-        `${formatPrice(segment.high, priceDigits)}\t` +
-        `${formatPrice(segment.low, priceDigits)}`,
+    ...legs.map(
+      (leg) =>
+        `${formatRangeTime(leg.startTime)}\t` +
+        `${formatPrice(leg.startPrice, priceDigits)}\t` +
+        `${leg.startLabel}\t` +
+        `${formatRangeTime(leg.endTime)}\t` +
+        `${formatPrice(leg.endPrice, priceDigits)}\t` +
+        `${leg.endLabel}\t` +
+        `${formatPrice(leg.high, priceDigits)}\t` +
+        `${formatPrice(leg.low, priceDigits)}`,
     ),
   ];
   return lines.join("\n");

@@ -11,6 +11,10 @@ import pytest
 from numpy.typing import ArrayLike
 
 from chart_pattern_recognition.alpha_trend_indicator import alpha_trend_indicator
+from chart_pattern_recognition.analysis.chanlun import (
+    CHANLUN_VERSION,
+    chanlun_analysis,
+)
 from chart_pattern_recognition.analysis.labels import PivotLabel
 from chart_pattern_recognition.analysis.structure_health import Grade
 from chart_pattern_recognition.analysis.trend_channel import (
@@ -22,9 +26,11 @@ from chart_pattern_recognition.analysis.trend_channel import (
 from chart_pattern_recognition.server import studies as studies_module
 from chart_pattern_recognition.server.studies import (
     ALPHA_TREND_STUDY_VERSION,
+    CHANLUN_STUDY_VERSION,
     STUDY_MAX_CHANNEL_LINES,
     ZIGZAG_STUDY_VERSION,
     AlphaTrendStudy,
+    ChanlunStudy,
     StructureHealthStudy,
     StudyKind,
     StudySpec,
@@ -81,6 +87,7 @@ def _alpha_samples(
 def test_study_keys_are_stable_and_param_sensitive() -> None:
     assert _spec(StudyKind.ALPHA_TREND).key == "alpha_trend:8:1.000000"
     assert _spec(StudyKind.ZIGZAG, 5, 1.05).key == "zigzag:5:1.050000"
+    assert _spec(StudyKind.CHANLUN).key == "chanlun:8:1.000000"
     assert _spec(StudyKind.TREND_CHANNEL, 8, 2.0).key != _spec(
         StudyKind.TREND_CHANNEL, 8, 1.0
     ).key
@@ -98,6 +105,39 @@ def test_alpha_study_matches_indicator_with_custom_params() -> None:
     assert [(sample.index, sample.value) for sample in dataset.samples] == (
         _alpha_samples(df, period=5, atr_multiple=2.0)
     )
+
+
+def test_chanlun_study_matches_pipeline() -> None:
+    df = _frame(1500)
+
+    [built] = build_study_datasets(df, [_spec(StudyKind.CHANLUN)])
+
+    dataset = built.dataset
+    assert isinstance(dataset, ChanlunStudy)
+    assert dataset.version == CHANLUN_STUDY_VERSION == CHANLUN_VERSION
+    expected = chanlun_analysis(df)
+    assert dataset.bis == expected.bis
+    assert dataset.segments == expected.segments
+    assert dataset.zhongshus == expected.zhongshus
+    assert dataset.trends == expected.trends
+    assert dataset.divergences == expected.divergences
+    assert dataset.signals == expected.signals
+    assert dataset.bis, "夹具必须产生笔"
+    assert dataset.segments, "夹具必须产生线段"
+    assert dataset.zhongshus, "夹具必须产生中枢"
+
+
+def test_chanlun_study_short_frame_is_empty() -> None:
+    [built] = build_study_datasets(_frame(2), [_spec(StudyKind.CHANLUN)])
+
+    dataset = built.dataset
+    assert isinstance(dataset, ChanlunStudy)
+    assert dataset.bis == ()
+    assert dataset.segments == ()
+    assert dataset.zhongshus == ()
+    assert dataset.trends == ()
+    assert dataset.divergences == ()
+    assert dataset.signals == ()
 
 
 def test_zigzag_study_uses_custom_params_and_labels() -> None:

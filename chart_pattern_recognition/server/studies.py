@@ -17,6 +17,16 @@ import numpy as np
 from numpy.typing import NDArray
 from pandas import DataFrame
 
+from ..analysis.chanlun import (
+    CHANLUN_VERSION,
+    Bi,
+    ChanlunSignal,
+    Divergence,
+    Segment,
+    TrendSpan,
+    Zhongshu,
+    chanlun_from_zigzag,
+)
 from ..analysis.labels import PivotLabel, pivot_label
 from ..analysis.snapshot import DEFAULT_SNAPSHOT_SPEC
 from ..analysis.structure_health import (
@@ -36,6 +46,7 @@ from ..zigzag import PivotKind, ZigzagPivot, ZigzagResult, zigzag_indicator
 
 __all__ = [
     "ALPHA_TREND_STUDY_VERSION",
+    "CHANLUN_STUDY_VERSION",
     "STRUCTURE_HEALTH_STUDY_VERSION",
     "STUDY_MAX_CHANNEL_LINES",
     "TREND_CHANNEL_STUDY_VERSION",
@@ -43,6 +54,7 @@ __all__ = [
     "AlphaSample",
     "AlphaTrendStudy",
     "BuiltStudy",
+    "ChanlunStudy",
     "StructureHealthStudy",
     "StructurePoint",
     "StudyKind",
@@ -54,6 +66,7 @@ __all__ = [
 ]
 
 ALPHA_TREND_STUDY_VERSION = "alpha-trend-v1"
+CHANLUN_STUDY_VERSION = CHANLUN_VERSION
 ZIGZAG_STUDY_VERSION = "zigzag-v1"
 TREND_CHANNEL_STUDY_VERSION = TREND_CHANNEL_VERSION
 STRUCTURE_HEALTH_STUDY_VERSION = DEFAULT_STRUCTURE_SPEC.version
@@ -67,6 +80,7 @@ class StudyKind(StrEnum):
     ZIGZAG = "zigzag"
     TREND_CHANNEL = "trend_channel"
     STRUCTURE_HEALTH = "structure_health"
+    CHANLUN = "chanlun"
 
 
 @dataclass(frozen=True, slots=True)
@@ -148,8 +162,25 @@ class TrendChannelStudy:
     breaks: tuple[ChannelBreak, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class ChanlunStudy:
+    """缠论结构实例的数据集：直接持有领域对象，DTO 层负责映射时间。"""
+
+    version: str
+    bis: tuple[Bi, ...]
+    segments: tuple[Segment, ...]
+    zhongshus: tuple[Zhongshu, ...]
+    trends: tuple[TrendSpan, ...]
+    divergences: tuple[Divergence, ...]
+    signals: tuple[ChanlunSignal, ...]
+
+
 StudyDataset = (
-    AlphaTrendStudy | ZigzagStudy | TrendChannelStudy | StructureHealthStudy
+    AlphaTrendStudy
+    | ZigzagStudy
+    | TrendChannelStudy
+    | StructureHealthStudy
+    | ChanlunStudy
 )
 
 
@@ -220,6 +251,8 @@ def build_study_datasets(
                 version=ZIGZAG_STUDY_VERSION,
                 pivots=_study_pivots(result.pivots, spec=spec, df=df),
             )
+        elif spec.kind is StudyKind.CHANLUN:
+            dataset = _chanlun_study(result, df)
         elif spec.kind is StudyKind.STRUCTURE_HEALTH:
             dataset = _structure_health_study(result, df, spec=spec)
         else:
@@ -256,6 +289,19 @@ def _trend_channel_study(
             per_role=max_channel_lines,
         ),
         breaks=channel.breaks,
+    )
+
+
+def _chanlun_study(result: ZigzagResult, df: DataFrame) -> ChanlunStudy:
+    analysis = chanlun_from_zigzag(result, df)
+    return ChanlunStudy(
+        version=analysis.version,
+        bis=analysis.bis,
+        segments=analysis.segments,
+        zhongshus=analysis.zhongshus,
+        trends=analysis.trends,
+        divergences=analysis.divergences,
+        signals=analysis.signals,
     )
 
 

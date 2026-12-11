@@ -96,7 +96,7 @@ export class TimeframeMenu {
     }
     const text = this.options.buildStructureText();
     if (text === "") {
-      button.textContent = "当前选区没有确认 Zigzag 线段";
+      button.textContent = "当前选区没有确认 Zigzag 折线段";
       this.copyTimer = window.setTimeout(() => {
         button.textContent = COPY_LABEL;
         this.copyTimer = null;

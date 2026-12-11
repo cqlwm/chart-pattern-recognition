@@ -6,6 +6,8 @@ import type { IndicatorInstance } from "./indicatorInstances.ts";
 import { indexStudyDatasets } from "./indicatorStudies.ts";
 import type {
   Bar,
+  ChanlunBi,
+  ChanlunStudyDataset,
   Pivot,
   StudyChannelLine,
   StudyDataset,
@@ -15,6 +17,14 @@ import type {
 function assertEqual<T>(actual: T, expected: T, label: string): void {
   if (actual !== expected) {
     throw new Error(`${label}: 期望 ${String(expected)}，实际 ${String(actual)}`);
+  }
+}
+
+function assertDeepEqual(actual: unknown, expected: unknown, label: string): void {
+  if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+    throw new Error(
+      `${label}: 期望 ${JSON.stringify(expected)}，实际 ${JSON.stringify(actual)}`,
+    );
   }
 }
 
@@ -127,7 +137,144 @@ function datasets(): Map<string, StudyDataset> {
     ],
     breaks: [channelBreak(400)],
   };
-  return indexStudyDatasets([alpha, zigzag, channel]);
+  const chanlun: ChanlunStudyDataset = {
+    key: "chanlun:8:1.000000",
+    kind: "chanlun",
+    period: 8,
+    atr_multiple: 1,
+    version: "chanlun-v1",
+    bis: [
+      {
+        start_time: 100,
+        end_time: 200,
+        start_price: 100,
+        end_price: 110,
+        direction: "up",
+        confirmed: true,
+        known_time: 200,
+      },
+      {
+        start_time: 200,
+        end_time: 300,
+        start_price: 110,
+        end_price: 105,
+        direction: "down",
+        confirmed: true,
+        known_time: 300,
+      },
+      {
+        start_time: 300,
+        end_time: 400,
+        start_price: 105,
+        end_price: 115,
+        direction: "up",
+        confirmed: false,
+        known_time: null,
+      },
+    ],
+    segments: [
+      {
+        start_time: 100,
+        end_time: 300,
+        start_price: 100,
+        end_price: 105,
+        direction: "down",
+        bi_count: 3,
+        confirmed: true,
+        known_time: 300,
+      },
+      {
+        start_time: 300,
+        end_time: 450,
+        start_price: 105,
+        end_price: 120,
+        direction: "up",
+        bi_count: 5,
+        confirmed: true,
+        known_time: 450,
+      },
+    ],
+    zhongshus: [
+      {
+        start_time: 150,
+        end_time: 350,
+        zg: 112,
+        zd: 104,
+        gg: 118,
+        dd: 98,
+        segment_count: 3,
+        relation: "none",
+        confirmed: true,
+        known_time: 300,
+      },
+    ],
+    trends: [],
+    divergences: [
+      {
+        time: 400,
+        price: 115,
+        kind: "trend",
+        direction: "up",
+        area_a: 10,
+        area_c: 5,
+        ratio: 0.5,
+        known_time: 400,
+      },
+    ],
+    signals: [
+      {
+        time: 400,
+        price: 115,
+        kind: "buy1",
+        source: "divergence",
+        confirmed: true,
+        known_time: 400,
+      },
+    ],
+  };
+  return indexStudyDatasets([alpha, zigzag, channel, chanlun]);
+}
+
+const FRACTAL_PRICES = [
+  1698.48, 1663.46, 1687.31, 1656.22, 1684.4, 1637.38, 1670.97, 1480.0,
+  1625.28, 1564.19, 1665.0, 1534.68, 1597.87, 1300.0, 1419.6, 1378.24,
+  1424.1, 1243.2, 1341.4, 1273.13, 1379.36, 1300.16, 1350.53, 1312.65,
+  1454.21, 1407.91, 1464.74, 1435.11, 1462.5, 1416.83, 1518.35, 1437.7,
+  1485.15, 1441.57, 1476.39,
+];
+
+function fractalDatasets(): Map<string, StudyDataset> {
+  const bis: ChanlunBi[] = [];
+  for (let index = 1; index < FRACTAL_PRICES.length; index += 1) {
+    const start = FRACTAL_PRICES[index - 1];
+    const end = FRACTAL_PRICES[index];
+    if (start === undefined || end === undefined) {
+      continue;
+    }
+    bis.push({
+      start_time: (index - 1) * 10,
+      end_time: index * 10,
+      start_price: start,
+      end_price: end,
+      direction: end > start ? "up" : "down",
+      confirmed: true,
+      known_time: null,
+    });
+  }
+  const dataset: ChanlunStudyDataset = {
+    key: "chanlun:8:1.000000",
+    kind: "chanlun",
+    period: 8,
+    atr_multiple: 1,
+    version: "chanlun-v1",
+    bis,
+    segments: [],
+    zhongshus: [],
+    trends: [],
+    divergences: [],
+    signals: [],
+  };
+  return new Map([[dataset.key, dataset]]);
 }
 
 // 1. AlphaTrend：一条带读数的线，无 marker
@@ -339,4 +486,134 @@ function datasets(): Map<string, StudyDataset> {
   assertEqual(hidden.structureHealth.points.length, 0, "隐藏时点清空");
 }
 
-console.log("indicatorRender: 54 checks passed");
+// 12. 缠论：笔/线段叠加线 + 中枢图层 + 背驰/买卖点 marker + 文本读数
+{
+  const plan = buildIndicatorRenderPlan(
+    [instance("cl", "chanlun")],
+    datasets(),
+    BARS,
+  );
+  const ids = plan.overlays.map((overlay) => overlay.id);
+  assertEqual(ids.length, 4, "缠论叠加层数量");
+  assert(ids.includes("ind:cl:bi"), "确认笔连线");
+  assert(ids.includes("ind:cl:bi-provisional"), "未确认笔独立连线");
+  assert(ids.includes("ind:cl:segment:0"), "第一段线段连线");
+  assert(ids.includes("ind:cl:segment:1"), "第二段线段连线");
+
+  const provisional = plan.overlays.find(
+    (overlay) => overlay.id === "ind:cl:bi-provisional",
+  );
+  assertEqual(provisional?.lineStyle, "dashed", "未确认笔虚线");
+  assertEqual(provisional?.points.length, 2, "未确认笔两点");
+  const confirmedBi = plan.overlays.find((overlay) => overlay.id === "ind:cl:bi");
+  assertEqual(confirmedBi?.lineWidth, 1, "笔细线");
+  const downSegment = plan.overlays.find(
+    (overlay) => overlay.id === "ind:cl:segment:0",
+  );
+  const upSegment = plan.overlays.find(
+    (overlay) => overlay.id === "ind:cl:segment:1",
+  );
+  assertEqual(downSegment?.lineWidth, 2, "线段线宽取参数");
+  assertEqual(downSegment?.color, "#fb7185", "向下线段玫红");
+  assertEqual(upSegment?.color, "#34d399", "向上线段绿色");
+  assertEqual(downSegment?.readout, false, "缠论线不走数值读数");
+
+  assertEqual(plan.markers.length, 2, "买卖点 + 背驰两组 marker");
+  assertEqual(plan.markers[0]?.id, "ind:cl:signals", "买卖点 marker 组");
+  assertEqual(plan.markers[0]?.markers[0]?.text, "B1", "1 买标签");
+  assertEqual(plan.markers[1]?.id, "ind:cl:divergences", "背驰 marker 组");
+  assertEqual(plan.markers[1]?.markers[0]?.text, "背", "背驰标签");
+
+  assertEqual(plan.chanlunLayers.length, 1, "中枢图层数量");
+  assertEqual(
+    plan.chanlunLayers[0]?.id,
+    "ind:cl:zhongshu",
+    "中枢图层 id",
+  );
+  assertEqual(
+    plan.chanlunLayers[0]?.zhongshus.length,
+    1,
+    "中枢数据带入图层",
+  );
+
+  assertDeepEqual(
+    plan.readouts.map((line) => line.readoutLabel),
+    ["笔", "线段", "中枢", "信号"],
+    "缠论读数组",
+  );
+  assertEqual(
+    plan.readouts[0]?.points[1]?.text,
+    "↓ 4.55%",
+    "笔方向与幅度读数",
+  );
+  assertEqual(
+    plan.readouts[1]?.points[0]?.text,
+    "↓ 3笔",
+    "向下线段方向与笔数读数",
+  );
+  assertEqual(
+    plan.readouts[1]?.points[1]?.text,
+    "↑ 5笔",
+    "向上线段方向与笔数读数",
+  );
+  assertEqual(
+    plan.readouts[2]?.points[0]?.text,
+    "[104, 112]",
+    "中枢区间读数",
+  );
+  assertEqual(plan.readouts[3]?.points[0]?.text, "B1", "信号读数");
+}
+
+// 13. 缠论显示开关只影响图层，不影响 study 参数
+{
+  const plan = buildIndicatorRenderPlan(
+    [
+      instance("cl", "chanlun", {
+        showBi: 0,
+        showSegments: 0,
+        showZhongshu: 0,
+        showSignals: 0,
+        showDivergence: 0,
+      }),
+    ],
+    datasets(),
+    BARS,
+  );
+  assertEqual(plan.overlays.length, 0, "关闭后无笔/线段");
+  assertEqual(plan.markers.length, 0, "关闭后无 marker");
+  assertEqual(plan.chanlunLayers.length, 0, "关闭后无中枢图层");
+  assertEqual(plan.readouts.length, 0, "关闭后无文本读数");
+}
+
+// 14. 隐藏实例不产生缠论任何内容
+{
+  const plan = buildIndicatorRenderPlan(
+    [instance("cl", "chanlun", {}, false)],
+    datasets(),
+    BARS,
+  );
+  assertEqual(plan.overlays.length, 0, "隐藏实例无叠加线");
+  assertEqual(plan.markers.length, 0, "隐藏实例无 marker");
+  assertEqual(plan.chanlunLayers.length, 0, "隐藏实例无中枢图层");
+  assertEqual(plan.readouts.length, 0, "隐藏实例无读数");
+}
+
+// 15. 分型线段原型：使用 chanlun dataset 的笔，画橙色虚线 overlay
+{
+  const plan = buildIndicatorRenderPlan(
+    [instance("fs", "fractal_segments")],
+    fractalDatasets(),
+    null,
+  );
+  assertEqual(plan.overlays.length, 3, "分型原型 overlay 数量");
+  const first = plan.overlays[0];
+  assertEqual(first?.id, "ind:fs:fractal:0", "分型原型 id");
+  assertEqual(first?.lineStyle, "dashed", "分型原型虚线");
+  assertEqual(first?.color, "#fb923c", "分型原型颜色");
+  assertEqual(first?.points[0]?.value, 1480, "分型原型起点价");
+  assertEqual(first?.points[1]?.value, 1665, "分型原型终点价");
+  assertEqual(plan.markers.length, 0, "分型原型无 marker");
+  assertEqual(plan.readouts.length, 0, "分型原型无文本读数");
+}
+
+console.log("indicatorRender: 95 checks passed");

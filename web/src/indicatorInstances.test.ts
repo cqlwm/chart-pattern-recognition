@@ -363,4 +363,22 @@ function requireInstance(
   );
 }
 
-console.log("indicatorInstances: 45 checks passed");
+// 10. 缠论：默认不显示、可多实例、显示开关是前端参数
+{
+  const def = indicatorDef("chanlun");
+  assertEqual(def.defaultVisible, false, "缠论默认隐藏");
+  assertEqual(def.allowMultiple, true, "缠论允许多实例");
+  assertEqual(def.studyKind, "chanlun", "缠论走 study 数据源");
+  const created = requireInstance(
+    createIndicatorInstance(def, [], idFactory(["cl"])),
+    "缠论实例应可创建",
+  );
+  assertEqual(created.params["showBi"], 1, "默认显示笔");
+  assertEqual(created.params["showZhongshu"], 1, "默认显示中枢");
+  assert(
+    !defaultIndicatorInstances().some((item) => item.def.id === "chanlun"),
+    "默认实例不包含缠论",
+  );
+}
+
+console.log("indicatorInstances: 51 checks passed");

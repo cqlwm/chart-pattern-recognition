@@ -357,11 +357,103 @@ class StructureHealthStudyDTO(BaseModel):
     points: list[StructureHealthPointDTO]
 
 
+class ChanlunBiDTO(BaseModel):
+    """缠论笔：两端时间、价格、方向与确认时点。"""
+
+    start_time: int
+    end_time: int
+    start_price: float
+    end_price: float
+    direction: str
+    confirmed: bool
+    known_time: int | None
+
+
+class ChanlunSegmentDTO(BaseModel):
+    """缠论线段。"""
+
+    start_time: int
+    end_time: int
+    start_price: float
+    end_price: float
+    direction: str
+    bi_count: int
+    confirmed: bool
+    known_time: int | None
+
+
+class ChanlunZhongshuDTO(BaseModel):
+    """缠论中枢。"""
+
+    start_time: int
+    end_time: int
+    zg: float
+    zd: float
+    gg: float
+    dd: float
+    segment_count: int
+    relation: str
+    confirmed: bool
+    known_time: int | None
+
+
+class ChanlunTrendDTO(BaseModel):
+    """缠论走势段。"""
+
+    kind: str
+    start_time: int
+    end_time: int
+    zhongshu_count: int
+    confirmed: bool
+    known_time: int | None
+
+
+class ChanlunDivergenceDTO(BaseModel):
+    """缠论背驰。"""
+
+    time: int
+    price: float
+    kind: str
+    direction: str
+    area_a: float
+    area_c: float
+    ratio: float
+    known_time: int | None
+
+
+class ChanlunSignalDTO(BaseModel):
+    """缠论三类买卖点。"""
+
+    time: int
+    price: float
+    kind: str
+    source: str
+    confirmed: bool
+    known_time: int | None
+
+
+class ChanlunStudyDTO(BaseModel):
+    """缠论结构实例数据集。"""
+
+    key: str
+    kind: Literal["chanlun"]
+    period: int
+    atr_multiple: float
+    version: str
+    bis: list[ChanlunBiDTO]
+    segments: list[ChanlunSegmentDTO]
+    zhongshus: list[ChanlunZhongshuDTO]
+    trends: list[ChanlunTrendDTO]
+    divergences: list[ChanlunDivergenceDTO]
+    signals: list[ChanlunSignalDTO]
+
+
 StudyDatasetDTO = Annotated[
     AlphaTrendStudyDTO
     | ZigzagStudyDTO
     | TrendChannelStudyDTO
-    | StructureHealthStudyDTO,
+    | StructureHealthStudyDTO
+    | ChanlunStudyDTO,
     Field(discriminator="kind"),
 ]
 

@@ -1,6 +1,6 @@
-"""ATR / EMA / MFI 的纯 Python 实现（唯一实现，不依赖第三方技术指标库）。
+"""ATR / EMA / MFI / MACD 的纯 Python 实现（唯一实现，不依赖第三方技术指标库）。
 
-三个函数是本项目技术指标的唯一算术来源：`atr.py` 与 `oscillators.py` 只是对外
+这些函数是本项目技术指标的唯一算术来源：`atr.py` 与 `oscillators.py` 只是对外
 公开出口（入参校验 + Series → ndarray 适配）。TA-Lib 已降为 dev 依赖，仅在
 `tests/test_indicators_conformance.py` 里充当参照标准。
 
@@ -15,11 +15,14 @@
 4. MFI 两道特有口径：典型价变动 ≤ 1e-14 × (|tp_i| + |tp_{i-1}|) 时整根 K 线资金流
    按 0 计（死区）；连续 `period` 根零资金流后把累加和强制清零（消除浮点残渣，
    否则窗口即便空了也会留下任意符号的残差）。
+5. MACD 的 fast/slow 复用 `sma_seeded_ema`；信号线在 line 首个有效值之后重新播种，
+   因此不存在用 NaN 参与 EMA 的隐式填充。
 
-本机实测（macOS x86_64 wheel，122 个真实数据集 × 8 个周期）：三个函数与 TA-Lib
-0.8.2 逐位一致，0 ulp。参照版本在测试里锁死，因为 TA-Lib 自身不保证跨版本位稳定：
-实测 0.8.3 的 EMA 与 0.8.2 最多差 11 ulp（ATR / MFI 不受影响）。未启用 FMA 的构建
-另可能差 1 ulp，派生输出仍应不变。
+本机实测（macOS x86_64 wheel，122 个真实数据集 × 8 个周期）：ATR / EMA / MFI 三个
+函数与 TA-Lib 0.8.2 逐位一致，0 ulp。MACD 的 warmup 口径与 TA-Lib 官方实现不同，
+稳定区收敛，回归与收敛测试见 `tests/test_indicators_macd.py`。参照版本在测试里锁死，
+因为 TA-Lib 自身不保证跨版本位稳定：实测 0.8.3 的 EMA 与 0.8.2 最多差 11 ulp
+（ATR / MFI 不受影响）。未启用 FMA 的构建另可能差 1 ulp，派生输出仍应不变。
 """
 
 from __future__ import annotations
@@ -29,7 +32,12 @@ import math
 import numpy as np
 from numpy.typing import NDArray
 
-__all__ = ["money_flow_index", "sma_seeded_ema", "wilders_atr"]
+__all__ = [
+    "macd",
+    "money_flow_index",
+    "sma_seeded_ema",
+    "wilders_atr",
+]
 
 #: TA-Lib 用于判定「典型价没有变动」的相对死区（ta_utility.h 的 TA_EPSILON）。
 _TYPICAL_PRICE_EPSILON = 1e-14
@@ -134,6 +142,56 @@ def sma_seeded_ema(
         ema[i] = previous
 
     return ema
+
+
+def macd(
+    close: NDArray[np.float64],
+    fast: int = 12,
+    slow: int = 26,
+    signal: int = 9,
+) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
+    """计算 MACD 线、信号线与柱状图；warmup 区为 NaN。
+
+    口径
+    ----
+    - `line = EMA(close, fast) - EMA(close, slow)`，两个 EMA 都用
+      `sma_seeded_ema`，因此 line 从 index = slow - 1 起有效。
+    - 信号线在 line 的首个有效值之后重新播种：取 line 有效段的 SMA(signal) 作为
+      首个信号值，因此 signal 从 index = slow + signal - 2 起有效。
+    - 柱状图 `hist = line - signal`，与 TA-Lib 的 `macdhist` 定义一致。
+    - 该 warmup 口径与 TA-Lib 官方 MACD 的 lockstep 双 EMA 种子不同；两者在稳定区
+      收敛，缠论背驰只比较稳定区线段。
+
+    Parameters
+    ----------
+    close : NDArray[np.float64]
+        一维收盘价序列。
+    fast, slow, signal : int
+        快线、慢线、信号线周期；要求 `0 < fast < slow` 且 `signal >= 1`。
+
+    Returns
+    -------
+    tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]
+        `(line, signal_line, hist)`，与输入等长；样本不足时对应区间为 NaN。
+
+    Raises
+    ------
+    ValueError
+        `fast` 不在 `(0, slow)` 内，或 `signal < 1`。
+    """
+    if not 0 < fast < slow:
+        raise ValueError("MACD 需要 0 < fast < slow")
+    if signal < 1:
+        raise ValueError("signal 必须 >= 1")
+
+    line = sma_seeded_ema(close, period=fast) - sma_seeded_ema(
+        close, period=slow
+    )
+    signal_line = np.full(close.shape, np.nan, dtype=np.float64)
+    valid = np.flatnonzero(np.isfinite(line))
+    if valid.size >= signal:
+        signal_line[valid] = sma_seeded_ema(line[valid], period=signal)
+    return line, signal_line, line - signal_line
 
 
 def money_flow_index(

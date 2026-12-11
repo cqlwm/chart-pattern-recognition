@@ -32,6 +32,7 @@
 | L4.5b 结构事件 | 已确认摆动点的收盘突破；BOS/CHoCH 状态机，`level_confirm_index < break_index` | `analysis/structure_events.py` |
 | L4.5b Zigzag 结构突破 | AlphaTrend 折点的收盘突破；只留最近高/低点、level 消费、破位距离/确认滞后/结构止损 | `analysis/structure_breakout.py` |
 | L4.5b 结构健康度 | 笔被反向段侵蚀的状态分级：比例阈值 × ATR 幅度门槛；输出状态不输出信号 | `analysis/structure_health.py` |
+| L4.5b 缠论结构 | AlphaTrend 腿作为笔 → 特征序列线段 → 线段中枢 → 走势/背驰/三类买卖点；全部带 `known_index`，只做结构标注 | `analysis/chanlun/` |
 | L4.5b 成交区间 | 最近确认高/低点构成的 dealing range；premium / discount / equilibrium | `analysis/dealing_range.py` |
 | L4.5b 流动性池 | 未扫摆动点 + 等高等低聚类；只做标注，不参与目标选择 | `analysis/liquidity.py` |
 | L4.5b 流动性扫单 | 摆动点被插针突破后收盘收回；止损放扫针外侧，预注册假设 `SMC1` | `analysis/liquidity_sweep.py` |
@@ -381,6 +382,19 @@ P2 不接 `/api/overview`、不改前端；它只回答“哪些 setup 有资格
 - `server/studies.py` 以 `settled_index = len(df) - 2` 构造通道（与图表默认口径一致），
   返回该实例自己的 AlphaTrend 点、Zigzag 折点、最近 N 条上下沿线与全部破线事件。
 
+### analysis/chanlun/（L4.5b 缠论结构）
+
+- 纯分析包：`pipeline.py` 把 `zigzag_indicator` 的折点依次送入 `bi.py` → `segment.py` →
+  `zhongshu.py` → `signals.py`，输出 `ChanlunResult`；不 import server / FastAPI。
+- 笔 = 相邻 `ZigzagPivot` 的腿；线段 = 笔的特征序列划分（067/077 第一/第二种情况 +
+  “线段必须被线段破坏”校验 + 反向段极值守卫：反向段确认前的新低/新高会刷新终点，
+  `known_index` 推迟到反向段候选确认）；中枢 = 3 条 confirmed 线段的 `[max(low), min(high)]` 重叠；
+  走势 = 相邻中枢的 `up_trend/down_trend/expansion` 关系；背驰 = MACD 柱面积 A/C 比较；
+  买卖点 = 趋势背驰终点、2 买/2 卖首次笔回调、3 买/3 卖首次线段回试。
+- 只用 confirmed 笔/线段；末笔与未完成线段为 provisional，不进入上层。
+  所有对象带 `known_index`；扩展未来 K 线不改变已确认对象（中枢只允许 end 变长与 GG/DD 更新）。
+- 口径与测试清单见 `.memory/55-chanlun-indicator-spec.md`。
+
 ### evaluation/evidence.py（L4.5c 统一证据）
 
 - `EvidenceTier` 是唯一结论词表（`REGISTERED/A/B/C/REJECTED/INSUFFICIENT`），
@@ -646,7 +660,7 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | `klines_store.py` | 磁盘缓存 `KlineStore`：`.data/klines/{market}/{symbol}_{interval}.parquet`，只存已收盘 K 线，按相邻间距判定缺口，记录头部核实下界 `earliest_verified`；`continuous_start` 定位最后一个空洞之后的可用起点 |
 | `quotes.py` | 行情读取编排 `load_ohlcv`：内存 → 磁盘 → 缺口补拉，缓存键为 `(instrument, interval, limit)`；尾部失败时返回 `stale/last_bar_time/age_seconds/warning` |
 | `schemas.py` | API 层 Pydantic DTO（Bar / TrendBar / AlphaPoint / Pivot / Pattern / SmcDTO / TrendSpeedDTO / ChartResponse / Study 系列 / MarketOverviewResponse / 研究面 DTO） |
-| `studies.py` | 纯组装层：给定同一窗口的 DataFrame 与 `{kind, period, atr_multiple}` 列表，按参数去重计算 AlphaTrend/Zigzag/趋势通道，输出带标签折点与最近 N 条通道线；不 import FastAPI |
+| `studies.py` | 纯组装层：给定同一窗口的 DataFrame 与 `{kind, period, atr_multiple}` 列表，按参数去重计算 AlphaTrend/Zigzag/趋势通道/缠论结构，输出带标签折点、最近 N 条通道线与缠论结构数据集；不 import FastAPI |
 | `replay.py` | 逐根回放会话编排：`ReplaySessionStore`（TTL 1800s + LRU 上限 16，淘汰即关闭会话）、`create_session`（钉住图表窗口、策略参数解析、手动模式 `unit_notional=1`）、`step`（按 index 跨步或推进一根并应用手动动作）、`to_manual_action`（字段白名单：`open_*` 必须 `notional`，`set_*` 必须 `price`）、`delete_session`；账户 DTO 在此换算成 U |
 | `replay_schemas.py` | 回放 API 的 Pydantic DTO：会话请求/响应、手动动作、单步请求、持仓、成交、账户、帧响应 |
 | `app.py` | FastAPI 应用，`GET /api/chart`（bars/pivots/patterns/smc/trend_speed；`start` 单独给出时覆盖到最新，`start`+`end` 闭区间上限 5000 根）、`GET /api/trend-bars`（AlphaTrend 翻转切段后的趋势 K 线，横轴为段序号）、`POST /api/studies`（与 chart 同窗口，批量计算指标实例数据）、`GET /api/overview`（symbol 级固定五周期事实行；单周期失败为该行 error）、`GET /api/strategies`、`POST /api/backtest`、`POST /api/replay/session`、`POST /api/replay/step`、`DELETE /api/replay/session/{id}`、`GET /api/research/strategies`、`/overview`、`/trials`，参数校验 + 上游异常转 502 |
@@ -696,7 +710,8 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
 - 图例区：一行一个指标实例/策略，支持显隐、参数弹窗、移除；指标行右侧显示该实例的
   实时读数（跟随十字光标，移出后回到最新一根），策略行显示运行状态与总损益
 - 读数条：右上角只保留标的/周期 + OHLC + 涨跌幅/振幅；指标值按 `instanceId` 聚合到
-  对应图例行，趋势通道显示当前下沿/上沿，Zigzag 显示最近折点与标签，成交量显示 Vol；
+  对应图例行，趋势通道显示当前下沿/上沿，Zigzag 显示最近折点与标签，缠论显示最近笔方向
+  与幅度、线段方向、中枢区间和最近信号，成交量显示 Vol；
   纯逻辑在 `web/src/indicatorReadouts.ts`，由 `ChartView` 推送、`main.ts` 写回 DOM
 - 指标实例：每个实例有稳定 `instanceId`，同类型可添加多次，参数互不影响（TradingView 模型）。
   AlphaTrend / Zigzag / 趋势通道走 `POST /api/studies` 的服务端 study 数据；
@@ -728,6 +743,18 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
   不做任何统计推断。`web/src/structureHealthLayer.ts` 用 series primitive 画整高背景色带，
   作为「结构健康度」单例指标默认关闭。只做状态标注，不产生交易信号；
   六档口径与验证门见 `.memory/33-indicator-structure-health.md`
+- 缠论结构：`/api/studies` 的 `chanlun` study 返回笔/线段/中枢/走势/背驰/三类买卖点；
+  `web/src/chanlunLayer.ts` 为每个实例挂载独立 series primitive 画中枢矩形，笔走单色
+  overlay polyline（未确认末笔虚线），线段逐段生成 overlay 并按方向取色（向上绿
+  `#34d399`、向下玫红 `#fb7185`），买卖点/背驰走 markers；图例读数显示最近笔方向与
+  幅度、线段方向与笔数、中枢 `[ZD, ZG]` 与最近信号。`showBi` / `showSegments` / `showZhongshu` /
+  `showSignals` / `showDivergence` 只是展示开关，不改变 study key；实例隐藏或进入回放时
+  销毁 primitive，退出回放后按渲染计划重建。选区报告中的「Zigzag 折线段」是相邻确认
+  折点腿，不是缠论线段。只做结构标注，不产生交易信号；
+  口径见 `.memory/55-chanlun-indicator-spec.md`
+- 分型线段原型（实验）：`web/src/fractalSegments.ts` 从 `chanlun` study 的已确认笔本地
+  计算「全局特征序列分型 + 顶底交替」线段，作为「分型线段原型」单例指标以橙色虚线
+  叠加；不新增 API、不参与正式线段/策略，只用于与正式线段对照。
 - 策略：`/api/strategies` 读取注册表；添加后按当前 symbol/interval 调 `/api/backtest`，
   交易标记按策略颜色叠加；帧末仍未平仓的持仓单独返回 `open_positions`，图上画入场箭头
   与最后一根的「持」标记，`exit_kind=open` 的估值成交不再画伪造的出场方块；
@@ -875,7 +902,7 @@ CLI 只读；写操作仅限 `data fetch` 补 K 线缓存、`jobs` 写采集/前
 web (TypeScript) ──HTTP──→ server/app.py ──→ patterns.py ──→ zigzag.py ──→ alpha_trend_indicator.py
                                   │                                │
                                   └──→ atr.py ─────────────────────┘
-server/studies.py ──→ zigzag.py + analysis/trend_channel.py + analysis/snapshot.py + atr.py
+server/studies.py ──→ zigzag.py + analysis/trend_channel.py + analysis/chanlun/pipeline.py + analysis/snapshot.py + atr.py
 
 patterns.py ──→ entries.py ──→ exits.py ──→ evaluation/entry_exit_matrix.py
                               └──→ evaluation/pattern_exits.py（单入场 × 多出场）
@@ -901,7 +928,8 @@ analysis/liquidity_sweep.py ──→ analysis/swings.py + analysis/barriers.py�
 analysis/price_zigzag.py ──→ analysis/swings.py + zigzag.py（纯核心）
 analysis/order_block.py ──→ analysis/swings.py + analysis/barriers.py（纯核心）
 analysis/divergence.py ──→ analysis/swings.py（Swing）+ analysis/labels.py（pivot_label）+ zigzag.py（PivotKind）；振荡器与 ATR 由调用方传入
-indicators.py ──→ 无（纯算术，叶子；ATR / EMA / MFI 的唯一实现）
+indicators.py ──→ 无（纯算术，叶子；ATR / EMA / MFI / MACD 的唯一实现）
+analysis/chanlun/ ──→ zigzag.py（PivotKind / ZigzagPivot）+ indicators.py（macd）；不依赖 server
 atr.py ──→ indicators.py（wilders_atr / sma_seeded_ema；叶子，不反向依赖）
 oscillators.py ──→ indicators.py（money_flow_index；叶子；与 atr.py 同级）
 evaluation/divergence_report.py ──→ analysis/divergence.py + analysis/price_zigzag.py + analysis/barriers.py + oscillators.py + atr.py + evaluation/{evidence,ledger,rule_stats,setup_registry,stats}.py

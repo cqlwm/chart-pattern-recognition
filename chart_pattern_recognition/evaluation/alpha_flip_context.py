@@ -51,6 +51,7 @@ from ..alpha_trend_indicator import alpha_trend_indicator
 from ..analysis.divergence import DivergenceEvent, detect_divergences
 from ..analysis.swings import detect_swings
 from ..atr import atr_series, ema_series
+from ..indicators import macd
 from ..instruments import Instrument, Market
 from ..oscillators import mfi_series
 from ..zigzag import PivotKind
@@ -285,20 +286,9 @@ def macd_series(
 ) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
     """返回 MACD 线、信号线、柱状图；warmup 区为 NaN。
 
-    复用 `ema_series` 的唯一 EMA 算术；信号线在 MACD 线首个有效值之后重新播种，
-    因此不存在"用 NaN 参与 EMA"的隐式填充。
+    算术已迁入 `indicators.macd`；本函数保留为诊断模块的兼容入口。
     """
-    if not 0 < fast < slow:
-        raise ValueError("MACD 需要 0 < fast < slow")
-    if signal < 1:
-        raise ValueError("signal 必须 >= 1")
-
-    line = ema_series(close, period=fast) - ema_series(close, period=slow)
-    signal_line = np.full(close.shape, np.nan, dtype=np.float64)
-    valid = np.flatnonzero(np.isfinite(line))
-    if valid.size >= signal:
-        signal_line[valid] = ema_series(line[valid], period=signal)
-    return line, signal_line, line - signal_line
+    return macd(close, fast=fast, slow=slow, signal=signal)
 
 
 def obv_series(

@@ -13,6 +13,8 @@ export interface ReadoutPoint {
   value: number;
   /** 折点标签（HH/HL 等）；只用于展示。 */
   label?: string;
+  /** 预格式化文本（缠论方向/中枢区间等）；存在时忽略 value 的数字格式化。 */
+  text?: string;
 }
 
 export interface ReadoutLine {
@@ -31,6 +33,8 @@ export interface RawReadoutEntry {
   value: number;
   format: ReadoutFormat;
   tag?: string;
+  /** 预格式化文本；存在时调用方直接展示，不再按价格/成交量格式化。 */
+  text?: string;
 }
 
 /** 已格式化的图例读数；ChartView 产出，main.ts 直接渲染。 */
@@ -63,7 +67,9 @@ export function buildIndicatorReadouts(
       value: point.value,
       format: line.format ?? "price",
     };
-    if (point.label !== undefined && point.label !== "NA") {
+    if (point.text !== undefined) {
+      entry.text = point.text;
+    } else if (point.label !== undefined && point.label !== "NA") {
       entry.tag = point.label;
     }
     const entries = result.get(line.owner);

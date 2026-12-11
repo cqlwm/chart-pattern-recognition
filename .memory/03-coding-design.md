@@ -17,9 +17,12 @@
    展示别名只允许出现在输入边界，不得写入缓存路径、spec_hash 或证据。
 7. **同 symbol 不同市场严格隔离**：spot 与 usdm 的 `BTCUSDT` 必须命中不同缓存目录、
    不同 spec_hash、不同成交记录；任何“先现货后合约”的自动回退都视为缺陷。
-8. **指标算术只有一份**：ATR / EMA / MFI 的唯一实现在 `indicators.py`，`atr.py` 与
-   `oscillators.py` 只做入参校验与类型适配；改算术必须同步模块 docstring 里的契约条目
-   与 `tests/test_indicators_conformance.py` 的参照版本，否则派生输出会静默漂移。
+8. **指标算术只有一份**：ATR / EMA / MFI / MACD 的唯一实现在 `indicators.py`，
+   `atr.py` 与 `oscillators.py` 只做入参校验与类型适配；改算术必须同步模块 docstring
+   里的契约条目与 `tests/test_indicators_conformance.py` 的参照版本，
+   否则派生输出会静默漂移。MACD（12/26/9）由缠论背驰层消费；现有
+   `evaluation/alpha_flip_context.macd_series` 在 Phase 4 迁入 `indicators.macd` 并保持行为不变，
+   其 warmup 口径与 TA-Lib 官方 MACD 不同、稳定区一致，测试按此锁定。
 
 ## 模块结构
 
@@ -53,6 +56,15 @@ chart_pattern_recognition/
     overview.py                 # L4.5 行情概览：symbol 级五周期事实行
     invariance.py               # L4.6 未来污染与 as-of 不变性审计
     decision_log.py             # L4.5e 决策记录与 JSONL 日志
+    chanlun/
+      __init__.py               # 导出 ChanlunResult 与 pipeline 入口
+      model.py                  # 领域对象与枚举（frozen dataclass）
+      bi.py                     # AlphaTrend 折点腿 → 笔（confirmed/known_index）
+      segment.py                # 特征序列 → 线段（第一/第二种情况 + 线段破坏校验）
+      zhongshu.py               # 3 线段重叠 → 中枢；中枢关系 → 走势
+      signals.py                # MACD 面积 → 背驰；1/2/3 类买卖点
+      fractal_segments.py       # 实验原型：全局分型连接（不接入 API/策略）
+      pipeline.py               # 组装：zigzag → bi → segment → zhongshu → signals
   legs.py                       # L3.5 腿：过滤 + 归一化（L4b 用，规划中）
   structure.py                  # L3.6 编码：特征向量 + 符号串（L4b 用，规划中）
   pipeline.py                   # 拼装：指标 → 折点 → ATR → Episode
@@ -1057,6 +1069,67 @@ def detect_order_block_events(df, atr, *, symbol, interval, spec)
 | 空值 | 空行情、无摆动点、零 ATR → 空事件 + 全零计数 |
 | 幂等 | 同一输入重复检测结果一致 |
 
+## L4.5b 缠论结构设计（analysis-only）
+
+```python
+# analysis/chanlun/pipeline.py
+def chanlun_analysis(df, *, period=8, atr_multiple=1.0) -> ChanlunResult: ...
+def chanlun_from_zigzag(zigzag: ZigzagResult, df, *, version="chanlun-v1") -> ChanlunResult: ...
+
+# analysis/chanlun/bi.py
+def build_bis(pivots: Sequence[ZigzagPivot]) -> tuple[Bi, ...]: ...
+
+# analysis/chanlun/segment.py
+def build_segments(bis: Sequence[Bi]) -> tuple[Segment, ...]: ...
+
+# analysis/chanlun/zhongshu.py
+def build_zhongshus(segments: Sequence[Segment]) -> tuple[Zhongshu, ...]: ...
+def build_trends(zhongshus: Sequence[Zhongshu]) -> tuple[TrendSpan, ...]: ...
+
+# analysis/chanlun/signals.py
+def build_divergences(segments, zhongshus, macd_hist) -> tuple[Divergence, ...]: ...
+def build_signals(bis, segments, zhongshus, divergences) -> tuple[ChanlunSignal, ...]: ...
+```
+
+1. **纯函数与分层**：`bi → segment → zhongshu → signals` 单向依赖；每层只接收上一层对象与
+   必要数组，不 import server、不读文件、不写日志。
+2. **确认口径**：`Bi.confirmed` 取终点折点 `confirmed`；`known_index` 取
+   `ZigzagPivot.confirm_index`。末笔 provisional，只用于展示，不进入线段。
+3. **线段状态机**：把特征序列当 K 线做顺序非包含合并；向上线段只找顶分型，向下只找底分型；
+   第一/第二种情况按 067 处理；候选终点必须通过“下三笔构成有重叠线段”的破坏校验。
+   候选终点还要通过极值守卫：反向段（含候选确认范围）在确认前创出新低/新高时，终点延伸到
+   最后一个极值；合并特征元素的极值不在 `first_bi` 时，终点取元素内实际极值笔的前一笔；
+   `known_index` 取当前候选确认与反向段候选确认的较晚者。
+4. **中枢泛化**：`build_zhongshus` 只依赖“带方向与价格区间的段对象”，默认传线段；
+   后续可用笔序列复用，不复制算法。中枢关系按 `[ZD, ZG]` 区间非重叠判定：
+   后 `ZD > 前 ZG` 为 up，后 `ZG < 前 ZD` 为 down，其余 expansion。
+5. **背驰算术**：MACD 由 `indicators.macd` 唯一提供，沿用既有 `alpha_flip_context`
+   warmup 口径（fast/slow 分别 `sma_seeded_ema`，signal 在 line 首个有效值后重新播种）；
+   稳定区与 TA-Lib 一致。趋势背驰的 A/C 取中枢前后顺趋势方向的最近/第一条线段，
+   避免把反向连接段当趋势腿。面积只对 confirmed 线段区间求和，区间内出现 NaN
+   直接跳过；不引入黄白线回拉阈值。
+6. **信号因果**：1 买/1 卖来自趋势背驰；2 买/2 卖只认第一次笔回调；3 买/3 卖以中枢后
+   第一段顺突破方向线段为离开段，只认第一次线段回试；未确认对象不出信号。
+7. **不重绘**：扩展未来 K 线时，已确认笔/线段/中枢 ZG-ZD/信号逐项不变；中枢只允许
+   end 变长与 GG/DD 更新，`known_index` 保持第 3 条成员线段的首次可知时点。
+8. **展示与策略隔离**：本包只服务 `/api/studies` 与图表；不注册策略、不写 evidence。
+9. **实验原型隔离**：`fractal_segments.py` 只做全局特征序列分型连接对比，不接入 API、
+   策略或前端，也不得替代 `build_segments` 的正式口径。
+
+### 缠论结构测试清单
+
+| 场景 | 用例 |
+| --- | --- |
+| 正常路径 | 三笔成段；三线段成中枢；趋势背驰；1/2/3 类买卖点 |
+| 边界 | 恰好三笔重叠/不重叠；分型第一/第二种情况；中枢 ZG=ZD；high≤low 异常腿 → ValueError；空输入 |
+| 因果 | 扩展未来 K 线后 confirmed 对象不变；未确认笔不进入线段；确认前新低/新高使候选终点失效并延伸 |
+| 优先级 | 候选线段终点必须通过下三笔破坏校验；公开路径下由分型与前三笔重叠条件保证，保留防御性检查 |
+| 极值 | 失败反弹后继续新低/新高，线段延伸到最后一个极值；合并特征元素的终点取元素内实际极值笔；`known_index` 可推迟到反向段确认 |
+| 隔离 | 不同 period/atr_multiple 的实例互不影响；不同 symbol/interval 不共用结果 |
+| 幂等 | 同一输入重复计算，结果与信号不重复 |
+| 空值 | 无折点/无 confirmed 笔/无中枢 → 空元组，不抛异常 |
+| MACD | 固定序列的冻结已知值逐位一致；末 200 根与 TA-Lib 相对误差 ≤1e-9；warmup 段不比较 |
+
 ## P3-paper / P4 设计
 
 ```python
@@ -1460,16 +1533,24 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
 - **指标实例模型**：`web/src/indicatorInstances.ts` 负责 `{instanceId, def, params, visible}`
   的创建、命名、参数清洗与 v1→v2 迁移；`web/src/indicatorStudies.ts` 负责 study key、
   请求构造与 dataset 索引；`web/src/studiesApi.ts` 是唯一 `POST /api/studies` I/O；
-  `web/src/indicatorRender.ts` 把实例 + dataset 转成 overlay/marker 描述。上述模块不得
+  `web/src/indicatorRender.ts` 把实例 + dataset 转成 overlay/marker/缠论图层/文本读数描述；
+  缠论线段逐段生成 overlay，按方向取色（up 绿 / down 玫红）。分型线段原型由
+  `web/src/fractalSegments.ts` 从 chanlun 已确认笔本地计算（连续同类分型取最低底/
+  最高顶，同价取较晚），作为橙色虚线 overlay 对照，不接入正式口径。缠论中枢由
+  `web/src/chanlunLayer.ts` 按实例挂载 series primitive，
+  `ChartView.syncChanlunLayers(prefix, specs)` 与 `setSupplementalReadouts` 负责 upsert 与清理；
+  实例隐藏或进入回放时销毁 primitive，退出回放后按计划重建。上述模块不得
   import `chart.ts`，必须可在 Node 零依赖测试中直接运行。
 - **study 窗口一致性**：`applyChart(data, rerun, query)` 携带产生该 chart 的 `ChartQuery`，
   同一 query 原样发给 `/api/studies`；响应 `window` 必须与 chart 的
   `bars[0].time / bars[-1].time / bars.length` 一致，否则丢弃。窗口变化清空旧 dataset；
-  只有 `period`/`atrMultiple` 变化才重新请求，`lineWidth/lineCount/showBreaks` 纯展示。
+  只有 `period`/`atrMultiple` 变化才重新请求，`lineWidth` / `lineCount` / `showBreaks` /
+  `showBi` / `showSegments` / `showZhongshu` / `showSignals` / `showDivergence` 纯展示。
 - **图例读数**：右上角读数条只保留标的/周期 + OHLC + 涨跌幅/振幅（`(C-O)/O`、`(H-L)/O`，
   基于开盘价，两位小数）。指标实时值不再进入读数条，而是按 `instanceId` 聚合到左侧
   对应图例行：连续线取该时点之前最近值，Zigzag 取最近折点并带 HH/HL 标签，趋势通道
-  当前下沿/上沿各一条，成交量显示 Vol。值随十字光标刷新，移出后回到最新一根；
+  当前下沿/上沿各一条，缠论为最近笔方向与幅度、线段方向与笔数、中枢区间与最近信号
+  （`ReadoutPoint.text` 预格式化文本），成交量显示 Vol。值随十字光标刷新，移出后回到最新一根；
   纯逻辑在 `indicatorReadouts.ts`，格式化为价格/成交量后再写回 DOM。
 - **绘图子系统**：数据模型只有 `{ id, tool, points: [{ time, price }] }`，锚点存绝对时间
   与价格，缩放/平移/价格轴缩放都由 primitive 重绘时实时换算；右侧留白区没有时间刻度，
@@ -1740,9 +1821,9 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
   `barSpacing` 补齐半根 K 线；订阅时间轴可见范围/尺寸变化后重算，因此缩放/平移仍贴合。
   矩形价格范围当前只用于展示，周期选择只取时间范围。
 - `selectionLayer.ts`：series primitive 绘制浮窗的全高时间选区带。
-- `zigzagStructure.ts`：把已确认折点整理为线段（起止时间/价格/标签、段高/段低），
-  只保留与选区时间相交的线段，输出制表符分隔的文本供「复制 Zigzag 结构」使用。
-  标签来自图表 API `Pivot.label`，不在前端重复计算。
+- `zigzagStructure.ts`：把已确认折点整理为 Zigzag 折线段（相邻确认折点腿，不是缠论
+  线段；起止时间/价格/标签、段高/段低），只保留与选区时间相交的折线段，输出制表符
+  分隔的文本供「复制 Zigzag 结构」使用。标签来自图表 API `Pivot.label`，不在前端重复计算。
 - `analysis/labels.py::pivot_label`：ATR 归一化折点标签的唯一实现，snapshot 与
   `build_chart_response` 共用；high 返回 HH/LH/EQH，low 返回 HL/LL/EQL，ATR 无效返回 NA。
 - `timeframeMenu.ts`：选区结束后弹出周期菜单；按目标周期预估根数，超过 4500 根禁用；
@@ -1902,7 +1983,8 @@ L4c 交易计划全部手工构造 `PatternMatch / bars / atr / pivots / alpha`�
 
 前端不引入单测框架：以 `tsc --noEmit`、`vite build` 与浏览器冒烟（K 线/曲线/marker 可见、
 无 console error）作为验收。纯逻辑（如 `tradeReport.ts` / `strategyMarkers.ts` /
-`indicatorInstances.ts` / `indicatorStudies.ts` / `indicatorRender.ts` / `markerMerge.ts` /
+`indicatorInstances.ts` / `indicatorStudies.ts` / `indicatorRender.ts`（含缠论渲染计划）/
+`indicatorReadouts.ts` / `zigzagStructure.ts` / `fractalSegments.ts` / `markerMerge.ts` /
 `sessions.ts` / `trendChannel.ts` / `trendAxis.ts` / `trendReadout.ts`）用
 `npm --prefix web run test` 的零依赖 Node 断言脚本锁定输出，不新增依赖；
 新增脚本必须加入 `web/package.json` 的显式测试链，否则不会执行。

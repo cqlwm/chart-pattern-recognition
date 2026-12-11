@@ -180,6 +180,118 @@
 2. 相邻段共享边界：`segments[k].end_index + 1 == segments[k+1].start_index`。
 3. `segments` 与 `pivots` 一一对应、顺序相同；`pivots[k] is segments[k].pivot`。
 
+## 缠论结构对象（L4.5b，派生对象，不落库）
+
+实现位于 `analysis/chanlun/`，口径见 `.memory/55-chanlun-indicator-spec.md`。
+笔不是 K 线分型笔，而是 `ZigzagPivot` 相邻折点之间的腿；线段、中枢、走势、背驰、
+买卖点全部由 confirmed 笔/线段推导。
+
+枚举：
+
+| 枚举 | 取值 |
+| --- | --- |
+| `BiDirection` | `UP = "up"` / `DOWN = "down"` |
+| `ZhongshuRelation` | `NONE` / `UP_TREND` / `DOWN_TREND` / `EXPANSION` |
+| `TrendKind` | `UP` / `DOWN` / `CONSOLIDATION` |
+| `DivergenceKind` | `TREND` / `CONSOLIDATION` |
+| `SignalKind` | `BUY1` / `SELL1` / `BUY2` / `SELL2` / `BUY3` / `SELL3` |
+
+### Bi
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| start_index | int | 起点折点所在 K 线位置 |
+| end_index | int | 终点折点所在 K 线位置 |
+| start_price | float | 起点折点价格 |
+| end_price | float | 终点折点价格 |
+| direction | BiDirection | `LOW → HIGH = up`；`HIGH → LOW = down` |
+| confirmed | bool | 终点折点是否已确认 |
+| known_index | int \| None | 该笔可知的 K 线位置 = 终点折点 `confirm_index`；未确认时为 `None` |
+
+### Segment
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| start_index / end_index | int | 首笔起点折点 / 末笔终点折点位置 |
+| start_price / end_price | float | 首笔起点价 / 末笔终点价 |
+| direction | BiDirection | 线段方向 |
+| bi_start / bi_end | int | 包含的笔在 `bis` 中的起止下标（闭区间） |
+| bi_count | int | 包含笔数，必须为奇数且 ≥3 |
+| confirmed | bool | 是否已完成 |
+| known_index | int \| None | 确认分型第三元素所在笔的 `known_index` |
+
+### Zhongshu
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| start_index / end_index | int | 首条成员线段起点 / 末条成员线段终点 |
+| zg / zd | float | 中枢区间上/下沿：`min(high_i)` / `max(low_i)`，形成后不变 |
+| gg / dd | float | 中枢内最高/最低：延伸时更新 |
+| segment_start / segment_end | int | 成员线段在 `segments` 中的起止下标 |
+| segment_count | int | 成员线段数，≥3 |
+| relation | ZhongshuRelation | 相对前一个中枢，按 `[ZD, ZG]` 区间判定：`up_trend` / `down_trend` / `expansion` / `none` |
+| confirmed | bool | 第 3 条成员线段是否已确认 |
+| known_index | int \| None | 第 3 条成员线段的 `known_index` |
+
+### TrendSpan
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| kind | TrendKind | `up` / `down` / `consolidation` |
+| start_index / end_index | int | 走势起止 K 线位置 |
+| zhongshu_start / zhongshu_end | int | 包含的中枢在 `zhongshus` 中的起止下标 |
+| zhongshu_count | int | 中枢数量，≥1 |
+| confirmed | bool | 最后一个中枢是否已确认 |
+| known_index | int \| None | 最后一个中枢的 `known_index` |
+
+### Divergence
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| index / price | int / float | 背驰点 K 线位置与价格 |
+| kind | DivergenceKind | `trend` / `consolidation` |
+| direction | BiDirection | 背驰段方向 |
+| area_a / area_c | float | A/C 段 MACD 柱面积 |
+| ratio | float | `area_c / area_a` |
+| known_index | int \| None | C 段 `known_index` |
+
+### ChanlunSignal
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| index / price | int / float | 信号 K 线位置与价格 |
+| kind | SignalKind | `buy1/sell1/buy2/sell2/buy3/sell3` |
+| source | str | `divergence` / `zhongshu` / `bi` |
+| confirmed | bool | 是否已确认 |
+| known_index | int \| None | 触发对象确认的 K 线位置 |
+
+### ChanlunResult
+
+`bis`、`segments`、`zhongshus`、`trends`、`divergences`、`signals` 六个元组 +
+`version`（`chanlun-v1`）。不持有 DataFrame，不落库。
+
+不变式：
+
+1. `Bi` 的 `start_index < end_index`；相邻笔方向严格交替；线段包含笔数为奇数。
+2. `confirmed=True` 蕴含 `known_index is not None`。笔/线段/背驰/信号要求
+   `known_index >= end_index`；中枢与走势段的 `known_index` 是首次可知时点，
+   延伸后允许 `known_index < end_index`。
+3. 只有 confirmed 笔进入 `build_segments`；只有 confirmed 线段进入中枢/走势/背驰/信号。
+4. `Zhongshu` 满足 `segment_count >= 3`、`gg >= zg > zd >= dd`；`ZG/ZD/start_index`
+   形成后不变，延伸只改 `end_index`/`GG/DD`。中枢关系按 `[ZD, ZG]` 判定：
+   后 `ZD > 前 ZG` 为 `up_trend`，后 `ZG < 前 ZD` 为 `down_trend`，其余为 `expansion`。
+5. `TrendSpan` 只描述 `up`/`down`/`consolidation`，不递归构建更高级别中枢。
+6. 信号只来自 confirmed 对象；未确认对象不得产生信号。
+7. 扩展未来 K 线不改变已确认对象；中枢只允许 end 变长与 GG/DD 更新。线段例外：
+   反向段尚未确认时，终点与 `known_index` 可继续刷新；结构（起止/方向/笔数）在反向段
+   确认后不再变化。
+8. API 层把 `index`/`known_index` 映射为 UTC epoch 秒，不改变领域对象语义。
+9. `build_bis` 对 high≤low 的异常腿抛 `ValueError`，不做静默修复；实测 24 个缓存品种
+   1h/4h、1400 条腿未出现。
+10. 线段终点在反向段确认前保持该方向的最后一个极值：下降段的低点、上升段的高点持续刷新；
+    失败反弹后的新低/新高使候选终点失效并延伸；合并特征元素的终点取元素内实际极值笔；
+    `known_index` 取当前候选确认与反向段候选确认的较晚者。
+
 ## FibRetraceEvent（派生对象，不落库，诊断研究）
 
 以三根连续已确认 zigzag 腿 `(s_prev, s_base, s_retrace)` 定义一个回撤事件：
@@ -1058,11 +1170,12 @@ stop_pct, take_profit_pct, target_net, max_loss_net)` 是逐层加仓的组合�
 | TimeframeOverview | interval, status, error, as_of_index, as_of_time, last_price, bar, alpha_trend, ema200, zigzag, patterns, levels, quality, stale, data_age_seconds, warning | 一行=一个周期；`status="error"` 时 `error` 非空、其余事实字段为空 |
 | BarFact / AlphaTrendFact / EmaFact / ZigzagFact / OverviewLevel | 见「MarketOverview」章节 | 概览事实子对象；百分比字段为小数 |
 | ChartResponse | symbol, interval, market, bars, pivots, patterns, smc, trend_speed, stale, last_bar_time, data_age_seconds, warning | 图表一次请求拿全量；`market` 为 `spot` / `usdm`；`trend_speed` 可为 null；`alpha_trend` / `trend_channel` 已移出，改由 `POST /api/studies` 按指标实例返回；尾部行情拉取失败且缓存滞后 >2 个周期时 `stale=true`，`warning` 给出最后一根已收盘 K 线与滞后时长 |
-| StudyComputeSpec | kind, period, atr_multiple | kind 为 `alpha_trend` / `zigzag` / `trend_channel`；period 2..200，atr_multiple 0.1..10 |
+| StudyComputeSpec | kind, period, atr_multiple | kind 为 `alpha_trend` / `zigzag` / `trend_channel` / `structure_health` / `chanlun`；period 2..200，atr_multiple 0.1..10 |
 | StudiesRequest | market, symbol, interval, limit, start, end, studies | 窗口语义与 `/api/chart` 完全一致；一次最多 32 个 spec |
 | StudyWindow | first_time, last_time, bars, settled_time | 实际计算的同一帧；前端必须与 chart bars 逐项一致才接受 |
 | StudyChannelLine | role, first_time, first_value, second_time, second_value, valid_from_time, valid_until_time, draw_end_time, draw_end_value | `valid_until_time=null` 表示当前线；历史线画到 valid_until，当前线画到窗口末根 |
-| StudyDataset | key, kind, period, atr_multiple, version, `points/pivots/lines/breaks` | 按 `kind:period:atr_multiple` 去重；trend_channel 同时带自己的 alpha_trend 与 pivots 骨架 |
+| StudyDataset | key, kind, period, atr_multiple, version, 按 kind 变体字段 | 按 `kind:period:atr_multiple` 去重；trend_channel 带自己的 alpha_trend 与 pivots 骨架；structure_health 带逐根 points；chanlun 带 bis/segments/zhongshus/trends/divergences/signals |
+| ChanlunStudyDataset | key, kind, period, atr_multiple, version, bis, segments, zhongshus, trends, divergences, signals | 时间均为 UTC 秒；`known_time` 是首次可知时点，中枢延伸后可能早于 `end_time`；子对象字段见「缠论结构对象」 |
 | StudiesResponse | symbol, interval, market, window, datasets | `/api/studies`；数据集按首次出现顺序返回 |
 | StrategyParamDTO | name, label, kind, default, min, max, step | 策略参数元数据 |
 | StrategyRowDTO | id, name, description, version, family, intervals, params | `/api/strategies` 的一项 |

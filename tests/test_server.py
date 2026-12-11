@@ -1329,6 +1329,41 @@ def test_studies_endpoint_returns_window_and_datasets(
         assert event["second_time"] < event["time"]
 
 
+def test_studies_endpoint_returns_chanlun_dataset(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    frame = _trend_channel_frame()
+    monkeypatch.setattr(api_module, "load_ohlcv", _stub_channel_fetch)
+
+    response = TestClient(api_module.app).post(
+        "/api/studies",
+        json=_studies_body(
+            studies=[
+                {"kind": "chanlun", "period": 8, "atr_multiple": 1.0}
+            ]
+        ),
+    )
+
+    assert response.status_code == 200
+    [dataset] = response.json()["datasets"]
+    assert dataset["key"] == "chanlun:8:1.000000"
+    assert dataset["kind"] == "chanlun"
+    assert dataset["version"] == "chanlun-v1"
+    assert dataset["bis"], "夹具必须产生笔"
+    times = set(frame["time"].astype("int64").tolist())
+    for bi in dataset["bis"]:
+        assert bi["start_time"] in times
+        assert bi["end_time"] in times
+        assert bi["start_time"] < bi["end_time"]
+        assert bi["direction"] in {"up", "down"}
+        if bi["known_time"] is not None:
+            assert bi["known_time"] in times
+    for key in ("segments", "zhongshus", "trends", "divergences", "signals"):
+        assert isinstance(dataset[key], list)
+    for zhongshu in dataset["zhongshus"]:
+        assert zhongshu["zg"] > zhongshu["zd"]
+
+
 def test_studies_endpoint_uses_same_limit_as_chart(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

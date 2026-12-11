@@ -12,6 +12,9 @@ import {
   type IndicatorInstance,
 } from "./indicatorInstances.ts";
 import { datasetFor } from "./indicatorStudies.ts";
+import type { ReadoutLine } from "./indicatorReadouts.ts";
+import { buildFractalSegments } from "./fractalSegments.ts";
+import { formatPrice, inferPricePrecision } from "./priceFormat.ts";
 import {
   CHANNEL_COLORS,
   buildChannelMarkers,
@@ -20,6 +23,11 @@ import {
 } from "./trendChannel.ts";
 import type {
   Bar,
+  ChanlunDivergence,
+  ChanlunSignal,
+  ChanlunSignalKind,
+  ChanlunStudyDataset,
+  ChanlunZhongshu,
   Pivot,
   StructureHealthPoint,
   StudyDataset,
@@ -49,6 +57,14 @@ export interface MarkerContribution {
   yieldToPatterns: boolean;
 }
 
+/** 单个缠论实例的中枢矩形图层描述；由 `ChartView` 创建/更新 primitive。 */
+export interface ChanlunLayerSpec {
+  id: string;
+  zhongshus: readonly ChanlunZhongshu[];
+  strokeColor: string;
+  fillColor: string;
+}
+
 export interface IndicatorRenderPlan {
   overlays: OverlayLineSpec[];
   markers: MarkerContribution[];
@@ -63,11 +79,33 @@ export interface IndicatorRenderPlan {
     bars: readonly Bar[];
     instanceId: string | null;
   };
+  chanlunLayers: ChanlunLayerSpec[];
+  /** 缠论文本读数（方向/区间/信号）；与叠加线读数合并进图例行。 */
+  readouts: ReadoutLine[];
 }
 
 /** 趋势通道自带的骨架用独立配色，避免与独立 AlphaTrend/Zigzag 实例混在一起。 */
 const CHANNEL_SKELETON_ALPHA = "#a78bfa";
 const CHANNEL_SKELETON_ZIGZAG = "#f472b6";
+
+/** 缠论各结构的固定配色；笔沿用指标定义色，线段按方向分色。 */
+const CHANLUN_SEGMENT_UP_COLOR = "#34d399";
+const CHANLUN_SEGMENT_DOWN_COLOR = "#fb7185";
+const CHANLUN_ZHONGSHU_STROKE = "rgba(232, 121, 249, 0.55)";
+const CHANLUN_ZHONGSHU_FILL = "rgba(232, 121, 249, 0.08)";
+const CHANLUN_DIVERGENCE_COLOR = "#d29922";
+const CHANLUN_BUY_COLOR = "#3fb950";
+const CHANLUN_SELL_COLOR = "#ef5350";
+const CHANLUN_UNCONFIRMED_COLOR = "#8b949e";
+
+const CHANLUN_SIGNAL_LABELS: Readonly<Record<ChanlunSignalKind, string>> = {
+  buy1: "B1",
+  sell1: "S1",
+  buy2: "B2",
+  sell2: "S2",
+  buy3: "B3",
+  sell3: "S3",
+};
 
 export function clampLineWidth(value: number): LineWidthValue {
   const rounded = Number.isFinite(value) ? Math.round(value) : 2;
@@ -115,6 +153,244 @@ function pivotMarkers(pivots: readonly Pivot[]): SeriesMarker<Time>[] {
     }
     return marker;
   });
+}
+
+interface ChanlunLeg {
+  start_time: number;
+  start_price: number;
+  end_time: number;
+  end_price: number;
+}
+
+/** 相邻折点首尾相接：首段起点 + 每段终点构成一条 polyline。 */
+function legPoints(legs: readonly ChanlunLeg[]): IndicatorDatum[] {
+  const first = legs[0];
+  if (first === undefined) {
+    return [];
+  }
+  const points: IndicatorDatum[] = [
+    { time: first.start_time, value: first.start_price },
+  ];
+  for (const leg of legs) {
+    points.push({ time: leg.end_time, value: leg.end_price });
+  }
+  return points;
+}
+
+function legAmplitudePct(leg: ChanlunLeg): number {
+  if (leg.start_price === 0) {
+    return 0;
+  }
+  return (
+    (Math.abs(leg.end_price - leg.start_price) / Math.abs(leg.start_price)) *
+    100
+  );
+}
+
+function directionArrow(direction: "up" | "down"): string {
+  return direction === "up" ? "↑" : "↓";
+}
+
+function chanlunOverlays(
+  instance: IndicatorInstance,
+  dataset: ChanlunStudyDataset,
+  name: string,
+  lineWidth: LineWidthValue,
+): OverlayLineSpec[] {
+  const overlays: OverlayLineSpec[] = [];
+  if (finiteParam(instance.params, "showBi", 1) !== 0) {
+    const confirmed = legPoints(dataset.bis.filter((bi) => bi.confirmed));
+    if (confirmed.length > 1) {
+      overlays.push({
+        id: `ind:${instance.instanceId}:bi`,
+        points: confirmed,
+        name: `${name} · 笔`,
+        color: instance.def.color,
+        lineWidth: 1,
+        readout: false,
+        visible: true,
+      });
+    }
+    const provisional = legPoints(dataset.bis.filter((bi) => !bi.confirmed));
+    if (provisional.length > 1) {
+      overlays.push({
+        id: `ind:${instance.instanceId}:bi-provisional`,
+        points: provisional,
+        name: `${name} · 笔（未确认）`,
+        color: instance.def.color,
+        lineWidth: 1,
+        lineStyle: "dashed",
+        readout: false,
+        visible: true,
+      });
+    }
+  }
+  if (finiteParam(instance.params, "showSegments", 1) !== 0) {
+    dataset.segments.forEach((segment, index) => {
+      overlays.push({
+        id: `ind:${instance.instanceId}:segment:${index}`,
+        points: [
+          { time: segment.start_time, value: segment.start_price },
+          { time: segment.end_time, value: segment.end_price },
+        ],
+        name: `${name} · 线段${segment.direction === "up" ? "↑" : "↓"}`,
+        color:
+          segment.direction === "up"
+            ? CHANLUN_SEGMENT_UP_COLOR
+            : CHANLUN_SEGMENT_DOWN_COLOR,
+        lineWidth,
+        readout: false,
+        visible: true,
+      });
+    });
+  }
+  return overlays;
+}
+
+function chanlunSignalMarker(signal: ChanlunSignal): SeriesMarker<Time> {
+  const buy = signal.kind.startsWith("buy");
+  const label = CHANLUN_SIGNAL_LABELS[signal.kind];
+  const marker: SeriesMarker<Time> = {
+    time: signal.time as UTCTimestamp,
+    position: buy ? "belowBar" : "aboveBar",
+    shape: buy ? "arrowUp" : "arrowDown",
+    color: signal.confirmed
+      ? buy
+        ? CHANLUN_BUY_COLOR
+        : CHANLUN_SELL_COLOR
+      : CHANLUN_UNCONFIRMED_COLOR,
+    text: signal.confirmed ? label : `${label}?`,
+  };
+  return marker;
+}
+
+function chanlunDivergenceMarker(
+  divergence: ChanlunDivergence,
+): SeriesMarker<Time> {
+  const marker: SeriesMarker<Time> = {
+    time: divergence.time as UTCTimestamp,
+    position: divergence.direction === "down" ? "belowBar" : "aboveBar",
+    shape: "circle",
+    color: CHANLUN_DIVERGENCE_COLOR,
+    text: "背",
+  };
+  return marker;
+}
+
+function chanlunMarkers(
+  instance: IndicatorInstance,
+  dataset: ChanlunStudyDataset,
+): MarkerContribution[] {
+  const contributions: MarkerContribution[] = [];
+  if (
+    finiteParam(instance.params, "showSignals", 1) !== 0 &&
+    dataset.signals.length > 0
+  ) {
+    contributions.push({
+      id: `ind:${instance.instanceId}:signals`,
+      markers: dataset.signals.map(chanlunSignalMarker),
+      yieldToPatterns: false,
+    });
+  }
+  if (
+    finiteParam(instance.params, "showDivergence", 1) !== 0 &&
+    dataset.divergences.length > 0
+  ) {
+    contributions.push({
+      id: `ind:${instance.instanceId}:divergences`,
+      markers: dataset.divergences.map(chanlunDivergenceMarker),
+      yieldToPatterns: false,
+    });
+  }
+  return contributions;
+}
+
+function chanlunZhongshuLayer(
+  instance: IndicatorInstance,
+  dataset: ChanlunStudyDataset,
+): ChanlunLayerSpec | null {
+  if (
+    finiteParam(instance.params, "showZhongshu", 1) === 0 ||
+    dataset.zhongshus.length === 0
+  ) {
+    return null;
+  }
+  return {
+    id: `ind:${instance.instanceId}:zhongshu`,
+    zhongshus: dataset.zhongshus,
+    strokeColor: CHANLUN_ZHONGSHU_STROKE,
+    fillColor: CHANLUN_ZHONGSHU_FILL,
+  };
+}
+
+function chanlunReadouts(
+  instance: IndicatorInstance,
+  dataset: ChanlunStudyDataset,
+  priceDigits: number,
+): ReadoutLine[] {
+  const lines: ReadoutLine[] = [];
+  const owner = instance.instanceId;
+  if (
+    finiteParam(instance.params, "showBi", 1) !== 0 &&
+    dataset.bis.length > 0
+  ) {
+    lines.push({
+      owner,
+      readout: true,
+      readoutLabel: "笔",
+      points: dataset.bis.map((bi) => ({
+        time: bi.end_time,
+        value: bi.end_price,
+        text: `${directionArrow(bi.direction)} ${legAmplitudePct(bi).toFixed(2)}%`,
+      })),
+    });
+  }
+  if (
+    finiteParam(instance.params, "showSegments", 1) !== 0 &&
+    dataset.segments.length > 0
+  ) {
+    lines.push({
+      owner,
+      readout: true,
+      readoutLabel: "线段",
+      points: dataset.segments.map((segment) => ({
+        time: segment.end_time,
+        value: segment.end_price,
+        text: `${directionArrow(segment.direction)} ${segment.bi_count}笔`,
+      })),
+    });
+  }
+  if (
+    finiteParam(instance.params, "showZhongshu", 1) !== 0 &&
+    dataset.zhongshus.length > 0
+  ) {
+    lines.push({
+      owner,
+      readout: true,
+      readoutLabel: "中枢",
+      points: dataset.zhongshus.map((zhongshu) => ({
+        time: zhongshu.known_time ?? zhongshu.start_time,
+        value: zhongshu.zd,
+        text: `[${formatPrice(zhongshu.zd, priceDigits)}, ${formatPrice(zhongshu.zg, priceDigits)}]`,
+      })),
+    });
+  }
+  if (
+    finiteParam(instance.params, "showSignals", 1) !== 0 &&
+    dataset.signals.length > 0
+  ) {
+    lines.push({
+      owner,
+      readout: true,
+      readoutLabel: "信号",
+      points: dataset.signals.map((signal) => ({
+        time: signal.time,
+        value: signal.price,
+        text: `${CHANLUN_SIGNAL_LABELS[signal.kind]}${signal.confirmed ? "" : "?"}`,
+      })),
+    });
+  }
+  return lines;
 }
 
 function channelOverlays(
@@ -205,6 +481,8 @@ export function buildIndicatorRenderPlan(
 ): IndicatorRenderPlan {
   const overlays: OverlayLineSpec[] = [];
   const markers: MarkerContribution[] = [];
+  const chanlunLayers: ChanlunLayerSpec[] = [];
+  const readouts: ReadoutLine[] = [];
   let smcVisible = false;
   let structureHealth: {
     visible: boolean;
@@ -310,6 +588,46 @@ export function buildIndicatorRenderPlan(
       continue;
     }
 
+    if (def.id === "chanlun") {
+      if (dataset?.kind !== "chanlun") {
+        continue;
+      }
+      const priceDigits =
+        bars === null ? 2 : (inferPricePrecision(bars) ?? 2);
+      overlays.push(
+        ...chanlunOverlays(instance, dataset, name, lineWidth),
+      );
+      markers.push(...chanlunMarkers(instance, dataset));
+      const layer = chanlunZhongshuLayer(instance, dataset);
+      if (layer !== null) {
+        chanlunLayers.push(layer);
+      }
+      readouts.push(...chanlunReadouts(instance, dataset, priceDigits));
+      continue;
+    }
+
+    if (def.id === "fractal_segments") {
+      if (dataset?.kind !== "chanlun") {
+        continue;
+      }
+      buildFractalSegments(dataset.bis).forEach((segment, index) => {
+        overlays.push({
+          id: `ind:${instance.instanceId}:fractal:${index}`,
+          points: [
+            { time: segment.startTime, value: segment.startPrice },
+            { time: segment.endTime, value: segment.endPrice },
+          ],
+          name: `${name} · 分型线段`,
+          color: def.color,
+          lineWidth,
+          lineStyle: "dashed",
+          readout: false,
+          visible: true,
+        });
+      });
+      continue;
+    }
+
     if (def.id === "trend_channel") {
       if (dataset?.kind !== "trend_channel") {
         continue;
@@ -358,5 +676,14 @@ export function buildIndicatorRenderPlan(
     }
   }
 
-  return { overlays, markers, smcVisible, session, volume, structureHealth };
+  return {
+    overlays,
+    markers,
+    smcVisible,
+    session,
+    volume,
+    structureHealth,
+    chanlunLayers,
+    readouts,
+  };
 }

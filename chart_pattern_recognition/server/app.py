@@ -117,6 +117,13 @@ from .schemas import (
     BacktestTradeDTO,
     BacktestWindowDTO,
     Bar,
+    ChanlunBiDTO,
+    ChanlunDivergenceDTO,
+    ChanlunSegmentDTO,
+    ChanlunSignalDTO,
+    ChanlunStudyDTO,
+    ChanlunTrendDTO,
+    ChanlunZhongshuDTO,
     ChartResponse,
     EquityPointDTO,
     LedgerStatusDTO,
@@ -158,6 +165,7 @@ from .schemas import (
 from .studies import (
     AlphaTrendStudy,
     BuiltStudy,
+    ChanlunStudy,
     StructureHealthStudy,
     StudyPivot,
     StudySpec,
@@ -1099,6 +1107,101 @@ def _trend_speed_payload(
     )
 
 
+def _chanlun_study_payload(
+    item: BuiltStudy,
+    dataset: ChanlunStudy,
+    times: NDArray[np.int64],
+) -> ChanlunStudyDTO:
+    return ChanlunStudyDTO(
+        key=item.key,
+        kind="chanlun",
+        period=item.spec.period,
+        atr_multiple=item.spec.atr_multiple,
+        version=dataset.version,
+        bis=[
+            ChanlunBiDTO(
+                start_time=int(times[bi.start_index]),
+                end_time=int(times[bi.end_index]),
+                start_price=bi.start_price,
+                end_price=bi.end_price,
+                direction=str(bi.direction),
+                confirmed=bi.confirmed,
+                known_time=_time_at(bi.known_index, times),
+            )
+            for bi in dataset.bis
+        ],
+        segments=[
+            ChanlunSegmentDTO(
+                start_time=int(times[segment.start_index]),
+                end_time=int(times[segment.end_index]),
+                start_price=segment.start_price,
+                end_price=segment.end_price,
+                direction=str(segment.direction),
+                bi_count=segment.bi_count,
+                confirmed=segment.confirmed,
+                known_time=_time_at(segment.known_index, times),
+            )
+            for segment in dataset.segments
+        ],
+        zhongshus=[
+            ChanlunZhongshuDTO(
+                start_time=int(times[zhongshu.start_index]),
+                end_time=int(times[zhongshu.end_index]),
+                zg=zhongshu.zg,
+                zd=zhongshu.zd,
+                gg=zhongshu.gg,
+                dd=zhongshu.dd,
+                segment_count=zhongshu.segment_count,
+                relation=str(zhongshu.relation),
+                confirmed=zhongshu.confirmed,
+                known_time=_time_at(zhongshu.known_index, times),
+            )
+            for zhongshu in dataset.zhongshus
+        ],
+        trends=[
+            ChanlunTrendDTO(
+                kind=str(trend.kind),
+                start_time=int(times[trend.start_index]),
+                end_time=int(times[trend.end_index]),
+                zhongshu_count=trend.zhongshu_count,
+                confirmed=trend.confirmed,
+                known_time=_time_at(trend.known_index, times),
+            )
+            for trend in dataset.trends
+        ],
+        divergences=[
+            ChanlunDivergenceDTO(
+                time=int(times[divergence.index]),
+                price=divergence.price,
+                kind=str(divergence.kind),
+                direction=str(divergence.direction),
+                area_a=divergence.area_a,
+                area_c=divergence.area_c,
+                ratio=divergence.ratio,
+                known_time=_time_at(divergence.known_index, times),
+            )
+            for divergence in dataset.divergences
+        ],
+        signals=[
+            ChanlunSignalDTO(
+                time=int(times[signal.index]),
+                price=signal.price,
+                kind=str(signal.kind),
+                source=signal.source,
+                confirmed=signal.confirmed,
+                known_time=_time_at(signal.known_index, times),
+            )
+            for signal in dataset.signals
+        ],
+    )
+
+
+def _time_at(
+    index: int | None, times: NDArray[np.int64]
+) -> int | None:
+    return None if index is None else int(times[index])
+
+
 def _studies_payload(
     built: Sequence[BuiltStudy],
     df: DataFrame,
@@ -1143,6 +1246,8 @@ def _studies_payload(
                     pivots=_study_pivot_payload(dataset.pivots, times),
                 )
             )
+        elif isinstance(dataset, ChanlunStudy):
+            datasets.append(_chanlun_study_payload(item, dataset, times))
         elif isinstance(dataset, StructureHealthStudy):
             datasets.append(
                 StructureHealthStudyDTO(

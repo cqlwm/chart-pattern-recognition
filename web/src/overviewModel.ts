@@ -554,7 +554,7 @@ function formatRangeBounds(range: RangeFact): string {
 
 function formatIntersection(cross: EmaZigzagIntersection): string {
   if (cross.segments_checked === 0) {
-    return "无已确认线段";
+    return "无已确认折线段";
   }
   if (cross.crossings === 0) {
     return `近 ${cross.segments_checked} 段无交叉`;

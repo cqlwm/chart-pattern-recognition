@@ -32,6 +32,7 @@ import type {
   VertexRole,
 } from "./types";
 import type { IndicatorDatum } from "./indicators";
+import { ChanlunLayer } from "./chanlunLayer";
 import {
   nearestBarIndex,
   resolveVisibleWindow,
@@ -49,7 +50,11 @@ import { SmcLayer } from "./smcLayer";
 import { SessionLayer } from "./sessionLayer";
 import { StructureHealthLayer } from "./structureHealthLayer";
 import { TradeMarkerLayer } from "./tradeMarkerLayer";
-import type { MarkerContribution, OverlayLineSpec } from "./indicatorRender";
+import type {
+  ChanlunLayerSpec,
+  MarkerContribution,
+  OverlayLineSpec,
+} from "./indicatorRender";
 import {
   buildIndicatorReadouts,
   type IndicatorReadoutValue,
@@ -248,6 +253,8 @@ export class ChartView {
   };
   private readonly overlaySeries = new Map<string, OverlayLine>();
   private readonly indicatorMarkers = new Map<string, MarkerContribution>();
+  private readonly chanlunLayers = new Map<string, ChanlunLayer>();
+  private supplementalReadoutLines: readonly ReadoutLine[] = [];
   private volumeSeries: ISeriesApi<"Histogram"> | null = null;
   private volumeOwner: string | null = null;
   private volumeReadoutPoints: readonly ReadoutPoint[] = [];
@@ -609,6 +616,11 @@ export class ChartView {
       for (const id of [...this.overlaySeries.keys()]) {
         this.removeOverlay(id);
       }
+      this.supplementalReadoutLines = [];
+      for (const [id, layer] of [...this.chanlunLayers]) {
+        layer.destroy();
+        this.chanlunLayers.delete(id);
+      }
     }
     this.refreshMarkers();
   }
@@ -804,6 +816,33 @@ export class ChartView {
       this.indicatorMarkers.set(contribution.id, contribution);
     }
     this.refreshMarkers();
+  }
+
+  /** 按前缀同步缠论中枢图层：计划外的实例销毁 primitive，计划内的更新数据。 */
+  syncChanlunLayers(prefix: string, specs: readonly ChanlunLayerSpec[]): void {
+    const expected = new Set(specs.map((spec) => spec.id));
+    for (const [id, layer] of [...this.chanlunLayers]) {
+      if (id.startsWith(prefix) && !expected.has(id)) {
+        layer.destroy();
+        this.chanlunLayers.delete(id);
+      }
+    }
+    for (const spec of specs) {
+      let layer = this.chanlunLayers.get(spec.id);
+      if (layer === undefined) {
+        layer = new ChanlunLayer(this.candles);
+        this.chanlunLayers.set(spec.id, layer);
+      }
+      layer.setStyle(spec.strokeColor, spec.fillColor);
+      layer.setData(spec.zhongshus);
+    }
+    this.renderSummary();
+  }
+
+  /** 缠论文本读数；每次渲染计划重建时整体替换。 */
+  setSupplementalReadouts(lines: readonly ReadoutLine[]): void {
+    this.supplementalReadoutLines = lines;
+    this.renderSummary();
   }
 
   /** 新增或更新一条主图叠加线；同一 id 重复调用只替换数据。 */
@@ -1393,6 +1432,9 @@ export class ChartView {
         points: this.volumeReadoutPoints,
       });
     }
+    for (const supplemental of this.supplementalReadoutLines) {
+      lines.push(supplemental);
+    }
 
     const raw = buildIndicatorReadouts(lines, time);
     const formatted = new Map<string, IndicatorReadoutValue[]>();
@@ -1400,13 +1442,14 @@ export class ChartView {
       formatted.set(
         owner,
         entries.map((entry) => {
-          const value =
-            entry.format === "volume"
+          const text =
+            entry.text ??
+            (entry.format === "volume"
               ? formatVolume(entry.value)
-              : formatPrice(entry.value, this.priceDigits);
+              : formatPrice(entry.value, this.priceDigits));
           return {
             label: entry.label,
-            text: entry.tag === undefined ? value : `${value} ${entry.tag}`,
+            text: entry.tag === undefined ? text : `${text} ${entry.tag}`,
           };
         }),
       );

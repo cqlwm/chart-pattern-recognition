@@ -229,7 +229,8 @@ export type StudyKind =
   | "alpha_trend"
   | "zigzag"
   | "trend_channel"
-  | "structure_health";
+  | "structure_health"
+  | "chanlun";
 
 /** 结构健康度六档；只描述状态，不构成信号。 */
 export type StructureGrade =
@@ -307,11 +308,116 @@ export interface StructureHealthStudyDataset {
   points: StructureHealthPoint[];
 }
 
+export type ChanlunDirection = "up" | "down";
+
+/** 缠论笔：相邻 Zigzag 折点之间的一腿；末笔可能未确认。 */
+export interface ChanlunBi {
+  start_time: number;
+  end_time: number;
+  start_price: number;
+  end_price: number;
+  direction: ChanlunDirection;
+  confirmed: boolean;
+  /** 首次可知时间；未确认笔为 null。 */
+  known_time: number | null;
+}
+
+/** 缠论线段：只输出确认结果。 */
+export interface ChanlunSegment {
+  start_time: number;
+  end_time: number;
+  start_price: number;
+  end_price: number;
+  direction: ChanlunDirection;
+  bi_count: number;
+  confirmed: boolean;
+  known_time: number | null;
+}
+
+export type ChanlunZhongshuRelation =
+  | "none"
+  | "up_trend"
+  | "down_trend"
+  | "expansion";
+
+/** 缠论中枢：连续三条线段的 [ZD, ZG] 重叠区间。 */
+export interface ChanlunZhongshu {
+  start_time: number;
+  end_time: number;
+  zg: number;
+  zd: number;
+  gg: number;
+  dd: number;
+  segment_count: number;
+  relation: ChanlunZhongshuRelation;
+  confirmed: boolean;
+  /** 首次可知时间；中枢延伸后可能早于 end_time。 */
+  known_time: number | null;
+}
+
+export type ChanlunTrendKind = "up" | "down" | "consolidation";
+
+export interface ChanlunTrend {
+  kind: ChanlunTrendKind;
+  start_time: number;
+  end_time: number;
+  zhongshu_count: number;
+  confirmed: boolean;
+  known_time: number | null;
+}
+
+export type ChanlunDivergenceKind = "trend" | "consolidation";
+
+export interface ChanlunDivergence {
+  time: number;
+  price: number;
+  kind: ChanlunDivergenceKind;
+  direction: ChanlunDirection;
+  area_a: number;
+  area_c: number;
+  ratio: number;
+  known_time: number | null;
+}
+
+export type ChanlunSignalKind =
+  | "buy1"
+  | "sell1"
+  | "buy2"
+  | "sell2"
+  | "buy3"
+  | "sell3";
+
+export type ChanlunSignalSource = "divergence" | "bi" | "zhongshu";
+
+export interface ChanlunSignal {
+  time: number;
+  price: number;
+  kind: ChanlunSignalKind;
+  source: ChanlunSignalSource;
+  confirmed: boolean;
+  known_time: number | null;
+}
+
+export interface ChanlunStudyDataset {
+  key: string;
+  kind: "chanlun";
+  period: number;
+  atr_multiple: number;
+  version: string;
+  bis: ChanlunBi[];
+  segments: ChanlunSegment[];
+  zhongshus: ChanlunZhongshu[];
+  trends: ChanlunTrend[];
+  divergences: ChanlunDivergence[];
+  signals: ChanlunSignal[];
+}
+
 export type StudyDataset =
   | AlphaTrendStudyDataset
   | ZigzagStudyDataset
   | TrendChannelStudyDataset
-  | StructureHealthStudyDataset;
+  | StructureHealthStudyDataset
+  | ChanlunStudyDataset;
 
 export interface StudiesResponse {
   symbol: string;
