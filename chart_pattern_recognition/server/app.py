@@ -76,6 +76,7 @@ from .binance import (
     start_keepalive,
     stop_keepalive,
 )
+from .convergence import router as convergence_router
 from .query_api import health_router as query_health_router
 from .query_api import router as query_router
 from .quotes import load_ohlcv, load_ohlcv_range
@@ -198,6 +199,7 @@ app = FastAPI(
     lifespan=_lifespan,
 )
 app.include_router(audit_router)
+app.include_router(convergence_router)
 app.include_router(review_router)
 app.include_router(trading_router)
 app.include_router(query_health_router)

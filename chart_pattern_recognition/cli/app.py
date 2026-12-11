@@ -24,6 +24,7 @@ from .commands import (
     run_jobs,
     run_patterns,
     run_pull,
+    run_scan,
     run_study_triangle,
     run_trader,
 )
@@ -47,6 +48,7 @@ def build_parser() -> argparse.ArgumentParser:
             "  cpr study triangle ETHUSDT BTCUSDT --interval 5m --last 5000\n"
             "  cpr trader run --db .data/trading/trading.db\n"
             "  cpr jobs run --once\n"
+            "  cpr scan run --once --universe 50\n"
         ),
     )
     _add_global_options(parser)
@@ -147,6 +149,48 @@ def build_parser() -> argparse.ArgumentParser:
         help="只执行一轮后退出（用于冒烟与手动补跑）",
     )
     jobs_run.set_defaults(handler=run_jobs)
+
+    scan = sub.add_parser("scan", help="区间收敛扫描（后台监控候选）")
+    _add_global_options(scan, suppress=True)
+    scan_sub = scan.add_subparsers(dest="scan_command", required=True)
+    scan_run = scan_sub.add_parser("run", help="启动扫描循环，或 --once 跑一轮")
+    _add_global_options(scan_run, suppress=True)
+    scan_run.add_argument(
+        "--once", action="store_true", help="只跑一轮后退出（用于冒烟与全量回补）"
+    )
+    scan_run.add_argument(
+        "--db",
+        type=Path,
+        default=Path(".data/convergence/convergence.db"),
+        help="候选库路径（默认 .data/convergence/convergence.db）",
+    )
+    scan_run.add_argument(
+        "--universe",
+        type=int,
+        default=200,
+        help="按 24h 成交额取前 N 个 USDT 永续（默认 200）",
+    )
+    scan_run.add_argument(
+        "--intervals",
+        default="1d,4h,1h,30m,15m",
+        help="逗号分隔的周期，按优先级排列（默认 1d,4h,1h,30m,15m）",
+    )
+    scan_run.add_argument(
+        "--history", type=int, default=500, help="每对读取的 K 线根数（默认 500）"
+    )
+    scan_run.add_argument(
+        "--batch", type=int, default=40, help="每轮最多处理的品种×周期数（默认 40）"
+    )
+    scan_run.add_argument(
+        "--poll", type=float, default=15.0, help="轮询间隔秒数（默认 15）"
+    )
+    scan_run.add_argument(
+        "--rate",
+        type=float,
+        default=6.0,
+        help="自适应限流的速率上限（默认 6；起始 3，按币安权重头动态调整）",
+    )
+    scan_run.set_defaults(handler=run_scan)
 
     pull = sub.add_parser("pull", help="从服务器增量拉取数据到本地")
     _add_global_options(pull, suppress=True)

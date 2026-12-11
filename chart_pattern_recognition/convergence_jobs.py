@@ -1,0 +1,624 @@
+"""区间收敛后台扫描：按 bar 收盘对齐的 tick 调度。
+
+设计要点：
+
+- 不是「跑很久的一次性命令」，而是「每隔几秒醒一次、只处理到期对」的调度器。
+  单轮崩溃不丢状态：候选与事件都在 SQLite，重启后从 `latest` 继续。
+- 到期条件 = 该 ``(symbol, interval)`` 最后一根已收盘 bar 比上次处理的新。
+  因此 400 品种的 1h 增量每根 bar 只处理一次，与轮询频率无关。
+- `fetch` / `detect` / `universe` 均可注入，测试不触网。
+- 单对失败只计数，不中断整轮；失败对在下一根 bar 重试。
+- 心跳写 `.data/convergence/heartbeat.json`，供前端显示扫描状态。
+
+本模块只做调度与落库，不重复几何判定（见 `analysis/convergence.py`），
+也不产生交易信号。
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+import time
+from collections.abc import Callable, Sequence
+from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+import numpy as np
+from numpy.typing import NDArray
+from pandas import DataFrame
+
+from .analysis.convergence import (
+    ACTIVE_STATES,
+    DEFAULT_CONVERGENCE_SPEC,
+    ConvergenceEvaluation,
+    ConvergenceEventKind,
+    ConvergenceSpec,
+    ConvergenceState,
+    evaluate_convergence,
+    structure_state,
+)
+from .analysis.convergence_store import ConvergenceStore
+from .atr import atr_series
+from .derivatives.universe import ContractType, UniverseError, fetch_snapshot
+from .instruments import Instrument, InstrumentError
+from .intervals import bar_close, bar_open, shift_open, validate_interval
+from .server.binance import (
+    BinanceError,
+    OhlcvResult,
+    RateLimitSnapshot,
+    set_rate_limit_observer,
+    shared_client,
+)
+from .zigzag import zigzag_indicator
+
+__all__ = [
+    "DEFAULT_HEARTBEAT_PATH",
+    "DEFAULT_SCAN_SPEC",
+    "AdaptiveLimiter",
+    "ConvergenceScanner",
+    "DetectFn",
+    "Detection",
+    "FetchFn",
+    "ScanSpec",
+    "TickReport",
+    "UniverseFn",
+    "detect_frame",
+    "fetch_top_usdm",
+    "rank_usdm",
+    "settled_index",
+]
+
+DEFAULT_HEARTBEAT_PATH = Path(".data/convergence/heartbeat.json")
+_RATE_LIMIT_BACKOFF_SECONDS = 120.0
+
+# 权重阈值：币安 U 本位上限 2400/分钟，留出同 IP 其他进程的余量。
+_WEIGHT_WARN = 800
+_WEIGHT_HIGH = 1_200
+_WEIGHT_CRITICAL = 1_800
+_INITIAL_RATE = 3.0
+_RATE_STEP = 0.1
+
+FetchFn = Callable[[Instrument, str, int], OhlcvResult]
+DetectFn = Callable[[DataFrame, str, int], "Detection | None"]
+UniverseFn = Callable[[], Sequence[Instrument]]
+ClockFn = Callable[[], int]
+
+
+@dataclass(frozen=True, slots=True)
+class Detection:
+    """一帧的检测结果：决策根收盘价 + 结构（可能为空）。"""
+
+    close: float
+    evaluation: ConvergenceEvaluation | None
+
+
+@dataclass(frozen=True, slots=True)
+class ScanSpec:
+    """扫描调度参数；周期按优先级排列，先处理大周期。"""
+
+    intervals: tuple[str, ...] = ("1d", "4h", "1h", "30m", "15m")
+    universe_size: int = 200
+    history_bars: int = 500
+    batch_size: int = 40
+    max_workers: int = 4
+    #: 自适应限流的**上限**速率；实际速率从 3/s 起步，按响应头
+    #: `X-MBX-USED-WEIGHT-1M` 动态升降。冷启动每对约 6 权重，6/s 上限
+    #: ≈ 2160 权重/分钟，仍在币安 U 本位 2400/分钟以内（同 IP 可能有其他进程）。
+    #: 实测无节流的 14/s 会立刻触发 418 封禁。
+    requests_per_second: float = 6.0
+    poll_seconds: float = 15.0
+    universe_ttl_seconds: int = 3_600
+    convergence: ConvergenceSpec = DEFAULT_CONVERGENCE_SPEC
+
+    def __post_init__(self) -> None:
+        if not self.intervals:
+            raise ValueError("intervals 不能为空")
+        for interval in self.intervals:
+            validate_interval(interval)
+        if self.universe_size < 1:
+            raise ValueError("universe_size 必须 >= 1")
+        if self.history_bars < 50:
+            raise ValueError("history_bars 必须 >= 50")
+        if self.batch_size < 1:
+            raise ValueError("batch_size 必须 >= 1")
+        if self.max_workers < 1:
+            raise ValueError("max_workers 必须 >= 1")
+        if self.requests_per_second <= 0.0:
+            raise ValueError("requests_per_second 必须为正")
+        if self.poll_seconds <= 0.0:
+            raise ValueError("poll_seconds 必须为正")
+
+
+DEFAULT_SCAN_SPEC = ScanSpec()
+
+
+@dataclass(frozen=True, slots=True)
+class TickReport:
+    """一轮扫描的结果；`error` 非空表示整轮级失败（如宇宙拉取失败）。"""
+
+    at: int
+    universe: int
+    due: int
+    scanned: int
+    created: int
+    updated: int
+    broken_out: int
+    expired: int
+    invalidated: int
+    failed: int
+    error: str | None = None
+    sample_error: str | None = None
+    rate_limited: bool = False
+    rate: float = 0.0
+
+
+@dataclass(frozen=True, slots=True)
+class _Fetched:
+    result: OhlcvResult | None
+    error: str | None
+
+
+def settled_index(
+    times: NDArray[np.int64], interval: str, now: int
+) -> int | None:
+    """最后一根已收盘 K 线的下标；一根都没收盘时返回 None。"""
+    for index in range(len(times) - 1, -1, -1):
+        if bar_close(interval, int(times[index])) <= now:
+            return index
+    return None
+
+
+def detect_frame(
+    frame: DataFrame, interval: str, now: int
+) -> Detection | None:
+    """默认检测：截到决策根 → ATR + Zigzag → 收敛判定。"""
+    if frame.empty or "time" not in frame.columns:
+        return None
+    times = frame["time"].to_numpy(dtype=np.int64)
+    index = settled_index(times, interval, now)
+    if index is None:
+        return None
+    window = frame.iloc[: index + 1].reset_index(drop=True)
+    high = window["high"].to_numpy(dtype=np.float64)
+    low = window["low"].to_numpy(dtype=np.float64)
+    close = window["close"].to_numpy(dtype=np.float64)
+    try:
+        atr = atr_series(high, low, close)
+        zigzag = zigzag_indicator(window)
+    except (KeyError, ValueError):
+        return None
+    evaluation = evaluate_convergence(
+        zigzag.pivots,
+        close,
+        atr,
+        times[: index + 1],
+        interval=interval,
+        settled_index=index,
+    )
+    return Detection(close=float(close[index]), evaluation=evaluation)
+
+
+def rank_usdm(
+    quoted: Sequence[tuple[str, float]], size: int
+) -> list[Instrument]:
+    """按成交额取前 N 个合法 USDT 永续。
+
+    交易所目录里存在非 ASCII 交易对（如 `牛来USDT`），`Instrument` 会拒绝；
+    这里逐个跳过而不是让一个脏 symbol 打断整轮扫描。
+    """
+    ordered = sorted(quoted, key=lambda item: item[1], reverse=True)
+    result: list[Instrument] = []
+    for symbol, _ in ordered:
+        try:
+            result.append(Instrument.usdm(symbol))
+        except InstrumentError:
+            continue
+        if len(result) >= size:
+            break
+    return result
+
+
+def fetch_top_usdm(size: int) -> list[Instrument]:
+    """按 24h 报价成交额取 Top N 的 USDT 永续。"""
+    try:
+        snapshot = fetch_snapshot(shared_client())
+    except UniverseError as exc:
+        raise BinanceError(f"宇宙快照失败：{exc}") from exc
+    volumes = {ticker.symbol: ticker.quote_volume for ticker in snapshot.tickers}
+    quoted = [
+        (contract.symbol, volumes.get(contract.symbol, 0.0))
+        for contract in snapshot.contracts
+        if contract.is_trading
+        and contract.contract_type is ContractType.PERPETUAL
+        and contract.quote_asset == "USDT"
+    ]
+    return rank_usdm(quoted, size)
+
+
+class ConvergenceScanner:
+    """收敛扫描调度器；一个实例对应一个 store。"""
+
+    def __init__(
+        self,
+        store: ConvergenceStore,
+        *,
+        spec: ScanSpec = DEFAULT_SCAN_SPEC,
+        fetch: FetchFn | None = None,
+        detect: DetectFn | None = None,
+        universe: UniverseFn | None = None,
+        clock: ClockFn | None = None,
+        heartbeat_path: Path | None = None,
+    ) -> None:
+        self._store = store
+        self._spec = spec
+        self._fetch: FetchFn = fetch if fetch is not None else _default_fetch
+        self._detect: DetectFn = detect if detect is not None else detect_frame
+        self._universe: UniverseFn = (
+            universe if universe is not None else _universe_loader(spec.universe_size)
+        )
+        self._clock: ClockFn = clock if clock is not None else _wall_clock
+        self._heartbeat_path = heartbeat_path
+        self._last_seen: dict[tuple[str, str], int] = {}
+        self._symbols: list[Instrument] = []
+        self._universe_at = -1
+        self._limiter = AdaptiveLimiter(spec.requests_per_second)
+
+    def tick(self, now: int, *, max_pairs: int | None = None) -> TickReport:
+        """执行一轮：只处理最后一根已收盘 bar 比上次新的 (symbol, interval)。
+
+        本轮内注册限流观察者，结束后立刻注销，避免污染同进程的其他行情调用。
+        """
+        set_rate_limit_observer(self._limiter.note)
+        try:
+            return self._run_tick(now, max_pairs=max_pairs)
+        finally:
+            set_rate_limit_observer(None)
+
+    def _run_tick(self, now: int, *, max_pairs: int | None) -> TickReport:
+        try:
+            symbols = self._symbols_at(now)
+        except Exception as exc:  # noqa: BLE001 - 整轮级失败不能杀调度
+            return self._finish(
+                _report(now, universe=0, error=str(exc))
+            )
+
+        due = self._due_pairs(symbols, now)
+        batch = due if max_pairs is None else due[:max_pairs]
+        counts = {
+            "created": 0,
+            "updated": 0,
+            "broken_out": 0,
+            "expired": 0,
+            "invalidated": 0,
+            "failed": 0,
+        }
+        fetched, rate_limited = self._fetch_batch(batch)
+        scanned = 0
+        sample_error: str | None = None
+        for (instrument, interval, closed_open), outcome in zip(
+            batch[: len(fetched)], fetched, strict=True
+        ):
+            self._last_seen[(instrument.symbol, interval)] = closed_open
+            if outcome.result is None:
+                counts["failed"] += 1
+                if sample_error is None:
+                    sample_error = outcome.error
+                continue
+            scanned += 1
+            try:
+                self._handle(instrument, interval, outcome.result, now, counts)
+            except Exception as exc:  # noqa: BLE001 - 单对失败不拖垮整轮
+                counts["failed"] += 1
+                if sample_error is None:
+                    sample_error = str(exc)
+
+        counts["expired"] += len(self._store.sweep_expired(now))
+        return self._finish(
+            _report(
+                now,
+                universe=len(symbols),
+                due=len(due),
+                scanned=scanned,
+                counts=counts,
+                error=(
+                    "币安限流（418/429）：本轮已中止，降低 --rate 或等待解封"
+                    if rate_limited
+                    else None
+                ),
+                sample_error=sample_error,
+                rate_limited=rate_limited,
+                rate=self._limiter.rate,
+            )
+        )
+
+    def run_forever(
+        self,
+        *,
+        stop: Callable[[], bool] | None = None,
+        sleeper: Callable[[float], None] | None = None,
+    ) -> None:
+        """常驻循环；每轮只处理 `batch_size` 对，剩余留给下一轮。"""
+        should_stop = stop if stop is not None else _never_stop
+        sleep = sleeper if sleeper is not None else time.sleep
+        while not should_stop():
+            now = self._clock()
+            try:
+                report = self.tick(now, max_pairs=self._spec.batch_size)
+            except Exception as exc:  # noqa: BLE001 - 下一轮重试
+                report = self._finish(_report(now, universe=0, error=str(exc)))
+            sleep(self._spec.poll_seconds)
+            if report.rate_limited:
+                # 封禁期间继续请求只会延长封禁，直接退避两分钟。
+                sleep(_RATE_LIMIT_BACKOFF_SECONDS)
+
+    # ------------------------------------------------------------------ 内部
+
+    def _symbols_at(self, now: int) -> list[Instrument]:
+        fresh = (
+            self._symbols
+            and now - self._universe_at < self._spec.universe_ttl_seconds
+        )
+        if fresh:
+            return self._symbols
+        symbols = list(self._universe())
+        self._symbols = symbols
+        self._universe_at = now
+        return symbols
+
+    def _due_pairs(
+        self, symbols: Sequence[Instrument], now: int
+    ) -> list[tuple[Instrument, str, int]]:
+        pairs: list[tuple[Instrument, str, int]] = []
+        for interval in self._spec.intervals:
+            current = bar_open(interval, now)
+            closed_open = shift_open(interval, current, -1)
+            if closed_open < 0:
+                continue
+            for instrument in symbols:
+                key = (instrument.symbol, interval)
+                if self._last_seen.get(key, -1) >= closed_open:
+                    continue
+                pairs.append((instrument, interval, closed_open))
+        return pairs
+
+    def _fetch_batch(
+        self, pairs: Sequence[tuple[Instrument, str, int]]
+    ) -> tuple[list[_Fetched], bool]:
+        """分批并发拉取；一旦出现 418/429 立即停止提交后续批次。
+
+        返回 `(结果, 是否被限流)`。结果可能短于输入：被限流时剩余对留给下一轮。
+        """
+        if not pairs:
+            return [], False
+        results: list[_Fetched] = []
+        chunk = max(1, self._spec.max_workers * 2)
+        for start in range(0, len(pairs), chunk):
+            block = pairs[start : start + chunk]
+            limited = False
+            with ThreadPoolExecutor(max_workers=self._spec.max_workers) as pool:
+                futures: list[Future[OhlcvResult]] = []
+                for instrument, interval, _ in block:
+                    self._limiter.wait()
+                    futures.append(
+                        pool.submit(
+                            self._fetch,
+                            instrument,
+                            interval,
+                            self._spec.history_bars,
+                        )
+                    )
+                for future in futures:
+                    try:
+                        results.append(
+                            _Fetched(result=future.result(), error=None)
+                        )
+                    except Exception as exc:  # noqa: BLE001 - 单对失败
+                        message = str(exc)
+                        results.append(_Fetched(result=None, error=message))
+                        if _is_rate_limit(message):
+                            limited = True
+            if limited:
+                return results, True
+        return results, False
+
+    def _handle(
+        self,
+        instrument: Instrument,
+        interval: str,
+        result: OhlcvResult,
+        now: int,
+        counts: dict[str, int],
+    ) -> None:
+        detection = self._detect(result.frame, interval, now)
+        if detection is None:
+            return
+        evaluation = detection.evaluation
+        market = instrument.market
+        symbol = instrument.symbol
+        if evaluation is not None:
+            if evaluation.state is ConvergenceState.BROKEN_OUT:
+                active = self._store.latest(
+                    market=market, symbol=symbol, interval=interval
+                )
+                # 首次发现即已突破（扫描停机/重启补扫）不补建候选：面板只收
+                # 「先形成、后突破」的结构，否则首轮会把已错过的突破刷满。
+                if active is None or active.state not in ACTIVE_STATES:
+                    return
+            upsert = self._store.upsert(
+                market=market,
+                symbol=symbol,
+                interval=interval,
+                evaluation=evaluation,
+                now=now,
+            )
+            if ConvergenceEventKind.CREATED in upsert.events:
+                counts["created"] += 1
+            else:
+                counts["updated"] += 1
+            for event in upsert.events:
+                if event is ConvergenceEventKind.BROKEN_OUT:
+                    counts["broken_out"] += 1
+                elif event is ConvergenceEventKind.INVALIDATED:
+                    counts["invalidated"] += 1
+            return
+
+        latest = self._store.latest(
+            market=market, symbol=symbol, interval=interval
+        )
+        if latest is None or latest.state not in ACTIVE_STATES:
+            return
+        outcome = structure_state(
+            latest.structure, close=detection.close, now=now, interval=interval
+        )
+        if outcome is None:
+            self._store.apply_state(
+                latest.id,
+                ConvergenceState.INVALIDATED,
+                direction=None,
+                now=now,
+            )
+            counts["invalidated"] += 1
+            return
+        self._store.apply_state(
+            latest.id, outcome.state, direction=outcome.direction, now=now
+        )
+        if outcome.state is ConvergenceState.BROKEN_OUT:
+            counts["broken_out"] += 1
+        elif outcome.state is ConvergenceState.EXPIRED:
+            counts["expired"] += 1
+
+    def _finish(self, report: TickReport) -> TickReport:
+        if self._heartbeat_path is not None:
+            self._heartbeat_path.parent.mkdir(parents=True, exist_ok=True)
+            self._heartbeat_path.write_text(
+                json.dumps(asdict(report), ensure_ascii=False),
+                encoding="utf-8",
+            )
+        return report
+
+
+def _report(
+    now: int,
+    *,
+    universe: int,
+    due: int = 0,
+    scanned: int = 0,
+    counts: dict[str, int] | None = None,
+    error: str | None = None,
+    sample_error: str | None = None,
+    rate_limited: bool = False,
+    rate: float = 0.0,
+) -> TickReport:
+    values = counts if counts is not None else {}
+    return TickReport(
+        at=now,
+        universe=universe,
+        due=due,
+        scanned=scanned,
+        created=values.get("created", 0),
+        updated=values.get("updated", 0),
+        broken_out=values.get("broken_out", 0),
+        expired=values.get("expired", 0),
+        invalidated=values.get("invalidated", 0),
+        failed=values.get("failed", 0),
+        error=error,
+        sample_error=sample_error,
+        rate_limited=rate_limited,
+        rate=rate,
+    )
+
+
+def _default_fetch(
+    instrument: Instrument, interval: str, limit: int
+) -> OhlcvResult:
+    from .server.quotes import load_ohlcv
+
+    return load_ohlcv(instrument, interval, limit)
+
+
+def _universe_loader(size: int) -> UniverseFn:
+    def load() -> list[Instrument]:
+        return fetch_top_usdm(size)
+
+    return load
+
+
+def _is_rate_limit(message: str) -> bool:
+    """币安限流：418 是封 IP，429 是超出权重。"""
+    return "HTTP 418" in message or "HTTP 429" in message
+
+
+class AdaptiveLimiter:
+    """根据币安返回的已用权重自适应调整放行速率。
+
+    - 权重 > 1800：降到 1 对/秒；
+    - > 1200：不超过 2；
+    - > 800：不超过 3；
+    - 低于 800：每次响应加 0.1，上限 `max_rate`；
+    - 收到 `retry-after`（429/418）：整体暂停对应秒数并降到 1。
+
+    冷启动从 3 对/秒开始，避免一上来就把权重打满。
+    """
+
+    def __init__(self, max_rate: float) -> None:
+        if max_rate <= 0.0:
+            raise ValueError("max_rate 必须为正")
+        self._max_rate = max_rate
+        self._rate = min(_INITIAL_RATE, max_rate)
+        self._lock = threading.Lock()
+        self._next = 0.0
+        self._paused_until = 0.0
+
+    @property
+    def rate(self) -> float:
+        with self._lock:
+            return self._rate
+
+    def paused_for(self) -> float:
+        """剩余暂停秒数；未暂停为 0。"""
+        with self._lock:
+            return max(0.0, self._paused_until - time.monotonic())
+
+    def note(self, snapshot: RateLimitSnapshot) -> None:
+        with self._lock:
+            retry_after = snapshot.retry_after
+            if retry_after is not None and retry_after > 0:
+                self._paused_until = max(
+                    self._paused_until,
+                    time.monotonic() + float(retry_after),
+                )
+                self._rate = 1.0
+                return
+            weight = snapshot.used_weight_1m
+            if weight is None:
+                return
+            if weight > _WEIGHT_CRITICAL:
+                self._rate = 1.0
+            elif weight > _WEIGHT_HIGH:
+                self._rate = min(self._rate, 2.0)
+            elif weight > _WEIGHT_WARN:
+                self._rate = min(self._rate, 3.0)
+            else:
+                self._rate = min(self._max_rate, self._rate + _RATE_STEP)
+
+    def wait(self) -> None:
+        while True:
+            with self._lock:
+                now = time.monotonic()
+                if self._paused_until > now:
+                    delay = self._paused_until - now
+                else:
+                    delay = max(0.0, self._next - now)
+                    if delay <= 0.0:
+                        self._next = now + 1.0 / self._rate
+                        return
+            time.sleep(delay)
+
+
+def _wall_clock() -> int:
+    return int(time.time())
+
+
+def _never_stop() -> bool:
+    return False

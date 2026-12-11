@@ -56,6 +56,8 @@ chart_pattern_recognition/
     overview.py                 # L4.5 行情概览：symbol 级五周期事实行
     invariance.py               # L4.6 未来污染与 as-of 不变性审计
     decision_log.py             # L4.5e 决策记录与 JSONL 日志
+    convergence.py              # L4.5b 区间收敛：4 点预警 / 6 点确认 + 顶点到期 + 突破
+    convergence_store.py        # L4.5b 收敛候选与事件（SQLite，幂等 upsert + append-only）
     chanlun/
       __init__.py               # 导出 ChanlunResult 与 pipeline 入口
       model.py                  # 领域对象与枚举（frozen dataclass）
@@ -68,6 +70,7 @@ chart_pattern_recognition/
   legs.py                       # L3.5 腿：过滤 + 归一化（L4b 用，规划中）
   structure.py                  # L3.6 编码：特征向量 + 符号串（L4b 用，规划中）
   pipeline.py                   # 拼装：指标 → 折点 → ATR → Episode
+  convergence_jobs.py           # L5.2 收敛扫描 tick 调度：按 bar 收盘对齐、失败隔离
   paper_demo.py                 # CLI：H1 ETH case 的 P3-paper + P4 monitor
   replay/
     session.py                  # L4.10 逐根回放：市场视图（预计算 + 帧缓存 + 按时间定位）
@@ -122,10 +125,16 @@ chart_pattern_recognition/
     keepalive.py                # 连接保活：活跃期内定期 ping，空闲超时自动停
     klines_store.py             # 磁盘缓存：只存已收盘、按间距判缺口、头部核实下界、空洞后移起点
     quotes.py                   # 行情读取编排：内存 → 磁盘 → 缺口补拉 → 无法补齐时后移起点
+    convergence.py              # 收敛监控 API：候选/事件/状态/SSE/人工处置（只读写候选库）
+    convergence_schemas.py      # 收敛监控 DTO
     schemas.py                  # API DTO
     app.py                      # FastAPI 应用
 tests/
   test_zigzag.py                # 纯函数核心 + 包装器 + 折点特征化
+  test_convergence.py           # L4.5b 收敛结构：4/6 点、顶点、突破、时点
+  test_convergence_store.py     # 收敛候选：幂等 upsert、事件、处置、过期
+  test_convergence_jobs.py      # 收敛调度：bar 收盘对齐、批次、失败隔离、心跳
+  test_convergence_api.py       # 收敛 API：候选 DTO、事件游标、处置、心跳降级、SSE 帧
   test_trend_bars.py            # 趋势 K 线：翻转归属、OHLC 夹取、未完成段、量能守恒
   test_patterns.py              # L4a 形态识别：规则、状态、时点、去重
   test_entries.py               # L4c 入场变体

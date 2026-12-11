@@ -2231,3 +2231,80 @@ runtime_heartbeats(run_id PK, status, last_bar_time, heartbeat_at, last_error)
 - `retention_start`：当前最老可取时间；衍生品同时给 `retention_days=30`。
 - `next_cursor=null` 表示已到末尾；cursor 不透明，调用方不得解析。
 
+## 区间收敛候选（L4.5b / L5.2，2026-12-11）
+
+### ConvergenceAnchor / ConvergenceStructure
+
+`ConvergenceAnchor(time, price, kind)`：`time` 为 UTC epoch 秒，`kind` 复用
+`PivotKind.HIGH / LOW`。
+
+`ConvergenceStructure`：`level / anchors / upper_slope / lower_slope / apex_time /
+width_start / width_end / score / bars_to_apex`。
+
+- `level`：`warning_4pt`（2 高 + 2 低，仅预警）/ `confirmed_6pt`（3 高 + 3 低）。
+- `upper_slope / lower_slope`：**每秒**价格斜率；边界值 = 首锚点价格 + 斜率 × 时间差。
+- `apex_time`：两条边界线交点；必须在末锚点之后，否则结构不成立。
+- `width_start / width_end`：首末高点与低点的价差；`width_end < width_start` 才算收敛。
+- `bars_to_apex`：决策根到顶点所在根的剩余根数；`<= 0` 表示结构已过期。
+- 全部时间字段是绝对时间，**禁止**用窗口下标：扫描窗口每 tick 滑动，下标不可复用。
+
+### ConvergenceEvaluation
+
+`state / structure / direction / upper_price / lower_price`。
+
+- `state`：`forming / approaching / broken_out / invalidated / expired`。
+- `direction`：只有 `broken_out` 时有值（`up / down`）。
+- `upper_price / lower_price`：判定时刻的两侧边界价，供展示与突破判定。
+
+### ConvergenceDisposition（人工处置）
+
+`none / handled / ignored`。与 `state` **正交**：用户标记已处理/忽略后，结构仍会
+独立地 broken_out / expired，两个事实都保留。
+
+### 候选表 `convergence_candidates`
+
+一行 = **一段结构**（episode），不是一次扫描。主键 `id`；唯一性由
+`(market, symbol, interval)` + 首锚点时间在应用层保证。
+
+| 字段 | 含义 |
+| --- | --- |
+| `state / level / direction` | 结构状态、完整度、突破方向 |
+| `anchors` | JSON `[[time, price, kind], ...]`，绝对时间 |
+| `upper_slope / lower_slope / apex_time` | 边界线与顶点 |
+| `expires_at` | 顶点所在 bar 的收盘时刻，到期扫描依据 |
+| `bars_to_apex` | 最近一次判定时的剩余根数，用于紧急度排序 |
+| `disposition / disposition_at` | 人工处置与时间，默认 `none` |
+| `created_at / updated_at` | 首次发现与最近一次更新 |
+
+规则：
+
+1. 同一槽位的同一段结构原地更新；首锚点晚于上一段末锚点才另起一行。
+2. 已终结（`broken_out / invalidated / expired`）的行不会被重叠扫描复活。
+3. `superseded` 不是独立状态：新结构出现时，旧活跃行直接写 `invalidated`。
+4. `sweep_expired` 只扫活跃状态且 `expires_at <= now`，每 tick 一条 SQL，不重算结构。
+
+### 事件表 `convergence_events`
+
+`id / candidate_id / event / at`，append-only。
+
+- `event`：`created / upgraded / approached / broken_out / invalidated / expired /
+  handled / ignored`。
+- `upgraded` 只在 `warning_4pt → confirmed_6pt` 时写一次。
+- 事件 id 单调递增，可直接作为 SSE `Last-Event-ID` 与增量拉取游标。
+
+### 监控 API 契约（`/api/convergence/*`）
+
+| 接口 | 用途 |
+| --- | --- |
+| `GET /candidates` | 候选板；`active_only`、`state[]`、`level[]`、`limit` |
+| `GET /events?since=` | 增量事件；返回 `events[]` 与 `last_id` |
+| `POST /candidates/{id}/disposition` | 人工处置；`action ∈ handled / ignored / none` |
+| `GET /status` | 活跃/总数、最后事件 id、扫描心跳 |
+| `GET /stream?since=` | SSE；`id / event / data`，断线用 `Last-Event-ID` 续传 |
+
+- 事件携带候选快照，前端收到即可渲染，不再二次请求。
+- 边界价按请求时刻用「首锚点 + 每秒斜率」重算，不落库；落库的只有锚点。
+- SSE 是 0.5s 轮询 SQLite 的轻量实现，不是跨进程推送；扫描进程与 API 通过
+  WAL 共享同一个库，任一方重启都不丢事件。
+- `disposition` 只写用户列，`state` 只写系统列；两者互不覆盖。
+

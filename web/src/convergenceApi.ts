@@ -1,0 +1,205 @@
+/**
+ * 收敛监控 API：候选板、扫描状态、人工处置与 SSE 事件流。
+ *
+ * 服务端只存绝对时间与结构锚点；价格、评分与剩余根数都直接复用后端返回值，
+ * 前端不重算几何。
+ */
+
+export type ConvergenceLevel = "warning_4pt" | "confirmed_6pt";
+
+export type ConvergenceState =
+  | "forming"
+  | "approaching"
+  | "broken_out"
+  | "invalidated"
+  | "expired";
+
+export type ConvergenceDisposition = "none" | "handled" | "ignored";
+
+export type ConvergenceAction = "handled" | "ignored" | "none";
+
+export interface ConvergenceAnchor {
+  time: number;
+  price: number;
+  kind: "high" | "low";
+}
+
+export interface ConvergenceCandidate {
+  id: number;
+  market: "spot" | "usdm";
+  symbol: string;
+  interval: string;
+  state: ConvergenceState;
+  level: ConvergenceLevel;
+  score: number;
+  direction: "up" | "down" | null;
+  disposition: ConvergenceDisposition;
+  bars_to_apex: number;
+  apex_time: number;
+  expires_at: number;
+  upper_price: number | null;
+  lower_price: number | null;
+  width_start: number;
+  width_end: number;
+  anchors: ConvergenceAnchor[];
+  created_at: number;
+  updated_at: number;
+}
+
+export interface ConvergenceHeartbeat {
+  at: number;
+  universe: number;
+  due: number;
+  scanned: number;
+  created: number;
+  updated: number;
+  broken_out: number;
+  expired: number;
+  invalidated: number;
+  failed: number;
+  error: string | null;
+  sample_error: string | null;
+  /** 自适应限流当前速率（对/秒）。 */
+  rate: number;
+}
+
+export interface ConvergenceStatus {
+  at: number;
+  active: number;
+  total: number;
+  last_event_id: number;
+  heartbeat: ConvergenceHeartbeat | null;
+}
+
+export interface ConvergenceEvent {
+  id: number;
+  candidate_id: number;
+  event: string;
+  at: number;
+  candidate: ConvergenceCandidate | null;
+}
+
+export interface ConvergenceQuery {
+  activeOnly: boolean;
+  level?: ConvergenceLevel;
+  limit?: number;
+}
+
+export async function fetchConvergenceCandidates(
+  query: ConvergenceQuery,
+  signal?: AbortSignal,
+): Promise<ConvergenceCandidate[]> {
+  const params = new URLSearchParams({
+    active_only: String(query.activeOnly),
+    limit: String(query.limit ?? 100),
+  });
+  if (query.level !== undefined) {
+    params.append("level", query.level);
+  }
+  const response = await fetch(
+    `/api/convergence/candidates?${params.toString()}`,
+    { signal },
+  );
+  if (!response.ok) {
+    throw new Error(await readError(response));
+  }
+  const payload = (await response.json()) as {
+    candidates: ConvergenceCandidate[];
+  };
+  return payload.candidates;
+}
+
+export async function fetchConvergenceStatus(
+  signal?: AbortSignal,
+): Promise<ConvergenceStatus> {
+  const response = await fetch("/api/convergence/status", { signal });
+  if (!response.ok) {
+    throw new Error(await readError(response));
+  }
+  return (await response.json()) as ConvergenceStatus;
+}
+
+export async function setConvergenceDisposition(
+  candidateId: number,
+  action: ConvergenceAction,
+): Promise<ConvergenceCandidate> {
+  const response = await fetch(
+    `/api/convergence/candidates/${candidateId}/disposition`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action }),
+    },
+  );
+  if (!response.ok) {
+    throw new Error(await readError(response));
+  }
+  const payload = (await response.json()) as {
+    candidate: ConvergenceCandidate;
+  };
+  return payload.candidate;
+}
+
+export interface ConvergenceStreamHandlers {
+  onEvent: (event: ConvergenceEvent) => void;
+  onOpen?: () => void;
+  onError?: () => void;
+}
+
+const EVENT_NAMES = [
+  "created",
+  "upgraded",
+  "approached",
+  "broken_out",
+  "invalidated",
+  "expired",
+  "handled",
+  "ignored",
+] as const;
+
+/**
+ * 打开 SSE 事件流；浏览器断线会自动重连并带 `Last-Event-ID`，不会漏事件。
+ * 返回的函数用于关闭连接。
+ */
+export function openConvergenceStream(
+  cursor: number,
+  handlers: ConvergenceStreamHandlers,
+): () => void {
+  const source = new EventSource(
+    `/api/convergence/stream?since=${encodeURIComponent(String(cursor))}`,
+  );
+  const listener = (raw: Event): void => {
+    const message = raw as MessageEvent<string>;
+    try {
+      handlers.onEvent(JSON.parse(message.data) as ConvergenceEvent);
+    } catch {
+      // 坏帧直接跳过，避免一帧解析失败拖垮整条流。
+    }
+  };
+  for (const name of EVENT_NAMES) {
+    source.addEventListener(name, listener);
+  }
+  source.addEventListener("message", listener);
+  source.onopen = () => handlers.onOpen?.();
+  source.onerror = () => handlers.onError?.();
+  return () => {
+    source.close();
+  };
+}
+
+async function readError(response: Response): Promise<string> {
+  try {
+    const body: unknown = await response.json();
+    if (
+      typeof body === "object" &&
+      body !== null &&
+      "detail" in body &&
+      typeof body.detail === "string"
+    ) {
+      return body.detail;
+    }
+  } catch {
+    // 响应不是 JSON，走通用错误
+  }
+  return `请求失败（HTTP ${response.status}）`;
+}

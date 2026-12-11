@@ -1,0 +1,503 @@
+"""收敛扫描调度：按 bar 收盘对齐、批次上限、失败隔离与状态推进。
+
+调度层不重复几何判定：`detect` 可注入，测试只验证“哪些对到期、写了几行、
+状态怎么流转”；几何口径由 `test_convergence.py` 覆盖。
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from pandas import DataFrame
+
+from chart_pattern_recognition.analysis.convergence import (
+    ConvergenceAnchor,
+    ConvergenceDirection,
+    ConvergenceEvaluation,
+    ConvergenceLevel,
+    ConvergenceState,
+    ConvergenceStructure,
+)
+from chart_pattern_recognition.analysis.convergence_store import (
+    ConvergenceStore,
+)
+from chart_pattern_recognition.convergence_jobs import (
+    AdaptiveLimiter,
+    ConvergenceScanner,
+    DetectFn,
+    Detection,
+    FetchFn,
+    ScanSpec,
+    UniverseFn,
+    rank_usdm,
+)
+from chart_pattern_recognition.instruments import Instrument, Market
+from chart_pattern_recognition.server.binance import (
+    BinanceError,
+    OhlcvResult,
+    RateLimitSnapshot,
+)
+from chart_pattern_recognition.zigzag import PivotKind
+
+_NOW = 1_700_000_000
+_STEP = 3_600
+
+
+def _frame() -> DataFrame:
+    return DataFrame(
+        {
+            "time": [_NOW - 3 * _STEP, _NOW - 2 * _STEP, _NOW - _STEP],
+            "open": [100.0, 100.0, 100.0],
+            "high": [101.0, 101.0, 101.0],
+            "low": [99.0, 99.0, 99.0],
+            "close": [100.0, 100.0, 100.0],
+            "volume": [1.0, 1.0, 1.0],
+        }
+    )
+
+
+def _structure(
+    *,
+    first: int = _NOW - 20 * _STEP,
+    last: int = _NOW - 5 * _STEP,
+    apex: int = _NOW + 20 * _STEP,
+) -> ConvergenceStructure:
+    return ConvergenceStructure(
+        level=ConvergenceLevel.CONFIRMED_6PT,
+        anchors=(
+            ConvergenceAnchor(time=first, price=110.0, kind=PivotKind.HIGH),
+            ConvergenceAnchor(time=first + 100, price=90.0, kind=PivotKind.LOW),
+            ConvergenceAnchor(time=last - 100, price=106.0, kind=PivotKind.HIGH),
+            ConvergenceAnchor(time=last, price=96.0, kind=PivotKind.LOW),
+        ),
+        upper_slope=-0.0001,
+        lower_slope=0.0001,
+        apex_time=apex,
+        width_start=20.0,
+        width_end=10.0,
+        score=0.8,
+        bars_to_apex=12,
+    )
+
+
+def _evaluation(
+    *,
+    first: int = _NOW - 20 * _STEP,
+    last: int = _NOW - 5 * _STEP,
+    apex: int = _NOW + 20 * _STEP,
+) -> ConvergenceEvaluation:
+    structure = _structure(first=first, last=last, apex=apex)
+    return ConvergenceEvaluation(
+        state=ConvergenceState.FORMING,
+        structure=structure,
+        direction=None,
+        upper_price=102.4,
+        lower_price=97.6,
+    )
+
+
+def _no_structure(_: DataFrame, __: str, ___: int) -> Detection:
+    return Detection(close=100.0, evaluation=None)
+
+
+class _Recorder:
+    """记录 fetch 调用，并返回固定帧。"""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str]] = []
+
+    def __call__(
+        self, instrument: Instrument, interval: str, limit: int
+    ) -> OhlcvResult:
+        del limit
+        self.calls.append((instrument.symbol, interval))
+        return OhlcvResult(instrument, _frame())
+
+
+def _universe() -> list[Instrument]:
+    return [Instrument.usdm("AAAUSDT"), Instrument.usdm("BBBUSDT")]
+
+
+def _scanner(
+    store: ConvergenceStore,
+    *,
+    fetch: FetchFn | None = None,
+    detect: DetectFn | None = None,
+    universe: UniverseFn | None = None,
+    batch_size: int = 10,
+    heartbeat_path: Path | None = None,
+) -> ConvergenceScanner:
+    spec = ScanSpec(
+        intervals=("1h",),
+        universe_size=2,
+        history_bars=60,
+        batch_size=batch_size,
+        requests_per_second=1000.0,
+    )
+    return ConvergenceScanner(
+        store,
+        spec=spec,
+        fetch=fetch if fetch is not None else _Recorder(),
+        detect=detect if detect is not None else _no_structure,
+        universe=universe if universe is not None else _universe,
+        heartbeat_path=heartbeat_path,
+    )
+
+
+def test_tick_scans_only_when_a_bar_closes() -> None:
+    store = ConvergenceStore(None)
+    recorder = _Recorder()
+    scanner = _scanner(store, fetch=recorder)
+
+    first = scanner.tick(_NOW)
+    assert first.scanned == 2
+    assert len(recorder.calls) == 2
+
+    second = scanner.tick(_NOW)
+    assert second.scanned == 0, "同一根 bar 内不应重复扫描"
+    assert len(recorder.calls) == 2
+
+    third = scanner.tick(_NOW + _STEP)
+    assert third.scanned == 2
+    assert len(recorder.calls) == 4
+
+
+def test_max_pairs_caps_pairs_per_tick() -> None:
+    store = ConvergenceStore(None)
+    scanner = _scanner(store)
+
+    report = scanner.tick(_NOW, max_pairs=1)
+
+    assert report.due == 2
+    assert report.scanned == 1
+
+
+def test_tick_scans_all_due_by_default() -> None:
+    store = ConvergenceStore(None)
+    scanner = _scanner(store)
+
+    report = scanner.tick(_NOW)
+
+    assert report.scanned == 2
+
+
+def test_fetch_failure_is_isolated() -> None:
+    store = ConvergenceStore(None)
+
+    def fetch(instrument: Instrument, interval: str, limit: int) -> OhlcvResult:
+        del interval, limit
+        if instrument.symbol == "BADUSDT":
+            raise BinanceError("boom")
+        return OhlcvResult(instrument, _frame())
+
+    scanner = ConvergenceScanner(
+        store,
+        spec=ScanSpec(
+            intervals=("1h",),
+            universe_size=2,
+            history_bars=60,
+            requests_per_second=1000.0,
+        ),
+        fetch=fetch,
+        detect=_no_structure,
+        universe=lambda: [Instrument.usdm("AAAUSDT"), Instrument.usdm("BADUSDT")],
+    )
+
+    report = scanner.tick(_NOW)
+
+    assert report.scanned == 1
+    assert report.failed == 1
+    assert report.sample_error == "boom", "失败原因必须回传给状态栏"
+
+
+def test_rate_limit_aborts_remaining_batch() -> None:
+    store = ConvergenceStore(None)
+    calls: list[str] = []
+
+    def fetch(instrument: Instrument, interval: str, limit: int) -> OhlcvResult:
+        del interval, limit
+        calls.append(instrument.symbol)
+        raise BinanceError("Binance 返回 HTTP 418")
+
+    scanner = ConvergenceScanner(
+        store,
+        spec=ScanSpec(
+            intervals=("1h",),
+            universe_size=3,
+            history_bars=60,
+            max_workers=1,
+            requests_per_second=1000.0,
+        ),
+        fetch=fetch,
+        detect=_no_structure,
+        universe=lambda: [
+            Instrument.usdm("AAAUSDT"),
+            Instrument.usdm("BBBUSDT"),
+            Instrument.usdm("CCCUSDT"),
+        ],
+    )
+
+    report = scanner.tick(_NOW)
+
+    assert report.rate_limited is True
+    assert report.error is not None
+    assert report.scanned == 0
+    assert len(calls) < 3, "被限流后应停止提交剩余对，避免延长封禁"
+
+
+def test_failed_pair_retries_on_next_bar() -> None:
+    store = ConvergenceStore(None)
+    attempts: list[int] = []
+
+    def fetch(instrument: Instrument, interval: str, limit: int) -> OhlcvResult:
+        del instrument, interval, limit
+        attempts.append(1)
+        raise BinanceError("boom")
+
+    scanner = ConvergenceScanner(
+        store,
+        spec=ScanSpec(
+            intervals=("1h",),
+            universe_size=1,
+            history_bars=60,
+            requests_per_second=1000.0,
+        ),
+        fetch=fetch,
+        detect=_no_structure,
+        universe=lambda: [Instrument.usdm("AAAUSDT")],
+    )
+
+    scanner.tick(_NOW)
+    assert len(attempts) == 1
+    scanner.tick(_NOW + _STEP)
+    assert len(attempts) == 2
+
+
+def test_universe_failure_does_not_raise() -> None:
+    store = ConvergenceStore(None)
+
+    def broken_universe() -> list[Instrument]:
+        raise BinanceError("universe down")
+
+    scanner = ConvergenceScanner(
+        store,
+        spec=ScanSpec(
+            intervals=("1h",),
+            universe_size=2,
+            history_bars=60,
+            requests_per_second=1000.0,
+        ),
+        fetch=_Recorder(),
+        detect=_no_structure,
+        universe=broken_universe,
+    )
+
+    report = scanner.tick(_NOW)
+
+    assert report.scanned == 0
+    assert report.error is not None
+
+
+def test_tick_creates_candidate_from_detection() -> None:
+    store = ConvergenceStore(None)
+
+    def detect(_: DataFrame, __: str, ___: int) -> Detection:
+        return Detection(close=100.0, evaluation=_evaluation())
+
+    scanner = _scanner(store, detect=detect)
+
+    report = scanner.tick(_NOW)
+
+    assert report.created == 2
+    assert len(store.list_candidates(active_only=True)) == 2
+
+
+def test_broken_out_structure_is_not_created_from_scratch() -> None:
+    store = ConvergenceStore(None)
+
+    def detect(_: DataFrame, __: str, ___: int) -> Detection:
+        forming = _evaluation()
+        return Detection(
+            close=90.0,
+            evaluation=ConvergenceEvaluation(
+                state=ConvergenceState.BROKEN_OUT,
+                structure=forming.structure,
+                direction=ConvergenceDirection.DOWN,
+                upper_price=forming.upper_price,
+                lower_price=forming.lower_price,
+            ),
+        )
+
+    scanner = _scanner(
+        store, detect=detect, universe=lambda: [Instrument.usdm("AAAUSDT")]
+    )
+
+    report = scanner.tick(_NOW)
+
+    assert report.created == 0, "首次发现即已突破不应补建候选"
+    assert store.list_candidates(active_only=False) == []
+
+
+def test_missing_structure_invalidates_active_candidate() -> None:
+    store = ConvergenceStore(None)
+
+    detections: list[Detection] = [
+        Detection(close=100.0, evaluation=_evaluation()),
+        Detection(close=100.0, evaluation=None),
+    ]
+
+    def detect(_: DataFrame, __: str, ___: int) -> Detection:
+        return detections.pop(0)
+
+    scanner = _scanner(
+        store, detect=detect, universe=lambda: [Instrument.usdm("AAAUSDT")]
+    )
+
+    scanner.tick(_NOW)
+    report = scanner.tick(_NOW + _STEP)
+
+    assert report.invalidated == 1
+    candidates = store.list_candidates(active_only=False)
+    assert len(candidates) == 1
+    assert candidates[0].state is ConvergenceState.INVALIDATED
+
+
+def test_breakout_marks_candidate_broken_out() -> None:
+    store = ConvergenceStore(None)
+
+    detections: list[Detection] = [
+        Detection(close=100.0, evaluation=_evaluation()),
+        Detection(close=120.0, evaluation=None),
+    ]
+
+    def detect(_: DataFrame, __: str, ___: int) -> Detection:
+        return detections.pop(0)
+
+    scanner = _scanner(
+        store, detect=detect, universe=lambda: [Instrument.usdm("AAAUSDT")]
+    )
+
+    scanner.tick(_NOW)
+    report = scanner.tick(_NOW + _STEP)
+
+    assert report.broken_out == 1
+    candidates = store.list_candidates(active_only=False)
+    assert len(candidates) == 1
+    assert candidates[0].state is ConvergenceState.BROKEN_OUT
+    assert candidates[0].direction is ConvergenceDirection.UP
+
+
+def test_tick_sweeps_expired_candidates() -> None:
+    store = ConvergenceStore(None)
+    store.upsert(
+        market=Market.USDM,
+        symbol="OLDUSDT",
+        interval="1h",
+        evaluation=_evaluation(apex=_NOW - 10 * _STEP),
+        now=_NOW - 10 * _STEP,
+    )
+
+    scanner = _scanner(store, universe=list)
+    report = scanner.tick(_NOW)
+
+    assert report.expired == 1
+    candidates = store.list_candidates(active_only=False)
+    assert candidates[0].state is ConvergenceState.EXPIRED
+
+
+def test_tick_writes_heartbeat(tmp_path: Path) -> None:
+    store = ConvergenceStore(None)
+    heartbeat = tmp_path / "heartbeat.json"
+    scanner = _scanner(store, heartbeat_path=heartbeat)
+
+    scanner.tick(_NOW)
+
+    payload = json.loads(heartbeat.read_text(encoding="utf-8"))
+    assert payload["at"] == _NOW
+    assert payload["scanned"] == 2
+
+
+def test_scan_spec_rejects_empty_intervals() -> None:
+    with pytest.raises(ValueError):
+        ScanSpec(intervals=())
+
+
+def test_scan_spec_rejects_non_positive_rate() -> None:
+    with pytest.raises(ValueError):
+        ScanSpec(requests_per_second=0.0)
+
+
+def test_rank_usdm_skips_invalid_symbols() -> None:
+    """交易所目录里出现非 ASCII 交易对时，不能打断整个宇宙拉取。"""
+    ranked = rank_usdm(
+        [("BTCUSDT", 3.0), ("牛来USDT", 2.0), ("ETHUSDT", 1.0)], 5
+    )
+
+    assert [item.symbol for item in ranked] == ["BTCUSDT", "ETHUSDT"]
+
+
+def test_rank_usdm_applies_size_after_filtering() -> None:
+    ranked = rank_usdm(
+        [
+            ("AAAUSDT", 3.0),
+            ("牛来USDT", 2.5),
+            ("BBBUSDT", 2.0),
+            ("CCCUSDT", 1.0),
+        ],
+        2,
+    )
+
+    assert [item.symbol for item in ranked] == ["AAAUSDT", "BBBUSDT"]
+
+
+def test_rank_usdm_orders_by_quote_volume() -> None:
+    ranked = rank_usdm([("AAAUSDT", 1.0), ("BBBUSDT", 5.0)], 2)
+
+    assert [item.symbol for item in ranked] == ["BBBUSDT", "AAAUSDT"]
+
+
+def test_limiter_starts_at_three_per_second() -> None:
+    limiter = AdaptiveLimiter(8.0)
+
+    assert limiter.rate == pytest.approx(3.0)
+
+
+def test_limiter_drops_to_one_near_the_cap() -> None:
+    limiter = AdaptiveLimiter(8.0)
+
+    limiter.note(RateLimitSnapshot(used_weight_1m=2000, retry_after=None))
+
+    assert limiter.rate == pytest.approx(1.0)
+
+
+def test_limiter_caps_at_medium_weight() -> None:
+    limiter = AdaptiveLimiter(8.0)
+
+    limiter.note(RateLimitSnapshot(used_weight_1m=1300, retry_after=None))
+
+    assert limiter.rate <= 2.0
+
+
+def test_limiter_ramps_up_when_weight_is_low() -> None:
+    limiter = AdaptiveLimiter(8.0)
+
+    for _ in range(100):
+        limiter.note(RateLimitSnapshot(used_weight_1m=100, retry_after=None))
+
+    assert limiter.rate == pytest.approx(8.0), "低权重时应加速到上限"
+
+
+def test_limiter_pauses_on_retry_after() -> None:
+    limiter = AdaptiveLimiter(8.0)
+
+    limiter.note(RateLimitSnapshot(used_weight_1m=None, retry_after=30))
+
+    assert limiter.paused_for() > 25.0
+    assert limiter.rate == pytest.approx(1.0)
+
+
+def test_limiter_rejects_non_positive_max_rate() -> None:
+    with pytest.raises(ValueError):
+        AdaptiveLimiter(0.0)

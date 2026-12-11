@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 import threading
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import cast
 
@@ -44,6 +44,65 @@ _MARKET_LABELS: dict[Market, str] = {
     Market.USDM: "U 本位",
     Market.COINM: "币本位",
 }
+
+
+@dataclass(frozen=True, slots=True)
+class RateLimitSnapshot:
+    """一次响应暴露的限流信号；缺失字段为 None。
+
+    - `used_weight_1m`：IP 最近一分钟已用权重（`X-MBX-USED-WEIGHT-1M`）。
+    - `retry_after`：仅 429/418 出现，币安建议的等待秒数。
+    """
+
+    used_weight_1m: int | None
+    retry_after: int | None
+
+
+RateLimitObserver = Callable[[RateLimitSnapshot], None]
+
+_rate_limit_observer: RateLimitObserver | None = None
+_observer_lock = threading.Lock()
+
+
+def set_rate_limit_observer(observer: RateLimitObserver | None) -> None:
+    """注册限流观察者；默认不设置，API 服务与 CLI 原有路径不受影响。
+
+    观察者在每次拿到 HTTP 响应后同步调用（含 429/418），必须保持轻量。
+    """
+    global _rate_limit_observer
+    with _observer_lock:
+        _rate_limit_observer = observer
+
+
+def has_rate_limit_observer() -> bool:
+    """当前是否注册了限流观察者（供调度器与测试确认已注销）。"""
+    with _observer_lock:
+        return _rate_limit_observer is not None
+
+
+def _notify_rate_limit(response: httpx.Response) -> None:
+    with _observer_lock:
+        observer = _rate_limit_observer
+    if observer is None:
+        return
+    snapshot = RateLimitSnapshot(
+        used_weight_1m=_header_int(response, "x-mbx-used-weight-1m"),
+        retry_after=_header_int(response, "retry-after"),
+    )
+    try:
+        observer(snapshot)
+    except Exception:  # noqa: BLE001 - 观察者故障不得影响行情拉取
+        return
+
+
+def _header_int(response: httpx.Response, name: str) -> int | None:
+    raw = response.headers.get(name)
+    if raw is None:
+        return None
+    try:
+        return int(raw)
+    except ValueError:
+        return None
 
 
 class BinanceError(RuntimeError):
@@ -261,6 +320,8 @@ def _request_klines(
     instrument.require_supported()
     try:
         response = client.get(_KLINES_URLS[instrument.market], params=params)
+        # 先通知再抛错：429/418 的 retry-after 只在错误响应里。
+        _notify_rate_limit(response)
         response.raise_for_status()
         payload: object = response.json()
     except httpx.HTTPStatusError as exc:

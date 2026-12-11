@@ -5795,3 +5795,234 @@ body.trend-mode #layout-toggle {
     padding-right: var(--rail-width);
   }
 }
+
+/* ---- 收敛监控面板 ---- */
+
+.side-drawer.convergence-active {
+  width: min(460px, calc(100vw - var(--rail-width)));
+}
+
+.convergence-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 7px;
+}
+
+.convergence-filters {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.convergence-filters .ghost-btn {
+  padding: 2px 7px;
+  font-size: 9px;
+}
+
+.convergence-filters .ghost-btn.active {
+  color: var(--text);
+  background: var(--accent-dim);
+}
+
+.convergence-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--faint);
+  font-size: 9px;
+  cursor: pointer;
+}
+
+.convergence-toggle input {
+  accent-color: var(--accent-strong);
+}
+
+.convergence-status {
+  padding: 6px 8px;
+  color: var(--faint);
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.convergence-status.warn {
+  color: var(--warning);
+  border-color: rgba(245, 165, 36, 0.32);
+}
+
+.convergence-summary {
+  margin: 5px 0 7px;
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: 9px;
+}
+
+.convergence-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.convergence-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--border-strong);
+  border-radius: 8px;
+}
+
+.convergence-card.forming {
+  border-left-color: var(--accent-strong);
+}
+
+.convergence-card.approaching {
+  border-left-color: var(--warning);
+}
+
+.convergence-card.broken_out {
+  border-left-color: var(--positive);
+}
+
+.convergence-card.invalidated,
+.convergence-card.expired {
+  opacity: 0.62;
+}
+
+.convergence-card.new {
+  animation: convergence-flash 1.4s ease-out;
+}
+
+@keyframes convergence-flash {
+  from {
+    background: rgba(56, 189, 248, 0.18);
+  }
+  to {
+    background: var(--surface);
+  }
+}
+
+.convergence-main {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 0;
+  color: inherit;
+  text-align: left;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.convergence-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.convergence-symbol {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.convergence-interval {
+  padding: 0 4px;
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+}
+
+.convergence-badge {
+  padding: 0 5px;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 9px;
+  line-height: 16px;
+}
+
+.convergence-badge.level.confirmed_6pt {
+  color: var(--positive);
+  border-color: rgba(38, 166, 154, 0.4);
+}
+
+.convergence-badge.level.warning_4pt {
+  color: var(--warning);
+  border-color: rgba(245, 165, 36, 0.35);
+}
+
+.convergence-badge.state.approaching {
+  color: var(--warning);
+  border-color: rgba(245, 165, 36, 0.35);
+}
+
+.convergence-badge.state.broken_out {
+  color: var(--accent);
+  border-color: rgba(125, 211, 252, 0.4);
+}
+
+.convergence-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 9px;
+}
+
+.convergence-fact.urgent {
+  color: var(--warning);
+}
+
+.convergence-fact.soon {
+  color: var(--accent);
+}
+
+.convergence-fact.far {
+  color: var(--faint);
+}
+
+.convergence-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.convergence-action {
+  padding: 1px 7px;
+  font-size: 9px;
+}
+
+.convergence-action.active {
+  color: var(--accent);
+  border-color: rgba(125, 211, 252, 0.4);
+}
+
+.convergence-action:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.convergence-disposition {
+  margin-left: auto;
+  color: var(--faint);
+  font-size: 9px;
+}

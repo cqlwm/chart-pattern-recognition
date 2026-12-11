@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import sys
 import time
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any, cast
 
@@ -127,6 +127,75 @@ def run_jobs(args: Any, context: CommandContext) -> int:
     from ..jobs import main as jobs_main
 
     return jobs_main(once=bool(args.once))
+
+
+def run_scan(args: Any, context: CommandContext) -> int:
+    """区间收敛扫描：`--once` 跑一轮，否则常驻 tick。"""
+    from ..analysis.convergence_store import ConvergenceStore
+    from ..convergence_jobs import (
+        DEFAULT_HEARTBEAT_PATH,
+        ConvergenceScanner,
+        ScanSpec,
+    )
+
+    raw_intervals = cast(str, args.intervals)
+    intervals = tuple(
+        item.strip() for item in raw_intervals.split(",") if item.strip()
+    )
+    try:
+        spec = ScanSpec(
+            intervals=intervals,
+            universe_size=cast(int, args.universe),
+            history_bars=cast(int, args.history),
+            batch_size=cast(int, args.batch),
+            poll_seconds=cast(float, args.poll),
+            requests_per_second=cast(float, args.rate),
+        )
+    except ValueError as exc:
+        raise CliError(str(exc), ExitCode.USAGE) from exc
+
+    db_path = cast(Path, args.db)
+    store = ConvergenceStore(db_path)
+    scanner = ConvergenceScanner(
+        store, spec=spec, heartbeat_path=DEFAULT_HEARTBEAT_PATH
+    )
+    try:
+        if bool(args.once):
+            report = scanner.tick(context.now)
+            if context.json:
+                print(
+                    json.dumps(
+                        {
+                            "command": "scan",
+                            "ok": True,
+                            "data": asdict(report),
+                        },
+                        ensure_ascii=False,
+                    )
+                )
+            else:
+                print(
+                    f"scan {format_time(report.at, context.tz)}: "
+                    f"universe={report.universe} due={report.due} "
+                    f"scanned={report.scanned} created={report.created} "
+                    f"updated={report.updated} broken_out={report.broken_out} "
+                    f"expired={report.expired} "
+                    f"invalidated={report.invalidated} failed={report.failed}"
+                )
+                if report.error is not None:
+                    print(f"error: {report.error}", file=sys.stderr)
+        else:
+            print(
+                f"cpr scan: universe={spec.universe_size} "
+                f"intervals={'/'.join(spec.intervals)} db={db_path}",
+                file=sys.stderr,
+            )
+            scanner.run_forever()
+    except KeyboardInterrupt:
+        print("cpr scan: stopped", file=sys.stderr)
+    finally:
+        store.close()
+    return int(ExitCode.OK)
 
 
 def run_pull(args: Any, context: CommandContext) -> int:

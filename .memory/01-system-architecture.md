@@ -42,6 +42,8 @@
 | L4.5b FVG | 三根无重叠缺口 + 收盘失效 + 年龄 + HTF/LTF 因果映射；只做结构事实 | `analysis/fvg.py` |
 | L4.5b 趋势通道 | 最近两个已确认高点/低点的线性通道 + 顺势收盘破线标记；仅图表事实 | `analysis/trend_channel.py` |
 | L4.5b 收敛内破 | 外层上升笔 + 递减高点/递增低点的收敛结构 + 跌破最近内部低点但守住外层低点的终低点；仅结构事实 | `analysis/convergent_spring.py` |
+| L4.5b 区间收敛 | 已确认 zigzag 折点的 4 点预警 / 6 点确认对称三角、绝对时间边界、顶点到期与收盘突破；仅结构事实，不产生交易信号 | `analysis/convergence.py` |
+| L5.2 收敛扫描 | 按 bar 收盘对齐的 tick 调度：选品、增量拉取、结构判定、候选与事件落 SQLite；不阻塞 API | `convergence_jobs.py`、`analysis/convergence_store.py` |
 | L4.5b 屏障模拟 | 入场/止损/目标 + 时间屏障的逐根成交模拟（R 按真实风险归一） | `analysis/barriers.py` |
 | L4.5b 开盘区间突破 | 按会话时区构造 60 分钟开盘区间、首笔收盘突破与对侧区间止损；只做执行层事实与成交模拟 | `analysis/session_range.py` |
 | L4.5c Setup 证据 | setup 样本、方向匹配基线、CI/置换检验/FDR/holdout 与 kill list | `evaluation/setup_*.py` |
@@ -395,6 +397,45 @@ P2 不接 `/api/overview`、不改前端；它只回答“哪些 setup 有资格
   所有对象带 `known_index`；扩展未来 K 线不改变已确认对象（中枢只允许 end 变长与 GG/DD 更新）。
 - 口径与测试清单见 `.memory/55-chanlun-indicator-spec.md`。
 
+### analysis/convergence.py + convergence_jobs.py（L4.5b / L5.2 区间收敛扫描）
+
+- `analysis/convergence.py`：纯结构层。`evaluate_convergence(pivots, close, atr, times,
+  *, interval, settled_index, spec)` 只消费已确认且 `confirm_index <= settled_index` 的
+  折点，在最近 4 / 6 个折点上拟合对称三角：
+  - 4 点（2 高 + 2 低）= `warning_4pt`，只作形成中预警；
+  - 6 点（3 高 + 3 低）= `confirmed_6pt`，才是可交易候选；
+  - 硬条件：高点严格递减、低点严格递增、宽度收缩不超过 `max_width_ratio`、末顶点
+    仍在两条轨道之间、顶点必须在未来；评分只用于排序与最低门槛，不改变几何谓词。
+  - 边界一律用绝对时间（UTC epoch 秒）表达，禁止存窗口下标：扫描窗口每 tick 都会
+    滑动，下标不可跨进程复用。
+- `structure_state(structure, close, now, interval)`：对已存结构续判，**先判到期
+  （`now >= apex_time`）再判收盘突破**，避免顶点后两条线交叉造成假突破。
+- `analysis/convergence_store.py`：SQLite。`convergence_candidates` 一行 = 一段结构
+  （episode），不是一次扫描；`convergence_events` append-only。同一
+  `(market, symbol, interval)` 的首锚点晚于上一段末锚点才另起一行；已终结
+  （broken_out / invalidated / expired）的行不会被重叠扫描复活。
+- 结构状态与人工处置是两个正交字段：`state` ∈ forming / approaching / broken_out /
+  invalidated / expired，`disposition` ∈ none / handled / ignored；用户点「已处理」
+  不覆盖之后的失效事实。
+- `convergence_jobs.py`：tick 调度器。到期条件是该对的最后一根已收盘 bar 比上次处理的
+  新，因此 400 品种的 1h 增量每根 bar 只处理一次，与轮询频率无关；`fetch` / `detect` /
+  `universe` 可注入，测试不触网；单对失败只计数、不中断整轮。`--once` 不限批次，
+  用于全量回补；重复 `--once` 幂等（只更新已有候选，不产生重复事件）。
+- **自适应限速**：`server/binance.py` 暴露 `RateLimitSnapshot`（`x-mbx-used-weight-1m`
+  + `retry-after`）与 `set_rate_limit_observer`，默认不注册、原有调用零开销。
+  `convergence_jobs.AdaptiveLimiter` 在每轮 tick 内注册观察者、结束后注销：
+  3 对/秒起步；权重 >1800 降到 1、>1200 不超过 2、>800 不超过 3、低于 800 每次 +0.1，
+  上限 `ScanSpec.requests_per_second`（默认 6）；收到 `retry-after` 整体暂停并降到 1。
+  当前速率写入心跳，前端状态栏显示为「x.x 对/秒」。
+- 权重口径：U 本位 klines `limit` 1–100 → 1、101–500 → 2、501–1000 → 5、1001–1500 → 10；
+  上限 2400 权重/分钟/IP，滚动一分钟计。实测无节流的 14 对/秒（约 5000 权重/分钟）
+  会立即触发 `418` 并封 IP 约 12 分钟，期间图表页也拉不到新 K 线。
+- 出现 `418/429` 时 `_fetch_batch` 立即停止提交后续批次，`TickReport.rate_limited=True`，
+  常驻循环额外退避 120 秒——封禁期间继续请求会延长封禁。
+- 交易所目录里存在非 ASCII 交易对（如 `牛来USDT`），`rank_usdm` 逐个跳过非法 symbol，
+  不能因为一条脏数据让整个宇宙拉取失败。
+- 本层只做结构标注与候选排序，不产生入场信号；4 点预警在策略层不得当作入场依据。
+
 ### evaluation/evidence.py（L4.5c 统一证据）
 
 - `EvidenceTier` 是唯一结论词表（`REGISTERED/A/B/C/REJECTED/INSUFFICIENT`），
@@ -661,6 +702,8 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | `quotes.py` | 行情读取编排 `load_ohlcv`：内存 → 磁盘 → 缺口补拉，缓存键为 `(instrument, interval, limit)`；尾部失败时返回 `stale/last_bar_time/age_seconds/warning` |
 | `schemas.py` | API 层 Pydantic DTO（Bar / TrendBar / AlphaPoint / Pivot / Pattern / SmcDTO / TrendSpeedDTO / ChartResponse / Study 系列 / MarketOverviewResponse / 研究面 DTO） |
 | `studies.py` | 纯组装层：给定同一窗口的 DataFrame 与 `{kind, period, atr_multiple}` 列表，按参数去重计算 AlphaTrend/Zigzag/趋势通道/缠论结构，输出带标签折点、最近 N 条通道线与缠论结构数据集；不 import FastAPI |
+| `convergence.py` | 收敛监控 API：`GET /api/convergence/{candidates,events,status,stream}` 与 `POST /candidates/{id}/disposition`；SSE 以 0.5s 轮询 SQLite 实现，边界价按请求时刻重算；只读写候选库，不触发扫描 |
+| `convergence_schemas.py` | 收敛监控 DTO：候选、锚点、事件、心跳、处置请求与状态 |
 | `replay.py` | 逐根回放会话编排：`ReplaySessionStore`（TTL 1800s + LRU 上限 16，淘汰即关闭会话）、`create_session`（钉住图表窗口、策略参数解析、手动模式 `unit_notional=1`）、`step`（按 index 跨步或推进一根并应用手动动作）、`to_manual_action`（字段白名单：`open_*` 必须 `notional`，`set_*` 必须 `price`）、`delete_session`；账户 DTO 在此换算成 U |
 | `replay_schemas.py` | 回放 API 的 Pydantic DTO：会话请求/响应、手动动作、单步请求、持仓、成交、账户、帧响应 |
 | `app.py` | FastAPI 应用，`GET /api/chart`（bars/pivots/patterns/smc/trend_speed；`start` 单独给出时覆盖到最新，`start`+`end` 闭区间上限 5000 根）、`GET /api/trend-bars`（AlphaTrend 翻转切段后的趋势 K 线，横轴为段序号）、`POST /api/studies`（与 chart 同窗口，批量计算指标实例数据）、`GET /api/overview`（symbol 级固定五周期事实行；单周期失败为该行 error）、`GET /api/strategies`、`POST /api/backtest`、`POST /api/replay/session`、`POST /api/replay/step`、`DELETE /api/replay/session/{id}`、`GET /api/research/strategies`、`/overview`、`/trials`，参数校验 + 上游异常转 502 |
@@ -803,7 +846,12 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
   和前一个同类确认折点计算。选择周期后打开可拖动/缩放浮窗，
   显示目标周期 K 线 + Zigzag，并叠加主图周期已确认折点；浮窗先取 120 根 warmup
   计算指标，再用 `setVisibleRange` 锁定选区；选区过短时至少展示 6 根目标周期 K 线
-- 右侧图标栏提供「自选 / 行情概览 / 趋势速度 / 形态」四个抽屉，默认收起；研究页、审计页已退役。
+- 收敛监控：右侧图标栏「收敛监控」打开后台扫描候选板。卡片按「活跃 → 未处理 →
+  距顶点更近」排序，`4 点预警` 与 `6 点确认` 用徽章区分；点击卡片把图表切到该
+  `symbol + interval`，卡片内「已处理 / 忽略」只写 `disposition`，不改变结构状态。
+  面板打开时订阅 `/api/convergence/stream`，关闭即断开；候选列表另有 15s 兜底轮询。
+  只做注意力管理，不产生交易信号
+- 右侧图标栏提供「自选 / 行情概览 / 收敛监控 / 趋势速度 / 形态」五个抽屉，默认收起；研究页、审计页已退役。
   自选列表只读 `/api/chart`（1h 窗口）提取最新价与 24h 涨跌幅，点击行切换 symbol，
   列表持久化在 localStorage，默认 8 个主流 USDT 交易对、上限 20 个。
   策略结果抽屉的「研究记录」页签读取 `/api/research/trials` 并按 family 过滤；
@@ -891,6 +939,7 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
 | `cpr study triangle` | 三角形首次/二次跌破的胜率、盈亏比、PF、期望与分组统计 |
 | `cpr trader run` | 交易运行时（账本唯一写者） |
 | `cpr jobs run [--once]` | 服务器常驻任务：衍生品 1h 采集 + 前向 paper 4h 更新 |
+| `cpr scan run [--once]` | 区间收敛扫描：Top N 流动性过滤 × 多周期，候选与事件写 `.data/convergence/` |
 | `cpr pull derivatives\|forward` | 从服务器只读接口增量拉回本地，合并只增不删，写 watermark |
 
 CLI 只读；写操作仅限 `data fetch` 补 K 线缓存、`jobs` 写采集/前向产物、
@@ -919,6 +968,12 @@ analysis/swings.py ──→ zigzag.py（仅取 PivotKind 值对象）
 analysis/trendline.py ──→ zigzag.py（仅取 PivotKind / ZigzagPivot）
 analysis/trend_channel.py ──→ zigzag.py（仅取 PivotKind / ZigzagPivot）
 analysis/convergent_spring.py ──→ zigzag.py（仅取 PivotKind / ZigzagPivot）
+analysis/convergence.py ──→ intervals.py + zigzag.py（仅取 PivotKind / ZigzagPivot）
+analysis/convergence_store.py ──→ analysis/convergence.py + instruments.py + intervals.py
+server/convergence.py ──→ analysis/{convergence,convergence_store}.py + server/convergence_schemas.py
+web/src/convergencePanel.ts ──→ convergenceApi.ts + convergenceModel.ts + instrument.ts
+convergence_jobs.py ──→ analysis/{convergence,convergence_store}.py + atr.py + zigzag.py + derivatives/universe.py + server/{binance,quotes}.py
+cli/commands.py ──→ convergence_jobs.py + analysis/convergence_store.py（`cpr scan`）
 analysis/structure_stats.py ──→ zigzag.py（仅取 PivotKind / ZigzagPivot）
 analysis/time_patterns.py ──→ 无（纯时间桶与开收盘）
 analysis/barriers.py ──→ 无（纯屏障模拟）

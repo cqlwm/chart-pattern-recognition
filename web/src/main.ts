@@ -52,6 +52,7 @@ import {
   type Instrument,
 } from "./instrument";
 import { isLayoutId } from "./layout";
+import { ConvergencePanel } from "./convergencePanel";
 import { MarketOverviewPanel } from "./overviewPanel";
 import {
   createChartViewStateStore,
@@ -124,6 +125,9 @@ import type {
   TrendSpeed,
   TrialRow,
 } from "./types";
+
+// 样式表已注入，移除首屏占位，显示应用
+document.documentElement.classList.remove("app-booting");
 
 const LIMIT = 1000;
 /** 点击窗口外交易时，向其入场前多加载的上下文根数。 */
@@ -236,12 +240,15 @@ const patternStrictnessValue = requireElement<HTMLElement>(
 const side = requireElement<HTMLElement>("#side");
 const panelWatchlist = requireElement<HTMLElement>("#panel-watchlist");
 const panelOverview = requireElement<HTMLElement>("#panel-overview");
+const panelConvergence = requireElement<HTMLElement>("#panel-convergence");
 const panelSpeed = requireElement<HTMLElement>("#panel-speed");
 const panelPatterns = requireElement<HTMLElement>("#panel-patterns");
 const panelTrading = requireElement<HTMLElement>("#panel-trading");
 const panelReplay = requireElement<HTMLElement>("#panel-replay");
 const railWatchlist = requireElement<HTMLButtonElement>("#rail-watchlist");
 const railOverview = requireElement<HTMLButtonElement>("#rail-overview");
+const railConvergence =
+  requireElement<HTMLButtonElement>("#rail-convergence");
 const railSpeed = requireElement<HTMLButtonElement>("#rail-speed");
 const railPatterns = requireElement<HTMLButtonElement>("#rail-patterns");
 const railTrading = requireElement<HTMLButtonElement>("#rail-trading");
@@ -617,6 +624,21 @@ const overviewPanel = new MarketOverviewPanel(panelOverview, {
     ),
 });
 overviewPanel.mount();
+const convergencePanel = new ConvergencePanel(panelConvergence, {
+  openCandidate: (candidate) => {
+    if (candidate.market !== "spot" && candidate.market !== "usdm") {
+      return;
+    }
+    const instrument: Instrument = {
+      market: candidate.market,
+      symbol: candidate.symbol,
+    };
+    setActiveInterval(candidate.interval);
+    symbolInput.value = displayAlias(instrument);
+    void load();
+  },
+});
+convergencePanel.mount();
 
 function setCurrentInstrument(instrument: Instrument): void {
   currentInstrument = instrument;
@@ -704,6 +726,7 @@ const drawingController = new DrawingController({
 
 type SidePanel =
   | "overview"
+  | "convergence"
   | "patterns"
   | "watchlist"
   | "speed"
@@ -1123,15 +1146,18 @@ function setSidePanel(next: SidePanel): void {
   side.classList.toggle("trading-active", next === "trading");
   side.classList.toggle("replay-active", next === "replay");
   side.classList.toggle("overview-active", next === "overview");
+  side.classList.toggle("convergence-active", next === "convergence");
   appRoot.classList.toggle("replay-panel-open", next === "replay");
   panelWatchlist.hidden = next !== "watchlist";
   panelOverview.hidden = next !== "overview";
+  panelConvergence.hidden = next !== "convergence";
   panelSpeed.hidden = next !== "speed";
   panelPatterns.hidden = next !== "patterns";
   panelTrading.hidden = next !== "trading";
   panelReplay.hidden = next !== "replay";
   railWatchlist.classList.toggle("active", next === "watchlist");
   railOverview.classList.toggle("active", next === "overview");
+  railConvergence.classList.toggle("active", next === "convergence");
   railSpeed.classList.toggle("active", next === "speed");
   railPatterns.classList.toggle("active", next === "patterns");
   railTrading.classList.toggle("active", next === "trading");
@@ -1139,6 +1165,10 @@ function setSidePanel(next: SidePanel): void {
   tradingToggle.classList.toggle("active", next === "trading");
   railWatchlist.setAttribute("aria-expanded", String(next === "watchlist"));
   railOverview.setAttribute("aria-expanded", String(next === "overview"));
+  railConvergence.setAttribute(
+    "aria-expanded",
+    String(next === "convergence"),
+  );
   railSpeed.setAttribute("aria-expanded", String(next === "speed"));
   railPatterns.setAttribute("aria-expanded", String(next === "patterns"));
   railTrading.setAttribute("aria-expanded", String(next === "trading"));
@@ -1160,6 +1190,11 @@ function setSidePanel(next: SidePanel): void {
     overviewPanel.start();
   } else {
     overviewPanel.stop();
+  }
+  if (next === "convergence") {
+    convergencePanel.start();
+  } else {
+    convergencePanel.stop();
   }
   if (next !== "replay") {
     void replayPanel.abort();
@@ -3209,6 +3244,9 @@ document.addEventListener("pointerdown", (event) => {
 
 railWatchlist.addEventListener("click", () => toggleSidePanel("watchlist"));
 railOverview.addEventListener("click", () => toggleSidePanel("overview"));
+railConvergence.addEventListener("click", () =>
+  toggleSidePanel("convergence"),
+);
 railSpeed.addEventListener("click", () => toggleSidePanel("speed"));
 railPatterns.addEventListener("click", () => toggleSidePanel("patterns"));
 railTrading.addEventListener("click", () => toggleSidePanel("trading"));

@@ -1,8 +1,22 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" class="app-booting">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <style>
+      /* 首屏占位：样式表注入前先铺深色底并隐藏未样式化的结构，避免刷新时白屏与巨大图标闪现 */
+      html {
+        background: #07090d;
+        color-scheme: dark;
+      }
+      html.app-booting body {
+        margin: 0;
+        background: #07090d;
+      }
+      html.app-booting #app {
+        visibility: hidden;
+      }
+    </style>
     <link rel="icon" href="data:," />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -607,6 +621,83 @@
           </section>
 
           <section
+            id="panel-convergence"
+            class="side-panel convergence-panel"
+            role="tabpanel"
+            aria-labelledby="rail-convergence"
+            hidden
+          >
+            <header class="drawer-head">
+              <div>
+                <span class="drawer-eyebrow">后台扫描</span>
+                <h2>收敛监控</h2>
+              </div>
+              <div class="market-overview-actions">
+                <button
+                  id="convergence-refresh"
+                  class="ghost-icon"
+                  type="button"
+                  aria-label="刷新收敛候选"
+                  title="刷新"
+                >
+                  ↻
+                </button>
+                <button
+                  class="ghost-icon side-close"
+                  type="button"
+                  aria-label="关闭收敛监控"
+                >
+                  ×
+                </button>
+              </div>
+            </header>
+
+            <div class="convergence-toolbar">
+              <div
+                id="convergence-filters"
+                class="convergence-filters"
+                role="tablist"
+                aria-label="按结构完整度过滤"
+              >
+                <button
+                  class="ghost-btn active"
+                  type="button"
+                  data-level="all"
+                >
+                  全部
+                </button>
+                <button
+                  class="ghost-btn"
+                  type="button"
+                  data-level="confirmed_6pt"
+                >
+                  6 点
+                </button>
+                <button
+                  class="ghost-btn"
+                  type="button"
+                  data-level="warning_4pt"
+                >
+                  4 点预警
+                </button>
+              </div>
+              <label class="convergence-toggle">
+                <input id="convergence-active-only" type="checkbox" checked />
+                <span>只看活跃</span>
+              </label>
+            </div>
+
+            <div id="convergence-status" class="convergence-status">
+              等待扫描…
+            </div>
+            <div id="convergence-summary" class="convergence-summary"></div>
+            <ul id="convergence-list" class="convergence-list"></ul>
+            <p id="convergence-empty" class="pattern-empty" hidden>
+              暂无收敛候选
+            </p>
+          </section>
+
+          <section
             id="panel-speed"
             class="side-panel speed-panel"
             role="tabpanel"
@@ -981,6 +1072,20 @@
               <rect x="10.2" y="2.8" width="5" height="5" rx="1" />
               <rect x="2.8" y="10.2" width="5" height="5" rx="1" />
               <rect x="10.2" y="10.2" width="5" height="5" rx="1" />
+            </svg>
+          </button>
+          <button
+            id="rail-convergence"
+            class="rail-btn"
+            type="button"
+            title="收敛监控"
+            aria-label="收敛监控"
+            aria-expanded="false"
+            aria-controls="panel-convergence"
+          >
+            <svg viewBox="0 0 18 18" aria-hidden="true">
+              <path d="M2.5 14.5 9 3.5l6.5 11z" />
+              <path d="M5.8 10.5h6.4" />
             </svg>
           </button>
           <button
