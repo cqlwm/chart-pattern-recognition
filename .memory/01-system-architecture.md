@@ -1149,10 +1149,11 @@ P0 只有事实快照与日志；`MarketSnapshot` 不计算 R、不产出 setup�
 ## 运行形态
 
 ```bash
-./start.sh                    # 本地默认：API + 前端，不启动 trader/jobs
+./start.sh                    # 本地默认：API + 前端 + 收敛扫描，不启动 trader/jobs
 ./start.sh --trader           # 追加交易运行时（本地调试账本）
-./start.sh --docker           # Docker：只启动 API
-./start.sh --docker --server  # 服务器：api + trader + jobs 常驻
+./start.sh --no-scan          # 去掉收敛扫描（只做图表/研究时用）
+./start.sh --docker           # Docker：api + scan
+./start.sh --docker --server  # 服务器：api + scan + trader + jobs 常驻
 ```
 
 页面不直接访问 Binance：行情、AlphaTrend、zigzag、形态与策略回测都在 Python 侧完成。
@@ -1160,18 +1161,21 @@ P0 只有事实快照与日志；`MarketSnapshot` 不计算 R、不产出 setup�
 
 参数矩阵（`start.sh --dry-run` 可打印解析结果）：
 
-| 命令 | api | web | trader | jobs |
-| --- | --- | --- | --- | --- |
-| `./start.sh` | ✅ | ✅ | ❌ | ❌ |
-| `./start.sh --trader` | ✅ | ✅ | ✅ | ❌ |
-| `./start.sh --docker` | ✅ | ❌ | ❌ | ❌ |
-| `./start.sh --docker --service both` | ✅ | ✅ | ❌ | ❌ |
-| `./start.sh --docker --server` | ✅ | ❌ | ✅ | ✅ |
-| `./start.sh --docker --server --service both` | ✅ | ✅ | ✅ | ✅ |
+| 命令 | api | web | trader | jobs | scan |
+| --- | --- | --- | --- | --- | --- |
+| `./start.sh` | ✅ | ✅ | ❌ | ❌ | ✅ |
+| `./start.sh --no-scan` | ✅ | ✅ | ❌ | ❌ | ❌ |
+| `./start.sh --trader` | ✅ | ✅ | ✅ | ❌ | ✅ |
+| `./start.sh --docker` | ✅ | ❌ | ❌ | ❌ | ✅ |
+| `./start.sh --docker --service both` | ✅ | ✅ | ❌ | ❌ | ✅ |
+| `./start.sh --docker --server` | ✅ | ❌ | ✅ | ✅ | ✅ |
+| `./start.sh --docker --server --service both` | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 - `--service backend|web|both` 只控制前端；Docker 默认 `backend`，本地默认 `both`。
 - `--role local|server` 控制运行时；本地默认 `local`（不启动 trader/jobs），
   `--server` 是 `--role server` 的简写。
+- `scan` 默认随 API 启动（本地与 Docker 都是），`--no-scan` 关闭；它只读 K 线、
+  写 `.data/convergence/`，不参与交易执行，因此不受 `--role` 影响。
 - Docker 默认后台 `up -d --build`；`--foreground` 前台跟随日志。
 
 ## 复盘台（L4.9，2026-11-14 落地）
@@ -1284,15 +1288,16 @@ uv run cpr trader run
 两者共享 `.data/trading/trading.db`（WAL）。研究服务崩溃不应中断交易运行时；
 交易运行时崩溃后，下次启动按账本恢复运行与持仓，并从最新已收盘 bar 继续。
 
-### 部署形态（Docker，2026-12-07 改为四服务）
+### 部署形态（Docker，2026-12-12 改为五服务）
 
-`docker-compose.yml` 定义四个服务，共用同一个后端镜像，由 `start.sh` 选择启动哪些：
+`docker-compose.yml` 定义五个服务，共用同一个后端镜像，由 `start.sh` 选择启动哪些：
 
 ```
 web(nginx) ──/api──▶ api(uvicorn)
                        ├─ .data/、evidence/ bind mount
 trader(cpr trader run) ─┐
-jobs(cpr jobs run)      ─┴─ 共享同一份 .data bind mount
+jobs(cpr jobs run)      ├─ 共享同一份 .data bind mount
+scan(cpr scan run)      ┘
 ```
 
 - `api`：只读研究/图表接口 + `/api/query/*`；不写账本。
@@ -1303,6 +1308,9 @@ jobs(cpr jobs run)      ─┴─ 共享同一份 .data bind mount
   - 启动先各跑一次补停机缺口；单任务失败只记录、不杀进程；
   - 运行记录 `.data/jobs/runs.jsonl`，心跳 `.data/jobs/heartbeat.json`，
     compose healthcheck 以心跳 2 小时未更新判死。
+- `scan`：收敛扫描常驻进程，只读 K 线、写 `.data/convergence/`；心跳由每轮结束写入，
+  compose healthcheck 以心跳 30 分钟未更新判死。默认随 API 启动，`--no-scan` 关闭。
+  与 API 通过 SQLite WAL 共享候选库，不需要消息队列。
 - `web`：`npm run build` 产物由 nginx 托管并反代 `/api` 到 `api:8000`；无热更新。
 - 所有服务 `restart: unless-stopped`、`TZ=UTC`；宿主端口由 `BACKEND_PORT` /
   `FRONTEND_PORT` 控制。

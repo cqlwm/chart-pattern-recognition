@@ -1,9 +1,10 @@
 name: chart-pattern-recognition
 
-# 四个服务共用同一个后端镜像；start.sh 只启动需要的服务：
-#   backend（默认）→ api
-#   web / both      → api + web
+# 五个服务共用同一个后端镜像；start.sh 只启动需要的服务：
+#   backend（默认）→ api + scan
+#   web / both      → api + web + scan
 #   --server        → 追加 trader + jobs
+#   --no-scan       → 去掉 scan
 x-app: &app
   build:
     context: .
@@ -41,6 +42,29 @@ services:
     command: ["cpr", "trader", "run"]
     volumes:
       - ./.data:/app/.data
+
+  scan:
+    <<: *app
+    command: ["cpr", "scan", "run"]
+    volumes:
+      - ./.data:/app/.data
+    healthcheck:
+      # 心跳由每轮扫描结束写入；超过 30 分钟未更新视为卡死
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          import json, sys, time
+          try:
+              age = time.time() - json.load(open("/app/.data/convergence/heartbeat.json"))["at"]
+          except Exception:
+              sys.exit(1)
+          sys.exit(0 if age < 1800 else 1)
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 600s
 
   jobs:
     <<: *app

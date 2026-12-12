@@ -8,6 +8,7 @@
 #   --role local|server   local 不启动 trader/jobs；server 启动全部常驻任务
 #   --server              --role server 的简写
 #   --trader              显式启动交易运行时（本地调试用）
+#   --no-scan             不启动收敛扫描（默认随 API 一起启动）
 #   --foreground          Docker 模式前台运行并跟随日志（默认后台 -d）
 #   --dry-run             只打印解析结果与将执行的命令，不做任何检查
 #
@@ -31,19 +32,21 @@ MODE="local"
 SERVICE=""
 ROLE="local"
 TRADER_REQUESTED=0
+SCAN_DISABLED=0
 FOREGROUND=0
 DRY_RUN=0
 
 usage() {
   cat <<'EOF'
 用法: ./start.sh [--docker] [--service backend|web|both] [--role local|server]
-                 [--server] [--trader] [--foreground] [--dry-run]
+                 [--server] [--trader] [--no-scan] [--foreground] [--dry-run]
 
   --docker       使用 Docker Compose 构建并启动
   --service      backend（只 API，Docker 默认）/ web / both（本地默认）
   --role         local（默认，不启动 trader/jobs）/ server（启动全部）
   --server       --role server 的简写
   --trader       显式启动交易运行时（本地调试用）
+  --no-scan      不启动收敛扫描（默认随 API 启动）
   --foreground   Docker 模式前台运行（默认 -d 后台）
   --dry-run      只打印解析结果与命令
 EOF
@@ -73,6 +76,7 @@ while [ $# -gt 0 ]; do
     --server) ROLE="server" ;;
     --local) ROLE="local" ;;
     --trader) TRADER_REQUESTED=1 ;;
+    --no-scan) SCAN_DISABLED=1 ;;
     --foreground) FOREGROUND=1 ;;
     --dry-run) DRY_RUN=1 ;;
     -h | --help)
@@ -109,6 +113,8 @@ START_API=1
 START_WEB=0
 START_TRADER=0
 START_JOBS=0
+START_SCAN=1
+[ "$SCAN_DISABLED" -eq 1 ] && START_SCAN=0
 [ "$SERVICE" != "backend" ] && START_WEB=1
 if [ "$ROLE" = "server" ]; then
   START_TRADER=1
@@ -122,12 +128,13 @@ if [ "$DRY_RUN" -eq 1 ]; then
   echo "mode=$MODE service=$SERVICE role=$ROLE" \
     "api=$(yn "$START_API") web=$(yn "$START_WEB")" \
     "trader=$(yn "$START_TRADER") jobs=$(yn "$START_JOBS")" \
-    "foreground=$(yn "$FOREGROUND")"
+    "scan=$(yn "$START_SCAN") foreground=$(yn "$FOREGROUND")"
   if [ "$MODE" = "docker" ]; then
     services="api"
     [ "$START_WEB" -eq 1 ] && services="$services web"
     [ "$START_TRADER" -eq 1 ] && services="$services trader"
     [ "$START_JOBS" -eq 1 ] && services="$services jobs"
+    [ "$START_SCAN" -eq 1 ] && services="$services scan"
     if [ "$FOREGROUND" -eq 1 ]; then
       echo "docker compose up --build $services"
     else
@@ -138,6 +145,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
     [ "$START_WEB" -eq 1 ] && parts="$parts vite"
     [ "$START_TRADER" -eq 1 ] && parts="$parts cpr-trader"
     [ "$START_JOBS" -eq 1 ] && parts="$parts cpr-jobs"
+    [ "$START_SCAN" -eq 1 ] && parts="$parts cpr-scan"
     echo "local: $parts"
   fi
   exit 0
@@ -234,6 +242,7 @@ if [ "$MODE" = "docker" ]; then
   [ "$START_WEB" -eq 1 ] && DOCKER_SERVICES+=(web)
   [ "$START_TRADER" -eq 1 ] && DOCKER_SERVICES+=(trader)
   [ "$START_JOBS" -eq 1 ] && DOCKER_SERVICES+=(jobs)
+  [ "$START_SCAN" -eq 1 ] && DOCKER_SERVICES+=(scan)
 
   ensure_port_free "$BACKEND_HOST" "$BACKEND_PORT"
   [ "$START_WEB" -eq 1 ] && ensure_port_free "$FRONTEND_HOST" "$FRONTEND_PORT"
@@ -250,6 +259,7 @@ if [ "$MODE" = "docker" ]; then
   echo "  后端 API  http://$BACKEND_HOST:$BACKEND_PORT"
   [ "$START_WEB" -eq 1 ] && echo "  前端      http://$FRONTEND_HOST:$FRONTEND_PORT"
   [ "$START_JOBS" -eq 1 ] && echo "  常驻任务  衍生品 1h 采集 + 前向 paper 4h 更新"
+  [ "$START_SCAN" -eq 1 ] && echo "  收敛扫描  全市场结构扫描 → .data/convergence/"
   echo "查看日志：${COMPOSE_COMMAND[*]} logs -f"
   echo "停止：${COMPOSE_COMMAND[*]} down"
   exit 0
@@ -290,6 +300,9 @@ fi
 if [ "$START_JOBS" -eq 1 ]; then
   start_service jobs "$ROOT_DIR" uv run cpr jobs run
 fi
+if [ "$START_SCAN" -eq 1 ]; then
+  start_service scan "$ROOT_DIR" uv run cpr scan run
+fi
 if [ "$START_WEB" -eq 1 ]; then
   start_service web "$ROOT_DIR/web" npm run dev -- \
     --host "$FRONTEND_HOST" --port "$FRONTEND_PORT" --strictPort
@@ -301,6 +314,7 @@ echo "就绪："
 echo "  后端 API    http://$BACKEND_HOST:$BACKEND_PORT"
 [ "$START_TRADER" -eq 1 ] && echo "  交易运行时  .data/trading/trading.db（账本唯一写者）"
 [ "$START_JOBS" -eq 1 ] && echo "  常驻任务    衍生品 1h 采集 + 前向 paper 4h 更新"
+[ "$START_SCAN" -eq 1 ] && echo "  收敛扫描    全市场结构扫描 → 监控面板"
 echo "按 Ctrl+C 停止全部服务。"
 
 while true; do

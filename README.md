@@ -33,12 +33,14 @@
 前端依赖，日志按 `[back]` / `[web]` / `[trader]` 前缀分流）：
 
 ```bash
-./start.sh            # 后端 + 前端
+./start.sh            # 后端 + 前端 + 收敛扫描
 ./start.sh --trader   # 追加交易运行时（本地模拟盘）
+./start.sh --no-scan  # 只做图表/研究，不跑全市场扫描
 ```
 
 本地默认**不启动**交易运行时会话与服务器任务，避免和服务器上的账本/前向数据
-产生两个写者；需要本地跑交易账本时显式加 `--trader`。
+产生两个写者；需要本地跑交易账本时显式加 `--trader`。收敛扫描默认随 API 启动，
+只读 K 线、写 `.data/convergence/`，不参与交易执行。
 
 端口可通过环境变量覆盖：`BACKEND_PORT` / `FRONTEND_PORT`。
 任一服务退出时，其余服务会一并停止。
@@ -63,13 +65,14 @@ npm run dev
 ### Docker 部署
 
 ```bash
-./start.sh --docker                      # 只启动 API（默认）
-./start.sh --docker --service both       # API + 前端
-./start.sh --docker --server             # 服务器：API + trader + jobs
+./start.sh --docker                      # API + 收敛扫描（默认）
+./start.sh --docker --service both       # API + 扫描 + 前端
+./start.sh --docker --server             # 服务器：API + 扫描 + trader + jobs
 ./start.sh --docker --server --service both   # 全部服务
 ```
 
-- 四个服务共用后端镜像：`api`（uvicorn）、`trader`（`cpr trader run`，账本唯一写者）、
+- 五个服务共用后端镜像：`api`（uvicorn）、`scan`（`cpr scan run`，区间收敛扫描）、
+  `trader`（`cpr trader run`，账本唯一写者）、
   `jobs`（衍生品 1h 采集 + 前向 paper 4h 更新）、`web`（nginx 托管生产构建，
   反代 `/api` 到 `api:8000`）。
 - 默认后台启动（`up -d --build`）；`--foreground` 前台跟随日志。
@@ -78,7 +81,8 @@ npm run dev
   bind mount 持久化；所有服务 `restart: unless-stopped`、`TZ=UTC`。
 - jobs 启动先补跑一轮，之后按 UTC 对齐：衍生品每小时 :05，前向 paper 每 4h 收盘后 :05。
   单任务失败只写 `runs.jsonl` 并继续下一轮；心跳在 `.data/jobs/heartbeat.json`。
-- `jobs` 的 healthcheck 以心跳 2 小时未更新判死；`api` 用 `/api/health`。
+- `jobs` 的 healthcheck 以心跳 2 小时未更新判死；`scan` 以收敛心跳 30 分钟未更新判死；
+  `api` 用 `/api/health`。
 - 跨容器共享 `.data` 依赖 Linux 宿主的 POSIX 锁；macOS Docker Desktop 仅用于开发验证。
 
 服务器上的更新方式：
