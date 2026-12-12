@@ -10,6 +10,7 @@ import {
   fetchConvergenceStatus,
   openConvergenceStream,
   setConvergenceDisposition,
+  setConvergenceFavorite,
   type ConvergenceAction,
   type ConvergenceCandidate,
   type ConvergenceStatus,
@@ -233,6 +234,7 @@ export class ConvergencePanel {
   private renderCard(candidate: ConvergenceCandidate): HTMLLIElement {
     const item = document.createElement("li");
     item.className = `convergence-card ${candidate.state}`;
+    item.classList.toggle("is-favorite", candidate.favorite);
     item.dataset["id"] = String(candidate.id);
     if (this.primed && !this.knownIds.has(candidate.id)) {
       item.classList.add("new");
@@ -296,7 +298,16 @@ export class ConvergencePanel {
     const closed =
       candidate.state === "expired" || candidate.state === "invalidated";
     const current = candidate.disposition;
+    const star = document.createElement("button");
+    star.type = "button";
+    star.className = "ghost-btn convergence-action convergence-star";
+    star.dataset["action"] = "favorite";
+    star.textContent = candidate.favorite ? "★" : "☆";
+    star.title = candidate.favorite ? "取消关注" : "关注（置顶）";
+    star.setAttribute("aria-pressed", String(candidate.favorite));
+    star.classList.toggle("active", candidate.favorite);
     actions.append(
+      star,
       actionButton("handled", "已处理", current === "handled", closed),
       actionButton("ignored", "忽略", current === "ignored", closed),
     );
@@ -314,6 +325,10 @@ export class ConvergencePanel {
         return;
       }
       const action = target.dataset["action"];
+      if (action === "favorite") {
+        void this.toggleFavorite(candidate);
+        return;
+      }
       if (action !== "handled" && action !== "ignored") {
         return;
       }
@@ -330,6 +345,23 @@ export class ConvergencePanel {
       candidate.disposition === action ? "none" : action;
     try {
       const updated = await setConvergenceDisposition(candidate.id, next);
+      this.candidates = this.candidates.map((row) =>
+        row.id === updated.id ? updated : row,
+      );
+      this.renderList();
+    } catch (error) {
+      this.renderError(errorMessage(error));
+    }
+  }
+
+  private async toggleFavorite(
+    candidate: ConvergenceCandidate,
+  ): Promise<void> {
+    try {
+      const updated = await setConvergenceFavorite(
+        candidate.id,
+        !candidate.favorite,
+      );
       this.candidates = this.candidates.map((row) =>
         row.id === updated.id ? updated : row,
       );

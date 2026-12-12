@@ -113,6 +113,7 @@ def test_candidates_return_geometry(
     assert row["level"] == "confirmed_6pt"
     assert row["disposition"] == "none"
     assert row["volume"] == 0.0
+    assert row["favorite"] is False
     assert len(row["anchors"]) == 4
     assert [anchor["kind"] for anchor in row["anchors"]] == [
         "high",
@@ -200,6 +201,52 @@ def test_disposition_ignored_writes_event(
 
     events = client.get("/api/convergence/events").json()["events"]
     assert [event["event"] for event in events] == ["created", "ignored"]
+
+
+def test_favorite_marks_candidate(
+    api: tuple[TestClient, ConvergenceStore],
+) -> None:
+    client, store = api
+    candidate_id = _create(store)
+
+    response = client.put(
+        f"/api/convergence/candidates/{candidate_id}/favorite",
+        json={"favorite": True},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["candidate"]["favorite"] is True
+
+
+def test_favorite_is_cleared_by_handling(
+    api: tuple[TestClient, ConvergenceStore],
+) -> None:
+    client, store = api
+    candidate_id = _create(store)
+    client.put(
+        f"/api/convergence/candidates/{candidate_id}/favorite",
+        json={"favorite": True},
+    )
+
+    response = client.post(
+        f"/api/convergence/candidates/{candidate_id}/disposition",
+        json={"action": "handled"},
+    )
+
+    assert response.json()["candidate"]["favorite"] is False, "已处理应自动取消关注"
+
+
+def test_favorite_returns_404_for_unknown(
+    api: tuple[TestClient, ConvergenceStore],
+) -> None:
+    client, _ = api
+
+    response = client.put(
+        "/api/convergence/candidates/999/favorite",
+        json={"favorite": True},
+    )
+
+    assert response.status_code == 404
 
 
 def test_disposition_returns_404_for_unknown(

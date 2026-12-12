@@ -417,8 +417,9 @@ P2 不接 `/api/overview`、不改前端；它只回答“哪些 setup 有资格
 - 结构状态与人工处置是两个正交字段：`state` ∈ forming / approaching / broken_out /
   invalidated / expired，`disposition` ∈ none / handled / ignored；用户点「已处理」
   不覆盖之后的失效事实。
-- 候选板排序：**活跃优先 → 24h 报价成交额降序 → 距顶点升序**。成交额来自宇宙快照，
-  随 `upsert` 写入候选行；老库由 `_ensure_column` 补 `volume` 列。人工处置不参与排序。
+- 候选板排序：**关注置顶 → 活跃优先 → 24h 报价成交额降序 → 距顶点升序**。成交额来自宇宙快照，
+  随 `upsert` 写入候选行；老库由 `_ensure_column` 补 `volume` / `favorite` 列。
+  关注由 `PUT /candidates/{id}/favorite` 独立维护，写入处置时在存储层同一事务里清零。
 - `convergence_jobs.py`：tick 调度器。到期条件是该对的最后一根已收盘 bar 比上次处理的
   新，因此 400 品种的 1h 增量每根 bar 只处理一次，与轮询频率无关；`fetch` / `detect` /
   `universe` 可注入，测试不触网；单对失败只计数、不中断整轮。`--once` 不限批次，

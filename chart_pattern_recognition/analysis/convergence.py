@@ -89,6 +89,8 @@ class ConvergenceEventKind(StrEnum):
     EXPIRED = "expired"
     HANDLED = "handled"
     IGNORED = "ignored"
+    FAVORITED = "favorited"
+    UNFAVORITED = "unfavorited"
 
 
 ACTIVE_STATES: frozenset[ConvergenceState] = frozenset(

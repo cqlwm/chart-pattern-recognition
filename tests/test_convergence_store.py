@@ -428,6 +428,109 @@ def test_list_candidates_orders_by_volume(store: ConvergenceStore) -> None:
     ]
 
 
+def _insert(
+    store: ConvergenceStore,
+    symbol: str = "AAAUSDT",
+    *,
+    volume: float = 0.0,
+) -> int:
+    return store.upsert(
+        market=Market.USDM,
+        symbol=symbol,
+        interval="1h",
+        evaluation=_evaluation(),
+        now=1_100,
+        volume=volume,
+    ).candidate_id
+
+
+def test_set_favorite_persists_and_emits_event(store: ConvergenceStore) -> None:
+    candidate_id = _insert(store)
+
+    changed = store.set_favorite(candidate_id, True, now=1_150)
+
+    assert changed is True
+    candidate = store.get(candidate_id)
+    assert candidate is not None
+    assert candidate.favorite is True
+    events = store.list_events(since_id=0, limit=10)
+    assert events[-1].event is ConvergenceEventKind.FAVORITED
+
+
+def test_set_favorite_is_idempotent(store: ConvergenceStore) -> None:
+    candidate_id = _insert(store)
+    store.set_favorite(candidate_id, True, now=1_150)
+
+    changed = store.set_favorite(candidate_id, True, now=1_160)
+
+    assert changed is False
+    assert len(store.list_events(since_id=0, limit=10)) == 2, "重复关注不应产生新事件"
+
+
+def test_set_favorite_unknown_candidate_returns_false(
+    store: ConvergenceStore,
+) -> None:
+    assert store.set_favorite(999, True, now=1_100) is False
+
+
+def test_list_candidates_puts_favorite_first(store: ConvergenceStore) -> None:
+    low_id = _insert(store, "LOWUSDT", volume=1e7)
+    _insert(store, "HIGHUSDT", volume=9e8)
+    store.set_favorite(low_id, True, now=1_200)
+
+    candidates = store.list_candidates(active_only=True)
+
+    assert [candidate.symbol for candidate in candidates] == [
+        "LOWUSDT",
+        "HIGHUSDT",
+    ], "关注优先于成交额"
+
+
+def test_handling_candidate_clears_favorite(store: ConvergenceStore) -> None:
+    candidate_id = _insert(store)
+    store.set_favorite(candidate_id, True, now=1_150)
+
+    store.set_disposition(
+        candidate_id, ConvergenceDisposition.HANDLED, now=1_200
+    )
+
+    candidate = store.get(candidate_id)
+    assert candidate is not None
+    assert candidate.favorite is False, "点已处理后关注应自动消失"
+    assert candidate.disposition is ConvergenceDisposition.HANDLED
+
+
+def test_ignoring_candidate_clears_favorite(store: ConvergenceStore) -> None:
+    candidate_id = _insert(store)
+    store.set_favorite(candidate_id, True, now=1_150)
+
+    store.set_disposition(
+        candidate_id, ConvergenceDisposition.IGNORED, now=1_200
+    )
+
+    candidate = store.get(candidate_id)
+    assert candidate is not None
+    assert candidate.favorite is False
+
+
+def test_undoing_disposition_does_not_restore_favorite(
+    store: ConvergenceStore,
+) -> None:
+    candidate_id = _insert(store)
+    store.set_favorite(candidate_id, True, now=1_150)
+    store.set_disposition(
+        candidate_id, ConvergenceDisposition.HANDLED, now=1_200
+    )
+
+    store.set_disposition(
+        candidate_id, ConvergenceDisposition.NONE, now=1_300
+    )
+
+    candidate = store.get(candidate_id)
+    assert candidate is not None
+    assert candidate.favorite is False, "撤销处置不应恢复关注"
+
+
 def test_list_candidates_orders_by_urgency(store: ConvergenceStore) -> None:
     store.upsert(
         market=Market.USDM,

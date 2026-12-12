@@ -35,11 +35,13 @@ from ..zigzag import PivotKind
 from .convergence_schemas import (
     ConvergenceAnchorDTO,
     ConvergenceCandidateDTO,
+    ConvergenceCandidateResponse,
     ConvergenceCandidatesResponse,
     ConvergenceDispositionRequest,
     ConvergenceDispositionResponse,
     ConvergenceEventDTO,
     ConvergenceEventsResponse,
+    ConvergenceFavoriteRequest,
     ConvergenceHeartbeatDTO,
     ConvergenceStatusResponse,
 )
@@ -163,6 +165,26 @@ def set_disposition(
     )
 
 
+@router.put(
+    "/candidates/{candidate_id}/favorite",
+    response_model=ConvergenceCandidateResponse,
+)
+def set_favorite(
+    candidate_id: int, body: ConvergenceFavoriteRequest
+) -> ConvergenceCandidateResponse:
+    """关注标记：置顶候选；已处理 / 忽略时由存储层自动解除。"""
+    store = _get_store()
+    if store.get(candidate_id) is None:
+        raise HTTPException(status_code=404, detail="候选不存在")
+    store.set_favorite(candidate_id, body.favorite, now=int(time.time()))
+    updated = store.get(candidate_id)
+    if updated is None:
+        raise HTTPException(status_code=404, detail="候选不存在")
+    return ConvergenceCandidateResponse(
+        candidate=_candidate_dto(updated, now=int(time.time()))
+    )
+
+
 @router.get("/status", response_model=ConvergenceStatusResponse)
 def status() -> ConvergenceStatusResponse:
     """状态栏：活跃/总数、最后事件 id 与扫描进程心跳。"""
@@ -238,6 +260,7 @@ def _candidate_dto(
         level=candidate.level.value,
         score=candidate.structure.score,
         volume=candidate.volume,
+        favorite=candidate.favorite,
         direction=(
             None if candidate.direction is None else candidate.direction.value
         ),

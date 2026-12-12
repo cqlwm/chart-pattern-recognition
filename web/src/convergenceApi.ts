@@ -34,6 +34,8 @@ export interface ConvergenceCandidate {
   score: number;
   /** 24h 报价成交额；面板按它降序排列。 */
   volume: number;
+  /** 关注：置顶显示，做出处置时自动解除。 */
+  favorite: boolean;
   direction: "up" | "down" | null;
   disposition: ConvergenceDisposition;
   bars_to_apex: number;
@@ -142,6 +144,27 @@ export async function setConvergenceDisposition(
   return payload.candidate;
 }
 
+export async function setConvergenceFavorite(
+  candidateId: number,
+  favorite: boolean,
+): Promise<ConvergenceCandidate> {
+  const response = await fetch(
+    `/api/convergence/candidates/${candidateId}/favorite`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ favorite }),
+    },
+  );
+  if (!response.ok) {
+    throw new Error(await readError(response));
+  }
+  const payload = (await response.json()) as {
+    candidate: ConvergenceCandidate;
+  };
+  return payload.candidate;
+}
+
 export interface ConvergenceStreamHandlers {
   onEvent: (event: ConvergenceEvent) => void;
   onOpen?: () => void;
@@ -157,6 +180,8 @@ const EVENT_NAMES = [
   "expired",
   "handled",
   "ignored",
+  "favorited",
+  "unfavorited",
 ] as const;
 
 /**

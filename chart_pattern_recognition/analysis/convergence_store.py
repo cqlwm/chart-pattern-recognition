@@ -53,6 +53,7 @@ CREATE TABLE IF NOT EXISTS convergence_candidates (
     level TEXT NOT NULL,
     score REAL NOT NULL,
     volume REAL NOT NULL DEFAULT 0,
+    favorite INTEGER NOT NULL DEFAULT 0,
     anchors TEXT NOT NULL,
     upper_slope REAL NOT NULL,
     lower_slope REAL NOT NULL,
@@ -116,6 +117,7 @@ class ConvergenceCandidate:
     level: ConvergenceLevel
     structure: ConvergenceStructure
     volume: float
+    favorite: bool
     expires_at: int
     direction: ConvergenceDirection | None
     disposition: ConvergenceDisposition
@@ -164,6 +166,12 @@ class ConvergenceStore:
         # 老库补列：CREATE TABLE IF NOT EXISTS 不会给已存在的表加字段。
         _ensure_column(
             connection, "convergence_candidates", "volume", "REAL NOT NULL DEFAULT 0"
+        )
+        _ensure_column(
+            connection,
+            "convergence_candidates",
+            "favorite",
+            "INTEGER NOT NULL DEFAULT 0",
         )
         self._conn: sqlite3.Connection | None = connection
         self._lock = threading.Lock()
@@ -296,19 +304,48 @@ class ConvergenceStore:
         *,
         now: int,
     ) -> bool:
-        """记录人工处置；与结构状态互不影响。"""
+        """记录人工处置；与结构状态互不影响。
+
+        做出处置（已处理 / 忽略）时关注自动解除；撤销处置不会恢复关注。
+        """
         with self._lock:
             row = self._get_locked(candidate_id)
             if row is None or row.disposition is disposition:
                 return False
+            resolved = disposition is not ConvergenceDisposition.NONE
             self._connection().execute(
                 "UPDATE convergence_candidates SET disposition = ?, disposition_at = ?, "
-                "updated_at = ? WHERE id = ?",
-                (disposition.value, now, now, candidate_id),
+                "favorite = CASE WHEN ? THEN 0 ELSE favorite END, updated_at = ? "
+                "WHERE id = ?",
+                (disposition.value, now, 1 if resolved else 0, now, candidate_id),
             )
             event = _DISPOSITION_EVENTS[disposition]
             if event is not None:
                 self._event(candidate_id, event, now)
+            return True
+
+    def set_favorite(
+        self, candidate_id: int, favorite: bool, *, now: int
+    ) -> bool:
+        """设置关注标记；与结构状态、人工处置互相独立。"""
+        with self._lock:
+            row = self._get_locked(candidate_id)
+            if row is None or row.favorite == favorite:
+                return False
+            self._connection().execute(
+                "UPDATE convergence_candidates SET favorite = ?, updated_at = ? "
+                "WHERE id = ?",
+                (1 if favorite else 0, now, candidate_id),
+            )
+            self._event(
+                candidate_id,
+                (
+                    ConvergenceEventKind.FAVORITED
+                    if favorite
+                    else ConvergenceEventKind.UNFAVORITED
+                ),
+                now,
+            )
             return True
 
     # ------------------------------------------------------------------ 读取
@@ -331,7 +368,10 @@ class ConvergenceStore:
         levels: Sequence[ConvergenceLevel] | None = None,
         limit: int = 100,
     ) -> list[ConvergenceCandidate]:
-        """按紧急度（距顶点根数）排序；`active_only` 与显式状态取交集。"""
+        """关注置顶 → 活跃优先 → 成交额降序 → 距顶点升序。
+
+        `active_only` 与显式状态取交集。
+        """
         clauses: list[str] = []
         params: list[object] = []
         if active_only:
@@ -349,7 +389,8 @@ class ConvergenceStore:
         if clauses:
             sql += " WHERE " + " AND ".join(clauses)
         sql += (
-            " ORDER BY CASE WHEN state IN ('forming','approaching') THEN 0 ELSE 1 END,"
+            " ORDER BY favorite DESC,"
+            " CASE WHEN state IN ('forming','approaching') THEN 0 ELSE 1 END,"
             " volume DESC, bars_to_apex ASC, id DESC LIMIT ?"
         )
         params.append(limit)
@@ -607,6 +648,7 @@ def _candidate_from_row(row: sqlite3.Row) -> ConvergenceCandidate:
         level=structure.level,
         structure=structure,
         volume=float(row["volume"]),
+        favorite=bool(row["favorite"]),
         expires_at=int(row["expires_at"]),
         direction=None if direction is None else ConvergenceDirection(direction),
         disposition=ConvergenceDisposition(row["disposition"]),

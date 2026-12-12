@@ -30,6 +30,7 @@ class ConvergenceCandidateDTO(_Model):
     level: str
     score: float
     volume: float
+    favorite: bool = False
     direction: str | None = None
     disposition: str
     bars_to_apex: int
@@ -69,6 +70,14 @@ class ConvergenceDispositionRequest(_Model):
 
 
 class ConvergenceDispositionResponse(_Model):
+    candidate: ConvergenceCandidateDTO
+
+
+class ConvergenceFavoriteRequest(_Model):
+    favorite: bool
+
+
+class ConvergenceCandidateResponse(_Model):
     candidate: ConvergenceCandidateDTO
 
 

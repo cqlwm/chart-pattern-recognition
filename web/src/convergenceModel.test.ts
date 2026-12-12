@@ -39,6 +39,7 @@ function candidate(
     level: "confirmed_6pt",
     score: 0.8,
     volume: 1e8,
+    favorite: false,
     direction: null,
     disposition: "none",
     bars_to_apex: 12,
@@ -117,6 +118,14 @@ function candidate(
   assertEqual(sorted[0]?.id, 2, "成交额最高的排最前");
   assertEqual(sorted[1]?.id, 3, "成交额其次");
   assertEqual(sorted[2]?.id, 1, "成交额最低排最后");
+}
+
+{
+  const starred = candidate({ id: 1, volume: 1e7, favorite: true });
+  const bigger = candidate({ id: 2, volume: 9e8 });
+  const sorted = selectCandidates([bigger, starred], "all");
+
+  assertEqual(sorted[0]?.id, 1, "关注置顶，优先于成交额");
 }
 
 {

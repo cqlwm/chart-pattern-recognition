@@ -121,7 +121,7 @@ export function formatWidthRatio(candidate: ConvergenceCandidate): string {
 }
 
 /**
- * 过滤 + 排序：活跃优先 → **成交额高优先** → 距顶点更近优先；
+ * 过滤 + 排序：**关注置顶** → 活跃优先 → 成交额高优先 → 距顶点更近优先；
  * 已终结的按更新时间倒序，避免旧候选沉不下来。
  */
 export function selectCandidates(
@@ -139,6 +139,9 @@ export function compareCandidates(
   left: ConvergenceCandidate,
   right: ConvergenceCandidate,
 ): number {
+  if (left.favorite !== right.favorite) {
+    return left.favorite ? -1 : 1;
+  }
   const leftActive = isActiveState(left.state);
   const rightActive = isActiveState(right.state);
   if (leftActive !== rightActive) {

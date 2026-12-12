@@ -6016,6 +6016,21 @@ body.trend-mode #layout-toggle {
   border-color: rgba(125, 211, 252, 0.4);
 }
 
+.convergence-star {
+  font-size: 11px;
+  line-height: 1;
+  padding: 1px 4px;
+}
+
+.convergence-star.active {
+  color: var(--warning);
+  border-color: rgba(245, 165, 36, 0.45);
+}
+
+.convergence-card.is-favorite {
+  border-color: rgba(245, 165, 36, 0.45);
+}
+
 .convergence-action:disabled {
   opacity: 0.4;
   cursor: default;
