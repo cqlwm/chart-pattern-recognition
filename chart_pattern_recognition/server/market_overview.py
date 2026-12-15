@@ -1,0 +1,55 @@
+"""symbol 级五周期行情概览：逐周期读取行情并组装 DTO。"""
+
+from __future__ import annotations
+
+import time
+
+from ..analysis.overview import (
+    DEFAULT_OVERVIEW_SPEC,
+    OverviewSpec,
+    build_timeframe_overview,
+)
+from ..instruments import Instrument
+from . import quotes
+from .binance import BinanceError
+from .overview_schemas import (
+    MarketOverviewResponse,
+    TimeframeOverviewDTO,
+    error_timeframe_dto,
+    timeframe_overview_dto,
+)
+
+
+def build_market_overview_response(
+    instrument: Instrument,
+    *,
+    spec: OverviewSpec = DEFAULT_OVERVIEW_SPEC,
+) -> MarketOverviewResponse:
+    """把 symbol 的固定五周期行情转换为事实行；单周期失败只影响该行。"""
+    rows: list[TimeframeOverviewDTO] = []
+    for interval in spec.intervals:
+        try:
+            result = quotes.load_ohlcv(instrument, interval, spec.bar_limit)
+            overview = build_timeframe_overview(
+                result.frame,
+                symbol=instrument.symbol,
+                interval=interval,
+                spec=spec,
+            )
+            rows.append(
+                timeframe_overview_dto(
+                    overview,
+                    stale=result.stale,
+                    data_age_seconds=result.age_seconds,
+                    warning=result.warning,
+                )
+            )
+        except (BinanceError, ValueError) as exc:
+            rows.append(error_timeframe_dto(interval, str(exc)))
+    return MarketOverviewResponse(
+        version=spec.version,
+        symbol=instrument.symbol,
+        market=instrument.market,
+        generated_at=int(time.time()),
+        timeframes=rows,
+    )

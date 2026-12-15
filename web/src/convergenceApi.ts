@@ -5,6 +5,8 @@
  * 前端不重算几何。
  */
 
+import { postJson, putJson, requestJson } from "./api";
+
 export type ConvergenceLevel = "warning_4pt" | "confirmed_6pt";
 
 export type ConvergenceState =
@@ -118,47 +120,27 @@ export async function fetchConvergenceCandidates(
   if (query.level !== undefined) {
     params.append("level", query.level);
   }
-  const response = await fetch(
+  const payload = await requestJson<{ candidates: ConvergenceCandidate[] }>(
     `/api/convergence/candidates?${params.toString()}`,
     { signal },
   );
-  if (!response.ok) {
-    throw new Error(await readError(response));
-  }
-  const payload = (await response.json()) as {
-    candidates: ConvergenceCandidate[];
-  };
   return payload.candidates;
 }
 
-export async function fetchConvergenceStatus(
+export function fetchConvergenceStatus(
   signal?: AbortSignal,
 ): Promise<ConvergenceStatus> {
-  const response = await fetch("/api/convergence/status", { signal });
-  if (!response.ok) {
-    throw new Error(await readError(response));
-  }
-  return (await response.json()) as ConvergenceStatus;
+  return requestJson<ConvergenceStatus>("/api/convergence/status", { signal });
 }
 
 export async function setConvergenceDisposition(
   candidateId: number,
   action: ConvergenceAction,
 ): Promise<ConvergenceCandidate> {
-  const response = await fetch(
+  const payload = await postJson<{ candidate: ConvergenceCandidate }>(
     `/api/convergence/candidates/${candidateId}/disposition`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action }),
-    },
+    { action },
   );
-  if (!response.ok) {
-    throw new Error(await readError(response));
-  }
-  const payload = (await response.json()) as {
-    candidate: ConvergenceCandidate;
-  };
   return payload.candidate;
 }
 
@@ -166,59 +148,36 @@ export async function setConvergenceFavorite(
   candidateId: number,
   favorite: boolean,
 ): Promise<ConvergenceCandidate> {
-  const response = await fetch(
+  const payload = await putJson<{ candidate: ConvergenceCandidate }>(
     `/api/convergence/candidates/${candidateId}/favorite`,
-    {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ favorite }),
-    },
+    { favorite },
   );
-  if (!response.ok) {
-    throw new Error(await readError(response));
-  }
-  const payload = (await response.json()) as {
-    candidate: ConvergenceCandidate;
-  };
   return payload.candidate;
 }
 
-export async function fetchConvergenceSettings(
+export function fetchConvergenceSettings(
   signal?: AbortSignal,
 ): Promise<ConvergenceSettings> {
-  const response = await fetch("/api/convergence/settings", { signal });
-  if (!response.ok) {
-    throw new Error(await readError(response));
-  }
-  return (await response.json()) as ConvergenceSettings;
+  return requestJson<ConvergenceSettings>("/api/convergence/settings", {
+    signal,
+  });
 }
 
-export async function saveConvergenceSettings(
+export function saveConvergenceSettings(
   universeSize: number,
   intervals: string[],
 ): Promise<ConvergenceSettings> {
-  const response = await fetch("/api/convergence/settings", {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      universe_size: universeSize,
-      intervals,
-    }),
+  return putJson<ConvergenceSettings>("/api/convergence/settings", {
+    universe_size: universeSize,
+    intervals,
   });
-  if (!response.ok) {
-    throw new Error(await readError(response));
-  }
-  return (await response.json()) as ConvergenceSettings;
 }
 
 export async function cleanupConvergenceCandidates(): Promise<number> {
-  const response = await fetch("/api/convergence/cleanup", {
-    method: "POST",
-  });
-  if (!response.ok) {
-    throw new Error(await readError(response));
-  }
-  const payload = (await response.json()) as { archived: number };
+  const payload = await requestJson<{ archived: number }>(
+    "/api/convergence/cleanup",
+    { method: "POST" },
+  );
   return payload.archived;
 }
 
@@ -270,21 +229,4 @@ export function openConvergenceStream(
   return () => {
     source.close();
   };
-}
-
-async function readError(response: Response): Promise<string> {
-  try {
-    const body: unknown = await response.json();
-    if (
-      typeof body === "object" &&
-      body !== null &&
-      "detail" in body &&
-      typeof body.detail === "string"
-    ) {
-      return body.detail;
-    }
-  } catch {
-    // 响应不是 JSON，走通用错误
-  }
-  return `请求失败（HTTP ${response.status}）`;
 }

@@ -58,7 +58,6 @@ from .msf_atlas import (
     FactCell,
     Report,
     bias_code,
-    block_mean_ci,
     degree_code,
     direction_code,
     distance_code,
@@ -72,6 +71,7 @@ from .msf_atlas import (
     verdict_for,
 )
 from .setup_registry import bh_adjust
+from .stats import block_bootstrap_ci
 
 __all__ = [
     "FAMILY",
@@ -311,7 +311,7 @@ def _cell_stats(
     values = np.asarray([event.r for event in selected], dtype=np.float64)
     mean = float(values.mean())
     se = _se(values)
-    low, high = block_mean_ci(
+    low, high = block_bootstrap_ci(
         [(event.time, event.r) for event in selected],
         block_seconds=horizon_bars(INTERVAL) * bar_seconds(INTERVAL),
         n_boot=_N_BOOT,

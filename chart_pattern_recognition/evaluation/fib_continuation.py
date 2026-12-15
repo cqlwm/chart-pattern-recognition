@@ -25,6 +25,7 @@ from numpy.typing import NDArray
 
 from ..analysis.barriers import BarrierKind, BarrierSpec, simulate_barrier_arrays
 from ..analysis.fib_retrace_stats import FibRetraceEvent
+from .stats import block_bootstrap_mean_draws
 
 FAMILY = "fib_retrace"
 VERSION = "fib-continuation-v1"
@@ -382,15 +383,13 @@ def block_bootstrap_draws(
         raise ValueError("values / times 长度必须一致")
     if block_span_seconds <= 0:
         raise ValueError("block_span_seconds 必须为正")
-    block_id = times // block_span_seconds
-    unique, inverse = np.unique(block_id, return_inverse=True)
-    counts = np.bincount(inverse, minlength=unique.size).astype(np.float64)
-    sums = np.bincount(inverse, weights=values, minlength=unique.size)
-    rng = np.random.default_rng(seed)
-    draws = np.empty(reps, dtype=np.float64)
-    for position in range(reps):
-        pick = rng.integers(0, unique.size, size=unique.size)
-        draws[position] = float(sums[pick].sum() / counts[pick].sum())
+    stamped = list(zip(times.tolist(), values.tolist(), strict=True))
+    draws = block_bootstrap_mean_draws(
+        stamped, block_seconds=block_span_seconds, n_boot=reps, seed=seed
+    )
+    if draws is None:
+        # 所有样本落在同一块内：每次重采样都得到同一个均值。
+        return np.full(reps, float(values.mean()), dtype=np.float64)
     return draws
 
 

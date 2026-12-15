@@ -8,9 +8,9 @@ from chart_pattern_recognition.evaluation.smc_ob_v2 import (
     V2_STOP_PCT,
     V2_TRAIL_ATR,
     FundingSeries,
-    block_bootstrap_ci,
     walk_forward,
 )
+from chart_pattern_recognition.evaluation.stats import block_bootstrap_ci
 
 
 def _series(times: list[int], rates: list[float]) -> FundingSeries:

@@ -13,8 +13,12 @@ import pytest
 from chart_pattern_recognition.evaluation.stats import (
     DEFAULT_STATS_CONFIG,
     StatsConfig,
+    block_bootstrap_ci,
+    block_bootstrap_mean_draws,
+    block_bootstrap_p,
     compare,
     summarize,
+    wilson_interval,
 )
 
 
@@ -158,3 +162,87 @@ def test_block_bootstrap_handles_block_larger_than_series() -> None:
     )
 
     assert report.pattern.ci_low <= report.pattern.mean <= report.pattern.ci_high
+
+
+# ---------------------------------------------------------------------------
+# wilson_interval
+# ---------------------------------------------------------------------------
+
+
+def test_wilson_interval_known_values() -> None:
+    interval = wilson_interval(50, 100)
+    assert interval is not None
+    low, high = interval
+    assert low == pytest.approx(0.404, abs=0.002)
+    assert high == pytest.approx(0.596, abs=0.002)
+
+    edges = wilson_interval(0, 10)
+    assert edges is not None
+    assert edges[0] == pytest.approx(0.0)
+    assert edges[1] == pytest.approx(0.2775, abs=0.002)
+
+
+def test_wilson_interval_zero_total_returns_none() -> None:
+    assert wilson_interval(0, 0) is None
+
+
+def test_wilson_interval_rejects_invalid_counts() -> None:
+    with pytest.raises(ValueError, match="total"):
+        wilson_interval(0, -1)
+    with pytest.raises(ValueError, match="successes"):
+        wilson_interval(11, 10)
+    with pytest.raises(ValueError, match="successes"):
+        wilson_interval(-1, 10)
+
+
+# ---------------------------------------------------------------------------
+# block bootstrap
+# ---------------------------------------------------------------------------
+
+
+def test_block_bootstrap_ci_is_deterministic_for_seed() -> None:
+    samples = [(i * 3600, float(i % 7 - 3)) for i in range(200)]
+
+    first = block_bootstrap_ci(samples, block_seconds=24 * 3600, n_boot=200, seed=7)
+    second = block_bootstrap_ci(samples, block_seconds=24 * 3600, n_boot=200, seed=7)
+
+    assert first == second
+
+
+def test_block_bootstrap_ci_single_block_is_degenerate() -> None:
+    low, high = block_bootstrap_ci(
+        [(0, 1.0), (1, 3.0)], block_seconds=10**9, n_boot=50, seed=0
+    )
+
+    assert low == high == 2.0
+
+
+def test_block_bootstrap_ci_empty_is_zero() -> None:
+    assert block_bootstrap_ci([], block_seconds=1) == (0.0, 0.0)
+
+
+def test_block_bootstrap_ci_rejects_non_positive_block() -> None:
+    with pytest.raises(ValueError, match="block_seconds"):
+        block_bootstrap_ci([(0, 1.0)], block_seconds=0)
+
+
+def test_block_bootstrap_mean_draws_returns_none_without_two_blocks() -> None:
+    assert block_bootstrap_mean_draws([], block_seconds=1, n_boot=10, seed=0) is None
+    assert (
+        block_bootstrap_mean_draws(
+            [(0, 1.0), (1, 2.0)], block_seconds=10**9, n_boot=10, seed=0
+        )
+        is None
+    )
+
+
+def test_block_bootstrap_p_is_one_for_non_positive_draws() -> None:
+    samples = [(i * 3600, -abs(float(i % 5 + 1))) for i in range(100)]
+
+    assert block_bootstrap_p(samples, block_seconds=6 * 3600, n_boot=200, seed=0) == 1.0
+
+
+def test_block_bootstrap_p_is_small_for_strong_positive_shift() -> None:
+    samples = [(i * 3600, 5.0 + float(i % 3)) for i in range(100)]
+
+    assert block_bootstrap_p(samples, block_seconds=6 * 3600, n_boot=200, seed=0) < 0.05

@@ -54,7 +54,7 @@ def test_overview_endpoint_returns_five_timeframes_in_order(
         calls.append((instrument, interval, limit))
         return OhlcvResult(instrument, _frame())
 
-    monkeypatch.setattr(api_module, "load_ohlcv", stub)
+    monkeypatch.setattr(quotes, "load_ohlcv", stub)
     response = _client().get(
         "/api/overview", params={"market": "spot", "symbol": "btcusdt"}
     )
@@ -106,7 +106,7 @@ def test_overview_endpoint_uppercases_symbol(
         seen.append(instrument)
         return OhlcvResult(instrument, _frame())
 
-    monkeypatch.setattr(api_module, "load_ohlcv", stub)
+    monkeypatch.setattr(quotes, "load_ohlcv", stub)
     response = _client().get(
         "/api/overview", params={"market": "spot", "symbol": "btcusdt"}
     )
@@ -144,7 +144,7 @@ def test_overview_endpoint_per_row_error_keeps_other_rows(
             raise BinanceError("5m 行情不可用")
         return OhlcvResult(instrument, _frame())
 
-    monkeypatch.setattr(api_module, "load_ohlcv", stub)
+    monkeypatch.setattr(quotes, "load_ohlcv", stub)
     response = _client().get(
         "/api/overview", params={"market": "spot", "symbol": "BTCUSDT"}
     )
@@ -167,7 +167,7 @@ def test_overview_endpoint_all_rows_error_still_200(
     ) -> OhlcvResult:
         raise BinanceError("上游失败")
 
-    monkeypatch.setattr(api_module, "load_ohlcv", stub)
+    monkeypatch.setattr(quotes, "load_ohlcv", stub)
     response = _client().get(
         "/api/overview", params={"market": "spot", "symbol": "BTCUSDT"}
     )
@@ -196,7 +196,7 @@ def test_overview_endpoint_forwards_stale_and_warning(
             warning="行情滞后",
         )
 
-    monkeypatch.setattr(api_module, "load_ohlcv", stub)
+    monkeypatch.setattr(quotes, "load_ohlcv", stub)
     payload = _client().get(
         "/api/overview", params={"market": "spot", "symbol": "BTCUSDT"}
     ).json()
@@ -217,7 +217,7 @@ def test_overview_response_has_no_guidance_or_action_fields(
     ) -> OhlcvResult:
         return OhlcvResult(instrument, _frame())
 
-    monkeypatch.setattr(api_module, "load_ohlcv", stub)
+    monkeypatch.setattr(quotes, "load_ohlcv", stub)
     payload = _client().get(
         "/api/overview", params={"market": "spot", "symbol": "BTCUSDT"}
     ).json()
@@ -248,7 +248,7 @@ def test_overview_endpoint_is_idempotent_except_generated_at(
     ) -> OhlcvResult:
         return OhlcvResult(instrument, _frame())
 
-    monkeypatch.setattr(api_module, "load_ohlcv", stub)
+    monkeypatch.setattr(quotes, "load_ohlcv", stub)
     client = _client()
     params = {"market": "spot", "symbol": "BTCUSDT"}
     first = client.get("/api/overview", params=params).json()
@@ -269,7 +269,7 @@ def test_overview_endpoint_ignores_extra_interval_query(
     ) -> OhlcvResult:
         return OhlcvResult(instrument, _frame())
 
-    monkeypatch.setattr(api_module, "load_ohlcv", stub)
+    monkeypatch.setattr(quotes, "load_ohlcv", stub)
     payload = _client().get(
         "/api/overview",
         params={"market": "spot", "symbol": "BTCUSDT", "interval": "1m"},

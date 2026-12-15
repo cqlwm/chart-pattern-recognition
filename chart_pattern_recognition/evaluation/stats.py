@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -68,6 +69,108 @@ class LiftReport:
     lift: float
     p_value: float
     sufficient: bool
+
+
+def wilson_interval(
+    successes: int,
+    total: int,
+    z: float = 1.96,
+) -> tuple[float, float] | None:
+    """Wilson 比例置信区间；`total=0` 返回 None。"""
+    if total < 0:
+        raise ValueError("total 不能为负")
+    if successes < 0 or successes > total:
+        raise ValueError("successes 必须在 [0, total] 内")
+    if total == 0:
+        return None
+    proportion = successes / total
+    denominator = 1.0 + z * z / total
+    center = (proportion + z * z / (2.0 * total)) / denominator
+    half = (
+        z
+        * math.sqrt(
+            proportion * (1.0 - proportion) / total
+            + z * z / (4.0 * total * total)
+        )
+        / denominator
+    )
+    return (max(0.0, center - half), min(1.0, center + half))
+
+
+def block_bootstrap_mean_draws(
+    stamped: Sequence[tuple[int, float]],
+    *,
+    block_seconds: int,
+    n_boot: int,
+    seed: int,
+) -> NDArray[np.float64] | None:
+    """按时间块重采样的均值分布；空输入或只有一个块时返回 None。
+
+    同一时间块内的样本同进同出，每块先汇总成 `(sum, count)`，抽样时按
+    块和 / 块计数重算总体均值。固定 seed 时输出可复现。
+    """
+    if block_seconds <= 0:
+        raise ValueError(f"block_seconds 必须为正，实际 {block_seconds}")
+    if not stamped:
+        return None
+    blocks: dict[int, list[float]] = {}
+    for stamp, value in stamped:
+        blocks.setdefault(stamp // block_seconds, []).append(value)
+    keys = sorted(blocks)
+    if len(keys) < 2:
+        return None
+    sums = np.asarray(
+        [float(np.sum(blocks[key])) for key in keys], dtype=np.float64
+    )
+    counts = np.asarray(
+        [float(len(blocks[key])) for key in keys], dtype=np.float64
+    )
+    if counts.sum() <= 0.0:
+        return None
+    rng = np.random.default_rng(seed)
+    draws = np.empty(n_boot, dtype=np.float64)
+    for repeat in range(n_boot):
+        picked = rng.integers(0, len(keys), len(keys))
+        draws[repeat] = float(sums[picked].sum() / counts[picked].sum())
+    return draws
+
+
+def block_bootstrap_ci(
+    stamped: Sequence[tuple[int, float]],
+    *,
+    block_seconds: int,
+    n_boot: int = 2000,
+    seed: int = 0,
+    confidence: float = 0.95,
+) -> tuple[float, float]:
+    """按时间块重采样的均值置信区间；单块或空输入返回退化区间。"""
+    if not stamped:
+        return (0.0, 0.0)
+    draws = block_bootstrap_mean_draws(
+        stamped, block_seconds=block_seconds, n_boot=n_boot, seed=seed
+    )
+    if draws is None:
+        value = float(np.mean([value for _, value in stamped]))
+        return (value, value)
+    alpha = (1.0 - confidence) / 2.0
+    low, high = np.quantile(draws, [alpha, 1.0 - alpha])
+    return (float(low), float(high))
+
+
+def block_bootstrap_p(
+    stamped: Sequence[tuple[int, float]],
+    *,
+    block_seconds: int,
+    n_boot: int = 2000,
+    seed: int = 0,
+) -> float:
+    """单侧 p 值：块重采样均值 ≤ 0 的比例；样本不足时保守返回 1.0。"""
+    draws = block_bootstrap_mean_draws(
+        stamped, block_seconds=block_seconds, n_boot=n_boot, seed=seed
+    )
+    if draws is None:
+        return 1.0
+    return float((draws <= 0.0).mean())
 
 
 def summarize(

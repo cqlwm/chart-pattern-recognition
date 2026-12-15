@@ -11,6 +11,7 @@ from httpx2 import Response
 
 import chart_pattern_recognition.server.app as api_module
 from chart_pattern_recognition.instruments import Instrument
+from chart_pattern_recognition.server import quotes, research_api, windows
 from chart_pattern_recognition.server.binance import BinanceError
 from chart_pattern_recognition.strategy.contracts import (
     FrameEnd,
@@ -42,8 +43,8 @@ def corpus(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     def fake_load(instrument: Instrument, request: object) -> pd.DataFrame:
         return _frame()
 
-    monkeypatch.setattr(api_module, "_load_backtest_frame", fake_load)
-    monkeypatch.setattr(api_module, "_LEDGER_PATH", tmp_path / "trials.jsonl")
+    monkeypatch.setattr(windows, "load_backtest_frame", fake_load)
+    monkeypatch.setattr(research_api, "LEDGER_PATH", tmp_path / "trials.jsonl")
     return tmp_path
 
 
@@ -151,7 +152,7 @@ def test_htf_pullback_backtest_loads_5m_with_matching_window(
         captured["bars"] = bars
         return type("_Quote", (), {"frame": _frame()})()
 
-    monkeypatch.setattr(api_module, "load_ohlcv", fake_load)
+    monkeypatch.setattr(quotes, "load_ohlcv", fake_load)
 
     response = _post(
         {"strategy_id": "htf_pullback", "symbol": "BTCUSDT", "interval": "1m"}
@@ -172,7 +173,7 @@ def test_htf_pullback_custom_htf_minutes_loads_requested_interval(
         captured["bars"] = bars
         return type("_Quote", (), {"frame": _frame()})()
 
-    monkeypatch.setattr(api_module, "load_ohlcv", fake_load)
+    monkeypatch.setattr(quotes, "load_ohlcv", fake_load)
 
     response = _post(
         {
@@ -198,7 +199,7 @@ def test_htf_pullback_auto_htf_for_15m_is_1h(
         captured["bars"] = bars
         return type("_Quote", (), {"frame": _frame()})()
 
-    monkeypatch.setattr(api_module, "load_ohlcv", fake_load)
+    monkeypatch.setattr(quotes, "load_ohlcv", fake_load)
 
     response = _post(
         {"strategy_id": "htf_pullback", "symbol": "BTCUSDT", "interval": "15m"}
@@ -448,7 +449,7 @@ def test_market_data_failure_returns_502(
     def boom(instrument: Instrument, request: object) -> pd.DataFrame:
         raise BinanceError("行情源不可用")
 
-    monkeypatch.setattr(api_module, "_load_backtest_frame", boom)
+    monkeypatch.setattr(windows, "load_backtest_frame", boom)
     response = _post({"strategy_id": "alpha_breakout_flip", "symbol": "SOLUSDT", "interval": "5m"})
 
     assert response.status_code == 502
@@ -516,11 +517,11 @@ def test_backtest_response_exposes_frame_end_open_position(
     def fake_load(instrument: Instrument, request: object) -> pd.DataFrame:
         return frame
 
-    monkeypatch.setattr(api_module, "get_strategy", fake_get_strategy)
+    monkeypatch.setattr(research_api, "get_strategy", fake_get_strategy)
     monkeypatch.setattr(
         "chart_pattern_recognition.strategy.service.get_strategy", fake_get_strategy
     )
-    monkeypatch.setattr(api_module, "_load_backtest_frame", fake_load)
+    monkeypatch.setattr(windows, "load_backtest_frame", fake_load)
 
     response = _post(
         {"strategy_id": strategy.id, "symbol": "BTCUSDT", "interval": "5m"}

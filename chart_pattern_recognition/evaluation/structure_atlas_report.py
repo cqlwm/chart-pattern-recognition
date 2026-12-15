@@ -38,6 +38,7 @@ from ..atr import atr_series
 from ..instruments import Market
 from ..zigzag import zigzag_indicator
 from .corpus import market_path
+from .stats import wilson_interval
 
 _DATA_DIR = Path(".data")
 _OUTPUT_DIR = Path(".data/trade-review")
@@ -352,24 +353,6 @@ def baseline_stats(records: Sequence[AtlasRecord]) -> tuple[BaselineStats, ...]:
         for horizon, values in sorted(grouped.items())
     )
 
-
-def wilson_interval(
-    successes: int,
-    total: int,
-    z: float = 1.96,
-) -> tuple[float, float] | None:
-    """Wilson 得分区间；只作描述。"""
-    if total <= 0:
-        return None
-    p = successes / total
-    denominator = 1.0 + z * z / total
-    center = (p + z * z / (2.0 * total)) / denominator
-    half = (
-        z
-        * math.sqrt(p * (1.0 - p) / total + z * z / (4.0 * total * total))
-        / denominator
-    )
-    return (max(0.0, center - half), min(1.0, center + half))
 
 
 def load_bars(

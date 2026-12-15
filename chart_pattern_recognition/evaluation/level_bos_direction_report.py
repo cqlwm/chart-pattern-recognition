@@ -30,7 +30,7 @@ from ..zigzag import zigzag_indicator
 from .corpus import spot_path
 from .excess_r import Frame, Plan, bar_seconds, horizon_bars, simulate_plan
 from .msf_break_report import Criterion
-from .smc_ob_v2 import bootstrap_means
+from .stats import block_bootstrap_mean_draws
 
 __all__ = [
     "DiffResult",
@@ -180,7 +180,7 @@ def direction_stats(
         for sample in samples
         if sample.direction == direction
     ]
-    draws = bootstrap_means(
+    draws = block_bootstrap_mean_draws(
         times,
         block_seconds=horizon_bars(_INTERVAL) * bar_seconds(_INTERVAL),
         n_boot=n_boot,
@@ -350,13 +350,13 @@ def direction_diff(
     p_value = (1 + hits) / (1 + n_perm)
 
     block_seconds = horizon_bars(_INTERVAL) * bar_seconds(_INTERVAL)
-    long_draws = bootstrap_means(
+    long_draws = block_bootstrap_mean_draws(
         [(sample.time, sample.r) for sample in samples if sample.direction == 1],
         block_seconds=block_seconds,
         n_boot=_N_BOOT,
         seed=_SEED_BOOT,
     )
-    short_draws = bootstrap_means(
+    short_draws = block_bootstrap_mean_draws(
         [(sample.time, sample.r) for sample in samples if sample.direction == -1],
         block_seconds=block_seconds,
         n_boot=_N_BOOT,

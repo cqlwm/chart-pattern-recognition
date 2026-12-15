@@ -41,6 +41,7 @@ from ..atr import atr_series
 from ..instruments import Market
 from ..zigzag import PivotKind, zigzag_indicator
 from .corpus import market_path
+from .stats import wilson_interval
 
 _DATA_DIR = Path(".data")
 _OUTPUT_DIR = Path(".data/trade-review")
@@ -393,31 +394,6 @@ def scan_symbol(
         baselines=tuple(baselines),
     )
 
-
-def wilson_interval(
-    successes: int,
-    total: int,
-    z: float = 1.96,
-) -> tuple[float, float] | None:
-    """Wilson 比例置信区间；`total=0` 返回 None。"""
-    if total < 0:
-        raise ValueError("total 不能为负")
-    if successes < 0 or successes > total:
-        raise ValueError("successes 必须在 [0, total] 内")
-    if total == 0:
-        return None
-    proportion = successes / total
-    denominator = 1.0 + z * z / total
-    center = (proportion + z * z / (2.0 * total)) / denominator
-    half = (
-        z
-        * math.sqrt(
-            proportion * (1.0 - proportion) / total
-            + z * z / (4.0 * total * total)
-        )
-        / denominator
-    )
-    return (max(0.0, center - half), min(1.0, center + half))
 
 
 def aggregate_samples(

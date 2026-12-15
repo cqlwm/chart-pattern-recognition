@@ -1,6 +1,6 @@
 /** 复盘 API：数据集、交易队列、单笔指标与人工标注。 */
 
-import { readError } from "./api";
+import { postJson, requestJson } from "./api";
 import type {
   ReviewAnnotation,
   ReviewAnnotationPatch,
@@ -9,27 +9,19 @@ import type {
   ReviewTradesResponse,
 } from "./types";
 
-export async function fetchReviewDatasets(): Promise<ReviewDatasetListResponse> {
-  const response = await fetch("/api/review/datasets");
-  if (!response.ok) {
-    throw new Error(await readError(response));
-  }
-  return (await response.json()) as ReviewDatasetListResponse;
+export function fetchReviewDatasets(): Promise<ReviewDatasetListResponse> {
+  return requestJson<ReviewDatasetListResponse>("/api/review/datasets");
 }
 
-export async function fetchReviewTrades(
+export function fetchReviewTrades(
   datasetId: string,
 ): Promise<ReviewTradesResponse> {
-  const response = await fetch(
+  return requestJson<ReviewTradesResponse>(
     `/api/review/datasets/${encodeURIComponent(datasetId)}/trades`,
   );
-  if (!response.ok) {
-    throw new Error(await readError(response));
-  }
-  return (await response.json()) as ReviewTradesResponse;
 }
 
-export async function fetchReviewMetrics(
+export function fetchReviewMetrics(
   datasetId: string,
   tradeId: string,
   interval?: string,
@@ -39,29 +31,17 @@ export async function fetchReviewMetrics(
     params.set("interval", interval);
   }
   const suffix = params.size === 0 ? "" : `?${params.toString()}`;
-  const response = await fetch(
+  return requestJson<ReviewMetrics>(
     `/api/review/datasets/${encodeURIComponent(datasetId)}/trades/${encodeURIComponent(tradeId)}/metrics${suffix}`,
   );
-  if (!response.ok) {
-    throw new Error(await readError(response));
-  }
-  return (await response.json()) as ReviewMetrics;
 }
 
-export async function saveReviewAnnotation(
+export function saveReviewAnnotation(
   datasetId: string,
   patch: ReviewAnnotationPatch,
 ): Promise<ReviewAnnotation> {
-  const response = await fetch(
+  return postJson<ReviewAnnotation>(
     `/api/review/datasets/${encodeURIComponent(datasetId)}/annotations`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(patch),
-    },
+    patch,
   );
-  if (!response.ok) {
-    throw new Error(await readError(response));
-  }
-  return (await response.json()) as ReviewAnnotation;
 }

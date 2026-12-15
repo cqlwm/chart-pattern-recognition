@@ -51,7 +51,6 @@ __all__ = [
     "FactCell",
     "Report",
     "bias_code",
-    "block_mean_ci",
     "degree_code",
     "direction_code",
     "distance_code",
@@ -293,47 +292,6 @@ def m_for_fdr(
     """BH 的 M：本轮格子与台账已有 spec 的并集，至少为 1。"""
     return max(1, len(set(cell_hashes) | set(existing_hashes)))
 
-
-def block_mean_ci(
-    stamped: Sequence[tuple[int, float]],
-    *,
-    block_seconds: int,
-    n_boot: int = 2000,
-    seed: int = 7,
-    confidence: float = 0.95,
-) -> tuple[float, float]:
-    """按时间块重采样的均值置信区间（块和/块计数向量化，避免逐块拼接）。
-
-    与 `smc_ob_v2.block_bootstrap_ci` 的口径相同：同一时间块内样本同进同出；
-    这里只把每块预算成 `(sum, count)`，使 27 个格子的重复调用可承受。
-    """
-    if not stamped:
-        return (0.0, 0.0)
-    if block_seconds <= 0:
-        raise ValueError(f"block_seconds 必须为正，实际 {block_seconds}")
-    blocks: dict[int, list[float]] = {}
-    for stamp, value in stamped:
-        blocks.setdefault(stamp // block_seconds, []).append(value)
-    keys = sorted(blocks)
-    sums = np.asarray(
-        [float(np.sum(blocks[key])) for key in keys], dtype=np.float64
-    )
-    counts = np.asarray(
-        [float(len(blocks[key])) for key in keys], dtype=np.float64
-    )
-    if counts.sum() <= 0.0:
-        return (0.0, 0.0)
-    if len(keys) < 2:
-        value = float(sums.sum() / counts.sum())
-        return (value, value)
-    rng = np.random.default_rng(seed)
-    draws = np.empty(n_boot, dtype=np.float64)
-    for repeat in range(n_boot):
-        picked = rng.integers(0, len(keys), len(keys))
-        draws[repeat] = float(sums[picked].sum() / counts[picked].sum())
-    alpha = (1.0 - confidence) / 2.0
-    low, high = np.quantile(draws, [alpha, 1.0 - alpha])
-    return (float(low), float(high))
 
 
 def permutation_p(

@@ -35,6 +35,7 @@ from ..strategy.contracts import (
     SetTarget,
     Strategy,
 )
+from .overview_schemas import snapshot_dto
 from .replay_schemas import (
     ReplayAccountDTO,
     ReplayFillDTO,
@@ -45,7 +46,6 @@ from .replay_schemas import (
     ReplaySessionResponse,
     ReplayStepRequest,
 )
-from .schemas import snapshot_dto
 
 
 class ReplaySessionNotFound(LookupError):

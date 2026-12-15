@@ -162,7 +162,7 @@ def test_zigzag_study_uses_custom_params_and_labels() -> None:
 
 def test_zigzag_labels_match_chart_for_default_params() -> None:
     from chart_pattern_recognition.instruments import Instrument, Market
-    from chart_pattern_recognition.server.app import build_chart_response
+    from chart_pattern_recognition.server.chart_payloads import build_chart_response
 
     df = _frame()
     [built] = build_study_datasets(df, [_spec(StudyKind.ZIGZAG)])

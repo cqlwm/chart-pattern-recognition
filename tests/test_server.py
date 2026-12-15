@@ -34,7 +34,12 @@ from chart_pattern_recognition.patterns import (
     PatternVertex,
     VertexRole,
 )
-from chart_pattern_recognition.server import binance, quotes
+from chart_pattern_recognition.server import (
+    binance,
+    chart_payloads,
+    quotes,
+    windows,
+)
 from chart_pattern_recognition.server.binance import (
     BinanceError,
     KlineRow,
@@ -45,8 +50,8 @@ from chart_pattern_recognition.server.binance import (
     fetch_ohlcv,
     klines_to_frame,
 )
+from chart_pattern_recognition.server.chart_schemas import ChartResponse
 from chart_pattern_recognition.server.klines_store import KlineKey, KlineStore
-from chart_pattern_recognition.server.schemas import ChartResponse
 from chart_pattern_recognition.zigzag import PivotKind, zigzag_indicator
 
 _SPOT = Instrument(Market.SPOT, "BTCUSDT")
@@ -446,7 +451,7 @@ def test_fetch_ohlcv_raises_for_unknown_symbol_in_explicit_market() -> None:
 
 def test_build_chart_response_maps_bars_and_pivots() -> None:
     frame = _triangle_frame()
-    result = api_module.build_chart_response(frame, _SPOT, "1h")
+    result = chart_payloads.build_chart_response(frame, _SPOT, "1h")
 
     assert isinstance(result, ChartResponse)
     assert result.symbol == "BTCUSDT"
@@ -489,10 +494,10 @@ def test_build_chart_response_maps_bars_and_pivots() -> None:
 def test_build_chart_response_honors_pattern_min_score() -> None:
     frame = _triangle_frame()
 
-    loose = api_module.build_chart_response(
+    loose = chart_payloads.build_chart_response(
         frame, _SPOT, "1h", pattern_min_score=0.0
     )
-    strict = api_module.build_chart_response(
+    strict = chart_payloads.build_chart_response(
         frame, _SPOT, "1h", pattern_min_score=1.01
     )
 
@@ -502,7 +507,7 @@ def test_build_chart_response_honors_pattern_min_score() -> None:
 
 def test_build_chart_response_includes_smc() -> None:
     frame = _smc_frame()
-    result = api_module.build_chart_response(frame, _SPOT, "1h")
+    result = chart_payloads.build_chart_response(frame, _SPOT, "1h")
 
     assert result.smc.version == "smc-chart-v1"
     assert result.smc.as_of_time == int(frame["time"].iloc[-2])
@@ -519,7 +524,7 @@ def test_build_chart_response_includes_smc() -> None:
 
 def test_build_chart_response_includes_trend_speed() -> None:
     frame = _triangle_frame()
-    result = api_module.build_chart_response(frame, _SPOT, "1h")
+    result = chart_payloads.build_chart_response(frame, _SPOT, "1h")
 
     speed = result.trend_speed
     assert speed is not None, "三角波行情应有足够折点计算趋势速度"
@@ -542,7 +547,7 @@ def test_build_chart_response_includes_trend_speed() -> None:
 
 def test_smc_structure_event_times_map_to_bar_times() -> None:
     frame = _smc_frame()
-    result = api_module.build_chart_response(frame, _SPOT, "1h")
+    result = chart_payloads.build_chart_response(frame, _SPOT, "1h")
 
     times = {int(value) for value in frame["time"]}
     assert result.smc.structure
@@ -556,7 +561,7 @@ def test_smc_structure_event_times_map_to_bar_times() -> None:
 
 def test_smc_dealing_range_uses_as_of_time() -> None:
     frame = _smc_frame()
-    result = api_module.build_chart_response(frame, _SPOT, "1h")
+    result = chart_payloads.build_chart_response(frame, _SPOT, "1h")
 
     dealing_range = result.smc.dealing_range
     assert dealing_range is not None
@@ -568,7 +573,7 @@ def test_smc_dealing_range_uses_as_of_time() -> None:
 
 def test_smc_liquidity_times_map_to_bar_times() -> None:
     frame = _smc_frame()
-    result = api_module.build_chart_response(frame, _SPOT, "1h")
+    result = chart_payloads.build_chart_response(frame, _SPOT, "1h")
 
     times = {int(value) for value in frame["time"]}
     assert result.smc.liquidity
@@ -604,10 +609,10 @@ def test_pattern_payload_maps_indices_to_bar_times(
     def fake_detect(*_args: object, **_kwargs: object) -> list[PatternMatch]:
         return [match]
 
-    monkeypatch.setattr(api_module, "detect_patterns", fake_detect)
+    monkeypatch.setattr(chart_payloads, "detect_patterns", fake_detect)
     frame = _triangle_frame()
 
-    result = api_module.build_chart_response(frame, _SPOT, "1h")
+    result = chart_payloads.build_chart_response(frame, _SPOT, "1h")
 
     assert len(result.patterns) == 1
     pattern = result.patterns[0]
@@ -638,7 +643,7 @@ def test_pattern_payload_maps_indices_to_bar_times(
 def test_trend_bars_endpoint_returns_payload(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(api_module, "load_ohlcv", _stub_fetch)
+    monkeypatch.setattr(quotes, "load_ohlcv", _stub_fetch)
 
     response = TestClient(api_module.app).get(
         "/api/trend-bars",
@@ -694,7 +699,7 @@ def test_trend_bars_supports_month_interval(
     ) -> OhlcvResult:
         return OhlcvResult(instrument, frame)
 
-    monkeypatch.setattr(api_module, "load_ohlcv", fake_load)
+    monkeypatch.setattr(quotes, "load_ohlcv", fake_load)
 
     response = TestClient(api_module.app).get(
         "/api/trend-bars",
@@ -728,7 +733,7 @@ def test_trend_bars_supports_month_interval(
 def test_trend_bars_endpoint_rejects_invalid_params(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(api_module, "load_ohlcv", _stub_fetch)
+    monkeypatch.setattr(quotes, "load_ohlcv", _stub_fetch)
     client = TestClient(api_module.app)
     base = {
         "symbol": "BTCUSDT",
@@ -759,7 +764,7 @@ def test_trend_bars_endpoint_maps_upstream_error(
     ) -> OhlcvResult:
         raise BinanceError("上游不可用")
 
-    monkeypatch.setattr(api_module, "load_ohlcv", fail)
+    monkeypatch.setattr(quotes, "load_ohlcv", fail)
 
     response = TestClient(api_module.app).get(
         "/api/trend-bars",
@@ -776,7 +781,7 @@ def test_build_trend_bars_response_marks_data_gap() -> None:
         [frame.iloc[:60], frame.iloc[61:]]
     ).reset_index(drop=True)
 
-    payload = api_module.build_trend_bars_response(gapped, _SPOT, "1h")
+    payload = chart_payloads.build_trend_bars_response(gapped, _SPOT, "1h")
 
     assert payload.bars
     assert any(bar.has_gap for bar in payload.bars)
@@ -791,7 +796,7 @@ def test_build_trend_bars_response_marks_data_gap() -> None:
 
 
 def test_chart_endpoint_returns_payload(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(api_module, "load_ohlcv", _stub_fetch)
+    monkeypatch.setattr(quotes, "load_ohlcv", _stub_fetch)
 
     response = TestClient(api_module.app).get(
         "/api/chart",
@@ -822,7 +827,7 @@ def test_chart_endpoint_without_start_keeps_limit(
         seen["limit"] = limit
         return _stub_fetch(instrument, interval, limit)
 
-    monkeypatch.setattr(api_module, "load_ohlcv", fake_load)
+    monkeypatch.setattr(quotes, "load_ohlcv", fake_load)
 
     response = TestClient(api_module.app).get(
         "/api/chart",
@@ -848,8 +853,8 @@ def test_chart_endpoint_with_start_computes_covering_limit(
         seen["limit"] = limit
         return _stub_fetch(instrument, interval, limit)
 
-    monkeypatch.setattr(api_module, "load_ohlcv", fake_load)
-    monkeypatch.setattr(api_module.time, "time", lambda: float(now))
+    monkeypatch.setattr(quotes, "load_ohlcv", fake_load)
+    monkeypatch.setattr(windows.time, "time", lambda: float(now))
 
     response = TestClient(api_module.app).get(
         "/api/chart",
@@ -874,8 +879,8 @@ def test_chart_endpoint_start_floors_at_minimum(
         seen["limit"] = limit
         return _stub_fetch(instrument, interval, limit)
 
-    monkeypatch.setattr(api_module, "load_ohlcv", fake_load)
-    monkeypatch.setattr(api_module.time, "time", lambda: float(now))
+    monkeypatch.setattr(quotes, "load_ohlcv", fake_load)
+    monkeypatch.setattr(windows.time, "time", lambda: float(now))
 
     response = TestClient(api_module.app).get(
         "/api/chart",
@@ -900,8 +905,8 @@ def test_chart_endpoint_start_caps_at_max_bars(
         seen["limit"] = limit
         return _stub_fetch(instrument, interval, limit)
 
-    monkeypatch.setattr(api_module, "load_ohlcv", fake_load)
-    monkeypatch.setattr(api_module.time, "time", lambda: float(now))
+    monkeypatch.setattr(quotes, "load_ohlcv", fake_load)
+    monkeypatch.setattr(windows.time, "time", lambda: float(now))
 
     response = TestClient(api_module.app).get(
         "/api/chart",
@@ -974,7 +979,7 @@ def test_chart_endpoint_uppercases_symbol(monkeypatch: pytest.MonkeyPatch) -> No
         seen.append(instrument.symbol)
         return OhlcvResult(instrument, _triangle_frame())
 
-    monkeypatch.setattr(api_module, "load_ohlcv", fake_fetch)
+    monkeypatch.setattr(quotes, "load_ohlcv", fake_fetch)
     TestClient(api_module.app).get(
         "/api/chart",
         params={"symbol": "btcusdt", "market": "spot", "interval": "1h", "limit": 500},
@@ -996,7 +1001,7 @@ def test_chart_endpoint_requests_explicit_market(
         seen.append(instrument.market)
         return OhlcvResult(instrument, _triangle_frame())
 
-    monkeypatch.setattr(api_module, "load_ohlcv", fake_fetch)
+    monkeypatch.setattr(quotes, "load_ohlcv", fake_fetch)
 
     response = TestClient(api_module.app).get(
         "/api/chart",
@@ -1026,7 +1031,7 @@ def test_chart_endpoint_exposes_stale_cache_status(
             warning="行情源不可用，当前显示缓存数据。",
         )
 
-    monkeypatch.setattr(api_module, "load_ohlcv", fake_fetch)
+    monkeypatch.setattr(quotes, "load_ohlcv", fake_fetch)
 
     response = TestClient(api_module.app).get(
         "/api/chart",
@@ -1042,7 +1047,7 @@ def test_chart_endpoint_exposes_stale_cache_status(
 
 
 def test_chart_endpoint_rejects_unknown_market(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(api_module, "load_ohlcv", _stub_fetch)
+    monkeypatch.setattr(quotes, "load_ohlcv", _stub_fetch)
 
     response = TestClient(api_module.app).get(
         "/api/chart",
@@ -1062,7 +1067,7 @@ def test_chart_endpoint_returns_502_on_upstream_error(
     ) -> OhlcvResult:
         raise BinanceError("行情源不可用")
 
-    monkeypatch.setattr(api_module, "load_ohlcv", boom)
+    monkeypatch.setattr(quotes, "load_ohlcv", boom)
 
     response = TestClient(api_module.app).get(
         "/api/chart",
@@ -1095,8 +1100,8 @@ def test_chart_endpoint_range_uses_load_ohlcv_range(
     def fail_load(*args: object, **kwargs: object) -> OhlcvResult:
         raise AssertionError("range 请求不应调用 load_ohlcv")
 
-    monkeypatch.setattr(api_module, "load_ohlcv", fail_load)
-    monkeypatch.setattr(api_module, "load_ohlcv_range", fake_range)
+    monkeypatch.setattr(quotes, "load_ohlcv", fail_load)
+    monkeypatch.setattr(quotes, "load_ohlcv_range", fake_range)
 
     response = TestClient(api_module.app).get(
         "/api/chart",
@@ -1120,7 +1125,7 @@ def test_chart_endpoint_range_uses_load_ohlcv_range(
 
 
 def test_chart_endpoint_range_requires_start(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(api_module, "load_ohlcv", _stub_fetch)
+    monkeypatch.setattr(quotes, "load_ohlcv", _stub_fetch)
 
     response = TestClient(api_module.app).get(
         "/api/chart",
@@ -1134,7 +1139,7 @@ def test_chart_endpoint_range_requires_start(monkeypatch: pytest.MonkeyPatch) ->
 def test_chart_endpoint_range_rejects_empty(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(api_module, "load_ohlcv", _stub_fetch)
+    monkeypatch.setattr(quotes, "load_ohlcv", _stub_fetch)
 
     response = TestClient(api_module.app).get(
         "/api/chart",
@@ -1161,7 +1166,7 @@ def test_chart_endpoint_range_rejects_too_large(
         called = True
         return OhlcvResult(_SPOT, _triangle_frame())
 
-    monkeypatch.setattr(api_module, "load_ohlcv_range", fake_range)
+    monkeypatch.setattr(quotes, "load_ohlcv_range", fake_range)
 
     response = TestClient(api_module.app).get(
         "/api/chart",
@@ -1190,7 +1195,7 @@ def test_chart_endpoint_range_returns_502_on_upstream_error(
     ) -> OhlcvResult:
         raise BinanceError("区间行情不可用")
 
-    monkeypatch.setattr(api_module, "load_ohlcv_range", boom)
+    monkeypatch.setattr(quotes, "load_ohlcv_range", boom)
 
     response = TestClient(api_module.app).get(
         "/api/chart",
@@ -1208,7 +1213,7 @@ def test_chart_endpoint_range_returns_502_on_upstream_error(
 
 
 def test_chart_endpoint_rejects_invalid_symbol(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(api_module, "load_ohlcv", _stub_fetch)
+    monkeypatch.setattr(quotes, "load_ohlcv", _stub_fetch)
 
     response = TestClient(api_module.app).get(
         "/api/chart",
@@ -1219,7 +1224,7 @@ def test_chart_endpoint_rejects_invalid_symbol(monkeypatch: pytest.MonkeyPatch) 
 
 
 def test_chart_endpoint_rejects_invalid_interval(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(api_module, "load_ohlcv", _stub_fetch)
+    monkeypatch.setattr(quotes, "load_ohlcv", _stub_fetch)
 
     response = TestClient(api_module.app).get(
         "/api/chart",
@@ -1230,7 +1235,7 @@ def test_chart_endpoint_rejects_invalid_interval(monkeypatch: pytest.MonkeyPatch
 
 
 def test_chart_endpoint_rejects_limit_out_of_range(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(api_module, "load_ohlcv", _stub_fetch)
+    monkeypatch.setattr(quotes, "load_ohlcv", _stub_fetch)
 
     response = TestClient(api_module.app).get(
         "/api/chart",
@@ -1270,7 +1275,7 @@ def test_studies_endpoint_returns_window_and_datasets(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     frame = _trend_channel_frame()
-    monkeypatch.setattr(api_module, "load_ohlcv", _stub_channel_fetch)
+    monkeypatch.setattr(quotes, "load_ohlcv", _stub_channel_fetch)
 
     response = TestClient(api_module.app).post(
         "/api/studies", json=_studies_body()
@@ -1333,7 +1338,7 @@ def test_studies_endpoint_returns_chanlun_dataset(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     frame = _trend_channel_frame()
-    monkeypatch.setattr(api_module, "load_ohlcv", _stub_channel_fetch)
+    monkeypatch.setattr(quotes, "load_ohlcv", _stub_channel_fetch)
 
     response = TestClient(api_module.app).post(
         "/api/studies",
@@ -1377,7 +1382,7 @@ def test_studies_endpoint_uses_same_limit_as_chart(
         seen.append(limit)
         return OhlcvResult(instrument, _triangle_frame())
 
-    monkeypatch.setattr(api_module, "load_ohlcv", fake_load)
+    monkeypatch.setattr(quotes, "load_ohlcv", fake_load)
 
     response = TestClient(api_module.app).post(
         "/api/studies", json=_studies_body(limit=321)
@@ -1401,7 +1406,7 @@ def test_studies_endpoint_accepts_range(
         seen.append((start, end))
         return OhlcvResult(instrument, _triangle_frame())
 
-    monkeypatch.setattr(api_module, "load_ohlcv_range", fake_range)
+    monkeypatch.setattr(quotes, "load_ohlcv_range", fake_range)
 
     response = TestClient(api_module.app).post(
         "/api/studies",
@@ -1427,7 +1432,7 @@ def test_studies_endpoint_rejects_oversized_range_before_loading(
         called = True
         return OhlcvResult(instrument, _triangle_frame())
 
-    monkeypatch.setattr(api_module, "load_ohlcv_range", fake_range)
+    monkeypatch.setattr(quotes, "load_ohlcv_range", fake_range)
 
     response = TestClient(api_module.app).post(
         "/api/studies",
@@ -1446,7 +1451,7 @@ def test_studies_endpoint_rejects_oversized_range_before_loading(
 def test_studies_endpoint_dedupes_duplicate_specs(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(api_module, "load_ohlcv", _stub_fetch)
+    monkeypatch.setattr(quotes, "load_ohlcv", _stub_fetch)
     duplicate = {"kind": "alpha_trend", "period": 8, "atr_multiple": 1.0}
 
     response = TestClient(api_module.app).post(
@@ -1462,7 +1467,7 @@ def test_studies_endpoint_dedupes_duplicate_specs(
 def test_studies_endpoint_allows_empty_specs(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(api_module, "load_ohlcv", _stub_fetch)
+    monkeypatch.setattr(quotes, "load_ohlcv", _stub_fetch)
 
     response = TestClient(api_module.app).post(
         "/api/studies", json=_studies_body([])
@@ -1485,7 +1490,7 @@ def test_studies_endpoint_rejects_invalid_specs(
     monkeypatch: pytest.MonkeyPatch,
     study: dict[str, object],
 ) -> None:
-    monkeypatch.setattr(api_module, "load_ohlcv", _stub_fetch)
+    monkeypatch.setattr(quotes, "load_ohlcv", _stub_fetch)
 
     response = TestClient(api_module.app).post(
         "/api/studies", json=_studies_body([study])
@@ -1497,7 +1502,7 @@ def test_studies_endpoint_rejects_invalid_specs(
 def test_studies_endpoint_rejects_too_many_specs(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(api_module, "load_ohlcv", _stub_fetch)
+    monkeypatch.setattr(quotes, "load_ohlcv", _stub_fetch)
     studies = [
         {"kind": "zigzag", "period": 8, "atr_multiple": 1.0}
         for _ in range(33)
@@ -1513,7 +1518,7 @@ def test_studies_endpoint_rejects_too_many_specs(
 def test_studies_endpoint_rejects_invalid_symbol(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(api_module, "load_ohlcv", _stub_fetch)
+    monkeypatch.setattr(quotes, "load_ohlcv", _stub_fetch)
 
     response = TestClient(api_module.app).post(
         "/api/studies", json=_studies_body(symbol="BTC/USDT")
@@ -1532,7 +1537,7 @@ def test_studies_endpoint_returns_502_on_upstream_error(
     ) -> OhlcvResult:
         raise BinanceError("studies 行情不可用")
 
-    monkeypatch.setattr(api_module, "load_ohlcv", boom)
+    monkeypatch.setattr(quotes, "load_ohlcv", boom)
 
     response = TestClient(api_module.app).post(
         "/api/studies", json=_studies_body()

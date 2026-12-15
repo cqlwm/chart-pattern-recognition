@@ -34,12 +34,8 @@ from ..analysis.snapshot import PivotFact
 from ..atr import atr_series
 from ..zigzag import PivotKind, ZigzagPivot, zigzag_indicator
 from .corpus import usdm_path
-from .smc_ob_v2 import (
-    FundingSeries,
-    block_bootstrap_ci,
-    block_bootstrap_p,
-    load_funding,
-)
+from .smc_ob_v2 import FundingSeries, load_funding
+from .stats import block_bootstrap_ci, block_bootstrap_p
 
 _DATA_DIR = Path(".data")
 _LEDGER = _DATA_DIR / "trade-review" / "BOUNDARY_MOMENTUM_LEDGER.jsonl"

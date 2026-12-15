@@ -45,7 +45,7 @@ from .excess_r import (
     horizon_bars,
     simulate_plan,
 )
-from .smc_ob_v2 import block_bootstrap_ci
+from .stats import block_bootstrap_ci
 from .structure_breakout_report import excess, flip_entries, summarize
 
 __all__ = [

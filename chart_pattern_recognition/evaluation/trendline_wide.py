@@ -36,7 +36,7 @@ from ..analysis.trendline import (
     TrendLineSpec,
 )
 from ..instruments import Instrument, Market, kline_cache_path
-from .smc_ob_v2 import block_bootstrap_ci
+from .stats import block_bootstrap_ci
 from .trendline_report import Coverage, scan_frame
 
 VERSION = "trendline-wide-v1"

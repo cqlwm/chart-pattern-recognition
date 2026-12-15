@@ -16,7 +16,6 @@ from chart_pattern_recognition.evaluation.msf_atlas import (
     Fact,
     FactCell,
     bias_code,
-    block_mean_ci,
     degree_code,
     direction_code,
     distance_code,
@@ -29,6 +28,7 @@ from chart_pattern_recognition.evaluation.msf_atlas import (
     since_code,
     verdict_for,
 )
+from chart_pattern_recognition.evaluation.stats import block_bootstrap_ci
 
 
 def test_cell_contains_uses_half_open_bounds() -> None:
@@ -167,15 +167,15 @@ def test_permutation_p_rejects_mismatched_lengths() -> None:
         permutation_p([1.0], [True, False], [("A", 2024)], n_perm=10)
 
 
-def test_block_mean_ci_of_constant_is_constant() -> None:
-    low, high = block_mean_ci([(0, 2.0), (1, 2.0), (2, 2.0)], block_seconds=1)
+def test_block_bootstrap_ci_of_constant_is_constant() -> None:
+    low, high = block_bootstrap_ci([(0, 2.0), (1, 2.0), (2, 2.0)], block_seconds=1, seed=7)
 
     assert low == pytest.approx(2.0)
     assert high == pytest.approx(2.0)
 
 
-def test_block_mean_ci_empty_is_zero() -> None:
-    assert block_mean_ci([], block_seconds=1) == (0.0, 0.0)
+def test_block_bootstrap_ci_empty_is_zero() -> None:
+    assert block_bootstrap_ci([], block_seconds=1, seed=7) == (0.0, 0.0)
 
 
 def test_m_for_fdr_is_union_of_grid_and_ledger_hashes() -> None:

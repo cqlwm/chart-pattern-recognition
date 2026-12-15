@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from ..instruments import Market
 from ..replay import ReplayMode
 from ..strategy.contracts import DEFAULT_COST, ExitKind
-from .schemas import MarketSnapshotDTO
+from .overview_schemas import MarketSnapshotDTO
 
 
 class _Request(BaseModel):

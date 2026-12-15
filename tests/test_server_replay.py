@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import chart_pattern_recognition.server.app as api_module
+from chart_pattern_recognition.server import quotes, replay_api, request_params
 from chart_pattern_recognition.server.binance import OhlcvResult
 from chart_pattern_recognition.server.replay import ReplaySessionStore
 
@@ -40,16 +41,16 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     def fake_load(instrument: object, interval: str, limit: int) -> OhlcvResult:
         assert instrument is not None
         data = frame.iloc[-limit:] if limit < len(frame) else frame
-        return OhlcvResult(api_module._instrument_from_request("TESTUSDT", "spot"), data)  # type: ignore[arg-type]
+        return OhlcvResult(request_params.instrument_from_request("TESTUSDT", "spot"), data)  # type: ignore[arg-type]
 
     def fake_range(instrument: object, interval: str, start: int, end: int) -> OhlcvResult:
         assert instrument is not None
         mask = (frame["time"] >= start) & (frame["time"] <= end)
-        return OhlcvResult(api_module._instrument_from_request("TESTUSDT", "spot"), frame[mask])  # type: ignore[arg-type]
+        return OhlcvResult(request_params.instrument_from_request("TESTUSDT", "spot"), frame[mask])  # type: ignore[arg-type]
 
-    monkeypatch.setattr(api_module, "load_ohlcv", fake_load)
-    monkeypatch.setattr(api_module, "load_ohlcv_range", fake_range)
-    api_module.replay_store.clear()
+    monkeypatch.setattr(quotes, "load_ohlcv", fake_load)
+    monkeypatch.setattr(quotes, "load_ohlcv_range", fake_range)
+    replay_api.replay_store.clear()
     return TestClient(api_module.app)
 
 

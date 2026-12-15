@@ -47,6 +47,7 @@ from ..analysis.order_block import (
 from ..analysis.pools import TargetRule
 from ..atr import atr_series
 from .corpus import spot_path
+from .stats import block_bootstrap_ci, block_bootstrap_p
 from .trailing_exits import Entry, simulate_trailing
 
 _DATA_DIR = Path(".data")
@@ -87,7 +88,6 @@ __all__ = [
     "FundingSeries",
     "Report",
     "V2Stats",
-    "block_bootstrap_ci",
     "build_trades",
     "run_report",
     "walk_forward",
@@ -232,71 +232,7 @@ def load_funding(symbol: str, *, start: int, end: int, refresh: bool = False) ->
     return series
 
 
-def block_bootstrap_ci(
-    samples: Sequence[tuple[int, float]],
-    *,
-    block_seconds: int,
-    n_boot: int = 2000,
-    seed: int = 0,
-    confidence: float = 0.95,
-) -> tuple[float, float]:
-    """按时间块重采样的均值置信区间。
 
-    同一个时间块内的全部样本一起被抽中或一起不被抽中，因此块内相关性
-    （同品种连续持仓、跨品种同涨同跌）不会被当成独立观测。
-    """
-    draws = bootstrap_means(
-        samples, block_seconds=block_seconds, n_boot=n_boot, seed=seed
-    )
-    if draws is None:
-        value = float(np.mean([v for _, v in samples])) if samples else 0.0
-        return (value, value)
-    alpha = (1.0 - confidence) / 2.0
-    low, high = np.quantile(draws, [alpha, 1.0 - alpha])
-    return (float(low), float(high))
-
-
-def bootstrap_means(
-    samples: Sequence[tuple[int, float]],
-    *,
-    block_seconds: int,
-    n_boot: int = 2000,
-    seed: int = 0,
-) -> NDArray[np.float64] | None:
-    """块重采样得到的一组均值；样本不足以分块时返回 None。"""
-    if not samples:
-        return None
-    blocks: dict[int, list[float]] = {}
-    for stamp, value in samples:
-        blocks.setdefault(stamp // block_seconds, []).append(value)
-    keys = sorted(blocks)
-    if len(keys) < 2:
-        return None
-    rng = np.random.default_rng(seed)
-    arrays: list[NDArray[np.float64]] = [
-        np.asarray(blocks[key], dtype=np.float64) for key in keys
-    ]
-    draws = np.empty(n_boot, dtype=np.float64)
-    for i in range(n_boot):
-        pick = rng.integers(0, len(keys), len(keys)).tolist()
-        draws[i] = np.concatenate([arrays[int(k)] for k in pick]).mean()
-    return draws
-
-
-def block_bootstrap_p(
-    samples: Sequence[tuple[int, float]],
-    *,
-    block_seconds: int,
-    n_boot: int = 2000,
-    seed: int = 0,
-) -> float:
-    """单侧 p 值：块重采样均值 ≤ 0 的比例。"""
-    draws = bootstrap_means(
-        samples, block_seconds=block_seconds, n_boot=n_boot, seed=seed
-    )
-    if draws is None:
-        return 1.0
-    return float((draws <= 0.0).mean())
 
 
 @dataclass(frozen=True, slots=True)

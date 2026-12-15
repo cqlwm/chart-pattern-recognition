@@ -24,7 +24,7 @@ import pandas as pd
 from numpy.typing import NDArray
 
 from .coin_panel_report import Panel, eligibility
-from .msf_atlas import block_mean_ci
+from .stats import block_bootstrap_ci
 
 __all__ = [
     "PeriodResult",
@@ -385,7 +385,7 @@ def _report(
         t_stat = mean_net / se if se > 0.0 else 0.0
     else:
         t_stat = 0.0
-    low, high = block_mean_ci(
+    low, high = block_bootstrap_ci(
         [(item.time, item.net) for item in periods],
         block_seconds=rule.block_days * 86_400,
         seed=7,

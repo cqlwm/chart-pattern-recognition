@@ -36,7 +36,7 @@ from ..evaluation.reviews import (
     load_reviews,
     review_expired,
 )
-from .schemas import (
+from .audit_schemas import (
     AuditCaseResponse,
     AuditCasesResponse,
     AuditCaseSummaryDTO,

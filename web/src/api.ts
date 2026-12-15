@@ -28,12 +28,8 @@ export interface TrendBarsQuery {
 }
 
 /** 请求后端图表数据，失败时抛出可直接展示的中文错误。 */
-export async function fetchChart(query: ChartQuery): Promise<ChartResponse> {
-  const response = await fetch(`/api/chart?${queryString(query)}`);
-  if (!response.ok) {
-    throw new Error(await readError(response));
-  }
-  return (await response.json()) as ChartResponse;
+export function fetchChart(query: ChartQuery): Promise<ChartResponse> {
+  return requestJson<ChartResponse>(`/api/chart?${queryString(query)}`);
 }
 
 export interface TickerQuote {
@@ -60,11 +56,10 @@ export async function fetchTickers(
     market,
     symbols: symbols.join(","),
   });
-  const response = await fetch(`/api/ticker?${params.toString()}`, { signal });
-  if (!response.ok) {
-    throw new Error(await readError(response));
-  }
-  const payload = (await response.json()) as TickerResponse;
+  const payload = await requestJson<TickerResponse>(
+    `/api/ticker?${params.toString()}`,
+    { signal },
+  );
   return payload.tickers;
 }
 
@@ -80,11 +75,7 @@ export async function fetchTrendBars(
     atr_period: String(query.atrPeriod),
     atr_multiple: String(query.atrMultiple),
   });
-  const response = await fetch(`/api/trend-bars?${params.toString()}`);
-  if (!response.ok) {
-    throw new Error(await readError(response));
-  }
-  return (await response.json()) as TrendBarsResponse;
+  return requestJson<TrendBarsResponse>(`/api/trend-bars?${params.toString()}`);
 }
 
 export interface OverviewQuery {
@@ -101,11 +92,10 @@ export async function fetchOverview(
     market: query.market,
     symbol: query.symbol,
   });
-  const response = await fetch(`/api/overview?${params.toString()}`, { signal });
-  if (!response.ok) {
-    throw new Error(await readError(response));
-  }
-  return (await response.json()) as MarketOverviewResponse;
+  return requestJson<MarketOverviewResponse>(
+    `/api/overview?${params.toString()}`,
+    { signal },
+  );
 }
 
 function queryString(query: ChartQuery): string {
@@ -125,6 +115,46 @@ function queryString(query: ChartQuery): string {
     params.set("pattern_min_score", String(query.patternMinScore));
   }
   return params.toString();
+}
+
+/** 发送请求并解析 JSON；失败时抛出后端 detail 或通用 HTTP 错误。 */
+export async function requestJson<T>(
+  input: string,
+  init?: RequestInit,
+): Promise<T> {
+  const response = await fetch(input, init);
+  if (!response.ok) {
+    throw new Error(await readError(response));
+  }
+  return (await response.json()) as T;
+}
+
+/** 发送 JSON POST 请求并解析 JSON 响应。 */
+export function postJson<T>(
+  input: string,
+  body: unknown,
+  init?: RequestInit,
+): Promise<T> {
+  return requestJson<T>(input, {
+    ...init,
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+/** 发送 JSON PUT 请求并解析 JSON 响应。 */
+export function putJson<T>(
+  input: string,
+  body: unknown,
+  init?: RequestInit,
+): Promise<T> {
+  return requestJson<T>(input, {
+    ...init,
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
 }
 
 export async function readError(response: Response): Promise<string> {

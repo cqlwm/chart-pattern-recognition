@@ -37,7 +37,7 @@ from ..review.models import (
 )
 from .binance import BinanceError
 from .quotes import load_ohlcv_range
-from .schemas import (
+from .review_schemas import (
     ReviewAnnotationDTO,
     ReviewAnnotationRequest,
     ReviewDatasetDTO,

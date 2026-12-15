@@ -27,12 +27,8 @@ from numpy.typing import NDArray
 
 from ..atr import atr_series, ema_series
 from .corpus import spot_path
-from .smc_ob_v2 import (
-    FundingSeries,
-    block_bootstrap_ci,
-    block_bootstrap_p,
-    load_funding,
-)
+from .smc_ob_v2 import FundingSeries, load_funding
+from .stats import block_bootstrap_ci, block_bootstrap_p
 
 _DATA_DIR = Path(".data")
 _OUTPUT_DIR = _DATA_DIR / "trade-review"

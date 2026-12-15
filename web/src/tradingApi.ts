@@ -1,6 +1,6 @@
 /** 交易 API：模拟账户、策略运行、持仓/订单与命令。 */
 
-import { readError } from "./api.ts";
+import { postJson, requestJson } from "./api.ts";
 import type { Market } from "./types.ts";
 
 export type TradingAccountKind = "paper" | "testnet" | "live";
@@ -139,22 +139,6 @@ export interface CreateTradingRunRequest {
   market: "usdm";
   per_order_notional: number;
   params?: Record<string, number>;
-}
-
-async function requestJson<T>(input: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(input, init);
-  if (!response.ok) {
-    throw new Error(await readError(response));
-  }
-  return (await response.json()) as T;
-}
-
-function postJson<T>(input: string, body: unknown): Promise<T> {
-  return requestJson<T>(input, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
 }
 
 export async function fetchTradingOverview(): Promise<TradingOverview> {

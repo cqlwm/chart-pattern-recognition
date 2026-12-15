@@ -20,7 +20,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import math
 import statistics
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
@@ -45,7 +44,7 @@ from ..analysis.time_patterns import (
 )
 from ..instruments import Market
 from .corpus import market_path
-from .stats import StatsConfig, summarize
+from .stats import StatsConfig, summarize, wilson_interval
 
 _DATA_DIR = Path(".data")
 _OUTPUT_DIR = Path(".data/transient-patterns")
@@ -1036,31 +1035,6 @@ def next_beijing_date(now: datetime) -> date:
     beijing = now.astimezone(UTC) + timedelta(hours=8)
     return beijing.date() + timedelta(days=1)
 
-
-def wilson_interval(
-    successes: int,
-    total: int,
-    z: float = 1.96,
-) -> tuple[float, float] | None:
-    """Wilson 比例置信区间；`total=0` 返回 None。"""
-    if total < 0:
-        raise ValueError("total 不能为负")
-    if successes < 0 or successes > total:
-        raise ValueError("successes 必须在 [0, total] 内")
-    if total == 0:
-        return None
-    proportion = successes / total
-    denominator = 1.0 + z * z / total
-    center = (proportion + z * z / (2.0 * total)) / denominator
-    half = (
-        z
-        * math.sqrt(
-            proportion * (1.0 - proportion) / total
-            + z * z / (4.0 * total * total)
-        )
-        / denominator
-    )
-    return (max(0.0, center - half), min(1.0, center + half))
 
 
 def _settled_rows(samples: Sequence[PatternSample]) -> list[_SettledRow]:

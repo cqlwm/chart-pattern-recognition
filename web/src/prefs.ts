@@ -9,11 +9,11 @@ import {
   instrumentKey,
   isSupportedMarket,
   type Instrument,
-} from "./instrument";
-import { parseDrawing, type Drawing } from "./drawings";
+} from "./instrument.ts";
+import { parseDrawing, type Drawing } from "./drawings.ts";
 import type { StoredIndicatorInstance } from "./indicatorInstances";
 import type { BacktestSegment } from "./types";
-import { parseWorkspaceState, type StoredWorkspaceState } from "./workspaceState";
+import { parseWorkspaceState, type StoredWorkspaceState } from "./workspaceState.ts";
 
 export interface ChartPrefs extends Instrument {
   interval: string;

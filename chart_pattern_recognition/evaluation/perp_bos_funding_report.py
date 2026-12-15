@@ -33,7 +33,8 @@ from ..atr import atr_series
 from ..zigzag import zigzag_indicator
 from .excess_r import Frame, Plan, bar_seconds, horizon_bars
 from .msf_break_report import Criterion
-from .smc_ob_v2 import FundingSeries, bootstrap_means, load_funding
+from .smc_ob_v2 import FundingSeries, load_funding
+from .stats import block_bootstrap_mean_draws
 
 __all__ = [
     "DirectionReport",
@@ -327,7 +328,7 @@ def direction_stats(
     values = np.asarray([sample.r_net for sample in subset], dtype=np.float64)
     if values.size == 0:
         return DirectionStats(direction, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.5, 0.0)
-    draws = bootstrap_means(
+    draws = block_bootstrap_mean_draws(
         [(sample.time, sample.r_net) for sample in subset],
         block_seconds=horizon_bars(_INTERVAL) * bar_seconds(_INTERVAL),
         n_boot=n_boot,
