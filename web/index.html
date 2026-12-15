@@ -135,6 +135,15 @@
             </svg>
             区间
           </button>
+          <button id="share-card" class="tool-btn" type="button" title="导出分享卡片">
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <circle cx="5" cy="10" r="2.2" />
+              <circle cx="15" cy="5" r="2.2" />
+              <circle cx="15" cy="15" r="2.2" />
+              <path d="m7 9 6-3M7 11l6 3" />
+            </svg>
+            分享
+          </button>
           <button id="add-indicator" class="tool-btn" type="button">
             <svg viewBox="0 0 20 20" aria-hidden="true">
               <path d="M3 16.5 7 10l3 3.5 2.5-5L17 16.5" />
@@ -742,6 +751,66 @@
           </section>
 
           <section
+            id="panel-social"
+            class="side-panel social-panel"
+            role="tabpanel"
+            aria-labelledby="rail-social"
+            hidden
+          >
+            <header class="drawer-head">
+              <div>
+                <span class="drawer-eyebrow">Agent 协作</span>
+                <h2>发帖队列</h2>
+              </div>
+              <div class="market-overview-actions">
+                <button
+                  id="social-refresh"
+                  class="ghost-icon"
+                  type="button"
+                  aria-label="刷新发帖队列"
+                  title="刷新"
+                >
+                  ↻
+                </button>
+                <button
+                  class="ghost-icon side-close"
+                  type="button"
+                  aria-label="关闭发帖队列"
+                >
+                  ×
+                </button>
+              </div>
+            </header>
+
+            <div
+              id="social-filters"
+              class="social-filters"
+              role="tablist"
+              aria-label="按发帖状态过滤"
+            >
+              <button class="ghost-btn active" type="button" data-status="all">
+                全部
+              </button>
+              <button class="ghost-btn" type="button" data-status="pending">
+                待发送
+              </button>
+              <button class="ghost-btn" type="button" data-status="sent">
+                已发送
+              </button>
+              <button class="ghost-btn" type="button" data-status="failed">
+                失败
+              </button>
+            </div>
+
+            <div id="social-status" class="social-status">等待加载…</div>
+            <div id="social-summary" class="social-summary"></div>
+            <ul id="social-list" class="social-list"></ul>
+            <p id="social-empty" class="pattern-empty" hidden>
+              发帖队列为空
+            </p>
+          </section>
+
+          <section
             id="panel-speed"
             class="side-panel speed-panel"
             role="tabpanel"
@@ -1133,6 +1202,20 @@
             </svg>
           </button>
           <button
+            id="rail-social"
+            class="rail-btn"
+            type="button"
+            title="发帖队列"
+            aria-label="发帖队列"
+            aria-expanded="false"
+            aria-controls="panel-social"
+          >
+            <svg viewBox="0 0 18 18" aria-hidden="true">
+              <path d="M2.8 9 15.2 3.5 12.2 15 8.8 11.4z" />
+              <path d="M8.8 11.4 8 15" />
+            </svg>
+          </button>
+          <button
             id="rail-speed"
             class="rail-btn"
             type="button"
@@ -1281,6 +1364,70 @@
           <span id="floating-count" class="floating-count"></span>
         </footer>
       </section>
+
+      <div id="share-card-modal" class="modal" hidden>
+        <div class="modal-backdrop" data-share-card-close></div>
+        <div
+          class="modal-card share-card-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="share-card-heading"
+        >
+          <header class="modal-head">
+            <div>
+              <span class="eyebrow">分享卡片</span>
+              <h2 id="share-card-heading">导出图表卡片</h2>
+            </div>
+            <button id="share-card-close" class="ghost-icon" type="button" aria-label="关闭">×</button>
+          </header>
+          <div class="share-card-body">
+            <div class="share-card-preview">
+              <canvas id="share-card-preview"></canvas>
+            </div>
+            <div class="share-card-form">
+              <label class="share-card-field">
+                <span>尺寸</span>
+                <select id="share-card-size">
+                  <option value="16:9">16:9 横版</option>
+                  <option value="4:5">4:5 竖版</option>
+                </select>
+              </label>
+              <label class="share-card-field">
+                <span>范围</span>
+                <select id="share-card-scope">
+                  <option value="active">当前面板</option>
+                  <option value="all">全部面板</option>
+                </select>
+              </label>
+              <label class="share-card-field">
+                <span>模板</span>
+                <select id="share-card-template">
+                  <option value="structure">结构速览</option>
+                  <option value="convergence">收敛雷达</option>
+                  <option value="review">复盘框架</option>
+                </select>
+              </label>
+              <label class="share-card-field">
+                <span>标题</span>
+                <input id="share-card-title-input" type="text" maxlength="60" />
+              </label>
+              <label class="share-card-field">
+                <span>文案</span>
+                <textarea id="share-card-note" rows="6"></textarea>
+              </label>
+              <p id="share-card-status" class="share-card-status" hidden></p>
+            </div>
+          </div>
+          <footer class="modal-foot">
+            <div class="modal-actions">
+              <button id="share-card-regenerate" class="ghost-btn" type="button">重新生成</button>
+              <button id="share-card-copy" class="ghost-btn" type="button">复制文案</button>
+              <button id="share-card-download" class="ghost-btn" type="button">下载 PNG</button>
+              <button id="share-card-submit" class="primary-btn" type="button">一键发帖</button>
+            </div>
+          </footer>
+        </div>
+      </div>
 
       <div id="confirm-modal" class="modal" hidden>
         <div id="confirm-backdrop" class="modal-backdrop"></div>

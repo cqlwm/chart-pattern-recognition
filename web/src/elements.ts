@@ -25,10 +25,27 @@ export interface AppElements {
   panelWatchlist: HTMLElement;
   panelOverview: HTMLElement;
   panelConvergence: HTMLElement;
+  panelSocial: HTMLElement;
   panelSpeed: HTMLElement;
   panelPatterns: HTMLElement;
   panelTrading: HTMLElement;
   panelReplay: HTMLElement;
+  shareCardButton: HTMLButtonElement;
+  shareCard: {
+    root: HTMLElement;
+    close: HTMLButtonElement;
+    size: HTMLSelectElement;
+    scope: HTMLSelectElement;
+    template: HTMLSelectElement;
+    title: HTMLInputElement;
+    note: HTMLTextAreaElement;
+    preview: HTMLCanvasElement;
+    status: HTMLElement;
+    download: HTMLButtonElement;
+    copy: HTMLButtonElement;
+    regenerate: HTMLButtonElement;
+    submit: HTMLButtonElement;
+  };
   addIndicatorButton: HTMLButtonElement;
   addStrategyButton: HTMLButtonElement;
   autoRefreshLabel: HTMLElement;
@@ -95,6 +112,7 @@ export interface AppElements {
     rails: {
       overview: HTMLButtonElement;
       convergence: HTMLButtonElement;
+      social: HTMLButtonElement;
       patterns: HTMLButtonElement;
       watchlist: HTMLButtonElement;
       speed: HTMLButtonElement;
@@ -132,10 +150,27 @@ export function queryAppElements(root: Document = document): AppElements {
     panelWatchlist: el<HTMLElement>("#panel-watchlist"),
     panelOverview: el<HTMLElement>("#panel-overview"),
     panelConvergence: el<HTMLElement>("#panel-convergence"),
+    panelSocial: el<HTMLElement>("#panel-social"),
     panelSpeed: el<HTMLElement>("#panel-speed"),
     panelPatterns: el<HTMLElement>("#panel-patterns"),
     panelTrading: el<HTMLElement>("#panel-trading"),
     panelReplay: el<HTMLElement>("#panel-replay"),
+    shareCardButton: el<HTMLButtonElement>("#share-card"),
+    shareCard: {
+      root: el<HTMLElement>("#share-card-modal"),
+      close: el<HTMLButtonElement>("#share-card-close"),
+      size: el<HTMLSelectElement>("#share-card-size"),
+      scope: el<HTMLSelectElement>("#share-card-scope"),
+      template: el<HTMLSelectElement>("#share-card-template"),
+      title: el<HTMLInputElement>("#share-card-title-input"),
+      note: el<HTMLTextAreaElement>("#share-card-note"),
+      preview: el<HTMLCanvasElement>("#share-card-preview"),
+      status: el<HTMLElement>("#share-card-status"),
+      download: el<HTMLButtonElement>("#share-card-download"),
+      copy: el<HTMLButtonElement>("#share-card-copy"),
+      regenerate: el<HTMLButtonElement>("#share-card-regenerate"),
+      submit: el<HTMLButtonElement>("#share-card-submit"),
+    },
     addIndicatorButton: el<HTMLButtonElement>("#add-indicator"),
     addStrategyButton: el<HTMLButtonElement>("#add-strategy"),
     autoRefreshLabel: el<HTMLElement>("#auto-refresh"),
@@ -202,6 +237,7 @@ export function queryAppElements(root: Document = document): AppElements {
       rails: {
         overview: el<HTMLButtonElement>("#rail-overview"),
         convergence: el<HTMLButtonElement>("#rail-convergence"),
+        social: el<HTMLButtonElement>("#rail-social"),
         patterns: el<HTMLButtonElement>("#rail-patterns"),
         watchlist: el<HTMLButtonElement>("#rail-watchlist"),
         speed: el<HTMLButtonElement>("#rail-speed"),

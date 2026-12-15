@@ -432,6 +432,11 @@ export class ChartView {
     );
   }
 
+  /** 导出当前图表画布（含 primitives，不含十字光标），用于分享卡片。 */
+  takeScreenshot(): HTMLCanvasElement {
+    return this.chart.takeScreenshot(true, false);
+  }
+
   /** 时间轴联动：把目标面板设置到同一时间窗口。 */
   setVisibleTimeWindow(window: TimeWindow): void {
     this.suppressRangeBroadcast = true;

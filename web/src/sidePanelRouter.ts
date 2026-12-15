@@ -8,6 +8,7 @@ export type SidePanel =
   | "speed"
   | "trading"
   | "replay"
+  | "social"
   | "none";
 
 export type OpenSidePanel = Exclude<SidePanel, "none">;
@@ -26,6 +27,7 @@ export interface SidePanelHooks {
   onTradingActive: (active: boolean) => void;
   onOverviewActive: (active: boolean) => void;
   onConvergenceActive: (active: boolean) => void;
+  onSocialActive: (active: boolean) => void;
   onReplayLeave: () => void;
   onTrendSpeedVisible: (visible: boolean) => void;
 }
@@ -38,6 +40,7 @@ const PANEL_NAMES: readonly OpenSidePanel[] = [
   "speed",
   "trading",
   "replay",
+  "social",
 ];
 
 const SIDE_CLASS_PANELS = [
@@ -46,6 +49,7 @@ const SIDE_CLASS_PANELS = [
   "replay",
   "overview",
   "convergence",
+  "social",
 ] as const satisfies readonly OpenSidePanel[];
 
 export function nextSidePanel(
@@ -94,6 +98,7 @@ export class SidePanelRouter {
     this.hooks.onTradingActive(next === "trading");
     this.hooks.onOverviewActive(next === "overview");
     this.hooks.onConvergenceActive(next === "convergence");
+    this.hooks.onSocialActive(next === "social");
     if (next !== "replay") {
       this.hooks.onReplayLeave();
     }

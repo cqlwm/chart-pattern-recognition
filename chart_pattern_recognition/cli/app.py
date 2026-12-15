@@ -13,6 +13,7 @@ from ..instruments import Market
 from ..intervals import SUPPORTED_INTERVALS
 from ..pull import DEFAULT_WATERMARK_PATH
 from ..server.klines_store import DEFAULT_CACHE_DIR
+from ..social.outbox import DEFAULT_OUTBOX_ROOT, SocialPostStatus
 from .commands import (
     make_context,
     run_analyze,
@@ -29,6 +30,13 @@ from .commands import (
     run_trader,
 )
 from .errors import CliError, ExitCode
+from .social_commands import (
+    run_social_outbox_failed,
+    run_social_outbox_list,
+    run_social_outbox_next,
+    run_social_outbox_sent,
+    run_social_outbox_show,
+)
 
 PROGRAM = "cpr"
 
@@ -254,6 +262,48 @@ def build_parser() -> argparse.ArgumentParser:
     pull_forward.add_argument("--page-limit", type=int, default=1000)
     pull_forward.set_defaults(handler=run_pull)
 
+    social = sub.add_parser("social", help="社交分发（发帖队列）")
+    _add_global_options(social, suppress=True)
+    social_sub = social.add_subparsers(dest="social_command", required=True)
+    outbox = social_sub.add_parser("outbox", help="发帖队列")
+    _add_global_options(outbox, suppress=True)
+    outbox_sub = outbox.add_subparsers(dest="outbox_command", required=True)
+
+    outbox_list = outbox_sub.add_parser("list", help="列出队列")
+    _add_global_options(outbox_list, suppress=True)
+    _add_outbox_root(outbox_list)
+    outbox_list.add_argument(
+        "--status",
+        choices=[status.value for status in SocialPostStatus],
+        help="按状态过滤",
+    )
+    outbox_list.set_defaults(handler=run_social_outbox_list)
+
+    outbox_next = outbox_sub.add_parser("next", help="取最早一条 pending")
+    _add_global_options(outbox_next, suppress=True)
+    _add_outbox_root(outbox_next)
+    outbox_next.set_defaults(handler=run_social_outbox_next)
+
+    outbox_show = outbox_sub.add_parser("show", help="按 ID 查看完整请求")
+    _add_global_options(outbox_show, suppress=True)
+    _add_outbox_root(outbox_show)
+    outbox_show.add_argument("post_id")
+    outbox_show.set_defaults(handler=run_social_outbox_show)
+
+    outbox_sent = outbox_sub.add_parser("sent", help="回写发送成功")
+    _add_global_options(outbox_sent, suppress=True)
+    _add_outbox_root(outbox_sent)
+    outbox_sent.add_argument("post_id")
+    outbox_sent.add_argument("--post-url", required=True)
+    outbox_sent.set_defaults(handler=run_social_outbox_sent)
+
+    outbox_failed = outbox_sub.add_parser("failed", help="回写发送失败")
+    _add_global_options(outbox_failed, suppress=True)
+    _add_outbox_root(outbox_failed)
+    outbox_failed.add_argument("post_id")
+    outbox_failed.add_argument("--error", required=True)
+    outbox_failed.set_defaults(handler=run_social_outbox_failed)
+
     study = sub.add_parser("study", help="样本统计（只读，不写证据）")
     _add_global_options(study, suppress=True)
     study_sub = study.add_subparsers(dest="study_command", required=True)
@@ -344,6 +394,15 @@ def _add_global_options(
         choices=["auto", "always", "never"],
         default=argparse.SUPPRESS if suppress else "auto",
         help="plotext 颜色：auto 按 TTY 决定，always/never 强制",
+    )
+
+
+def _add_outbox_root(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--root",
+        type=Path,
+        default=DEFAULT_OUTBOX_ROOT,
+        help=f"发帖队列根目录（默认 {DEFAULT_OUTBOX_ROOT}）",
     )
 
 

@@ -6119,3 +6119,253 @@ body.trend-mode #layout-toggle {
   color: var(--faint);
   font-size: 9px;
 }
+
+/* ---------- 分享卡片 ---------- */
+
+.share-card-modal {
+  display: flex;
+  flex-direction: column;
+  width: min(1080px, calc(100vw - 32px));
+  max-height: 92vh;
+  overflow: hidden;
+}
+
+.share-card-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(280px, 0.75fr);
+  gap: 18px;
+  min-height: 0;
+  padding: 6px 4px 0;
+  overflow: auto;
+}
+
+.share-card-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 300px;
+  padding: 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+
+.share-card-preview canvas {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 58vh;
+  border-radius: 10px;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.42);
+}
+
+.share-card-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.share-card-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.share-card-field select,
+.share-card-field input,
+.share-card-field textarea {
+  width: 100%;
+  padding: 9px 10px;
+  color: var(--text);
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  outline: none;
+}
+
+.share-card-field select:focus,
+.share-card-field input:focus,
+.share-card-field textarea:focus {
+  border-color: var(--border-strong);
+}
+
+.share-card-field textarea {
+  min-height: 126px;
+  line-height: 1.6;
+  resize: vertical;
+}
+
+.share-card-status {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.share-card-status:not([hidden]) {
+  color: var(--accent);
+}
+
+.share-card-modal .modal-foot {
+  flex: 0 0 auto;
+  margin-top: 16px;
+  padding-top: 12px;
+}
+
+@media (max-width: 900px) {
+  .share-card-body {
+    grid-template-columns: 1fr;
+  }
+
+  .share-card-preview {
+    min-height: 220px;
+  }
+
+  .share-card-preview canvas {
+    max-height: 42vh;
+  }
+}
+
+/* ---------- 发帖队列面板 ---------- */
+
+.side-drawer.social-active {
+  width: min(460px, calc(100vw - var(--rail-width)));
+}
+
+.social-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.social-status {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.social-summary {
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.social-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.social-post-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 12px;
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.social-post-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.social-post-title {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.social-post-badge {
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 9px;
+}
+
+.social-status-pending {
+  color: #f0b90b;
+  border-color: rgba(240, 185, 11, 0.35);
+}
+
+.social-status-sent {
+  color: #26a69a;
+  border-color: rgba(38, 166, 154, 0.35);
+}
+
+.social-status-failed {
+  color: #ef5350;
+  border-color: rgba(239, 83, 80, 0.35);
+}
+
+.social-post-meta {
+  margin: 0;
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.social-post-content {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.social-post-image-link {
+  display: block;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.social-post-image {
+  display: block;
+  width: 100%;
+  max-height: 190px;
+  object-fit: cover;
+}
+
+.social-post-foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.social-post-link {
+  color: var(--accent);
+  font-size: 11px;
+  text-decoration: none;
+}
+
+.social-post-link:hover {
+  text-decoration: underline;
+}
+
+.social-post-waiting {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.social-post-error {
+  color: #ef5350;
+  font-size: 10px;
+}
+
+.social-post-foot .ghost-btn {
+  height: 26px;
+  margin-left: auto;
+  padding: 0 8px;
+  font-size: 10px;
+}

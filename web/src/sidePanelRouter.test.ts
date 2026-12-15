@@ -73,6 +73,7 @@ const names: OpenSidePanel[] = [
   "speed",
   "trading",
   "replay",
+  "social",
 ];
 const side = fakeElement();
 const appRoot = fakeElement();
@@ -103,6 +104,7 @@ const router = new SidePanelRouter(
     onTradingActive: (active) => calls.push(`trading:${String(active)}`),
     onOverviewActive: (active) => calls.push(`overview:${String(active)}`),
     onConvergenceActive: (active) => calls.push(`convergence:${String(active)}`),
+    onSocialActive: (active) => calls.push(`social:${String(active)}`),
     onReplayLeave: () => calls.push("replay-leave"),
     onTrendSpeedVisible: (visible) => calls.push(`speed:${String(visible)}`),
   },
@@ -136,6 +138,12 @@ router.show("trading");
 assertEqual(tradingToggle.classes.has("active"), true, "打开交易面板时按钮高亮");
 assertEqual(calls.includes("trading:true"), true, "应启动交易面板");
 assertEqual(calls.includes("trading:false"), false, "不应停止交易面板");
+
+calls.length = 0;
+router.show("social");
+assertEqual(calls.includes("social:true"), true, "应启动发帖队列面板");
+assertEqual(calls.includes("social:false"), false, "不应停止发帖队列面板");
+assertEqual(side.classes.has("social-active"), true, "侧栏带 social-active");
 
 calls.length = 0;
 router.show("replay");

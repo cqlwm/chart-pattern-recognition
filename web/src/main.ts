@@ -25,6 +25,9 @@ import { ChartController } from "./chartController";
 import { ChartModeUi } from "./chartModeUi";
 import { ChartWorkspace, type ChartPane } from "./chartWorkspace";
 import { ConfirmDialog } from "./confirmDialog";
+import type { ContentDraftContext } from "./contentDraft";
+import { fetchConvergenceCandidates } from "./convergenceApi";
+import { inferPricePrecision } from "./priceFormat";
 import { DrawingController } from "./drawingController";
 import { FloatingChartWindow } from "./floatingChart";
 import { IndicatorController } from "./indicatorController";
@@ -36,9 +39,13 @@ import { getIndicator } from "./indicators";
 import { LegendView } from "./legendView";
 import {
   displayAlias,
+  marketLabel,
   parseAlias,
   type Instrument,
 } from "./instrument";
+import { ShareCardDialog } from "./shareCardDialog";
+import { submitSocialPost } from "./socialApi";
+import { SocialPanel } from "./socialPanel";
 import { PanePresenter } from "./panePresenter";
 import { PatternListController } from "./patternList";
 import { ReviewMode } from "./reviewMode";
@@ -111,6 +118,8 @@ const {
   chartInterval,
   chartMarket,
   chartModeBadge,
+  shareCardButton,
+  shareCard,
   viewSwitch,
   trendControls,
   trendPeriodInput,
@@ -122,6 +131,7 @@ const {
   panelWatchlist,
   panelOverview,
   panelConvergence,
+  panelSocial,
   panelSpeed,
   panelPatterns,
   panelTrading,
@@ -542,6 +552,8 @@ const convergencePanel = new ConvergencePanel(panelConvergence, {
 });
 convergencePanelRef = convergencePanel;
 convergencePanel.mount();
+const socialPanel = new SocialPanel(panelSocial);
+socialPanel.mount();
 
 function setCurrentInstrument(instrument: Instrument): void {
   chartSession.setInstrument(instrument);
@@ -595,6 +607,7 @@ const panelRouter = new SidePanelRouter(
       speed: panelSpeed,
       trading: panelTrading,
       replay: panelReplay,
+      social: panelSocial,
     },
     rails: appElements.sidePanel.rails,
   },
@@ -623,6 +636,13 @@ const panelRouter = new SidePanelRouter(
         convergencePanel.start();
       } else {
         convergencePanel.stop();
+      }
+    },
+    onSocialActive: (active) => {
+      if (active) {
+        socialPanel.start();
+      } else {
+        socialPanel.stop();
       }
     },
     onReplayLeave: () => {
@@ -1161,6 +1181,93 @@ watchlistController.bindTriggers();
 autoRefreshToggle.addEventListener("change", () => {
   setAutoRefresh(autoRefreshToggle.checked);
 });
+
+const shareCardDialog = new ShareCardDialog({
+  ...shareCard,
+  confirm: (request) => confirmDialog.open(request),
+  submitPost: submitSocialPost,
+  getMeta: () => {
+    const instrument = chartSession.instrument;
+    return {
+      symbol: instrument?.symbol ?? "",
+      market: instrument === null ? "" : marketLabel(instrument.market),
+      marketCode: instrument?.market ?? "spot",
+      interval: chartSession.interval,
+    };
+  },
+  getCharts: (scope) => {
+    const panes = scope === "all" ? workspace.visiblePanes() : [workspace.active];
+    return panes.map((pane) => ({
+      label: pane.interval,
+      canvas: pane.view.takeScreenshot(),
+    }));
+  },
+  getDraftContext: (): Omit<ContentDraftContext, "convergence"> => {
+    const pane = workspace.active;
+    const data = pane.data;
+    const bars = data?.bars ?? [];
+    const lastBar = bars[bars.length - 1];
+    const instrument = pane.instrument;
+    return {
+      symbol: data?.symbol ?? instrument.symbol,
+      market: marketLabel(data?.market ?? instrument.market),
+      interval: data?.interval ?? pane.interval,
+      lastPrice: lastBar?.close ?? 0,
+      pricePrecision: inferPricePrecision(bars) ?? 2,
+      pivots: (data?.pivots ?? []).map((pivot) => ({
+        value: pivot.value,
+        kind: pivot.kind,
+        label: pivot.label,
+        confirmed: pivot.confirmed,
+      })),
+      patterns: (data?.patterns ?? []).map((pattern) => ({
+        name: pattern.name,
+        direction: pattern.direction,
+        status: pattern.status,
+        score: pattern.score,
+      })),
+      trendShape: data?.trend_speed?.shape ?? null,
+    };
+  },
+  getConvergence: async () => {
+    const pane = workspace.active;
+    const instrument = pane.instrument;
+    const market = instrument.market;
+    if (market === "coinm") {
+      return null;
+    }
+    try {
+      const candidates = await fetchConvergenceCandidates({
+        activeOnly: true,
+        sort: "time",
+        limit: 200,
+      });
+      const match = candidates.find(
+        (candidate) =>
+          candidate.market === market &&
+          candidate.symbol === instrument.symbol &&
+          candidate.interval === pane.interval,
+      );
+      if (match === undefined) {
+        return null;
+      }
+      return {
+        upper: match.upper_price,
+        lower: match.lower_price,
+        barsToApex: match.bars_to_apex,
+        level: match.level,
+        breakoutStage: match.breakout_stage,
+        direction: match.direction,
+      };
+    } catch {
+      return null;
+    }
+  },
+  isTrendMode: () => controller.mode === "trend",
+  notify: (message) => feedback.showToast(message),
+});
+
+shareCardButton.addEventListener("click", () => shareCardDialog.open());
 
 restorePrefs();
 chartModeUi.applyTrendInputs(controller.params);

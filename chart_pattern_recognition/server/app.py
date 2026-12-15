@@ -16,6 +16,7 @@ from .query_api import router as query_router
 from .replay_api import router as replay_router
 from .research_api import router as research_router
 from .review import router as review_router
+from .social import router as social_router
 from .trading import router as trading_router
 
 
@@ -41,3 +42,4 @@ app.include_router(query_router)
 app.include_router(chart_router)
 app.include_router(research_router)
 app.include_router(replay_router)
+app.include_router(social_router)

@@ -2359,3 +2359,31 @@ width_start / width_end / score / bars_to_apex / known_at`。
   WAL 共享同一个库，任一方重启都不丢事件。
 - `disposition` 只写用户列，`state` 只写系统列；两者互不覆盖。
 
+## SocialPost（发帖队列，落盘目录）
+
+路径：`.data/social/outbox/<post_id>/request.json + card.png`。一条请求一个目录，
+图片可选；不进入 SQLite，也不与 K 线/收敛库耦合。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | `str` | `<UTC 秒:010d>-<8位hex>`；同时用于目录名 |
+| `created_at` | `int` | UTC epoch 秒 |
+| `symbol` | `str` | 官方交易对，如 `SOLUSDT` |
+| `market` | `spot / usdm` | 币本位拒绝 |
+| `interval` | `str` | 必须属于 `SUPPORTED_INTERVALS` |
+| `base_asset` | `str` | 用于 `$SYMBOL`，从 symbol 推断 |
+| `title` | `str` | <= 120 字符 |
+| `content` | `str` | <= 5000 字符，已由用户在应用内确认 |
+| `template` | `structure / convergence / review / custom` | 草稿来源 |
+| `image_file` | `card.png / null` | 图片固定文件名 |
+| `status` | `pending / sent / failed` | 状态机 |
+| `post_url` | `str / null` | 发送成功后的帖子链接 |
+| `error` | `str / null` | 发送失败原因 |
+| `updated_at` | `int / null` | 状态回写时间 |
+
+- 状态机：`pending -> sent | failed`；`failed -> sent` 允许人工重试；`sent` 幂等，
+  不允许被新的链接或失败原因覆盖。
+- 写入使用临时目录 + rename；读取只信任含 `request.json` 的完整目录。
+- 图片必须是 PNG 且 <= 8MB；前端传入 base64，后端解码后落盘。
+- 队列只负责落盘与状态流转；真正发送由 Agent 用 `binance-square-post` skill 完成。
+

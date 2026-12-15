@@ -718,6 +718,8 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | `studies.py` | 纯组装层：给定同一窗口的 DataFrame 与 `{kind, period, atr_multiple}` 列表，按参数去重计算 AlphaTrend/Zigzag/趋势通道/缠论结构，输出带标签折点、最近 N 条通道线与缠论结构数据集；不 import FastAPI |
 | `convergence.py` | 收敛监控 API：`GET /api/convergence/{candidates,events,status,stream}`、`POST /candidates/{id}/disposition`、`PUT /candidates/{id}/favorite`、`GET/PUT /settings`、`POST /cleanup`；SSE 以 0.5s 轮询 SQLite 实现，边界价按请求时刻重算；只读写候选库，不触发扫描 |
 | `convergence_schemas.py` | 收敛监控 DTO：候选、锚点、事件、心跳、设置、处置请求与状态 |
+| `social.py` | 发帖队列 API：`POST /api/social/outbox` 接收前端确认的文案 + PNG，`GET /outbox` 查询，`POST /outbox/{id}/{sent,failed}` 由 Agent 回写结果；只读写 `.data/social/outbox`，不直接操作浏览器 |
+| `social_schemas.py` | 发帖队列 DTO：创建请求、队列项、发送成功/失败回写请求 |
 | `replay.py` | 逐根回放会话编排：`ReplaySessionStore`（TTL 1800s + LRU 上限 16，淘汰即关闭会话）、`create_session`（钉住图表窗口、策略参数解析、手动模式 `unit_notional=1`）、`step`（按 index 跨步或推进一根并应用手动动作）、`to_manual_action`（字段白名单：`open_*` 必须 `notional`，`set_*` 必须 `price`）、`delete_session`；账户 DTO 在此换算成 U |
 | `replay_schemas.py` | 回放 API 的 Pydantic DTO：会话请求/响应、手动动作、单步请求、持仓、成交、账户、帧响应 |
 | `app.py` | FastAPI 应用，`GET /api/chart`（bars/pivots/patterns/smc/trend_speed；`start` 单独给出时覆盖到最新，`start`+`end` 闭区间上限 5000 根）、`GET /api/ticker`（按市场批量返回自选最新价与 24h 涨跌幅）、`GET /api/trend-bars`（AlphaTrend 翻转切段后的趋势 K 线，横轴为段序号）、`POST /api/studies`（与 chart 同窗口，批量计算指标实例数据）、`GET /api/overview`（symbol 级固定五周期事实行；单周期失败为该行 error）、`GET /api/strategies`、`POST /api/backtest`、`POST /api/replay/session`、`POST /api/replay/step`、`DELETE /api/replay/session/{id}`、`GET /api/research/strategies`、`/overview`、`/trials`，参数校验 + 上游异常转 502 |
@@ -759,10 +761,23 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 `ConnectionKeepalive`，每 4 秒 ping 一次最近使用的市场；5 分钟无请求后停止 ping，
 连接自然回收，下一次请求重新登记。请求路径仍复用进程级 `shared_client()` 连接池。
 
+### social/
+
+`social/outbox.py`：文件系统发帖队列。每条请求一个目录（`request.json + card.png`），
+临时目录 + rename 原子写入；状态 `pending -> sent | failed`，failed 允许人工重试为 sent。
+队列只负责落盘与状态流转，不调用浏览器、不发网络请求。图片限制 8MB 且必须是 PNG；
+symbol/market/interval 复用 `Instrument` 与 `SUPPORTED_INTERVALS` 校验。
+
 ### web/
 
 Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲染图表终端：
 
+- 分享卡片与发帖队列（2026-12-15）：`shareCard.ts` 负责尺寸/布局/文案纯逻辑，
+  `chart.takeScreenshot(true)` 导出含 primitives 的画布，`shareCardRender.ts` 合成品牌卡片；
+  `contentDraft.ts` 从确认折点/形态/趋势速度/收敛候选生成结构、收敛、复盘三种草稿；
+  `socialPost.ts` 校验并生成队列载荷，弹窗经 `ConfirmDialog` 人工确认后
+  `POST /api/social/outbox`，由 Agent 处理队列并回写结果；`socialPanel.ts` 是侧栏队列视图，
+  展示 pending/sent/failed、卡片缩略图与帖子链接，面板打开时 15s 轮询刷新。
 - 运行态分层（2026-12-15）：`main.ts` 只做组合根与事件转接；`elements.ts` 集中声明页面元素；
   `chartController.ts` 负责加载/刷新/模式切换与请求守卫，`activeChartSession.ts` 保存活动面板上下文，
   `panePresenter.ts` 与 `activeViewSync.ts` 分离单面板渲染和活动面板联动，`chartModeUi.ts`
@@ -938,6 +953,8 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
   `cli/plotext_chart.py`，失败自动回退 plain；plotext 是 optional extra，默认路径不依赖。
 - `cli/commands.py`：每个子命令只做“解析参数 → loader → view → render”；
   只读，不写 `evidence/`、不追加台账、不修改策略状态。
+- `cli/social_commands.py`：发帖队列取件与状态回写适配器；`list/next/show` 只读，
+  `sent/failed` 只更新 `.data/social/outbox`，供 Agent 在浏览器发送后回报结果。
 - `cli/triangle.py`：对称三角形首次/二次跌破的样本提取、屏障模拟与 R 汇总；
   纯函数，供 `cpr study triangle` 与未来评估复用。
 - 文本输出固定 section 顺序；`--json` 返回
@@ -963,9 +980,11 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
 | `cpr jobs run [--once]` | 服务器常驻任务：衍生品 1h 采集 + 前向 paper 4h 更新 |
 | `cpr scan run [--once]` | 区间收敛扫描：Top N 流动性过滤 × 多周期，候选与事件写 `.data/convergence/` |
 | `cpr pull derivatives\|forward` | 从服务器只读接口增量拉回本地，合并只增不删，写 watermark |
+| `cpr social outbox list\|next\|show` | 发帖队列只读取件，供 Agent 获取文案与图片路径 |
+| `cpr social outbox sent\|failed` | Agent 发送后回写帖子链接或失败原因 |
 
 CLI 只读；写操作仅限 `data fetch` 补 K 线缓存、`jobs` 写采集/前向产物、
-`pull` 合并本地数据与 `trader` 写交易账本。
+`pull` 合并本地数据、`trader` 写交易账本与 `social outbox` 状态流转。
 
 ## 依赖方向
 
