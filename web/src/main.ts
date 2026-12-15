@@ -6,68 +6,40 @@ import {
   fetchTrendBars,
   type ChartQuery,
 } from "./api";
+import { ActiveChartSession } from "./activeChartSession";
+import { ActiveViewSync } from "./activeViewSync";
 import { AutoRefreshController } from "./autoRefresh";
 import { createConvergenceSettingsDialog, createSettingsDialog } from "./dialogs";
-import { requireElement } from "./dom";
-import { createFeedbackUi, errorMessage } from "./feedback";
+import { queryAppElements } from "./elements";
+import { createFeedbackUi } from "./feedback";
 import { createResultsPanel } from "./resultsPanel";
 import {
   DEFAULT_STRATEGY_BARS,
-  createRestoredStrategy,
   type ActiveStrategy,
 } from "./strategyModel";
+import { StrategyDesk } from "./strategyDesk";
 import { createTrendSpeedPanel } from "./trendSpeed";
 import { AddMenu } from "./addMenu";
 import { fetchStrategies, runBacktest } from "./backtestApi";
-import type { StrategyOverlay } from "./chart";
+import { ChartController } from "./chartController";
+import { ChartModeUi } from "./chartModeUi";
 import { ChartWorkspace, type ChartPane } from "./chartWorkspace";
-import { earlierHistoryStart, historyExtends } from "./chartSync";
 import { ConfirmDialog } from "./confirmDialog";
 import { DrawingController } from "./drawingController";
 import { FloatingChartWindow } from "./floatingChart";
-import { buildIndicatorRenderPlan } from "./indicatorRender";
-import type { IndicatorReadoutValue } from "./indicatorReadouts";
+import { IndicatorController } from "./indicatorController";
 import {
-  canAddIndicatorInstance,
-  createIndicatorInstance,
   instanceDisplayName,
-  migrateLegacyIndicatorStates,
-  parseStoredIndicatorInstances,
-  restoreIndicatorInstances,
-  sanitizeIndicatorParams,
-  serializeIndicatorInstances,
   type IndicatorInstance,
 } from "./indicatorInstances";
-import {
-  buildStudiesRequest,
-  collectStudySpecs,
-  indexStudyDatasets,
-  studiesIdentityMatches,
-  studiesWindowMatches,
-  studyKey,
-} from "./indicatorStudies";
-import {
-  INDICATORS,
-  STRATEGY_COLORS,
-  getIndicator,
-  indicatorParamSummary,
-  type IndicatorDef,
-} from "./indicators";
+import { getIndicator } from "./indicators";
+import { LegendView } from "./legendView";
 import {
   displayAlias,
-  marketLabel,
   parseAlias,
   type Instrument,
 } from "./instrument";
-import {
-  assertChartIdentity,
-  assertTrendInstrument,
-  buildChartQuery,
-  buildTrendQuery,
-  isChartIdentityEqual,
-  trendScopeMatches,
-} from "./chartRequests";
-import { percent } from "./numberFormat";
+import { PanePresenter } from "./panePresenter";
 import { PatternListController } from "./patternList";
 import { ReviewMode } from "./reviewMode";
 import { SidePanelRouter } from "./sidePanelRouter";
@@ -78,25 +50,16 @@ import { MarketOverviewPanel } from "./overviewPanel";
 import {
   createChartViewStateStore,
   createDrawingStateStore,
-  DEFAULT_TREND_PARAMS,
   drawingScopeKey,
   loadAutoRefresh,
   loadChartMode,
   loadDrawingMagnet,
-  loadIndicatorStorage,
   loadPrefs,
-  loadStrategyWorkspace,
   loadTrendParams,
   loadWorkspaceState,
   saveAutoRefresh,
-  saveChartMode,
   saveDrawingMagnet,
-  saveIndicatorInstances,
   savePrefs,
-  saveStrategyWorkspace,
-  saveTrendParams,
-  type ChartMode,
-  type TrendParams,
 } from "./prefs";
 import {
   RangeSelectionController,
@@ -105,17 +68,11 @@ import {
 import { fetchTrials } from "./researchApi";
 import { ReviewController } from "./review";
 import { SelectionOverlay } from "./selectionOverlay";
-import { fetchStudies } from "./studiesApi";
-import {
-  chartFrameKey,
-  chartScopeKey,
-  createStudyWorkspace,
-} from "./studyWorkspace";
 import {
   DEFAULT_FEE_PERCENT,
   DEFAULT_SLIPPAGE_PERCENT,
 } from "./settingsDialog";
-import type { StrategyResultTab } from "./strategyResults";
+import { fetchStudies } from "./studiesApi";
 import { TimeframeMenu } from "./timeframeMenu";
 import {
   MAX_RANGE_BARS,
@@ -131,102 +88,82 @@ import { TrendChartView } from "./trendChart";
 import { formatZigzagStructure } from "./zigzagStructure";
 import { defaultWorkspaceState } from "./workspaceState";
 import type {
-  BacktestRequest,
   BacktestTrade,
   ChartResponse,
-  StrategyRow,
-  TrendBarsResponse,
-  TrialRow,
 } from "./types";
 
 // 样式表已注入，移除首屏占位，显示应用
 document.documentElement.classList.remove("app-booting");
 
-const LIMIT = 1000;
-/** 点击窗口外交易时，向其入场前多加载的上下文根数。 */
-const CONTEXT_BARS = 300;
 /** 自动刷新间隔：每 30 秒拉一次最新 K 线。 */
 const AUTO_REFRESH_INTERVAL_MS = 30_000;
 
-const ICONS = {
-  eye: '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2.5 9s2.4-4.2 6.5-4.2S15.5 9 15.5 9s-2.4 4.2-6.5 4.2S2.5 9 2.5 9Z"/><circle cx="9" cy="9" r="2.1"/></svg>',
-  eyeOff:
-    '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2.5 9s2.4-4.2 6.5-4.2S15.5 9 15.5 9s-2.4 4.2-6.5 4.2S2.5 9 2.5 9Z"/><circle cx="9" cy="9" r="2.1"/><path d="m3 15 12-12" class="strike"/></svg>',
-  gear: '<svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="2.5"/><path d="M9 2.6v1.6M9 13.8v1.6M2.6 9h1.6M13.8 9h1.6M4.5 4.5l1.1 1.1M12.4 12.4l1.1 1.1M13.5 4.5l-1.1 1.1M5.6 12.4l-1.1 1.1"/></svg>',
-  trash:
-    '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3.5 5h11M7 5V3.6h4V5M5 5l.6 9.4h6.8L13 5"/><path d="M7.5 7.5v4.5M10.5 7.5v4.5"/></svg>',
-} as const;
+const appElements = queryAppElements();
+const {
+  form,
+  symbolInput,
+  intervalSelect,
+  chartGrid,
+  chartHeader,
+  trendContainer,
+  trendReadout,
+  chartSymbol,
+  chartInterval,
+  chartMarket,
+  chartModeBadge,
+  viewSwitch,
+  trendControls,
+  trendPeriodInput,
+  trendMultipleInput,
+  trendIncompleteToggle,
+  trendJumpLatest,
+  side,
+  appRoot,
+  panelWatchlist,
+  panelOverview,
+  panelConvergence,
+  panelSpeed,
+  panelPatterns,
+  panelTrading,
+  panelReplay,
+  addIndicatorButton,
+  addStrategyButton,
+  autoRefreshLabel,
+  autoRefreshToggle,
+  rangeToolButton,
+  rangeHint,
+  rangeCapture,
+  rangeSelectionEl,
+  drawingToolbar,
+  drawingCapture,
+  drawingHint,
+  drawingVisibility,
+  confirmRoot,
+  confirmTitle,
+  confirmDesc,
+  confirmOk,
+  confirmCancel,
+  confirmBackdrop,
+  timeframeMenuRoot,
+  timeframeSummary,
+  timeframeList,
+  timeframeHint,
+  timeframeClose,
+  timeframeCopy,
+  floatingRoot,
+  floatingHead,
+  floatingSymbol,
+  floatingIntervalEl,
+  floatingRange,
+  floatingChartHost,
+  floatingStatus,
+  floatingIntervalSelect,
+  floatingParentToggle,
+  floatingParentLabel,
+  floatingClose,
+  floatingCount,
+} = appElements;
 
-type IconName = keyof typeof ICONS;
-
-const form = requireElement<HTMLFormElement>("#controls");
-const symbolInput = requireElement<HTMLInputElement>("#symbol");
-const intervalSelect = requireElement<HTMLSelectElement>("#interval-select");
-const chartGrid = requireElement<HTMLDivElement>("#chart-grid");
-const chartHeader = requireElement<HTMLDivElement>("#chart-header");
-const trendContainer = requireElement<HTMLDivElement>("#trend-chart");
-const trendReadout = requireElement<HTMLDivElement>("#trend-readout");
-const chartSymbol = requireElement<HTMLSpanElement>("#chart-symbol");
-const chartInterval = requireElement<HTMLSpanElement>("#chart-interval");
-const chartMarket = requireElement<HTMLSpanElement>("#chart-market");
-const chartModeBadge = requireElement<HTMLElement>("#chart-mode");
-const viewSwitch = requireElement<HTMLElement>("#view-switch");
-const trendControls = requireElement<HTMLElement>("#trend-controls");
-const trendPeriodInput = requireElement<HTMLInputElement>("#trend-period");
-const trendMultipleInput = requireElement<HTMLInputElement>("#trend-multiple");
-const trendIncompleteToggle =
-  requireElement<HTMLInputElement>("#trend-incomplete");
-const indicatorValueHosts = new Map<string, HTMLElement>();
-const trendJumpLatest = requireElement<HTMLButtonElement>("#trend-jump-latest");
-const side = requireElement<HTMLElement>("#side");
-const appRoot = requireElement<HTMLElement>("#app");
-const panelWatchlist = requireElement<HTMLElement>("#panel-watchlist");
-const panelOverview = requireElement<HTMLElement>("#panel-overview");
-const panelConvergence = requireElement<HTMLElement>("#panel-convergence");
-const panelSpeed = requireElement<HTMLElement>("#panel-speed");
-const panelPatterns = requireElement<HTMLElement>("#panel-patterns");
-const panelTrading = requireElement<HTMLElement>("#panel-trading");
-const panelReplay = requireElement<HTMLElement>("#panel-replay");
-const addIndicatorButton = requireElement<HTMLButtonElement>("#add-indicator");
-const addStrategyButton = requireElement<HTMLButtonElement>("#add-strategy");
-const autoRefreshLabel = requireElement<HTMLElement>("#auto-refresh");
-const autoRefreshToggle =
-  requireElement<HTMLInputElement>("#auto-refresh-toggle");
-const rangeToolButton = requireElement<HTMLButtonElement>("#range-tool");
-const rangeHint = requireElement<HTMLElement>("#range-hint");
-const rangeCapture = requireElement<HTMLElement>("#range-capture");
-const rangeSelectionEl = requireElement<HTMLElement>("#range-selection");
-const drawingToolbar = requireElement<HTMLElement>("#drawing-toolbar");
-const drawingCapture = requireElement<HTMLElement>("#drawing-capture");
-const drawingHint = requireElement<HTMLElement>("#drawing-hint");
-const drawingVisibility = requireElement<HTMLElement>("#drawing-visibility");
-const confirmRoot = requireElement<HTMLElement>("#confirm-modal");
-const confirmTitle = requireElement<HTMLElement>("#confirm-title");
-const confirmDesc = requireElement<HTMLElement>("#confirm-desc");
-const confirmOk = requireElement<HTMLButtonElement>("#confirm-ok");
-const confirmCancel = requireElement<HTMLButtonElement>("#confirm-cancel");
-const confirmBackdrop = requireElement<HTMLElement>("#confirm-backdrop");
-const pickerRoot = requireElement<HTMLElement>("#picker");
-const timeframeMenuRoot = requireElement<HTMLElement>("#timeframe-menu");
-const timeframeSummary = requireElement<HTMLElement>("#timeframe-summary");
-const timeframeList = requireElement<HTMLElement>("#timeframe-list");
-const timeframeHint = requireElement<HTMLElement>("#timeframe-hint");
-const timeframeClose = requireElement<HTMLButtonElement>("#timeframe-close");
-const timeframeCopy = requireElement<HTMLButtonElement>("#timeframe-copy");
-const floatingRoot = requireElement<HTMLElement>("#floating-chart");
-const floatingHead = requireElement<HTMLElement>("#floating-head");
-const floatingSymbol = requireElement<HTMLElement>("#floating-symbol");
-const floatingIntervalEl = requireElement<HTMLElement>("#floating-interval");
-const floatingRange = requireElement<HTMLElement>("#floating-range");
-const floatingChartHost = requireElement<HTMLElement>("#floating-chart-canvas");
-const floatingStatus = requireElement<HTMLElement>("#floating-status");
-const floatingIntervalSelect =
-  requireElement<HTMLSelectElement>("#floating-interval-select");
-const floatingParentToggle =
-  requireElement<HTMLInputElement>("#floating-parent-toggle");
-const floatingParentLabel = requireElement<HTMLElement>("#floating-parent-label");
-const floatingClose = requireElement<HTMLButtonElement>("#floating-close");
-const floatingCount = requireElement<HTMLElement>("#floating-count");
 enhanceSelects(document);
 observeThemedSelects();
 
@@ -241,8 +178,6 @@ const initialInterval: Interval =
     : "1h";
 
 let workspace: ChartWorkspace;
-let activePane: ChartPane;
-let view: ChartPane["view"];
 workspace = new ChartWorkspace(
   {
     grid: chartGrid,
@@ -250,17 +185,17 @@ workspace = new ChartWorkspace(
     notify: (message) => feedback.showToast(message),
     onReadouts: (pane, values) => {
       if (pane.id === workspace.active.id) {
-        applyIndicatorReadouts(values);
+        legendView.applyReadouts(values);
       }
     },
     onPaneCreate: (pane) => {
-      void loadPane(pane, { rerun: false });
+      void controller.loadPane(pane, { rerun: false });
     },
     onLoadMore: (pane) => {
-      void loadMoreHistory(pane);
+      void controller.loadMoreHistory(pane);
     },
     onIntervalChange: (pane, interval) =>
-      handlePaneIntervalChange(pane, interval),
+      controller.handlePaneIntervalChange(pane, interval),
     onActiveChange: (pane) => activatePane(pane),
     sharedOverlays: {
       rangeSelection: rangeSelectionEl,
@@ -270,55 +205,22 @@ workspace = new ChartWorkspace(
   },
   loadWorkspaceState() ?? defaultWorkspaceState(initialInstrument, initialInterval),
 );
-activePane = workspace.active;
-view = activePane.view;
+const chartSession = new ActiveChartSession(workspace.active);
 
 const results = createResultsPanel({
-  onSelectStrategy: (id) => {
-    selectedStrategyId = id;
-    updateWorkspace();
-  },
+  onSelectStrategy: (id) => strategyDesk.select(id),
   onSelectTrade: (trade) => {
-    void focusTrade(trade);
+    void strategyDesk.focusTrade(trade);
   },
-  onClose: () => {
-    selectedStrategyId = null;
-    updateWorkspace();
-  },
+  onClose: () => strategyDesk.closeResults(),
 });
 
 const settings = createSettingsDialog();
 
-let strategies: StrategyRow[] = [];
-let indicatorInstances: IndicatorInstance[] = restoreIndicatorInstancesFromStorage();
-const activeStrategies: ActiveStrategy[] = [];
-
-/**
- * 策略目录来自后端；在目录返回前不写 localStorage，避免用空列表覆盖上次保存的配置。
- * 指标目录是静态的，可以同步恢复。
- */
-let strategiesRestored = false;
-let selectedStrategyId: string | null = null;
-let trialRecords: TrialRow[] = [];
-let trialsError: string | null = null;
-
-let currentInstrument: Instrument | null = null;
-let currentInterval = "1h";
-let currentData: ChartResponse | null = null;
-currentInstrument = activePane.instrument;
-currentInterval = activePane.interval;
-currentData = activePane.data;
-let chartMode: ChartMode = loadChartMode();
-let trendParams: TrendParams = loadTrendParams();
-let trendView: TrendChartView | null = null;
-let currentTrendData: TrendBarsResponse | null = null;
-let trendRequestSeq = 0;
-let trendDebounce: number | null = null;
 let pendingSelection: RangeSelection | null = null;
-let focusSeq = 0;
 
 const feedback = createFeedbackUi({
-  hasData: () => currentData !== null,
+  hasData: () => chartSession.data !== null,
 });
 const trendSpeedPanel = createTrendSpeedPanel();
 
@@ -327,93 +229,206 @@ const autoRefresh = new AutoRefreshController(
   {
     canRefresh: () => canAutoRefresh(),
     refresh: async () => {
-      if (chartMode === "trend") {
-        await refreshTrend();
-      } else {
-        await Promise.all(workspace.visiblePanes().map(refreshPane));
-      }
+      await controller.refreshForTimer();
     },
     setTimer: (callback, delayMs) => window.setTimeout(callback, delayMs),
     clearTimer: (handle) => window.clearTimeout(handle),
   },
   AUTO_REFRESH_INTERVAL_MS,
 );
-const watchlistController = new WatchlistController(
+
+const controller = new ChartController(
   {
-    count: requireElement<HTMLElement>("#watchlist-count"),
-    head: requireElement<HTMLElement>("#watchlist-head"),
-    list: requireElement<HTMLUListElement>("#watchlist-list"),
-    empty: requireElement<HTMLElement>("#watchlist-empty"),
-    add: requireElement<HTMLButtonElement>("#watchlist-add"),
-    refresh: requireElement<HTMLButtonElement>("#watchlist-refresh"),
+    workspace,
+    session: chartSession,
+    feedback,
+    fetchChart,
+    fetchTrendBars,
+    resolveSymbol: handleSymbol,
+    isLocked: () => reviewMode.isActive,
+    patternMinScore: () => patternListController.minScore,
+    applyPane: (pane, data, rerun, query) =>
+      applyPaneChart(pane, data, rerun, query),
+    abortReplay: () => {
+      void replayPanel.abort();
+    },
+    onLoadStart: (instrument, mode) => {
+      clearAllSelection();
+      savePrefs({ ...instrument, interval: chartSession.interval });
+      workspace.setInstrument(instrument);
+      setCurrentInstrument(instrument);
+      if (mode === "time") {
+        syncTopbarFromActive();
+      }
+    },
+    scheduleAutoRefresh: () => autoRefresh.schedule(),
+    runAutoRefreshTask: (task) => autoRefresh.runTask(task),
+    applyModeUi: (mode) => chartModeUi.applyModeUi(mode),
+    applyTrendInputs: (params) => chartModeUi.applyTrendInputs(params),
+    showTrend: (data, resetView, syncScope) => {
+      if (syncScope) {
+        setCurrentInstrument({ market: data.market, symbol: data.symbol });
+        tradingPanel.instrumentChanged();
+        chartSession.setInterval(data.interval);
+      }
+      chartModeUi.syncTrendHeader(data);
+      chartModeUi.renderTrend(data, controller.params, resetView);
+    },
+    showTimeMode: (data) => {
+      chartModeUi.syncTimeHeader(data);
+      requestAnimationFrame(() => {
+        for (const pane of workspace.visiblePanes()) {
+          pane.view.refreshLayout();
+        }
+      });
+    },
+    onActiveIntervalChanged: (pane, interval) => {
+      intervalSelect.value = interval;
+      savePrefs({ ...pane.instrument, interval });
+    },
+    setTimer: (callback, delayMs) => window.setTimeout(callback, delayMs),
+    clearTimer: (handle) => window.clearTimeout(handle),
   },
   {
-    currentInstrument: () => currentInstrument,
+    mode: loadChartMode(),
+    trendParams: loadTrendParams(),
+  },
+);
+const legendView = new LegendView(
+  {
+    activePane: () => chartSession.activePane,
+    visiblePanes: () => workspace.visiblePanes(),
+  },
+  document,
+);
+
+const indicatorController = new IndicatorController({
+  workspace,
+  fetchStudies,
+  showToast: (message) => feedback.showToast(message),
+  isAutoRefreshRunning: () => autoRefresh.isRunning,
+  onLegendChanged: () => renderLegend(),
+  openSettings: (instance) => openIndicatorSettings(instance),
+});
+
+const strategyChartPort = {
+  get data() {
+    return chartSession.data;
+  },
+  get instrument() {
+    return chartSession.instrument;
+  },
+  get interval() {
+    return chartSession.interval;
+  },
+  firstBarTime: () => chartSession.view.firstBarTime(),
+  lastBarTime: () => chartSession.view.lastBarTime(),
+  focusTrade: (trade: BacktestTrade) => chartSession.view.focusTrade(trade),
+  hasBarTime: (time: number) => chartSession.view.hasBarTime(time),
+};
+
+const strategyDesk = new StrategyDesk({
+  workspace,
+  chart: strategyChartPort,
+  results,
+  isReviewActive: () => reviewMode.isActive,
+  showToast: (message) => feedback.showToast(message),
+  showError: (message) => feedback.showError(message),
+  onLegendChanged: () => renderLegend(),
+  openSettings: (strategy) => openStrategySettings(strategy),
+  onCatalogLoaded: (rows) => addMenu.setStrategies([...rows]),
+  onCatalogError: (message) => addMenu.setStrategyError(message),
+  fetchStrategies,
+  runBacktest,
+  fetchTrials,
+  loadContextWindow: (instrument, interval, start) =>
+    controller.loadContextWindow(instrument, interval, start),
+});
+
+const watchlistController = new WatchlistController(
+  appElements.watchlist,
+  {
+    currentInstrument: () => chartSession.instrument,
     onSelect: (instrument) => {
       symbolInput.value = displayAlias(instrument);
-      void load();
+      void controller.load();
     },
     notify: (message) => feedback.showToast(message),
   },
 );
 const patternListController = new PatternListController(
+  appElements.patterns,
   {
-    search: requireElement<HTMLInputElement>("#pattern-search"),
-    list: requireElement<HTMLUListElement>("#pattern-list"),
-    count: requireElement<HTMLSpanElement>("#pattern-count"),
-    empty: requireElement<HTMLParagraphElement>("#pattern-empty"),
-    strictness: requireElement<HTMLInputElement>("#pattern-strictness"),
-    strictnessValue: requireElement<HTMLElement>("#pattern-strictness-value"),
-  },
-  {
-    focusPattern: (pattern) => view.focusPattern(pattern),
-    clearPattern: () => view.clearPattern(),
-    reloadPatterns: () => void reloadPatterns(),
+    focusPattern: (pattern) => chartSession.view.focusPattern(pattern),
+    clearPattern: () => chartSession.view.clearPattern(),
+    reloadPatterns: () => void controller.reloadPatterns(),
   },
 );
 
+const panePresenter = new PanePresenter({
+  onPaneUpdated: (pane, data) => {
+    if (pane.id !== workspace.active.id) {
+      return;
+    }
+    chartSession.updateActiveData(pane, data);
+    setCurrentInstrument(pane.instrument);
+    syncTopbarFromActive();
+  },
+  applyIndicators: (pane) => indicatorController.applyToPane(pane),
+  syncStudies: (pane, data, query) => {
+    void indicatorController.syncStudies(pane, data, query);
+  },
+});
+
+const activeViewSync = new ActiveViewSync({
+  isReviewActive: () => reviewMode.isActive,
+  syncHeader: (data) => chartModeUi.syncTimeHeader(data),
+  renderPatterns: (patterns, preserveSelection) =>
+    patternListController.render(patterns, preserveSelection),
+  renderTrendSpeed: (speed) => trendSpeedPanel.render(speed),
+  renderLegend: () => renderLegend(),
+  hideResults: () => results.hide(),
+  updateWorkspace: () => strategyDesk.updateWorkspace(),
+  rerunStrategies: () => strategyDesk.rerunStrategies(),
+  showLoadingStatus: () => feedback.setStatus("加载中…"),
+});
+
 const addMenu = new AddMenu({
-  root: pickerRoot,
-  tabIndicator: requireElement<HTMLButtonElement>("#picker-tab-indicator"),
-  tabStrategy: requireElement<HTMLButtonElement>("#picker-tab-strategy"),
-  search: requireElement<HTMLInputElement>("#picker-search"),
-  list: requireElement<HTMLUListElement>("#picker-list"),
-  empty: requireElement<HTMLParagraphElement>("#picker-empty"),
-  close: requireElement<HTMLButtonElement>("#picker-close"),
+  ...appElements.picker,
   isActive: (kind, id) => {
     if (kind === "indicator") {
       const def = getIndicator(id);
-      return def === null || !canAddIndicatorInstance(def, indicatorInstances);
+      return def === null || !indicatorController.canAdd(def);
     }
-    return activeStrategies.some((item) => item.row.id === id);
+    return strategyDesk.has(id);
   },
   onAddIndicator: (indicator) => {
-    addIndicator(indicator);
+    indicatorController.add(indicator);
   },
   onAddStrategy: (strategy) => {
-    addStrategy(strategy);
+    strategyDesk.add(strategy);
   },
 });
 
 const selectionOverlay = new SelectionOverlay({
   root: rangeSelectionEl,
-  timeToX: (time) => view.timeToX(time),
-  priceToY: (price) => view.priceToY(price),
-  barSpacing: () => view.barSpacing(),
-  subscribe: (callback) => view.subscribeLayout(callback),
+  timeToX: (time) => chartSession.view.timeToX(time),
+  priceToY: (price) => chartSession.view.priceToY(price),
+  barSpacing: () => chartSession.view.barSpacing(),
+  subscribe: (callback) => chartSession.view.subscribeLayout(callback),
 });
 
 const rangeSelection = new RangeSelectionController({
   container: chartGrid,
   capture: rangeCapture,
   hint: rangeHint,
-  getBars: () => currentData?.bars ?? [],
-  getInterval: () => currentInterval,
-  logicalAtX: (x) => view.logicalAtX(x),
-  priceAtY: (y) => view.priceAtY(y),
-  setInteractionEnabled: (enabled) => view.setInteractionEnabled(enabled),
+  getBars: () => chartSession.data?.bars ?? [],
+  getInterval: () => chartSession.interval,
+  logicalAtX: (x) => chartSession.view.logicalAtX(x),
+  priceAtY: (y) => chartSession.view.priceAtY(y),
+  setInteractionEnabled: (enabled) => chartSession.view.setInteractionEnabled(enabled),
   setRect: (from, to, top, bottom) => {
-    const bars = currentData?.bars ?? [];
+    const bars = chartSession.data?.bars ?? [];
     const start = bars[Math.min(from, to)];
     const end = bars[Math.max(from, to)];
     if (start === undefined || end === undefined) {
@@ -442,15 +457,15 @@ const timeframeMenu = new TimeframeMenu({
   close: timeframeClose,
   copyButton: timeframeCopy,
   buildStructureText: () => {
-    if (pendingSelection === null || currentData === null) {
+    if (pendingSelection === null || chartSession.data === null) {
       return "";
     }
     return formatZigzagStructure(
-      currentData.symbol,
-      currentData.interval,
+      chartSession.data.symbol,
+      chartSession.data.interval,
       pendingSelection,
-      currentData.pivots,
-      view.pricePrecision(),
+      chartSession.data.pivots,
+      chartSession.view.pricePrecision(),
     );
   },
   onSelect: (interval) => {
@@ -489,13 +504,13 @@ const confirmDialog = new ConfirmDialog({
   backdrop: confirmBackdrop,
 });
 const tradingPanel = new TradingPanel(panelTrading, {
-  currentInstrument: () => currentInstrument,
-  onOverlay: (overlay) => view.setTradingOverlay(overlay),
+  currentInstrument: () => chartSession.instrument,
+  onOverlay: (overlay) => chartSession.view.setTradingOverlay(overlay),
   confirm: (request) => confirmDialog.open(request),
 });
 tradingPanel.mount();
 const overviewPanel = new MarketOverviewPanel(panelOverview, {
-  currentInstrument: () => currentInstrument,
+  currentInstrument: () => chartSession.instrument,
   load: (instrument, signal) =>
     fetchOverview(
       { market: instrument.market, symbol: instrument.symbol },
@@ -518,7 +533,7 @@ const convergencePanel = new ConvergencePanel(panelConvergence, {
     };
     setActiveInterval(candidate.interval);
     symbolInput.value = displayAlias(instrument);
-    void load();
+    void controller.load();
   },
   openSettings: () => {
     void convergenceSettingsDialog.open();
@@ -529,38 +544,38 @@ convergencePanelRef = convergencePanel;
 convergencePanel.mount();
 
 function setCurrentInstrument(instrument: Instrument): void {
-  currentInstrument = instrument;
+  chartSession.setInstrument(instrument);
   overviewPanel.instrumentChanged();
 }
 
 const replayPanel = new ReplayPanel(panelReplay, {
   scope: () =>
-    currentInstrument === null || currentData === null
+    chartSession.instrument === null || chartSession.data === null
       ? null
       : {
-          instrument: currentInstrument,
-          interval: currentInterval,
-          data: currentData,
+          instrument: chartSession.instrument,
+          interval: chartSession.interval,
+          data: chartSession.data,
         },
   onFrame: (data, frame) => {
-    view.setReplayPinned(true);
-    view.render(sliceChartForReplay(data, frame.index));
+    chartSession.view.setReplayPinned(true);
+    chartSession.view.render(sliceChartForReplay(data, frame.index));
   },
   onEnd: () => {
-    const pane = activePane;
+    const pane = chartSession.activePane;
     const data = pane.data;
     if (data === null) {
       return;
     }
     pane.view.render(data);
-    applyIndicatorsToPane(pane);
+    indicatorController.applyToPane(pane);
     if (pane.query !== null) {
-      void syncPaneStudies(pane, data, pane.query);
+      void indicatorController.syncStudies(pane, data, pane.query);
     }
   },
   onActiveChange: (active) => {
     if (!active) {
-      view.setReplayPinned(false);
+      chartSession.view.setReplayPinned(false);
       autoRefresh.schedule();
     }
     appRoot.classList.toggle("replay-active", active);
@@ -571,7 +586,7 @@ const panelRouter = new SidePanelRouter(
   {
     side,
     appRoot,
-    tradingToggle: requireElement<HTMLButtonElement>("#trading-toggle"),
+    tradingToggle: appElements.sidePanel.tradingToggle,
     panels: {
       overview: panelOverview,
       convergence: panelConvergence,
@@ -581,15 +596,7 @@ const panelRouter = new SidePanelRouter(
       trading: panelTrading,
       replay: panelReplay,
     },
-    rails: {
-      overview: requireElement<HTMLButtonElement>("#rail-overview"),
-      convergence: requireElement<HTMLButtonElement>("#rail-convergence"),
-      patterns: requireElement<HTMLButtonElement>("#rail-patterns"),
-      watchlist: requireElement<HTMLButtonElement>("#rail-watchlist"),
-      speed: requireElement<HTMLButtonElement>("#rail-speed"),
-      trading: requireElement<HTMLButtonElement>("#rail-trading"),
-      replay: requireElement<HTMLButtonElement>("#rail-replay"),
-    },
+    rails: appElements.sidePanel.rails,
   },
   {
     onWatchlistOpen: () => {
@@ -621,7 +628,7 @@ const panelRouter = new SidePanelRouter(
     onReplayLeave: () => {
       void replayPanel.abort();
     },
-    onTrendSpeedVisible: (visible) => view.setTrendSpeedVisible(visible),
+    onTrendSpeedVisible: (visible) => chartSession.view.setTrendSpeedVisible(visible),
   },
 );
 let drawingScope: string | null = null;
@@ -632,17 +639,17 @@ const drawingController = new DrawingController({
   hint: drawingHint,
   visibilityPanel: drawingVisibility,
   viewport: {
-    timeToX: (time) => view.timeToXExtrapolated(time),
-    timeAtX: (x) => view.timeAtXExtrapolated(x),
-    priceToY: (price) => view.priceToY(price),
-    priceAtY: (y) => view.priceAtY(y),
-    pricePrecision: () => view.pricePrecision(),
-    snapPoint: (x, y) => view.snapDrawingPoint(x, y),
-    plotWidth: () => view.plotWidth(),
-    plotHeight: () => view.plotHeight(),
-    setInteractionEnabled: (enabled) => view.setInteractionEnabled(enabled),
-    setDrawings: (state) => view.setDrawings(state),
-    setDrawingsVisible: (visible) => view.setDrawingsVisible(visible),
+    timeToX: (time) => chartSession.view.timeToXExtrapolated(time),
+    timeAtX: (x) => chartSession.view.timeAtXExtrapolated(x),
+    priceToY: (price) => chartSession.view.priceToY(price),
+    priceAtY: (y) => chartSession.view.priceAtY(y),
+    pricePrecision: () => chartSession.view.pricePrecision(),
+    snapPoint: (x, y) => chartSession.view.snapDrawingPoint(x, y),
+    plotWidth: () => chartSession.view.plotWidth(),
+    plotHeight: () => chartSession.view.plotHeight(),
+    setInteractionEnabled: (enabled) => chartSession.view.setInteractionEnabled(enabled),
+    setDrawings: (state) => chartSession.view.setDrawings(state),
+    setDrawingsVisible: (visible) => chartSession.view.setDrawingsVisible(visible),
   },
   onChange: (drawings) => {
     if (drawingScope !== null) {
@@ -670,15 +677,15 @@ const drawingController = new DrawingController({
 });
 
 const review = new ReviewController({
-  workspace: requireElement<HTMLElement>(".workspace"),
-  chartView: view,
+  workspace: appElements.workspace,
+  chartView: chartSession.view,
   renderChart: (data, query) =>
     applyPaneChart(workspace.active, data, false, query),
   enter: () => {
     reviewMode.enter(
-      currentInstrument === null
+      chartSession.instrument === null
         ? null
-        : { instrument: currentInstrument, interval: currentInterval },
+        : { instrument: chartSession.instrument, interval: chartSession.interval },
     );
     appRoot.classList.add("review-active");
     workspace.setFocused(true);
@@ -698,94 +705,13 @@ const review = new ReviewController({
       symbolInput.value = displayAlias(target.instrument);
     }
     setActiveInterval(target.interval);
-    void load();
+    void controller.load();
   },
   notify: (message) => feedback.showToast(message),
   patternMinScore: () => patternListController.minScore,
   isDrawingActive: () =>
     drawingController.isDrawingMode() || rangeSelection.isActive,
 });
-
-/** v2 优先；没有 v2 时懒迁移 v1，写成功后再删旧 key。 */
-function restoreIndicatorInstancesFromStorage(): IndicatorInstance[] {
-  const storage = loadIndicatorStorage();
-  if (storage.current !== null) {
-    const parsed = parseStoredIndicatorInstances(storage.current);
-    if (parsed !== null) {
-      return restoreIndicatorInstances(parsed);
-    }
-  }
-  if (storage.legacy !== null) {
-    const migrated = migrateLegacyIndicatorStates(storage.legacy, INDICATORS);
-    if (migrated !== null) {
-      saveIndicatorInstances(migrated);
-      return restoreIndicatorInstances(migrated);
-    }
-  }
-  return restoreIndicatorInstances(null);
-}
-
-function persistIndicators(): void {
-  saveIndicatorInstances(serializeIndicatorInstances(indicatorInstances));
-}
-
-/**
- * 策略目录就绪后恢复工作区；只恢复仍存在的策略，参数按当前目录校正。
- * 回测结果不落盘，恢复后由 rerunStrategies 按当前行情重跑。
- */
-function restoreActiveStrategies(): void {
-  if (strategiesRestored) {
-    return;
-  }
-  strategiesRestored = true;
-  const stored = loadStrategyWorkspace();
-  if (stored === null) {
-    return;
-  }
-  const seen = new Set<string>();
-  for (const item of stored.strategies) {
-    const row = strategies.find((candidate) => candidate.id === item.id);
-    if (row === undefined || seen.has(row.id)) {
-      continue;
-    }
-    seen.add(row.id);
-    activeStrategies.push(createRestoredStrategy(row, item, DEFAULT_STRATEGY_BARS));
-  }
-  const selectedExists = activeStrategies.some(
-    (item) => item.row.id === stored.selectedId,
-  );
-  if (stored.selectedId === null) {
-    // 用户主动关闭了结果抽屉：保留「不选中」，刷新后不重新弹出。
-    selectedStrategyId = null;
-  } else {
-    selectedStrategyId = selectedExists
-      ? stored.selectedId
-      : (activeStrategies[0]?.row.id ?? null);
-  }
-  updateWorkspace();
-  if (activeStrategies.length > 0 && currentData !== null && !reviewMode.isActive) {
-    rerunStrategies();
-  }
-}
-
-function persistStrategies(): void {
-  if (!strategiesRestored) {
-    return;
-  }
-  saveStrategyWorkspace({
-    selectedId: selectedStrategyId,
-    strategies: activeStrategies.map((strategy) => ({
-      id: strategy.row.id,
-      color: strategy.color,
-      params: strategy.params,
-      bars: strategy.bars,
-      segment: strategy.segment,
-      feePercent: strategy.feePercent,
-      slippagePercent: strategy.slippagePercent,
-      visible: strategy.visible,
-    })),
-  });
-}
 
 /** 清空选区、周期菜单和框选状态，不主动关闭浮窗。 */
 function clearSelectionVisuals(): void {
@@ -808,20 +734,20 @@ function clearAllSelection(): void {
 function openTimeframeMenu(selection: RangeSelection): void {
   pendingSelection = selection;
   const anchor = workspace.active.chartHost.getBoundingClientRect();
-  const endX = view.coordinateAtTime(selection.endTime) ?? anchor.width - 80;
+  const endX = chartSession.view.coordinateAtTime(selection.endTime) ?? anchor.width - 80;
   timeframeMenu.open({
     selection,
-    currentInterval,
+    currentInterval: chartSession.interval,
     anchor,
     endX,
     maxBars: MAX_RANGE_BARS,
-    priceDigits: view.pricePrecision(),
+    priceDigits: chartSession.view.pricePrecision(),
   });
 }
 
 function openFloatingChart(interval: string): void {
   const selection = pendingSelection;
-  const data = currentData;
+  const data = chartSession.data;
   if (selection === null || data === null) {
     return;
   }
@@ -837,7 +763,7 @@ function openFloatingChart(interval: string): void {
     selection.lowPrice,
   );
   const anchor = workspace.active.chartHost.getBoundingClientRect();
-  const endX = view.coordinateAtTime(selection.endTime) ?? anchor.width - 80;
+  const endX = chartSession.view.coordinateAtTime(selection.endTime) ?? anchor.width - 80;
   floatingChart.open({
     market: data.market,
     symbol: data.symbol,
@@ -858,230 +784,48 @@ function setActiveInterval(interval: string): void {
   if (!workspace.setPaneInterval(workspace.active.id, interval, false)) {
     return;
   }
-  currentInterval = interval;
+  chartSession.setInterval(interval);
   intervalSelect.value = interval;
 }
 
-function getTrendView(): TrendChartView {
-  if (trendView === null) {
-    trendView = new TrendChartView({
-      container: trendContainer,
-      readout: trendReadout,
-      jumpLatest: trendJumpLatest,
-    });
-  }
-  return trendView;
-}
-
-function syncTrendHeader(data: TrendBarsResponse): void {
-  chartSymbol.textContent = displayAlias(data);
-  chartInterval.textContent = data.interval;
-  chartMarket.textContent = marketLabel(data.market);
-  const completed = data.bars.filter((bar) => bar.is_complete).length;
-  if (data.bars.length === 0) {
-    feedback.setStatus(`预热中 · 前 ${data.warmup_bars} 根`);
-  } else {
-    feedback.setStatus(`${data.bars.length} 段 · ${completed} 完成`);
-  }
-  if (data.stale) {
-    feedback.setStatus("缓存数据", true);
-    feedback.showError(data.warning ?? "行情源不可用，当前显示缓存数据。");
-  } else {
-    feedback.hideError();
-  }
-}
-
-function syncTimeHeader(data: ChartResponse): void {
-  feedback.setStatus(
-    `${data.bars.length} 根 · ${data.pivots.length} 折点 · ${data.patterns.length} 形态`,
-  );
-  if (data.stale) {
-    feedback.setStatus("缓存数据", true);
-    feedback.showError(data.warning ?? "行情源不可用，当前显示缓存数据。");
-  } else {
-    feedback.hideError();
-  }
-}
-
-function renderTrend(data: TrendBarsResponse, resetView: boolean): void {
-  if (chartMode !== "trend") {
-    return;
-  }
-  const view = getTrendView();
-  view.setVisible(true);
-  view.render(data, trendParams.showIncomplete, resetView);
-}
-
-async function loadTrend(
-  instrument: Instrument,
-  interval: string,
-  resetView: boolean,
-): Promise<void> {
-  const sequence = ++trendRequestSeq;
-  const data = await fetchTrendBars(buildTrendQuery(instrument, interval, LIMIT, trendParams));
-  if (sequence !== trendRequestSeq || chartMode !== "trend") {
-    return;
-  }
-  assertTrendInstrument(instrument, data);
-  currentTrendData = data;
-  setCurrentInstrument({ market: data.market, symbol: data.symbol });
-  tradingPanel.instrumentChanged();
-  currentInterval = data.interval;
-  syncTrendHeader(data);
-  renderTrend(data, resetView);
-}
-
-function reloadTrend(resetView: boolean): void {
-  const instrument = handleSymbol();
-  if (instrument === null) {
-    return;
-  }
-  feedback.setLoading(true);
-  feedback.hideError();
-  void loadTrend(instrument, currentInterval, resetView)
-    .catch((error) => {
-      feedback.setStatus("加载失败", true);
-      feedback.showError(errorMessage(error));
-    })
-    .finally(() => {
-      feedback.setLoading(false);
-      autoRefresh.schedule();
-    });
-}
-
-function applyTrendInputs(): void {
-  trendPeriodInput.value = String(trendParams.period);
-  trendMultipleInput.value = String(trendParams.multiple);
-  trendIncompleteToggle.checked = trendParams.showIncomplete;
-}
-
-function applyModeUi(): void {
-  const trend = chartMode === "trend";
-  document.body.classList.toggle("trend-mode", trend);
-  trendControls.hidden = !trend;
-  chartModeBadge.hidden = !trend;
-  chartHeader.hidden = !trend;
-  chartGrid.hidden = trend;
-  trendContainer.hidden = !trend;
-  trendReadout.hidden = !trend;
-  if (!trend) {
-    trendJumpLatest.hidden = true;
-  }
-  for (const button of viewSwitch.querySelectorAll<HTMLButtonElement>("button")) {
-    button.classList.toggle("active", button.dataset["view"] === chartMode);
-  }
-  for (const pane of workspace.visiblePanes()) {
-    pane.view.setInteractionEnabled(!trend);
-  }
-  drawingController.setEnabled(!trend);
-  if (trend) {
-    layoutMenu.setOpen(false);
-    rangeSelection.cancel();
-    clearAllSelection();
-    addMenu.close();
-    results.hide();
-    panelRouter.show("none");
-    getTrendView().setVisible(true);
-  } else {
-    requestAnimationFrame(() => {
-      for (const pane of workspace.visiblePanes()) {
-        pane.view.refreshLayout();
-      }
-    });
-  }
-}
-
-function switchChartMode(mode: ChartMode): void {
-  if (mode === chartMode || reviewMode.isActive) {
-    return;
-  }
-  const instrument = handleSymbol();
-  if (instrument === null) {
-    return;
-  }
-
-  chartMode = mode;
-  saveChartMode(mode);
-  if (trendDebounce !== null) {
-    window.clearTimeout(trendDebounce);
-    trendDebounce = null;
-  }
-  if (mode === "time") {
-    trendRequestSeq += 1;
-  }
-  applyModeUi();
-
-  if (mode === "trend") {
-    if (trendScopeMatches(currentTrendData, instrument, currentInterval, trendParams)) {
-      syncTrendHeader(currentTrendData);
-      renderTrend(currentTrendData, false);
-      return;
-    }
-    reloadTrend(true);
-    return;
-  }
-
-  const matches =
-    currentData !== null &&
-    currentData.market === instrument.market &&
-    currentData.symbol === instrument.symbol &&
-    currentData.interval === currentInterval;
-  if (matches && currentData !== null) {
-    syncTimeHeader(currentData);
-    requestAnimationFrame(() => {
-      for (const pane of workspace.visiblePanes()) {
-        pane.view.refreshLayout();
-      }
-    });
-    if (workspace.visiblePanes().some((pane) => pane.data === null)) {
-      void load();
-    } else {
-      // 趋势模式下自动刷新只更新趋势图；切回时间图时静默补一次最新行情。
-      void refreshChart();
-    }
-  } else {
-    void load();
-  }
-}
-
-function updateTrendParams(): void {
-  const periodRaw = Number(trendPeriodInput.value);
-  const multipleRaw = Number(trendMultipleInput.value);
-  const next: TrendParams = {
-    period: Number.isFinite(periodRaw)
-      ? Math.min(200, Math.max(2, Math.round(periodRaw)))
-      : DEFAULT_TREND_PARAMS.period,
-    multiple: Number.isFinite(multipleRaw)
-      ? Math.min(10, Math.max(0.1, multipleRaw))
-      : DEFAULT_TREND_PARAMS.multiple,
-    showIncomplete: trendIncompleteToggle.checked,
-  };
-  const recompute =
-    next.period !== trendParams.period ||
-    Math.abs(next.multiple - trendParams.multiple) >= 1e-9;
-  trendParams = next;
-  saveTrendParams(next);
-  applyTrendInputs();
-
-  if (chartMode !== "trend") {
-    return;
-  }
-  if (!recompute) {
-    if (currentTrendData !== null) {
-      renderTrend(currentTrendData, false);
-    }
-    return;
-  }
-
-  currentTrendData = null;
-  if (trendDebounce !== null) {
-    window.clearTimeout(trendDebounce);
-  }
-  trendDebounce = window.setTimeout(() => {
-    trendDebounce = null;
-    reloadTrend(true);
-  }, 300);
-}
+const chartModeUi = new ChartModeUi(
+  {
+    body: document.body,
+    chartGrid,
+    chartHeader,
+    trendContainer,
+    trendReadout,
+    chartSymbol,
+    chartInterval,
+    chartMarket,
+    chartModeBadge,
+    viewSwitch,
+    trendControls,
+    trendPeriodInput,
+    trendMultipleInput,
+    trendIncompleteToggle,
+    trendJumpLatest,
+  },
+  {
+    isTrendMode: () => controller.mode === "trend",
+    visiblePanes: () => workspace.visiblePanes(),
+    feedback,
+    setDrawingEnabled: (enabled) => drawingController.setEnabled(enabled),
+    closeLayoutMenu: () => layoutMenu.setOpen(false),
+    cancelRangeSelection: () => rangeSelection.cancel(),
+    clearAllSelection: () => clearAllSelection(),
+    closeAddMenu: () => addMenu.close(),
+    hideResults: () => results.hide(),
+    showEmptySidePanel: () => panelRouter.show("none"),
+    requestFrame: (callback) => requestAnimationFrame(callback),
+    createTrendView: () =>
+      new TrendChartView({
+        container: trendContainer,
+        readout: trendReadout,
+        jumpLatest: trendJumpLatest,
+      }),
+  },
+);
 
 function restorePrefs(): void {
   syncTopbarFromActive();
@@ -1097,248 +841,17 @@ function handleSymbol(): Instrument | null {
   return { market: parsed.value.market, symbol: parsed.value.symbol };
 }
 
-interface LoadPaneOptions {
-  rerun?: boolean;
-}
-
-async function load(): Promise<void> {
-  void replayPanel.abort();
-  const instrument = handleSymbol();
-  if (instrument === null) {
-    return;
-  }
-
-  clearAllSelection();
-  savePrefs({ ...instrument, interval: currentInterval });
-  focusSeq += 1;
-
-  if (chartMode === "trend") {
-    feedback.setLoading(true);
-    feedback.hideError();
-    workspace.setInstrument(instrument);
-    setCurrentInstrument(instrument);
-    try {
-      await loadTrend(instrument, currentInterval, true);
-    } catch (error) {
-      feedback.setStatus("加载失败", true);
-      feedback.showError(errorMessage(error));
-    } finally {
-      feedback.setLoading(false);
-      autoRefresh.schedule();
-    }
-    return;
-  }
-
-  feedback.setLoading(true);
-  feedback.hideError();
-  workspace.setInstrument(instrument);
-  setCurrentInstrument(instrument);
-  syncTopbarFromActive();
-
-  try {
-    await Promise.all(
-      workspace.visiblePanes().map((pane) =>
-        loadPane(pane, { rerun: pane.id === workspace.active.id }),
-      ),
-    );
-  } finally {
-    feedback.setLoading(false);
-    // 手动加载后重新计时，避免刚加载完又被自动刷新拉一次。
-    autoRefresh.schedule();
-  }
-}
-
-async function loadActivePane(): Promise<void> {
-  feedback.setLoading(true);
-  feedback.hideError();
-  try {
-    await loadPane(workspace.active, { rerun: true });
-  } finally {
-    feedback.setLoading(false);
-    autoRefresh.schedule();
-  }
-}
-
-/** 加载单个面板；非活动面板只更新自己的状态，不写活动面板全局态。 */
-async function loadPane(
-  pane: ChartPane,
-  options: LoadPaneOptions = {},
-): Promise<void> {
-  if (chartMode === "trend") {
-    return;
-  }
-  const instrument = pane.instrument;
-  const interval = pane.interval;
-  const query: ChartQuery = buildChartQuery(
-    instrument,
-    interval,
-    LIMIT,
-    patternListController.minScore,
-  );
-  const seq = ++pane.seq;
-  pane.loading = true;
-  pane.loadingMore = false;
-  pane.historyExhausted = false;
-  pane.updateLoadMore();
-
-  try {
-    const data = await fetchChart(query);
-    if (seq !== pane.seq || chartMode !== "time") {
-      return;
-    }
-    assertChartIdentity(
-      { market: instrument.market, symbol: instrument.symbol, interval },
-      data,
-    );
-
-    pane.refreshWindow = null;
-    applyPaneChart(pane, data, options.rerun === true, query);
-  } catch (error) {
-    if (seq !== pane.seq) {
-      return;
-    }
-    if (pane.id === workspace.active.id) {
-      feedback.setStatus("加载失败", true);
-      feedback.showError(errorMessage(error));
-    } else {
-      pane.readoutEl.textContent = "加载失败";
-    }
-  } finally {
-    if (seq === pane.seq) {
-      pane.loading = false;
-      pane.updateLoadMore();
-    }
-  }
-}
-
-/** 面板周期切换：先由工作区更新配置，再决定重载单面板还是整图趋势。 */
-function handlePaneIntervalChange(
-  pane: ChartPane,
-  interval: string,
-): boolean {
-  if (reviewMode.isActive) {
-    return false;
-  }
-  currentInterval = interval;
-  if (pane.id === workspace.active.id) {
-    intervalSelect.value = interval;
-    savePrefs({ ...pane.instrument, interval });
-  }
-  if (chartMode === "trend") {
-    if (pane.id === workspace.active.id) {
-      reloadTrend(true);
-    }
-    return true;
-  }
-  if (pane.id === workspace.active.id) {
-    void loadActivePane();
-  } else {
-    void loadPane(pane, { rerun: false });
-  }
-  return true;
-}
-
 function syncTopbarFromActive(): void {
   symbolInput.value = displayAlias(workspace.active.instrument);
   intervalSelect.value = workspace.active.interval;
 }
 
-/** 只刷新图表与形态清单，不重跑策略；用于调整形态严格度。 */
-async function reloadPatterns(): Promise<void> {
-  await Promise.all(
-    workspace
-      .visiblePanes()
-      .filter((pane) => pane.data !== null)
-      .map((pane) => reloadPanePatterns(pane)),
-  );
-}
-
-async function reloadPanePatterns(pane: ChartPane): Promise<void> {
-  const data = pane.data;
-  if (data === null) {
-    return;
-  }
-  const seq = pane.seq;
-  const query: ChartQuery = buildChartQuery(
-    { market: data.market, symbol: data.symbol },
-    data.interval,
-    LIMIT,
-    patternListController.minScore,
-    data.bars[0]?.time,
-  );
-  try {
-    const next = await fetchChart(query);
-    if (pane.seq !== seq || pane.data !== data) {
-      return;
-    }
-    applyPaneChart(pane, next, false, query);
-  } catch (error) {
-    feedback.showToast(errorMessage(error));
-  }
-}
-
-/** 左下角「加载更多」：每次向前扩一页 1000 根，保留当前视野。 */
-async function loadMoreHistory(pane: ChartPane): Promise<void> {
-  const data = pane.data;
-  const first = data?.bars[0];
-  if (
-    data === null ||
-    first === undefined ||
-    pane.loading ||
-    pane.loadingMore ||
-    pane.historyExhausted ||
-    chartMode !== "time"
-  ) {
-    return;
-  }
-
-  const start = earlierHistoryStart(
-    first.time,
-    intervalSeconds(data.interval),
-  );
-  const query: ChartQuery = buildChartQuery(
-    { market: data.market, symbol: data.symbol },
-    data.interval,
-    LIMIT,
-    patternListController.minScore,
-    start,
-  );
-  const seq = pane.seq;
-  pane.loadingMore = true;
-  pane.updateLoadMore();
-
-  try {
-    const next = await fetchChart(query);
-    if (pane.seq !== seq || pane.data !== data || chartMode !== "time") {
-      return;
-    }
-    assertChartIdentity(
-      { market: data.market, symbol: data.symbol, interval: data.interval },
-      next,
-    );
-    if (!historyExtends(first.time, next.bars[0]?.time)) {
-      pane.historyExhausted = true;
-      feedback.showToast("已到该周期可提供的最早历史");
-      return;
-    }
-    pane.refreshWindow = null;
-    applyPaneChart(pane, next, false, query);
-  } catch (error) {
-    if (pane.seq === seq) {
-      feedback.showToast(`加载更多失败：${errorMessage(error)}`);
-    }
-  } finally {
-    if (pane.seq === seq) {
-      pane.loadingMore = false;
-      pane.updateLoadMore();
-    }
-  }
-}
-
 /** 自动刷新只在图表就绪、且没有进行中的交互时执行，避免打断绘图/框选或与手动加载打架。 */
 function canAutoRefresh(): boolean {
   const hasData =
-    chartMode === "trend" ? currentTrendData !== null : currentData !== null;
+    controller.mode === "trend"
+      ? controller.currentTrendData !== null
+      : chartSession.data !== null;
   return (
     hasData &&
     !feedback.isLoading &&
@@ -1349,87 +862,6 @@ function canAutoRefresh(): boolean {
     !drawingController.isDrawingMode() &&
     !replayPanel.active
   );
-}
-
-/**
- * 把当前窗口向右延伸到最新并原地重绘：首次以首根 K 线为起点，之后复用同一个起点，
- * 避免后端对齐余量让窗口逐轮变长。
- * 不重跑策略回测，也不刷新分析面板：自动刷新只负责 K 线本身。
- */
-async function refreshTrend(): Promise<void> {
-  const data = currentTrendData;
-  if (data === null) {
-    return;
-  }
-  const instrument: Instrument = { market: data.market, symbol: data.symbol };
-  const next = await fetchTrendBars(buildTrendQuery(instrument, data.interval, LIMIT, trendParams));
-  if (currentTrendData !== data || chartMode !== "trend") {
-    return;
-  }
-  if (
-    next.market !== data.market ||
-    next.symbol !== data.symbol ||
-    next.interval !== data.interval
-  ) {
-    return;
-  }
-  currentTrendData = next;
-  syncTrendHeader(next);
-  renderTrend(next, false);
-}
-
-async function refreshChart(): Promise<void> {
-  await autoRefresh.runTask(async () => {
-    if (chartMode === "trend") {
-      await refreshTrend();
-    } else {
-      await refreshPane(workspace.active);
-    }
-  });
-}
-
-async function refreshPane(pane: ChartPane): Promise<void> {
-  const data = pane.data;
-  if (data === null) {
-    return;
-  }
-  const seq = pane.seq;
-  const start =
-    pane.refreshWindow !== null && pane.refreshWindow.data === data
-      ? pane.refreshWindow.start
-      : data.bars[0]?.time;
-  if (start === undefined) {
-    return;
-  }
-  try {
-    const query: ChartQuery = buildChartQuery(
-      { market: data.market, symbol: data.symbol },
-      data.interval,
-      LIMIT,
-      patternListController.minScore,
-      start,
-    );
-    const next = await fetchChart(query);
-    // 请求期间手动加载/切换标的/切换周期/收缩布局都会替换面板，此时丢弃这次结果。
-    if (pane.seq !== seq || pane.data !== data) {
-      return;
-    }
-    if (chartMode !== "time") {
-      return;
-    }
-    if (
-      !isChartIdentityEqual(
-        { market: data.market, symbol: data.symbol, interval: data.interval },
-        next,
-      )
-    ) {
-      return;
-    }
-    applyPaneChart(pane, next, false, query);
-    pane.refreshWindow = { start, data: next };
-  } catch {
-    // 后台轮询失败保持静默：下一轮继续重试，不打断正在看图的用户
-  }
 }
 
 function setAutoRefresh(enabled: boolean): void {
@@ -1446,54 +878,14 @@ function applyPaneChart(
   rerun: boolean,
   query: ChartQuery,
 ): void {
-  const nextScopeKey = chartScopeKey(query);
-  if (
-    pane.query === null ||
-    chartScopeKey(pane.query) !== nextScopeKey
-  ) {
-    pane.studyAbort?.abort();
-    pane.studyAbort = null;
-    pane.studyWorkspace = createStudyWorkspace();
-  }
-  pane.query = query;
-  if (
-    currentTrendData !== null &&
-    (currentTrendData.market !== data.market ||
-      currentTrendData.symbol !== data.symbol ||
-      currentTrendData.interval !== data.interval)
-  ) {
-    currentTrendData = null;
-  }
-  const sameScope =
-    pane.data !== null &&
-    pane.data.market === data.market &&
-    pane.data.symbol === data.symbol &&
-    pane.data.interval === data.interval;
-
-  pane.view.render(data);
-  pane.data = data;
-  pane.instrument = { market: data.market, symbol: data.symbol };
-  pane.interval = data.interval;
-  pane.updateHeader();
-  pane.updateLoadMore();
-  if (pane.id === workspace.active.id) {
-    activePane = pane;
-    view = pane.view;
-    currentData = data;
-    setCurrentInstrument(pane.instrument);
-    currentInterval = data.interval;
-    syncTopbarFromActive();
-  }
-  applyIndicatorsToPane(pane);
-  void syncPaneStudies(pane, data, query);
-
+  const sameScope = panePresenter.apply(pane, data, query);
   if (pane.id !== workspace.active.id) {
     renderDrawingsOnPane(pane);
     return;
   }
 
   savePrefs({ ...pane.instrument, interval: data.interval });
-  drawingController.setEnabled(chartMode === "time");
+  drawingController.setEnabled(controller.mode === "time");
   drawingController.setInterval(data.interval);
   const nextDrawingScope = drawingScopeKey(data);
   if (nextDrawingScope !== drawingScope) {
@@ -1526,26 +918,12 @@ function applyPaneChart(
   }
   tradingPanel.instrumentChanged();
   watchlistController.updateActive();
-  syncTimeHeader(data);
-  patternListController.render(data.patterns, sameScope);
-  trendSpeedPanel.render(data.trend_speed);
-  if (reviewMode.isActive) {
-    results.hide();
-    renderLegend();
-  } else {
-    updateWorkspace();
-  }
-  if (rerun) {
-    rerunStrategies();
-  }
+  activeViewSync.renderData(data, sameScope, rerun);
 }
 
 /** 活动面板切换：同步全局别名、重挂绘图控制器并刷新侧栏。 */
 function activatePane(pane: ChartPane): void {
-  activePane = pane;
-  view = pane.view;
-  currentData = pane.data;
-  currentInterval = pane.interval;
+  chartSession.setActivePane(pane);
   setCurrentInstrument(pane.instrument);
   syncTopbarFromActive();
   if (rangeSelection.isActive) {
@@ -1560,8 +938,8 @@ function activatePane(pane: ChartPane): void {
   }
   renderDrawingsOnAllPanes();
   review.setChartView(pane.view);
-  view.setInteractionEnabled(chartMode === "time");
-  rangeToolButton.disabled = currentData === null;
+  chartSession.view.setInteractionEnabled(controller.mode === "time");
+  rangeToolButton.disabled = chartSession.data === null;
   tradingPanel.instrumentChanged();
   watchlistController.updateActive();
 
@@ -1573,23 +951,10 @@ function activatePane(pane: ChartPane): void {
     }
   }
 
-  if (pane.data !== null) {
-    syncTimeHeader(pane.data);
-    patternListController.render(pane.data.patterns, true);
-    trendSpeedPanel.render(pane.data.trend_speed);
-    renderLegend();
-    if (reviewMode.isActive) {
-      results.hide();
-    } else {
-      updateWorkspace();
-    }
-    rerunStrategies();
+  if (chartSession.data !== null) {
+    activeViewSync.renderData(chartSession.data, true, true);
   } else {
-    feedback.setStatus("加载中…");
-    patternListController.render([], false);
-    trendSpeedPanel.render(null);
-    renderLegend();
-    results.hide();
+    activeViewSync.renderEmpty();
   }
   requestAnimationFrame(() => pane.view.refreshLayout());
 }
@@ -1629,515 +994,11 @@ function renderDrawingsOnInactivePanes(): void {
   }
 }
 
-function rerunStrategies(): void {
-  for (const strategy of activeStrategies) {
-    if (strategy.segment === "holdout") {
-      strategy.seq += 1;
-      strategy.running = false;
-      strategy.error = "Holdout 不自动重跑，请在设置中手动运行";
-      strategy.run = null;
-      updateWorkspace();
-      continue;
-    }
-    void runStrategy(strategy);
-  }
-}
-
-async function runStrategy(strategy: ActiveStrategy): Promise<void> {
-  const data = currentData;
-  if (data === null) {
-    return;
-  }
-  if (!strategy.row.intervals.includes(data.interval)) {
-    strategy.running = false;
-    strategy.error = `${strategy.row.name} 不支持 ${data.interval}`;
-    strategy.run = null;
-    updateWorkspace();
-    return;
-  }
-
-  const seq = ++strategy.seq;
-  strategy.running = true;
-  strategy.error = null;
-  strategy.run = null;
-  updateWorkspace();
-
-  const body: BacktestRequest = {
-    strategy_id: strategy.row.id,
-    market: data.market,
-    symbol: data.symbol,
-    interval: data.interval,
-    params: strategy.params,
-    bars: strategy.bars,
-    segment: strategy.segment,
-    marker_start: data.bars[0]?.time ?? null,
-    marker_end: data.bars.at(-1)?.time ?? null,
-    acknowledge_holdout: strategy.segment === "holdout",
-    fee: strategy.feePercent / 100,
-    slippage: strategy.slippagePercent / 100,
-  };
-
-  try {
-    const run = await runBacktest(body);
-    if (seq !== strategy.seq) {
-      return;
-    }
-    strategy.run = run;
-    if (run.ledger.recorded) {
-      void refreshTrials();
-    }
-  } catch (error) {
-    if (seq !== strategy.seq) {
-      return;
-    }
-    strategy.error = errorMessage(error);
-    strategy.run = null;
-  } finally {
-    if (seq === strategy.seq) {
-      strategy.running = false;
-      updateWorkspace();
-    }
-  }
-}
-
-function addStrategy(row: StrategyRow): void {
-  if (reviewMode.isActive) {
-    feedback.showToast("复盘模式暂不支持策略回测，请退出后运行");
-    return;
-  }
-  if (activeStrategies.some((item) => item.row.id === row.id)) {
-    return;
-  }
-  if (currentData === null) {
-    feedback.showToast("图表尚未加载完成，请稍后再添加策略");
-    return;
-  }
-  if (!row.intervals.includes(currentData.interval)) {
-    feedback.showToast(`${row.name} 不支持 ${currentData.interval} 周期`);
-    return;
-  }
-  const used = new Set(activeStrategies.map((item) => item.color));
-  const color =
-    STRATEGY_COLORS.find((candidate) => !used.has(candidate)) ??
-    STRATEGY_COLORS[activeStrategies.length % STRATEGY_COLORS.length] ??
-    "#38bdf8";
-  const strategy: ActiveStrategy = {
-    row,
-    color,
-    params: Object.fromEntries(
-      row.params.map((param) => [param.name, param.default]),
-    ),
-    bars: DEFAULT_STRATEGY_BARS,
-    segment: "full",
-    feePercent: DEFAULT_FEE_PERCENT,
-    slippagePercent: DEFAULT_SLIPPAGE_PERCENT,
-    visible: true,
-    running: false,
-    error: null,
-    run: null,
-    seq: 0,
-  };
-  activeStrategies.push(strategy);
-  selectedStrategyId = row.id;
-  updateWorkspace();
-  void runStrategy(strategy);
-}
-
-function removeStrategy(id: string): void {
-  const index = activeStrategies.findIndex((item) => item.row.id === id);
-  if (index < 0) {
-    return;
-  }
-  const removed = activeStrategies[index];
-  if (removed !== undefined) {
-    removed.seq += 1;
-  }
-  activeStrategies.splice(index, 1);
-  if (selectedStrategyId === id) {
-    selectedStrategyId = activeStrategies[0]?.row.id ?? null;
-  }
-  updateWorkspace();
-}
-
-function addIndicator(def: IndicatorDef): void {
-  const instance = createIndicatorInstance(def, indicatorInstances);
-  if (instance === null) {
-    return;
-  }
-  indicatorInstances.push(instance);
-  persistIndicators();
-  applyIndicatorsEverywhere();
-  renderLegend();
-  syncStudiesEverywhere();
-}
-
-function removeIndicator(instanceId: string): void {
-  const index = indicatorInstances.findIndex(
-    (item) => item.instanceId === instanceId,
-  );
-  if (index < 0) {
-    return;
-  }
-  indicatorInstances.splice(index, 1);
-  persistIndicators();
-  applyIndicatorsEverywhere();
-  renderLegend();
-  syncStudiesEverywhere();
-}
-
-function toggleIndicator(instanceId: string): void {
-  const instance = indicatorInstances.find(
-    (item) => item.instanceId === instanceId,
-  );
-  if (instance === undefined) {
-    return;
-  }
-  instance.visible = !instance.visible;
-  persistIndicators();
-  applyIndicatorsEverywhere();
-  renderLegend();
-}
-
-function applyIndicatorsEverywhere(): void {
-  for (const pane of workspace.visiblePanes()) {
-    applyIndicatorsToPane(pane);
-  }
-}
-
-function applyIndicatorsToPane(pane: ChartPane): void {
-  const data = pane.data;
-  if (data === null) {
-    pane.view.syncOverlays("ind:", []);
-    pane.view.syncMarkerContributions("ind:", []);
-    pane.view.syncChanlunLayers("ind:", []);
-    pane.view.setSupplementalReadouts([]);
-    pane.view.setSmcVisible(false);
-    pane.view.setSessionVisible(false, true);
-    pane.view.setStructureHealth([], false);
-    pane.view.setVolume(false, [], null);
-    return;
-  }
-  const plan = buildIndicatorRenderPlan(
-    indicatorInstances,
-    pane.studyWorkspace.datasets,
-    data.bars,
-  );
-  pane.view.syncOverlays("ind:", plan.overlays);
-  pane.view.syncMarkerContributions("ind:", plan.markers);
-  pane.view.syncChanlunLayers("ind:", plan.chanlunLayers);
-  pane.view.setSupplementalReadouts(plan.readouts);
-  pane.view.setSmcVisible(plan.smcVisible);
-  pane.view.setSessionVisible(plan.session.visible, plan.session.showAsiaRange);
-  pane.view.setStructureHealth(
-    plan.structureHealth.points,
-    plan.structureHealth.visible,
-  );
-  pane.view.setVolume(
-    plan.volume.visible,
-    plan.volume.bars,
-    plan.volume.instanceId,
-  );
-}
-
-function syncStudiesEverywhere(): void {
-  for (const pane of workspace.visiblePanes()) {
-    void syncPaneStudies(pane, pane.data, pane.query);
-  }
-}
-
-/** 批量拉取单个面板当前窗口的指标 study；显示参数变化不会走到这里。 */
-async function syncPaneStudies(
-  pane: ChartPane,
-  data: ChartResponse | null,
-  query: ChartQuery | null,
-): Promise<void> {
-  if (data === null || query === null) {
-    pane.studyAbort?.abort();
-    pane.studyAbort = null;
-    pane.studyWorkspace = createStudyWorkspace();
-    applyIndicatorsToPane(pane);
-    if (pane.id === workspace.active.id) {
-      renderLegend();
-    }
-    return;
-  }
-
-  const specs = collectStudySpecs(indicatorInstances);
-  if (specs.length === 0) {
-    pane.studyAbort?.abort();
-    pane.studyAbort = null;
-    pane.studyWorkspace = createStudyWorkspace();
-    applyIndicatorsToPane(pane);
-    if (pane.id === workspace.active.id) {
-      renderLegend();
-    }
-    return;
-  }
-
-  const request = buildStudiesRequest(query, indicatorInstances);
-  if (request === null) {
-    return;
-  }
-  const scopeKey = chartScopeKey(query);
-  const frameKey = chartFrameKey(data);
-  if (
-    pane.studyWorkspace.scopeKey !== null &&
-    pane.studyWorkspace.scopeKey !== scopeKey
-  ) {
-    pane.studyAbort?.abort();
-    pane.studyAbort = null;
-    pane.studyWorkspace = createStudyWorkspace();
-  }
-
-  const complete =
-    pane.studyWorkspace.scopeKey === scopeKey &&
-    pane.studyWorkspace.frameKey === frameKey &&
-    pane.studyWorkspace.error === null &&
-    specs.every((spec) =>
-      pane.studyWorkspace.datasets.has(
-        studyKey(spec.kind, spec.period, spec.atrMultiple),
-      ),
-    );
-  if (complete) {
-    return;
-  }
-
-  pane.studyAbort?.abort();
-  const controller = new AbortController();
-  pane.studyAbort = controller;
-  const seq = pane.studyWorkspace.seq + 1;
-  pane.studyWorkspace = {
-    ...pane.studyWorkspace,
-    scopeKey,
-    frameKey,
-    loading: true,
-    error: null,
-    seq,
-  };
-  if (pane.id === workspace.active.id) {
-    renderLegend();
-  }
-
-  try {
-    const response = await fetchStudies(request, controller.signal);
-    if (seq !== pane.studyWorkspace.seq || pane.data !== data) {
-      return;
-    }
-    if (
-      !studiesIdentityMatches(response, data) ||
-      !studiesWindowMatches(response.window, data.bars)
-    ) {
-      throw new Error("指标窗口与行情窗口不一致，请重新加载");
-    }
-    pane.studyWorkspace = {
-      scopeKey,
-      frameKey,
-      datasets: indexStudyDatasets(response.datasets),
-      loading: false,
-      error: null,
-      seq,
-    };
-    applyIndicatorsToPane(pane);
-    if (pane.id === workspace.active.id) {
-      renderLegend();
-    }
-  } catch (error) {
-    if (controller.signal.aborted || seq !== pane.studyWorkspace.seq) {
-      return;
-    }
-    pane.studyWorkspace = {
-      ...pane.studyWorkspace,
-      loading: false,
-      error: errorMessage(error),
-    };
-    applyIndicatorsToPane(pane);
-    if (pane.id === workspace.active.id) {
-      renderLegend();
-      if (!autoRefresh.isRunning) {
-        feedback.showToast(`指标计算失败：${errorMessage(error)}`);
-      }
-    }
-  }
-}
-
 function renderLegend(): void {
-  const rows: HTMLElement[] = [];
-  indicatorValueHosts.clear();
-  const active = activePane;
-
-  for (const instance of indicatorInstances) {
-    const name = instanceDisplayName(
-      instance.def,
-      indicatorInstances,
-      instance.instanceId,
-    );
-    const study = instance.def.source === "study";
-    const status =
-      study && active.studyWorkspace.loading
-        ? " · 计算中"
-        : study && active.studyWorkspace.error !== null
-          ? " · 计算失败"
-          : "";
-    const { row, valueHost } = legendRow({
-      key: `indicator:${instance.instanceId}`,
-      color: instance.def.color,
-      name,
-      meta: indicatorParamSummary(instance.def, instance.params) + status,
-      visible: instance.visible,
-      active: false,
-      warning: study && active.studyWorkspace.error !== null,
-      onMain: () => openIndicatorSettings(instance),
-      onToggle: () => toggleIndicator(instance.instanceId),
-      onSettings: () => openIndicatorSettings(instance),
-      onRemove: () => removeIndicator(instance.instanceId),
-    });
-    indicatorValueHosts.set(instance.instanceId, valueHost);
-    rows.push(row);
-  }
-
-  for (const strategy of activeStrategies) {
-    if (reviewMode.isActive) {
-      continue;
-    }
-    const meta = strategy.running
-      ? "运行中…"
-      : strategy.error !== null
-        ? "回测失败"
-        : strategy.run !== null
-          ? `${percent(strategy.run.metrics.total_net)} · ${strategy.run.metrics.n} 笔`
-          : "等待运行";
-    const { row } = legendRow({
-      key: `strategy:${strategy.row.id}`,
-      color: strategy.color,
-      name: strategy.row.name,
-      meta,
-      visible: strategy.visible,
-      active: strategy.row.id === selectedStrategyId,
-      warning: strategy.error !== null,
-      onMain: () => {
-        selectedStrategyId = strategy.row.id;
-        updateWorkspace();
-      },
-      onToggle: () => {
-        strategy.visible = !strategy.visible;
-        updateWorkspace();
-      },
-      onSettings: () => openStrategySettings(strategy),
-      onRemove: () => removeStrategy(strategy.row.id),
-    });
-    rows.push(row);
-  }
-
-  if (rows.length === 0) {
-    const empty = document.createElement("div");
-    empty.className = "legend-empty";
-    empty.textContent = "从右上角添加指标或策略";
-    active.legendEl.replaceChildren(empty);
-    active.view.refreshReadouts();
-  } else {
-    active.legendEl.replaceChildren(...rows);
-    active.view.refreshReadouts();
-  }
-
-  for (const pane of workspace.visiblePanes()) {
-    if (pane.id !== active.id) {
-      pane.legendEl.replaceChildren();
-    }
-  }
-}
-
-/** 把 ChartView 推送的实时读数写回各指标实例对应的图例行。 */
-function applyIndicatorReadouts(
-  values: ReadonlyMap<string, readonly IndicatorReadoutValue[]>,
-): void {
-  for (const [instanceId, host] of indicatorValueHosts) {
-    const entries = values.get(instanceId) ?? [];
-    if (entries.length === 0) {
-      host.textContent = "";
-      host.hidden = true;
-      continue;
-    }
-    host.textContent = entries
-      .map((entry) =>
-        entry.label === "" ? entry.text : `${entry.label} ${entry.text}`,
-      )
-      .join(" · ");
-    host.hidden = false;
-  }
-}
-
-function legendRow(config: {
-  key: string;
-  color: string;
-  name: string;
-  meta: string;
-  visible: boolean;
-  active: boolean;
-  warning?: boolean;
-  onMain: () => void;
-  onToggle: () => void;
-  onSettings: () => void;
-  onRemove: () => void;
-}): { row: HTMLElement; valueHost: HTMLElement } {
-  const row = document.createElement("div");
-  row.className = "legend-row";
-  if (!config.visible) {
-    row.classList.add("is-hidden");
-  }
-  if (config.active) {
-    row.classList.add("is-active");
-  }
-  if (config.warning === true) {
-    row.classList.add("has-warning");
-  }
-
-  const main = document.createElement("button");
-  main.type = "button";
-  main.className = "legend-main";
-  const dot = document.createElement("span");
-  dot.className = "legend-dot";
-  dot.style.background = config.color;
-  dot.style.color = config.color;
-  const name = document.createElement("span");
-  name.className = "legend-name";
-  name.textContent = config.name;
-  const meta = document.createElement("span");
-  meta.className = "legend-meta";
-  meta.textContent = config.meta;
-  const valueHost = document.createElement("span");
-  valueHost.className = "legend-value";
-  valueHost.hidden = true;
-  main.append(dot, name, meta, valueHost);
-  main.addEventListener("click", config.onMain);
-
-  const actions = document.createElement("div");
-  actions.className = "legend-actions";
-  actions.append(
-    iconButton(config.visible ? "eye" : "eyeOff", config.visible ? "隐藏" : "显示", config.onToggle),
-    iconButton("gear", "设置", config.onSettings),
-    iconButton("trash", "移除", config.onRemove),
-  );
-
-  row.append(main, actions);
-  return { row, valueHost };
-}
-
-function iconButton(
-  icon: IconName,
-  title: string,
-  onClick: () => void,
-): HTMLButtonElement {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "legend-icon";
-  button.title = title;
-  button.setAttribute("aria-label", title);
-  button.innerHTML = ICONS[icon];
-  button.addEventListener("click", (event) => {
-    event.stopPropagation();
-    onClick();
-  });
-  return button;
+  legendView.render([
+    ...indicatorController.legendRows(),
+    ...strategyDesk.legendRows(),
+  ]);
 }
 
 function openIndicatorSettings(instance: IndicatorInstance): void {
@@ -2145,18 +1006,14 @@ function openIndicatorSettings(instance: IndicatorInstance): void {
     kind: "indicator",
     title: instanceDisplayName(
       instance.def,
-      indicatorInstances,
+      indicatorController.instances,
       instance.instanceId,
     ),
     description: instance.def.description,
     params: instance.def.params,
     values: instance.params,
     onSubmit: (values) => {
-      instance.params = sanitizeIndicatorParams(instance.def, values);
-      persistIndicators();
-      applyIndicatorsEverywhere();
-      renderLegend();
-      syncStudiesEverywhere();
+      indicatorController.updateParams(instance.instanceId, values);
     },
   });
 }
@@ -2188,149 +1045,9 @@ function openStrategySettings(strategy: ActiveStrategy): void {
       ) {
         return;
       }
-      strategy.params = values;
-      strategy.bars = extra.bars ?? DEFAULT_STRATEGY_BARS;
-      strategy.segment = segment;
-      strategy.feePercent = extra.feePercent ?? DEFAULT_FEE_PERCENT;
-      strategy.slippagePercent =
-        extra.slippagePercent ?? DEFAULT_SLIPPAGE_PERCENT;
-      persistStrategies();
-      void runStrategy(strategy);
+      strategyDesk.applySettings(strategy.row.id, values, extra);
     },
   });
-}
-
-function resultTab(strategy: ActiveStrategy): StrategyResultTab {
-  return {
-    id: strategy.row.id,
-    name: strategy.row.name,
-    color: strategy.color,
-    running: strategy.running,
-    error: strategy.error,
-    run: strategy.run,
-  };
-}
-
-function updateWorkspace(): void {
-  if (reviewMode.isActive) {
-    results.hide();
-    return;
-  }
-  persistStrategies();
-  renderLegend();
-  const overlays: StrategyOverlay[] = activeStrategies.map((strategy) => ({
-    key: strategy.row.id,
-    color: strategy.color,
-    trades: strategy.run?.trades ?? [],
-    openPositions: strategy.run?.open_positions ?? [],
-    visible: strategy.visible,
-  }));
-  for (const pane of workspace.visiblePanes()) {
-    pane.view.setStrategyOverlays(
-      pane.id === workspace.active.id ? overlays : [],
-    );
-  }
-
-  const tabs = activeStrategies.map(resultTab);
-  results.setTabs(tabs, selectedStrategyId);
-  const selected =
-    activeStrategies.find((item) => item.row.id === selectedStrategyId) ?? null;
-  if (selected === null) {
-    results.hide();
-    return;
-  }
-  const tab = resultTab(selected);
-  if (selected.running) {
-    results.showRunning(tab);
-  } else if (selected.error !== null) {
-    results.showError(tab, selected.error);
-  } else if (selected.run !== null) {
-    results.show(tab, selected.run);
-  } else {
-    results.hide();
-  }
-}
-
-async function focusTrade(trade: BacktestTrade): Promise<void> {
-  const selected = activeStrategies.find(
-    (item) => item.row.id === selectedStrategyId,
-  );
-  if (selected === undefined) {
-    return;
-  }
-  if (!selected.visible) {
-    selected.visible = true;
-    updateWorkspace();
-  }
-
-  const first = view.firstBarTime();
-  const last = view.lastBarTime();
-  const target = trade.entry_time;
-  if (first === null || last === null || target >= first) {
-    view.focusTrade(trade);
-    return;
-  }
-
-  const instrument = currentInstrument;
-  if (instrument === null) {
-    return;
-  }
-  const interval = currentInterval;
-  const start = target - CONTEXT_BARS * intervalSeconds(interval);
-  const seq = ++focusSeq;
-  try {
-    const query: ChartQuery = {
-      market: instrument.market,
-      symbol: instrument.symbol,
-      interval,
-      limit: LIMIT,
-      start,
-    };
-    const data = await fetchChart(query);
-    if (
-      seq !== focusSeq ||
-      data.market !== instrument.market ||
-      data.symbol !== instrument.symbol ||
-      data.interval !== interval
-    ) {
-      return;
-    }
-    applyPaneChart(workspace.active, data, false, query);
-    if (view.hasBarTime(trade.entry_time)) {
-      view.focusTrade(trade);
-    } else {
-      feedback.showError(
-        `已加载 ${data.bars.length} 根 K 线仍无法覆盖该笔交易，可能超出交易所可提供的历史`,
-      );
-    }
-  } catch (error) {
-    if (seq !== focusSeq) {
-      return;
-    }
-    feedback.showError(errorMessage(error));
-  }
-}
-
-async function initStrategies(): Promise<void> {
-  try {
-    const payload = await fetchStrategies();
-    strategies = payload.strategies;
-    addMenu.setStrategies(strategies);
-    restoreActiveStrategies();
-  } catch (error) {
-    addMenu.setStrategyError(errorMessage(error));
-  }
-}
-
-async function refreshTrials(): Promise<void> {
-  try {
-    const payload = await fetchTrials();
-    trialRecords = payload.records;
-    trialsError = null;
-  } catch (error) {
-    trialsError = errorMessage(error);
-  }
-  results.setTrials(trialRecords, trialsError);
 }
 
 form.addEventListener("submit", (event) => {
@@ -2338,7 +1055,7 @@ form.addEventListener("submit", (event) => {
   if (reviewMode.isActive) {
     return;
   }
-  void load();
+  void controller.load();
 });
 
 for (const interval of INTERVALS) {
@@ -2372,18 +1089,26 @@ for (const button of viewSwitch.querySelectorAll<HTMLButtonElement>("button")) {
   button.addEventListener("click", () => {
     const mode = button.dataset["view"];
     if (mode === "time" || mode === "trend") {
-      switchChartMode(mode);
+      controller.switchMode(mode);
     }
   });
 }
 
-for (const input of [trendPeriodInput, trendMultipleInput]) {
-  input.addEventListener("change", updateTrendParams);
+function handleTrendParamsInput(): void {
+  controller.updateTrendParams(
+    Number(trendPeriodInput.value),
+    Number(trendMultipleInput.value),
+    trendIncompleteToggle.checked,
+  );
 }
-trendIncompleteToggle.addEventListener("change", updateTrendParams);
+
+for (const input of [trendPeriodInput, trendMultipleInput]) {
+  input.addEventListener("change", handleTrendParamsInput);
+}
+trendIncompleteToggle.addEventListener("change", handleTrendParamsInput);
 
 rangeToolButton.addEventListener("click", () => {
-  if (currentData === null) {
+  if (chartSession.data === null) {
     return;
   }
   if (rangeSelection.isActive) {
@@ -2421,7 +1146,7 @@ document.addEventListener("pointerdown", (event) => {
     return;
   }
   if (
-    pickerRoot.contains(target) ||
+    appElements.picker.root.contains(target) ||
     addIndicatorButton.contains(target) ||
     addStrategyButton.contains(target)
   ) {
@@ -2430,9 +1155,7 @@ document.addEventListener("pointerdown", (event) => {
   addMenu.close();
 });
 
-panelRouter.bindTriggers(
-  document.querySelectorAll<HTMLButtonElement>(".side-close"),
-);
+panelRouter.bindTriggers(appElements.sideCloseButtons);
 watchlistController.bindTriggers();
 
 autoRefreshToggle.addEventListener("change", () => {
@@ -2440,14 +1163,14 @@ autoRefreshToggle.addEventListener("change", () => {
 });
 
 restorePrefs();
-applyTrendInputs();
+chartModeUi.applyTrendInputs(controller.params);
 layoutMenu.update();
 activatePane(workspace.active);
 panelRouter.show("none");
-applyModeUi();
+chartModeUi.applyModeUi(controller.mode);
 setAutoRefresh(loadAutoRefresh());
-void initStrategies();
-void refreshTrials();
+void strategyDesk.init();
+void strategyDesk.refreshTrials();
 if (!review.openFromHash()) {
-  void load();
+  void controller.load();
 }

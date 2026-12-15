@@ -1640,7 +1640,23 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
   右侧留白区没有 K 线，不会误吸附到最后一根。
 - `web/src/patternLayer.ts` 封装形态叠加：区间高亮 primitive、颈线/轨道 LineSeries、
   跳转逻辑。`chart.ts` 只负责合并 markers 与转发 `focusPattern`。
-- `web/src/main.ts` 只做 DOM 事件与状态编排（加载中 / 错误 / 数据 / 搜索过滤 / 列表选中）。
+- `web/src/main.ts` 只做组合根：从 `elements.ts` 取页面元素、组装控制器并转接 DOM 事件，
+  不持有行情加载、指标或策略实现。
+- **前端运行态分层（2026-12-15）**：
+  - `elements.ts` 集中声明页面元素选择器（`queryAppElements`），缺失立即抛出可读错误。
+  - `activeChartSession.ts` 持有活动面板的 `view/instrument/interval/data` 上下文，禁止散落全局别名。
+  - `panePresenter.ts` 只应用单个面板的数据、指标与 study；`activeViewSync.ts` 在活动面板
+    数据变化时统一刷新头部、形态清单、趋势速度、图例与策略，二者分开避免重复编排。
+  - `requestGuard.ts` 的 `LatestRequest` 统一作废旧异步请求；`chartController.ts` 管时间/趋势
+    加载、刷新、加载更多、形态重载、模式切换、趋势参数防抖与 `loadContextWindow`。
+  - `chartModeUi.ts` 管时间/趋势模式头部、状态栏、趋势输入、容器显隐与懒创建 `TrendChartView`。
+  - `indicatorController.ts` 管指标实例增删改、持久化、study 请求/缓存/竞态与渲染计划，
+    并通过 `onLegendChanged` 通知；`legendView.ts` 渲染图例行并写回实时读数。
+  - `strategyDesk.ts` 管策略恢复/持久化、回测运行、结果抽屉、覆盖层与 `focusTrade`；
+    历史定位只调用图表控制器命令，不反向直接加载。
+  - 依赖规则：每个状态只有一个写入者；控制器之间只通过构造注入的回调协作，禁止新增
+    全局 `AppContext` 或让控制器互相 import 内部状态；`ChartController` 不直接操作 DOM、
+    结果面板或图例。
 - `web/src/prefs.ts` 只负责 localStorage 读写与校验：symbol/interval 偏好、按
   `symbol:interval` 分 key 的时间轴视图（`barSpacing` + `rightOffset`）、
   指标工作区 `cpr.indicators.v2` 与策略工作区 `cpr.strategies.v1`。读取失败的
@@ -1727,17 +1743,17 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
 - `web/src/chartSync.ts` 只放跨周期时间换算：logical index → 时间窗口、时间 → 最近 K 线。
   时间轴联动必须按时间窗口同步，禁止直接复制 logical range；右侧留白不参与同步。
 - `web/src/studyWorkspace.ts` 放 `StudyWorkspace` 类型与 `chartScopeKey` / `chartFrameKey`
-  纯函数；每个面板持有一份，`syncPaneStudies(pane, data, query)` 只更新该面板。
+  纯函数；每个面板持有一份，`IndicatorController.syncStudies(pane, data, query)` 只更新该面板。
 - `web/src/chartWorkspace.ts` 负责面板 DOM、`ChartView` 实例、布局、活动面板与联动；
   不负责行情加载、指标计算、策略回测与侧栏渲染。它通过回调把「面板创建 / 周期变更 /
-  活动面板变更 / 读数」交给 `main.ts`，避免业务逻辑进入布局层。
+  活动面板变更 / 读数」交给组合根（`main.ts`）注入的处理器，避免业务逻辑进入布局层。
 - `ChartView` 必须支持多实例：新增 `dispose()`、`viewKeyNamespace`、
   `subscribeCrosshairTime` / `subscribeVisibleTimeWindow`、`setSyncedCrosshair` /
   `setVisibleTimeWindow`。程序化设置十字光标或时间范围时必须抑制回广播，防止联动死循环。
-- 活动面板切换时，`main.ts` 把 `view/currentData/currentInterval/currentInstrument/
-  currentQuery` 同步到该面板，并重挂绘图控制器、框选捕获层与共享 DOM 叠加层；
-  非活动面板的异步加载完成后只能更新自己的 `ChartPane`，不得写活动面板全局态。
-- 指标工作区级：`applyIndicatorsToPane(pane)` 与 `syncPaneStudies` 遍历所有可见面板；
+- 活动面板切换时，`ActiveChartSession` 同步活动面板的 `view/instrument/interval/data`
+  上下文，`activatePane` 重挂绘图控制器、框选捕获层与共享 DOM 叠加层；
+  `PanePresenter` 只更新目标面板自身状态，非活动面板的异步加载完成后不得写活动面板上下文。
+- 指标工作区级：`IndicatorController.applyToPane(pane)` 与 `syncStudies` 按需更新面板；
   图例只在活动面板渲染，实时读数回调忽略非活动面板。
 - 同一周期可能在两个面板出现，`ChartView` 的视图 key 必须加 `pane.id` 命名空间，
   否则 `cpr.view.v1` 会互相覆盖缩放位置。
@@ -2010,9 +2026,12 @@ L4c 交易计划全部手工构造 `PatternMatch / bars / atr / pivots / alpha`�
 无 console error）作为验收。纯逻辑（如 `tradeReport.ts` / `strategyMarkers.ts` /
 `indicatorInstances.ts` / `indicatorStudies.ts` / `indicatorRender.ts`（含缠论渲染计划）/
 `indicatorReadouts.ts` / `zigzagStructure.ts` / `fractalSegments.ts` / `markerMerge.ts` /
-`sessions.ts` / `trendChannel.ts` / `trendAxis.ts` / `trendReadout.ts`）用
-`npm --prefix web run test` 的零依赖 Node 断言脚本锁定输出，不新增依赖；
-新增脚本必须加入 `web/package.json` 的显式测试链，否则不会执行。
+`sessions.ts` / `trendChannel.ts` / `trendAxis.ts` / `trendReadout.ts` 以及
+`activeChartSession.ts` / `panePresenter.ts` / `activeViewSync.ts` / `requestGuard.ts` /
+`chartController.ts` / `chartModeUi.ts` / `indicatorController.ts` / `legendView.ts` /
+`strategyDesk.ts` / `elements.ts`）用 `npm --prefix web run test` 的零依赖 Node 断言脚本
+锁定输出，不新增依赖；`web/scripts/run-tests.mjs` 自动发现 `web/src/*.test.ts`，
+新增测试文件无需改 `web/package.json`，失败即非零退出。
 
 趋势 K 线前端验收额外覆盖：时间/趋势模式往返切换、序数轴刻度只显示段号、
 十字光标读数、未完成段空心 + LIVE、成交量 pane、窄屏读数可见。

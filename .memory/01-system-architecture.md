@@ -763,13 +763,19 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 
 Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲染图表终端：
 
+- 运行态分层（2026-12-15）：`main.ts` 只做组合根与事件转接；`elements.ts` 集中声明页面元素；
+  `chartController.ts` 负责加载/刷新/模式切换与请求守卫，`activeChartSession.ts` 保存活动面板上下文，
+  `panePresenter.ts` 与 `activeViewSync.ts` 分离单面板渲染和活动面板联动，`chartModeUi.ts`
+  负责时间/趋势头部与容器显隐；`indicatorController.ts` + `legendView.ts` 负责指标与图例，
+  `strategyDesk.ts` 负责策略回测、结果抽屉与覆盖层。跨控制器只通过注入的回调协作。
 - 顶部：symbol、周期分段、时间/趋势模式切换、加载按钮，「指标 / 策略 / 复盘」入口，以及「自动刷新」开关
 - 图例区：一行一个指标实例/策略，支持显隐、参数弹窗、移除；指标行右侧显示该实例的
   实时读数（跟随十字光标，移出后回到最新一根），策略行显示运行状态与总损益
 - 读数条：右上角只保留标的/周期 + OHLC + 涨跌幅/振幅；指标值按 `instanceId` 聚合到
   对应图例行，趋势通道显示当前下沿/上沿，Zigzag 显示最近折点与标签，缠论显示最近笔方向
   与幅度、线段方向、中枢区间和最近信号，成交量显示 Vol；
-  纯逻辑在 `web/src/indicatorReadouts.ts`，由 `ChartView` 推送、`main.ts` 写回 DOM
+  纯逻辑在 `web/src/indicatorReadouts.ts`，由 `ChartView` 推送、`web/src/legendView.ts`
+  写回图例行 DOM
 - 指标实例：每个实例有稳定 `instanceId`，同类型可添加多次，参数互不影响（TradingView 模型）。
   AlphaTrend / Zigzag / 趋势通道走 `POST /api/studies` 的服务端 study 数据；
   EMA/成交量由前端从已加载 K 线计算。`SMC` / `Volume` 是单例，其余可多实例。
@@ -882,8 +888,8 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
   进行中都会跳过本轮
 - 本地缓存（localStorage，`web/src/prefs.ts`）：上次的 `{market, symbol, interval}`；
   旧裸 symbol 读取时按 spot 迁移；自选列表 `cpr.watchlist.v1` 存 `{market, symbol}`；
-  指标工作区 `cpr.indicators.v1` 按顺序保存 `{id, params, visible}`，从未保存用默认集合，
-  用户清空后保持空集合；策略工作区 `cpr.strategies.v1` 保存
+  指标工作区 `cpr.indicators.v2` 按顺序保存 `{instanceId, defId, params, visible}`，
+  旧 `cpr.indicators.v1` 懒迁移，从未保存用默认集合，用户清空后保持空集合；策略工作区 `cpr.strategies.v1` 保存
   `{selectedId, strategies: [{id, color, params, bars, segment, feePercent, slippagePercent, visible}]}`，
   不保存回测结果，刷新后按当前行情重跑；目录里已下线的 id 恢复时丢弃，参数按当前定义
   补默认并夹取范围；Holdout 策略恢复后不自动消费；恢复发生在策略目录返回之后，
