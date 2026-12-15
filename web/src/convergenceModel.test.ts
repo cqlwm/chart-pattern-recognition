@@ -7,9 +7,11 @@ import type {
   ConvergenceState,
 } from "./convergenceApi.ts";
 import {
+  breakoutLabel,
   compareCandidates,
   distanceLabel,
   distanceTone,
+  formatBreakoutTime,
   formatPriceValue,
   formatQuoteVolume,
   formatScore,
@@ -18,6 +20,7 @@ import {
   levelLabel,
   selectCandidates,
   stateLabel,
+  validateConvergenceSettings,
   widthRatio,
 } from "./convergenceModel.ts";
 
@@ -45,6 +48,8 @@ function candidate(
     bars_to_apex: 12,
     apex_time: 1_700_000_000,
     expires_at: 1_700_003_600,
+    breakout_stage: 0,
+    breakout_at: null,
     upper_price: 103,
     lower_price: 96,
     width_start: 20,
@@ -99,6 +104,57 @@ function candidate(
 }
 
 {
+  assertEqual(
+    breakoutLabel(candidate({ breakout_stage: 0 })),
+    null,
+    "未突破无徽标",
+  );
+  assertEqual(
+    breakoutLabel(
+      candidate({ breakout_stage: 2, direction: "up", state: "broken_out" }),
+    ),
+    "收敛突破2 ↑",
+    "向上突破徽标",
+  );
+  assertEqual(
+    breakoutLabel(
+      candidate({ breakout_stage: 1, direction: "down", state: "broken_out" }),
+    ),
+    "收敛突破1 ↓",
+    "向下突破徽标",
+  );
+  assertEqual(
+    formatBreakoutTime(1_700_000_000),
+    "11-14 22:13",
+    "突破时间按 UTC 显示",
+  );
+  assertEqual(formatBreakoutTime(null), "—", "空突破时间");
+}
+
+{
+  assertEqual(
+    validateConvergenceSettings(100, ["1h"]),
+    null,
+    "合法设置通过",
+  );
+  assertEqual(
+    validateConvergenceSettings(0, ["1h"]),
+    "标的池数量必须是 1–1000 的整数",
+    "标的池下界",
+  );
+  assertEqual(
+    validateConvergenceSettings(1001, ["1h"]),
+    "标的池数量必须是 1–1000 的整数",
+    "标的池上界",
+  );
+  assertEqual(
+    validateConvergenceSettings(100, []),
+    "至少选择一个周期",
+    "周期不能为空",
+  );
+}
+
+{
   const list = [
     candidate({ id: 1, level: "warning_4pt" }),
     candidate({ id: 2, level: "confirmed_6pt" }),
@@ -134,6 +190,74 @@ function candidate(
   const sorted = selectCandidates([far, near], "all");
 
   assertEqual(sorted[0]?.id, 1, "同成交额按距顶点升序");
+}
+
+{
+  const olderActive = candidate({ id: 1, volume: 9e8, created_at: 1_000 });
+  const newerActive = candidate({ id: 2, volume: 1e7, created_at: 2_000 });
+  const sorted = selectCandidates([olderActive, newerActive], "all", "time");
+
+  assertEqual(sorted[0]?.id, 2, "按时间排序：新发现的在前，不受成交额影响");
+  assertEqual(sorted[1]?.id, 1, "按时间排序：旧候选在后");
+}
+
+{
+  const starredOlder = candidate({
+    id: 1,
+    volume: 1e7,
+    created_at: 1_000,
+    favorite: true,
+  });
+  const newer = candidate({ id: 2, volume: 9e8, created_at: 2_000 });
+  const sorted = selectCandidates([newer, starredOlder], "all", "time");
+
+  assertEqual(sorted[0]?.id, 1, "按时间排序仍然关注置顶");
+}
+
+{
+  const olderActive = candidate({
+    id: 1,
+    state: "forming",
+    created_at: 1_000,
+  });
+  const newerBroken = candidate({
+    id: 2,
+    state: "broken_out",
+    created_at: 2_000,
+  });
+  const sorted = selectCandidates([newerBroken, olderActive], "all", "time");
+
+  assertEqual(sorted[0]?.id, 1, "按时间排序仍然活跃优先于已突破");
+}
+
+{
+  const first = candidate({ id: 1, volume: 1e8, created_at: 1_000, bars_to_apex: 9 });
+  const second = candidate({ id: 2, volume: 1e8, created_at: 1_000, bars_to_apex: 4 });
+  const sorted = selectCandidates([first, second], "all", "time");
+
+  assertEqual(sorted[0]?.id, 2, "同发现时间按距顶点升序");
+}
+
+{
+  const olderTerminal = candidate({
+    id: 1,
+    state: "broken_out",
+    created_at: 2_000,
+    updated_at: 3_000,
+  });
+  const newerTerminal = candidate({
+    id: 2,
+    state: "broken_out",
+    created_at: 1_000,
+    updated_at: 5_000,
+  });
+  const sorted = selectCandidates(
+    [olderTerminal, newerTerminal],
+    "all",
+    "time",
+  );
+
+  assertEqual(sorted[0]?.id, 1, "终结候选按发现时间倒序，仍优先于更新时间");
 }
 
 {

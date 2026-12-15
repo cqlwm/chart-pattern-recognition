@@ -20,6 +20,9 @@ from chart_pattern_recognition.analysis.convergence import (
     ConvergenceState,
     ConvergenceStructure,
 )
+from chart_pattern_recognition.analysis.convergence_settings import (
+    ConvergenceSettings,
+)
 from chart_pattern_recognition.analysis.convergence_store import (
     ConvergenceStore,
 )
@@ -64,6 +67,7 @@ def _structure(
     first: int = _NOW - 20 * _STEP,
     last: int = _NOW - 5 * _STEP,
     apex: int = _NOW + 20 * _STEP,
+    known_at: int | None = None,
 ) -> ConvergenceStructure:
     return ConvergenceStructure(
         level=ConvergenceLevel.CONFIRMED_6PT,
@@ -80,6 +84,7 @@ def _structure(
         width_end=10.0,
         score=0.8,
         bars_to_apex=12,
+        known_at=last + 100 if known_at is None else known_at,
     )
 
 
@@ -325,30 +330,148 @@ def test_tick_creates_candidate_from_detection() -> None:
     assert len(store.list_candidates(active_only=True)) == 2
 
 
-def test_broken_out_structure_is_not_created_from_scratch() -> None:
+def _frame_with_closes(
+    closes: list[float], *, start: int, step: int = _STEP
+) -> DataFrame:
+    times = [start + index * step for index in range(len(closes))]
+    return DataFrame(
+        {
+            "time": times,
+            "open": closes,
+            "high": closes,
+            "low": closes,
+            "close": closes,
+            "volume": [1.0 for _ in closes],
+        }
+    )
+
+
+def test_old_broken_out_structure_is_not_created_from_scratch() -> None:
     store = ConvergenceStore(None)
+    structure = _structure(known_at=_NOW - 100 * _STEP)
+    frame = _frame_with_closes(
+        [90.0, 90.0, 90.0] + [100.0] * 7, start=_NOW - 10 * _STEP
+    )
 
     def detect(_: DataFrame, __: str, ___: int) -> Detection:
-        forming = _evaluation()
         return Detection(
             close=90.0,
             evaluation=ConvergenceEvaluation(
                 state=ConvergenceState.BROKEN_OUT,
-                structure=forming.structure,
+                structure=structure,
                 direction=ConvergenceDirection.DOWN,
-                upper_price=forming.upper_price,
-                lower_price=forming.lower_price,
+                upper_price=102.0,
+                lower_price=98.0,
             ),
         )
 
+    def fetch(
+        instrument: Instrument, interval: str, limit: int
+    ) -> OhlcvResult:
+        del interval, limit
+        return OhlcvResult(instrument, frame)
+
     scanner = _scanner(
-        store, detect=detect, universe=lambda: [_entry("AAAUSDT")]
+        store,
+        fetch=fetch,
+        detect=detect,
+        universe=lambda: [_entry("AAAUSDT")],
     )
 
     report = scanner.tick(_NOW)
 
-    assert report.created == 0, "首次发现即已突破不应补建候选"
+    assert report.created == 0, "很久以前的突破不应在建首轮补建"
     assert store.list_candidates(active_only=False) == []
+
+
+def test_recent_broken_out_structure_is_created_with_backfill() -> None:
+    store = ConvergenceStore(None)
+    structure = _structure(known_at=_NOW - 100 * _STEP)
+    frame = _frame_with_closes([90.0, 100.0, 100.0], start=_NOW - 3 * _STEP)
+
+    def detect(_: DataFrame, __: str, ___: int) -> Detection:
+        return Detection(
+            close=90.0,
+            evaluation=ConvergenceEvaluation(
+                state=ConvergenceState.BROKEN_OUT,
+                structure=structure,
+                direction=ConvergenceDirection.DOWN,
+                upper_price=102.0,
+                lower_price=98.0,
+            ),
+        )
+
+    def fetch(
+        instrument: Instrument, interval: str, limit: int
+    ) -> OhlcvResult:
+        del interval, limit
+        return OhlcvResult(instrument, frame)
+
+    scanner = _scanner(
+        store,
+        fetch=fetch,
+        detect=detect,
+        universe=lambda: [_entry("AAAUSDT")],
+    )
+
+    report = scanner.tick(_NOW)
+
+    assert report.created == 1
+    assert report.breakouts == 1
+    candidate = store.list_candidates(active_only=True)[0]
+    assert candidate.breakout_stage == 1
+    assert candidate.breakout_at == _NOW - 3 * _STEP
+    assert candidate.direction is ConvergenceDirection.DOWN
+
+
+def test_tick_does_not_expire_candidates() -> None:
+    store = ConvergenceStore(None)
+    store.upsert(
+        market=Market.USDM,
+        symbol="OLDUSDT",
+        interval="1h",
+        evaluation=_evaluation(apex=_NOW - 10 * _STEP),
+        now=_NOW - 10 * _STEP,
+    )
+
+    scanner = _scanner(store, universe=_empty_universe)
+    report = scanner.tick(_NOW)
+
+    assert report.expired == 0
+    candidate = store.list_candidates(active_only=False)[0]
+    assert candidate.state is ConvergenceState.FORMING
+
+
+def test_tick_reloads_server_settings() -> None:
+    store = ConvergenceStore(None)
+    recorder = _Recorder()
+    universe_calls: list[int] = []
+    entries = [_entry("AAAUSDT"), _entry("BBBUSDT")]
+
+    def universe() -> list[UniverseEntry]:
+        universe_calls.append(1)
+        return entries
+
+    scanner = _scanner(store, fetch=recorder, universe=universe)
+    first = scanner.tick(_NOW)
+    assert first.scanned == 2
+    assert len(universe_calls) == 1
+
+    store.save_settings(
+        ConvergenceSettings(universe_size=1, intervals=("1h", "4h")),
+        now=_NOW + 1,
+    )
+    entries[:] = [_entry("AAAUSDT")]
+    second = scanner.tick(_NOW + _STEP)
+
+    assert len(universe_calls) == 2, "标的池变化应立即刷新宇宙"
+    assert second.universe == 1
+    assert second.scanned == 2, "新周期应自动补扫"
+    assert {interval for _, interval in recorder.calls[-2:]} == {"1h", "4h"}
+
+
+def test_scan_spec_defaults_to_100_symbols() -> None:
+    assert ScanSpec().universe_size == 100
 
 
 def test_tick_persists_universe_volume() -> None:
@@ -417,24 +540,6 @@ def test_breakout_marks_candidate_broken_out() -> None:
     assert len(candidates) == 1
     assert candidates[0].state is ConvergenceState.BROKEN_OUT
     assert candidates[0].direction is ConvergenceDirection.UP
-
-
-def test_tick_sweeps_expired_candidates() -> None:
-    store = ConvergenceStore(None)
-    store.upsert(
-        market=Market.USDM,
-        symbol="OLDUSDT",
-        interval="1h",
-        evaluation=_evaluation(apex=_NOW - 10 * _STEP),
-        now=_NOW - 10 * _STEP,
-    )
-
-    scanner = _scanner(store, universe=_empty_universe)
-    report = scanner.tick(_NOW)
-
-    assert report.expired == 1
-    candidates = store.list_candidates(active_only=False)
-    assert candidates[0].state is ConvergenceState.EXPIRED
 
 
 def test_tick_writes_heartbeat(tmp_path: Path) -> None:

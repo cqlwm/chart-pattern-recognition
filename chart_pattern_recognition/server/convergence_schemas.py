@@ -36,6 +36,8 @@ class ConvergenceCandidateDTO(_Model):
     bars_to_apex: int
     apex_time: int
     expires_at: int
+    breakout_stage: int = 0
+    breakout_at: int | None = None
     upper_price: float | None = None
     lower_price: float | None = None
     width_start: float
@@ -56,6 +58,7 @@ class ConvergenceEventDTO(_Model):
     candidate_id: int
     event: str
     at: int
+    stage: int | None = None
     candidate: ConvergenceCandidateDTO | None = None
 
 
@@ -91,6 +94,7 @@ class ConvergenceHeartbeatDTO(BaseModel):
     created: int
     updated: int
     broken_out: int
+    breakouts: int = 0
     expired: int
     invalidated: int
     failed: int
@@ -102,6 +106,23 @@ class ConvergenceHeartbeatDTO(BaseModel):
 class ConvergenceStatusResponse(_Model):
     at: int
     active: int
+    broken_out: int = 0
     total: int
     last_event_id: int
     heartbeat: ConvergenceHeartbeatDTO | None = None
+
+
+class ConvergenceSettingsRequest(_Model):
+    universe_size: int = Field(ge=1, le=1000)
+    intervals: list[str]
+
+
+class ConvergenceSettingsResponse(_Model):
+    universe_size: int
+    intervals: list[str]
+    supported_intervals: list[str]
+    updated_at: int | None = None
+
+
+class ConvergenceCleanupResponse(_Model):
+    archived: int

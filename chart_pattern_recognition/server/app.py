@@ -173,6 +173,8 @@ from .studies import (
     ZigzagStudy,
     build_study_datasets,
 )
+from .ticker_schemas import TickerQuoteDTO, TickerResponse
+from .tickers import get_service as get_ticker_service
 from .trading import router as trading_router
 
 _LEDGER_PATH = Path("evidence/trials.jsonl")
@@ -209,6 +211,7 @@ app.include_router(query_router)
 _MAX_CHART_BARS = 50_000
 _MIN_CHART_BARS = 50
 _MAX_RANGE_BARS = 5_000
+_MAX_TICKER_SYMBOLS = 100
 
 
 def _start_bars(start_ts: int, interval: str, *, now: int | None = None) -> int:
@@ -313,6 +316,51 @@ def get_chart(
         last_bar_time=result.last_bar_time,
         data_age_seconds=result.age_seconds,
         warning=result.warning,
+    )
+
+
+@app.get("/api/ticker", response_model=TickerResponse)
+def get_ticker(
+    market: Annotated[Market, Query()],
+    symbols: str = Query(..., min_length=1, max_length=2000),
+) -> TickerResponse:
+    """按市场批量返回自选品种的最新价与 24h 涨跌幅。
+
+    `symbols` 为逗号分隔的官方 symbol；返回顺序与请求一致，找不到的 symbol 直接省略。
+    `change` 是小数（0.01 = 1%），来自 Binance 24hr ticker，不参与图表或结构计算。
+    """
+    if market is Market.COINM:
+        raise HTTPException(status_code=422, detail="币本位合约暂不支持")
+    requested: list[str] = []
+    seen: set[str] = set()
+    for raw in symbols.split(","):
+        symbol = raw.strip()
+        if not symbol or symbol in seen:
+            continue
+        seen.add(symbol)
+        requested.append(symbol)
+    if not requested:
+        raise HTTPException(status_code=422, detail="symbols 不能为空")
+    if len(requested) > _MAX_TICKER_SYMBOLS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"symbols 最多 {_MAX_TICKER_SYMBOLS} 个",
+        )
+    try:
+        quotes = get_ticker_service().quotes(market, requested)
+    except BinanceError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return TickerResponse(
+        market=market.value,
+        at=int(time.time()),
+        tickers=[
+            TickerQuoteDTO(
+                symbol=quote.symbol,
+                price=quote.price,
+                change=quote.change,
+            )
+            for quote in quotes
+        ],
     )
 
 

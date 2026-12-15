@@ -18,6 +18,8 @@ export type ConvergenceDisposition = "none" | "handled" | "ignored";
 
 export type ConvergenceAction = "handled" | "ignored" | "none";
 
+export type ConvergenceSort = "volume" | "time";
+
 export interface ConvergenceAnchor {
   time: number;
   price: number;
@@ -32,7 +34,7 @@ export interface ConvergenceCandidate {
   state: ConvergenceState;
   level: ConvergenceLevel;
   score: number;
-  /** 24h 报价成交额；面板按它降序排列。 */
+  /** 24h 报价成交额；成交额排序模式下按它降序排列。 */
   volume: number;
   /** 关注：置顶显示，做出处置时自动解除。 */
   favorite: boolean;
@@ -41,6 +43,10 @@ export interface ConvergenceCandidate {
   bars_to_apex: number;
   apex_time: number;
   expires_at: number;
+  /** 累计折点突破等级；0 表示尚未突破。 */
+  breakout_stage: number;
+  /** 最近一次突破的 bar 开盘时间（UTC epoch 秒）。 */
+  breakout_at: number | null;
   upper_price: number | null;
   lower_price: number | null;
   width_start: number;
@@ -58,6 +64,7 @@ export interface ConvergenceHeartbeat {
   created: number;
   updated: number;
   broken_out: number;
+  breakouts: number;
   expired: number;
   invalidated: number;
   failed: number;
@@ -70,6 +77,7 @@ export interface ConvergenceHeartbeat {
 export interface ConvergenceStatus {
   at: number;
   active: number;
+  broken_out: number;
   total: number;
   last_event_id: number;
   heartbeat: ConvergenceHeartbeat | null;
@@ -80,11 +88,20 @@ export interface ConvergenceEvent {
   candidate_id: number;
   event: string;
   at: number;
+  stage: number | null;
   candidate: ConvergenceCandidate | null;
+}
+
+export interface ConvergenceSettings {
+  universe_size: number;
+  intervals: string[];
+  supported_intervals: string[];
+  updated_at: number | null;
 }
 
 export interface ConvergenceQuery {
   activeOnly: boolean;
+  sort: ConvergenceSort;
   level?: ConvergenceLevel;
   limit?: number;
 }
@@ -95,6 +112,7 @@ export async function fetchConvergenceCandidates(
 ): Promise<ConvergenceCandidate[]> {
   const params = new URLSearchParams({
     active_only: String(query.activeOnly),
+    sort: query.sort,
     limit: String(query.limit ?? 100),
   });
   if (query.level !== undefined) {
@@ -165,6 +183,45 @@ export async function setConvergenceFavorite(
   return payload.candidate;
 }
 
+export async function fetchConvergenceSettings(
+  signal?: AbortSignal,
+): Promise<ConvergenceSettings> {
+  const response = await fetch("/api/convergence/settings", { signal });
+  if (!response.ok) {
+    throw new Error(await readError(response));
+  }
+  return (await response.json()) as ConvergenceSettings;
+}
+
+export async function saveConvergenceSettings(
+  universeSize: number,
+  intervals: string[],
+): Promise<ConvergenceSettings> {
+  const response = await fetch("/api/convergence/settings", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      universe_size: universeSize,
+      intervals,
+    }),
+  });
+  if (!response.ok) {
+    throw new Error(await readError(response));
+  }
+  return (await response.json()) as ConvergenceSettings;
+}
+
+export async function cleanupConvergenceCandidates(): Promise<number> {
+  const response = await fetch("/api/convergence/cleanup", {
+    method: "POST",
+  });
+  if (!response.ok) {
+    throw new Error(await readError(response));
+  }
+  const payload = (await response.json()) as { archived: number };
+  return payload.archived;
+}
+
 export interface ConvergenceStreamHandlers {
   onEvent: (event: ConvergenceEvent) => void;
   onOpen?: () => void;
@@ -182,6 +239,7 @@ const EVENT_NAMES = [
   "ignored",
   "favorited",
   "unfavorited",
+  "breakout",
 ] as const;
 
 /**

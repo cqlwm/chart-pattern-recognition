@@ -19,6 +19,7 @@ from chart_pattern_recognition.analysis.convergence import (
     ConvergenceEvaluation,
     ConvergenceEventKind,
     ConvergenceLevel,
+    ConvergenceSort,
     ConvergenceState,
     ConvergenceStructure,
 )
@@ -36,6 +37,7 @@ def _structure(
     last: int = 2_000,
     apex: int = 5_000,
     bars_to_apex: int = 12,
+    known_at: int | None = None,
 ) -> ConvergenceStructure:
     anchors = (
         ConvergenceAnchor(time=first, price=110.0, kind=PivotKind.HIGH),
@@ -53,6 +55,7 @@ def _structure(
         width_end=10.0,
         score=0.8,
         bars_to_apex=bars_to_apex,
+        known_at=last + 100 if known_at is None else known_at,
     )
 
 
@@ -193,7 +196,7 @@ def test_new_disjoint_structure_invalidates_active_one(
     assert new_row.state is ConvergenceState.FORMING
 
 
-def test_terminal_candidate_is_not_reopened_by_overlapping_scan(
+def test_broken_out_candidate_is_not_reopened_by_overlapping_scan(
     store: ConvergenceStore,
 ) -> None:
     created = store.upsert(
@@ -226,7 +229,7 @@ def test_terminal_candidate_is_not_reopened_by_overlapping_scan(
     assert candidate.direction is ConvergenceDirection.UP
 
 
-def test_new_structure_after_terminal_creates_new_row(
+def test_new_structure_after_broken_out_creates_new_row(
     store: ConvergenceStore,
 ) -> None:
     created = store.upsert(
@@ -252,7 +255,13 @@ def test_new_structure_after_terminal_creates_new_row(
     )
 
     assert fresh.candidate_id != created.candidate_id
-    assert fresh.events == (ConvergenceEventKind.CREATED,)
+    assert fresh.events == (
+        ConvergenceEventKind.INVALIDATED,
+        ConvergenceEventKind.CREATED,
+    )
+    old_row = store.get(created.candidate_id)
+    assert old_row is not None
+    assert old_row.state is ConvergenceState.INVALIDATED
 
 
 def test_apply_state_is_idempotent(store: ConvergenceStore) -> None:
@@ -281,30 +290,231 @@ def test_apply_state_is_idempotent(store: ConvergenceStore) -> None:
     assert second == ()
 
 
-def test_sweep_expired_marks_all_overdue(store: ConvergenceStore) -> None:
-    overdue = _structure(apex=1_000)
-    evaluation = ConvergenceEvaluation(
-        state=ConvergenceState.FORMING,
-        structure=overdue,
-        direction=None,
-        upper_price=105.0,
-        lower_price=95.0,
-    )
+def test_overdue_candidate_is_not_auto_expired(store: ConvergenceStore) -> None:
     created = store.upsert(
         market=Market.USDM,
         symbol="ETHUSDT",
         interval="1h",
-        evaluation=evaluation,
+        evaluation=_evaluation(bars_to_apex=-3),
+        now=10_000,
+    )
+
+    candidate = store.get(created.candidate_id)
+
+    assert candidate is not None
+    assert candidate.state is ConvergenceState.FORMING
+    assert candidate.structure.bars_to_apex == -3
+
+
+def test_apply_breakouts_updates_stage_and_event(store: ConvergenceStore) -> None:
+    created = store.upsert(
+        market=Market.USDM,
+        symbol="ETHUSDT",
+        interval="1h",
+        evaluation=_evaluation(),
         now=1_100,
     )
 
-    swept = store.sweep_expired(now=10_000)
+    first = store.apply_breakouts(
+        created.candidate_id,
+        stage=1,
+        direction=ConvergenceDirection.DOWN,
+        at=1_500,
+        now=1_600,
+    )
+    second = store.apply_breakouts(
+        created.candidate_id,
+        stage=2,
+        direction=ConvergenceDirection.UP,
+        at=1_700,
+        now=1_800,
+    )
+    downgrade = store.apply_breakouts(
+        created.candidate_id,
+        stage=1,
+        direction=ConvergenceDirection.UP,
+        at=1_900,
+        now=2_000,
+    )
 
-    assert swept == [created.candidate_id]
+    assert first == (ConvergenceEventKind.BREAKOUT,)
+    assert second == (ConvergenceEventKind.BREAKOUT,)
+    assert downgrade == (), "突破等级只升不降"
     candidate = store.get(created.candidate_id)
     assert candidate is not None
-    assert candidate.state is ConvergenceState.EXPIRED
-    assert store.sweep_expired(now=10_100) == []
+    assert candidate.state is ConvergenceState.BROKEN_OUT
+    assert candidate.breakout_stage == 2
+    assert candidate.breakout_at == 1_700
+    assert candidate.direction is ConvergenceDirection.UP
+    events = [event for event in store.list_events() if event.event is ConvergenceEventKind.BREAKOUT]
+    assert [event.stage for event in events] == [1, 2]
+    assert [event.at for event in events] == [1_500, 1_700]
+
+
+def test_breakout_stage_survives_later_forming_scan(
+    store: ConvergenceStore,
+) -> None:
+    created = store.upsert(
+        market=Market.USDM,
+        symbol="ETHUSDT",
+        interval="1h",
+        evaluation=_evaluation(),
+        now=1_100,
+    )
+    store.apply_breakouts(
+        created.candidate_id,
+        stage=1,
+        direction=ConvergenceDirection.DOWN,
+        at=1_500,
+        now=1_600,
+    )
+
+    store.upsert(
+        market=Market.USDM,
+        symbol="ETHUSDT",
+        interval="1h",
+        evaluation=_evaluation(state=ConvergenceState.FORMING),
+        now=1_700,
+    )
+
+    candidate = store.get(created.candidate_id)
+    assert candidate is not None
+    assert candidate.state is ConvergenceState.BROKEN_OUT, "突破后不回退"
+    assert candidate.breakout_stage == 1
+    assert candidate.breakout_at == 1_500
+    assert candidate.direction is ConvergenceDirection.DOWN
+
+
+def test_archive_disposed_excludes_candidates_from_list_and_counts(
+    store: ConvergenceStore,
+) -> None:
+    handled = _insert(store, "AAAUSDT")
+    ignored = _insert(store, "BBBUSDT")
+    _insert(store, "CCCUSDT")
+    store.set_disposition(handled, ConvergenceDisposition.HANDLED, now=1_200)
+    store.set_disposition(ignored, ConvergenceDisposition.IGNORED, now=1_200)
+
+    archived = store.archive_disposed(now=1_300)
+
+    assert archived == 2
+    assert store.archive_disposed(now=1_400) == 0, "重复清理必须幂等"
+    assert [row.symbol for row in store.list_candidates(active_only=False)] == [
+        "CCCUSDT"
+    ]
+    assert store.counts() == {"forming": 1}
+    assert store.latest(market=Market.USDM, symbol="AAAUSDT", interval="1h") is not None
+
+
+def test_archived_candidate_is_not_reopened_by_scan(store: ConvergenceStore) -> None:
+    candidate_id = _insert(store, "AAAUSDT")
+    store.set_disposition(
+        candidate_id, ConvergenceDisposition.HANDLED, now=1_200
+    )
+    store.archive_disposed(now=1_300)
+
+    again = store.upsert(
+        market=Market.USDM,
+        symbol="AAAUSDT",
+        interval="1h",
+        evaluation=_evaluation(),
+        now=1_400,
+    )
+
+    assert again.candidate_id == candidate_id
+    assert again.events == ()
+    assert store.list_candidates(active_only=False) == []
+
+
+def test_new_structure_after_archived_creates_new_candidate(
+    store: ConvergenceStore,
+) -> None:
+    candidate_id = _insert(store, "AAAUSDT")
+    store.set_disposition(
+        candidate_id, ConvergenceDisposition.HANDLED, now=1_200
+    )
+    store.archive_disposed(now=1_300)
+
+    fresh = store.upsert(
+        market=Market.USDM,
+        symbol="AAAUSDT",
+        interval="1h",
+        evaluation=_evaluation(first=3_000, last=4_000),
+        now=1_400,
+    )
+
+    assert fresh.candidate_id != candidate_id
+    assert fresh.events == (ConvergenceEventKind.CREATED,)
+    assert len(store.list_candidates(active_only=True)) == 1
+
+
+def test_archived_candidate_rejects_breakouts(store: ConvergenceStore) -> None:
+    candidate_id = _insert(store, "AAAUSDT")
+    store.set_disposition(
+        candidate_id, ConvergenceDisposition.IGNORED, now=1_200
+    )
+    store.archive_disposed(now=1_300)
+
+    events = store.apply_breakouts(
+        candidate_id,
+        stage=1,
+        direction=ConvergenceDirection.UP,
+        at=1_400,
+        now=1_500,
+    )
+
+    assert events == ()
+    candidate = store.get(candidate_id)
+    assert candidate is not None
+    assert candidate.breakout_stage == 0
+
+
+def test_settings_use_defaults_when_missing(store: ConvergenceStore) -> None:
+    settings = store.get_settings()
+
+    assert settings.universe_size == 100
+    assert settings.intervals == ("1d", "4h", "1h", "30m", "15m")
+
+
+def test_settings_persist_and_normalize(store: ConvergenceStore) -> None:
+    from chart_pattern_recognition.analysis.convergence_settings import (
+        ConvergenceSettings,
+    )
+
+    store.save_settings(
+        ConvergenceSettings(universe_size=50, intervals=("15m", "1d")),
+        now=1_500,
+    )
+
+    settings = store.get_settings()
+    assert settings.universe_size == 50
+    assert settings.intervals == ("1d", "15m")
+
+
+def test_legacy_broken_out_rows_are_archived_on_open(tmp_path: Path) -> None:
+    import sqlite3
+
+    path = tmp_path / "convergence.db"
+    first = ConvergenceStore(path)
+    candidate_id = _insert(first, "AAAUSDT")
+    first.close()
+    connection = sqlite3.connect(path)
+    connection.execute(
+        "UPDATE convergence_candidates SET state = 'broken_out', "
+        "known_at = 0, breakout_stage = 0 WHERE id = ?",
+        (candidate_id,),
+    )
+    connection.commit()
+    connection.close()
+
+    second = ConvergenceStore(path)
+    try:
+        assert second.list_candidates(active_only=False) == []
+        legacy = second.get(candidate_id)
+    finally:
+        second.close()
+
+    assert legacy is not None
+    assert legacy.archived_at is not None
 
 
 def test_disposition_survives_later_scan(store: ConvergenceStore) -> None:
@@ -426,6 +636,79 @@ def test_list_candidates_orders_by_volume(store: ConvergenceStore) -> None:
         "HIGHUSDT",
         "LOWUSDT",
     ]
+
+
+def test_list_candidates_orders_by_discovery_time(
+    store: ConvergenceStore,
+) -> None:
+    store.upsert(
+        market=Market.USDM,
+        symbol="OLDERUSDT",
+        interval="1h",
+        evaluation=_evaluation(),
+        now=1_100,
+        volume=9e8,
+    )
+    store.upsert(
+        market=Market.USDM,
+        symbol="NEWERUSDT",
+        interval="1h",
+        evaluation=_evaluation(),
+        now=1_200,
+        volume=1e7,
+    )
+
+    candidates = store.list_candidates(
+        active_only=True, sort=ConvergenceSort.TIME
+    )
+
+    assert [candidate.symbol for candidate in candidates] == [
+        "NEWERUSDT",
+        "OLDERUSDT",
+    ], "按发现时间倒序，成交额不影响顺序"
+
+
+def test_list_candidates_time_sort_keeps_favorite_and_active_first(
+    store: ConvergenceStore,
+) -> None:
+    starred = store.upsert(
+        market=Market.USDM,
+        symbol="STARUSDT",
+        interval="1h",
+        evaluation=_evaluation(),
+        now=1_100,
+    ).candidate_id
+    active = store.upsert(
+        market=Market.USDM,
+        symbol="ACTIVEUSDT",
+        interval="1h",
+        evaluation=_evaluation(),
+        now=1_200,
+    ).candidate_id
+    broken = store.upsert(
+        market=Market.USDM,
+        symbol="BROKENUSDT",
+        interval="1h",
+        evaluation=_evaluation(),
+        now=1_300,
+    ).candidate_id
+    store.set_favorite(starred, True, now=1_350)
+    store.apply_state(
+        broken,
+        ConvergenceState.BROKEN_OUT,
+        direction=ConvergenceDirection.UP,
+        now=1_350,
+    )
+
+    candidates = store.list_candidates(
+        active_only=True, sort=ConvergenceSort.TIME
+    )
+
+    assert [candidate.id for candidate in candidates] == [
+        starred,
+        active,
+        broken,
+    ], "关注置顶、活跃优先，再按发现时间倒序"
 
 
 def _insert(

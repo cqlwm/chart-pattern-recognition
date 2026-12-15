@@ -634,6 +634,15 @@
               </div>
               <div class="market-overview-actions">
                 <button
+                  id="convergence-settings"
+                  class="ghost-icon"
+                  type="button"
+                  aria-label="收敛扫描设置"
+                  title="扫描设置"
+                >
+                  ⚙
+                </button>
+                <button
                   id="convergence-refresh"
                   class="ghost-icon"
                   type="button"
@@ -653,38 +662,73 @@
             </header>
 
             <div class="convergence-toolbar">
-              <div
-                id="convergence-filters"
-                class="convergence-filters"
-                role="tablist"
-                aria-label="按结构完整度过滤"
-              >
-                <button
-                  class="ghost-btn active"
-                  type="button"
-                  data-level="all"
+              <div class="convergence-toolbar-group">
+                <div
+                  id="convergence-filters"
+                  class="convergence-filters"
+                  role="tablist"
+                  aria-label="按结构完整度过滤"
                 >
-                  全部
-                </button>
+                  <button
+                    class="ghost-btn active"
+                    type="button"
+                    data-level="all"
+                  >
+                    全部
+                  </button>
+                  <button
+                    class="ghost-btn"
+                    type="button"
+                    data-level="confirmed_6pt"
+                  >
+                    6 点
+                  </button>
+                  <button
+                    class="ghost-btn"
+                    type="button"
+                    data-level="warning_4pt"
+                  >
+                    4 点预警
+                  </button>
+                </div>
+                <div
+                  id="convergence-sort"
+                  class="convergence-filters"
+                  role="group"
+                  aria-label="排序方式"
+                >
+                  <button
+                    class="ghost-btn active"
+                    type="button"
+                    data-sort="volume"
+                    title="按 24h 成交额降序"
+                  >
+                    成交额
+                  </button>
+                  <button
+                    class="ghost-btn"
+                    type="button"
+                    data-sort="time"
+                    title="按发现时间倒序"
+                  >
+                    时间
+                  </button>
+                </div>
+              </div>
+              <div class="convergence-toolbar-actions">
+                <label class="convergence-toggle">
+                  <input id="convergence-active-only" type="checkbox" checked />
+                  <span>只看监控中</span>
+                </label>
                 <button
+                  id="convergence-cleanup"
                   class="ghost-btn"
                   type="button"
-                  data-level="confirmed_6pt"
+                  title="清理已处理/已忽略的候选"
                 >
-                  6 点
-                </button>
-                <button
-                  class="ghost-btn"
-                  type="button"
-                  data-level="warning_4pt"
-                >
-                  4 点预警
+                  清理
                 </button>
               </div>
-              <label class="convergence-toggle">
-                <input id="convergence-active-only" type="checkbox" checked />
-                <span>只看活跃</span>
-              </label>
             </div>
 
             <div id="convergence-status" class="convergence-status">
@@ -1280,6 +1324,88 @@
             <div class="modal-actions">
               <button id="settings-cancel" class="ghost-btn" type="button">取消</button>
               <button id="settings-apply" class="primary-btn" type="button">应用</button>
+            </div>
+          </footer>
+        </div>
+      </div>
+
+      <div id="convergence-settings-modal" class="modal" hidden>
+        <div
+          class="modal-backdrop"
+          data-convergence-settings-close
+        ></div>
+        <div
+          class="modal-card"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="convergence-settings-title"
+        >
+          <header class="modal-head">
+            <div>
+              <span class="eyebrow">后台扫描</span>
+              <h2 id="convergence-settings-title">收敛扫描设置</h2>
+            </div>
+            <button
+              id="convergence-settings-close"
+              class="ghost-icon"
+              type="button"
+              aria-label="关闭"
+            >
+              ×
+            </button>
+          </header>
+          <p class="modal-desc">
+            按 24h 报价成交额取前 N 个 USDT 永续；周期可多选。保存后扫描进程下一轮生效，
+            新增周期会自动补扫。
+          </p>
+          <div class="settings-body">
+            <label class="settings-field">
+              <span class="settings-label">标的池数量</span>
+              <input
+                id="convergence-settings-universe"
+                type="number"
+                min="1"
+                max="1000"
+                step="1"
+                value="100"
+              />
+            </label>
+            <div class="settings-field settings-field-block">
+              <span class="settings-label">扫描周期</span>
+              <div
+                id="convergence-settings-intervals"
+                class="convergence-interval-grid"
+              ></div>
+            </div>
+            <p
+              id="convergence-settings-error"
+              class="settings-hint warn"
+              hidden
+            ></p>
+          </div>
+          <footer class="modal-foot">
+            <button
+              id="convergence-settings-reset"
+              class="ghost-btn"
+              type="button"
+            >
+              恢复默认
+            </button>
+            <div class="modal-actions">
+              <button
+                id="convergence-settings-cancel"
+                class="ghost-btn"
+                type="button"
+              >
+                取消
+              </button>
+              <button
+                id="convergence-settings-save"
+                class="primary-btn"
+                type="button"
+              >
+                保存
+              </button>
             </div>
           </footer>
         </div>

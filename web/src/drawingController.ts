@@ -99,6 +99,8 @@ const ICONS: Record<DrawingTool, string> = {
     '<rect x="3.5" y="2.5" width="13" height="6" rx="1"/><rect x="3.5" y="11.5" width="13" height="6" rx="1"/><path d="M10 13v3M8.8 14.8 10 16l1.2-1.2"/>',
   measure:
     '<path d="M3 12.5 12.5 3l4.5 4.5L7.5 17z"/><path d="m6 10 2 2M8.5 7.5l2 2M11 5l2 2"/>',
+  "fib-retracement":
+    '<path d="M4 5h12M4 10h12M4 15h12"/><path d="M5 15 15 5" stroke-dasharray="2 2"/>',
   "trend-line":
     '<path d="M4 16 16 4"/><circle cx="4" cy="16" r="1.3"/><circle cx="16" cy="4" r="1.3"/>',
   ray: '<path d="M4 16 17 3"/><circle cx="4" cy="16" r="1.3"/><path d="m12 3 5 0 0 5"/>',

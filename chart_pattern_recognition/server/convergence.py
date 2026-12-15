@@ -23,26 +23,33 @@ from ..analysis.convergence import (
     ACTIVE_STATES,
     ConvergenceDisposition,
     ConvergenceLevel,
+    ConvergenceSort,
     ConvergenceState,
+    bars_to_apex,
     boundary_values,
 )
+from ..analysis.convergence_settings import ConvergenceSettings
 from ..analysis.convergence_store import (
     ConvergenceCandidate,
     ConvergenceEvent,
     ConvergenceStore,
 )
+from ..intervals import SUPPORTED_INTERVALS
 from ..zigzag import PivotKind
 from .convergence_schemas import (
     ConvergenceAnchorDTO,
     ConvergenceCandidateDTO,
     ConvergenceCandidateResponse,
     ConvergenceCandidatesResponse,
+    ConvergenceCleanupResponse,
     ConvergenceDispositionRequest,
     ConvergenceDispositionResponse,
     ConvergenceEventDTO,
     ConvergenceEventsResponse,
     ConvergenceFavoriteRequest,
     ConvergenceHeartbeatDTO,
+    ConvergenceSettingsRequest,
+    ConvergenceSettingsResponse,
     ConvergenceStatusResponse,
 )
 
@@ -109,13 +116,18 @@ def list_candidates(
     level: Annotated[
         list[ConvergenceLevel] | None, Query(description="按完整度过滤")
     ] = None,
+    sort: Annotated[
+        ConvergenceSort,
+        Query(description="排序方式：volume=成交额降序，time=发现时间倒序"),
+    ] = ConvergenceSort.VOLUME,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
 ) -> ConvergenceCandidatesResponse:
-    """候选板：按距顶点根数升序，最紧急的排在最前。"""
+    """候选板：默认按成交额降序，可切换为按发现时间倒序。"""
     rows = _get_store().list_candidates(
         active_only=active_only,
         states=None if state is None else tuple(state),
         levels=None if level is None else tuple(level),
+        sort=sort,
         limit=limit,
     )
     now = int(time.time())
@@ -185,14 +197,54 @@ def set_favorite(
     )
 
 
+@router.get("/settings", response_model=ConvergenceSettingsResponse)
+def get_settings() -> ConvergenceSettingsResponse:
+    """读取扫描设置；没有记录时返回默认值。"""
+    settings = _get_store().get_settings()
+    return ConvergenceSettingsResponse(
+        universe_size=settings.universe_size,
+        intervals=list(settings.intervals),
+        supported_intervals=list(SUPPORTED_INTERVALS),
+    )
+
+
+@router.put("/settings", response_model=ConvergenceSettingsResponse)
+def save_settings(body: ConvergenceSettingsRequest) -> ConvergenceSettingsResponse:
+    """保存扫描设置；扫描进程下一轮读取并生效，无需重启。"""
+    try:
+        settings = ConvergenceSettings(
+            universe_size=body.universe_size,
+            intervals=tuple(body.intervals),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    now = int(time.time())
+    store = _get_store()
+    store.save_settings(settings, now=now)
+    return ConvergenceSettingsResponse(
+        universe_size=settings.universe_size,
+        intervals=list(settings.intervals),
+        supported_intervals=list(SUPPORTED_INTERVALS),
+        updated_at=now,
+    )
+
+
+@router.post("/cleanup", response_model=ConvergenceCleanupResponse)
+def cleanup() -> ConvergenceCleanupResponse:
+    """归档已处理/已忽略的候选；事件保留，SSE 游标不回退。"""
+    archived = _get_store().archive_disposed(now=int(time.time()))
+    return ConvergenceCleanupResponse(archived=archived)
+
+
 @router.get("/status", response_model=ConvergenceStatusResponse)
 def status() -> ConvergenceStatusResponse:
-    """状态栏：活跃/总数、最后事件 id 与扫描进程心跳。"""
+    """状态栏：监控中/已突破/总数、最后事件 id 与扫描进程心跳。"""
     store = _get_store()
     counts = store.counts()
     return ConvergenceStatusResponse(
         at=int(time.time()),
         active=sum(counts.get(state.value, 0) for state in ACTIVE_STATES),
+        broken_out=counts.get(ConvergenceState.BROKEN_OUT.value, 0),
         total=sum(counts.values()),
         last_event_id=store.last_event_id(),
         heartbeat=_read_heartbeat(),
@@ -249,7 +301,11 @@ def sse_chunk(event: ConvergenceEvent, payload: ConvergenceEventDTO) -> str:
 def _candidate_dto(
     candidate: ConvergenceCandidate, *, now: int
 ) -> ConvergenceCandidateDTO:
-    values = boundary_values(candidate.structure, at_time=now)
+    values = (
+        None
+        if now >= candidate.structure.apex_time
+        else boundary_values(candidate.structure, at_time=now)
+    )
     upper, lower = (None, None) if values is None else values
     return ConvergenceCandidateDTO(
         id=candidate.id,
@@ -265,9 +321,15 @@ def _candidate_dto(
             None if candidate.direction is None else candidate.direction.value
         ),
         disposition=candidate.disposition.value,
-        bars_to_apex=candidate.structure.bars_to_apex,
+        bars_to_apex=bars_to_apex(
+            apex_time=candidate.structure.apex_time,
+            now=now,
+            interval=candidate.interval,
+        ),
         apex_time=candidate.structure.apex_time,
         expires_at=candidate.expires_at,
+        breakout_stage=candidate.breakout_stage,
+        breakout_at=candidate.breakout_at,
         upper_price=upper,
         lower_price=lower,
         width_start=candidate.structure.width_start,
@@ -294,6 +356,7 @@ def event_dto(
         candidate_id=event.candidate_id,
         event=event.event.value,
         at=event.at,
+        stage=event.stage,
         candidate=None if candidate is None else _candidate_dto(candidate, now=now),
     )
 

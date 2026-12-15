@@ -3,6 +3,7 @@ import "./style.css";
 import {
   fetchChart,
   fetchOverview,
+  fetchTickers,
   fetchTrendBars,
   type ChartQuery,
   type TrendBarsQuery,
@@ -51,8 +52,14 @@ import {
   sameInstrument,
   type Instrument,
 } from "./instrument";
+import {
+  groupWatchlist,
+  quotesByKey,
+  type WatchQuote,
+} from "./watchlistQuotes";
 import { isLayoutId } from "./layout";
 import { ConvergencePanel } from "./convergencePanel";
+import { ConvergenceSettingsDialog } from "./convergenceSettingsDialog";
 import { MarketOverviewPanel } from "./overviewPanel";
 import {
   createChartViewStateStore,
@@ -350,6 +357,30 @@ const settingsReset = requireElement<HTMLButtonElement>("#settings-reset");
 const settingsCancel = requireElement<HTMLButtonElement>("#settings-cancel");
 const settingsClose = requireElement<HTMLButtonElement>("#settings-close");
 const settingsApply = requireElement<HTMLButtonElement>("#settings-apply");
+const convergenceSettingsRoot = requireElement<HTMLElement>(
+  "#convergence-settings-modal",
+);
+const convergenceSettingsUniverse = requireElement<HTMLInputElement>(
+  "#convergence-settings-universe",
+);
+const convergenceSettingsIntervals = requireElement<HTMLElement>(
+  "#convergence-settings-intervals",
+);
+const convergenceSettingsError = requireElement<HTMLElement>(
+  "#convergence-settings-error",
+);
+const convergenceSettingsSave = requireElement<HTMLButtonElement>(
+  "#convergence-settings-save",
+);
+const convergenceSettingsCancel = requireElement<HTMLButtonElement>(
+  "#convergence-settings-cancel",
+);
+const convergenceSettingsClose = requireElement<HTMLButtonElement>(
+  "#convergence-settings-close",
+);
+const convergenceSettingsReset = requireElement<HTMLButtonElement>(
+  "#convergence-settings-reset",
+);
 enhanceSelects(document);
 observeThemedSelects();
 
@@ -624,6 +655,20 @@ const overviewPanel = new MarketOverviewPanel(panelOverview, {
     ),
 });
 overviewPanel.mount();
+let convergencePanelRef: ConvergencePanel | null = null;
+const convergenceSettingsDialog = new ConvergenceSettingsDialog({
+  root: convergenceSettingsRoot,
+  universe: convergenceSettingsUniverse,
+  intervals: convergenceSettingsIntervals,
+  error: convergenceSettingsError,
+  save: convergenceSettingsSave,
+  cancel: convergenceSettingsCancel,
+  close: convergenceSettingsClose,
+  reset: convergenceSettingsReset,
+  onSaved: () => {
+    void convergencePanelRef?.refresh();
+  },
+});
 const convergencePanel = new ConvergencePanel(panelConvergence, {
   openCandidate: (candidate) => {
     if (candidate.market !== "spot" && candidate.market !== "usdm") {
@@ -637,7 +682,12 @@ const convergencePanel = new ConvergencePanel(panelConvergence, {
     symbolInput.value = displayAlias(instrument);
     void load();
   },
+  openSettings: () => {
+    void convergenceSettingsDialog.open();
+  },
+  confirm: (request) => confirmDialog.open(request),
 });
+convergencePanelRef = convergencePanel;
 convergencePanel.mount();
 
 function setCurrentInstrument(instrument: Instrument): void {
@@ -782,15 +832,7 @@ const review = new ReviewController({
 });
 
 /** 自选列表行情：价格与 24h 涨跌幅，单位均为小数。 */
-interface WatchQuote {
-  price: number;
-  change: number;
-}
-
-const WATCH_QUOTE_TTL_MS = 60_000;
-const WATCH_QUOTE_INTERVAL = "1h";
-const WATCH_QUOTE_BARS = 50;
-const WATCH_QUOTE_CONCURRENCY = 4;
+const WATCH_QUOTE_TTL_MS = 10_000;
 
 const watchlist = loadWatchlist();
 let watchQuoteSeq = 0;
@@ -1364,20 +1406,6 @@ function formatQuotePrice(value: number): string {
   });
 }
 
-function quoteFromChart(data: ChartResponse): WatchQuote | null {
-  const bars = data.bars;
-  const last = bars.at(-1);
-  if (last === undefined) {
-    return null;
-  }
-  const reference = bars.at(-25) ?? bars[0];
-  const base = reference?.close ?? last.close;
-  if (base <= 0) {
-    return null;
-  }
-  return { price: last.close, change: last.close / base - 1 };
-}
-
 async function refreshWatchlistQuotes(force = false): Promise<void> {
   const seq = ++watchQuoteSeq;
   const items = [...watchlist];
@@ -1388,56 +1416,65 @@ async function refreshWatchlistQuotes(force = false): Promise<void> {
   watchlistRefresh.disabled = true;
   watchlistCount.textContent = "行情刷新中…";
   try {
-    for (
-      let index = 0;
-      index < items.length;
-      index += WATCH_QUOTE_CONCURRENCY
-    ) {
-      const chunk = items.slice(index, index + WATCH_QUOTE_CONCURRENCY);
-      await Promise.all(
-        chunk.map(async (instrument) => {
-          const key = instrumentKey(instrument);
-          if (seq !== watchQuoteSeq || !isWatched(instrument)) {
-            return;
-          }
-          const cached = watchQuoteCache.get(key);
-          if (
-            !force &&
-            cached !== undefined &&
-            Date.now() - cached.at < WATCH_QUOTE_TTL_MS
-          ) {
-            applyWatchQuote(key, cached.quote);
-            return;
-          }
-          try {
-            const data = await fetchChart({
-              market: instrument.market,
-              symbol: instrument.symbol,
-              interval: WATCH_QUOTE_INTERVAL,
-              limit: WATCH_QUOTE_BARS,
-            });
-            if (
-              data.market !== instrument.market ||
-              data.symbol !== instrument.symbol
-            ) {
-              throw new Error(
-                `行情身份不一致：请求 ${instrument.market}:${instrument.symbol}，返回 ${data.market}:${data.symbol}`,
-              );
-            }
-            const quote = quoteFromChart(data);
-            if (quote !== null) {
-              watchQuoteCache.set(key, { quote, at: Date.now() });
-            }
-            if (seq === watchQuoteSeq && isWatched(instrument)) {
-              applyWatchQuote(key, quote);
-            }
-          } catch {
-            if (seq === watchQuoteSeq && isWatched(instrument)) {
-              applyWatchQuote(key, null);
-            }
-          }
-        }),
+    for (const group of groupWatchlist(items)) {
+      if (seq !== watchQuoteSeq) {
+        return;
+      }
+      const pending = group.instruments.filter((instrument) => {
+        if (force) {
+          return true;
+        }
+        const cached = watchQuoteCache.get(instrumentKey(instrument));
+        return (
+          cached === undefined ||
+          Date.now() - cached.at >= WATCH_QUOTE_TTL_MS
+        );
+      });
+      const pendingKeys = new Set(
+        pending.map((instrument) => instrumentKey(instrument)),
       );
+      for (const instrument of group.instruments) {
+        const key = instrumentKey(instrument);
+        if (pendingKeys.has(key)) {
+          continue;
+        }
+        const cached = watchQuoteCache.get(key);
+        if (cached !== undefined) {
+          applyWatchQuote(key, cached.quote);
+        }
+      }
+      if (pending.length === 0) {
+        continue;
+      }
+      try {
+        const tickers = await fetchTickers(
+          group.market,
+          pending.map((instrument) => instrument.symbol),
+        );
+        if (seq !== watchQuoteSeq) {
+          return;
+        }
+        const quotes = quotesByKey(pending, tickers);
+        for (const instrument of pending) {
+          const key = instrumentKey(instrument);
+          const quote = quotes.get(key) ?? null;
+          if (quote !== null) {
+            watchQuoteCache.set(key, { quote, at: Date.now() });
+          }
+          if (isWatched(instrument)) {
+            applyWatchQuote(key, quote);
+          }
+        }
+      } catch {
+        if (seq !== watchQuoteSeq) {
+          return;
+        }
+        for (const instrument of pending) {
+          if (isWatched(instrument)) {
+            applyWatchQuote(instrumentKey(instrument), null);
+          }
+        }
+      }
     }
   } finally {
     if (seq === watchQuoteSeq) {

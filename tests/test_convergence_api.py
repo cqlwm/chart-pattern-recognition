@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from chart_pattern_recognition.analysis.convergence import (
     ConvergenceAnchor,
+    ConvergenceDirection,
     ConvergenceEvaluation,
     ConvergenceLevel,
     ConvergenceState,
@@ -27,6 +28,8 @@ _NOW = 1_700_000_000
 
 def _evaluation(
     level: ConvergenceLevel = ConvergenceLevel.CONFIRMED_6PT,
+    *,
+    apex: int = 4_000_000_000,
 ) -> ConvergenceEvaluation:
     structure = ConvergenceStructure(
         level=level,
@@ -38,11 +41,12 @@ def _evaluation(
         ),
         upper_slope=-0.0001,
         lower_slope=0.0001,
-        apex_time=_NOW + 82_500,
+        apex_time=apex,
         width_start=20.0,
         width_end=10.0,
         score=0.8,
         bars_to_apex=12,
+        known_at=_NOW - 1_000,
     )
     return ConvergenceEvaluation(
         state=ConvergenceState.FORMING,
@@ -74,13 +78,16 @@ def _create(
     *,
     level: ConvergenceLevel = ConvergenceLevel.CONFIRMED_6PT,
     interval: str = "1h",
+    volume: float = 0.0,
+    now: int = _NOW,
 ) -> int:
     result = store.upsert(
         market=Market.USDM,
         symbol=symbol,
         interval=interval,
         evaluation=_evaluation(level),
-        now=_NOW,
+        now=now,
+        volume=volume,
     )
     return result.candidate_id
 
@@ -114,6 +121,8 @@ def test_candidates_return_geometry(
     assert row["disposition"] == "none"
     assert row["volume"] == 0.0
     assert row["favorite"] is False
+    assert row["breakout_stage"] == 0
+    assert row["breakout_at"] is None
     assert len(row["anchors"]) == 4
     assert [anchor["kind"] for anchor in row["anchors"]] == [
         "high",
@@ -123,6 +132,25 @@ def test_candidates_return_geometry(
     ]
     assert row["upper_price"] is not None
     assert row["lower_price"] is not None
+
+
+def test_candidate_past_apex_keeps_but_hides_boundaries(
+    api: tuple[TestClient, ConvergenceStore],
+) -> None:
+    client, store = api
+    store.upsert(
+        market=Market.USDM,
+        symbol="ETHUSDT",
+        interval="1h",
+        evaluation=_evaluation(apex=1_000),
+        now=_NOW,
+    )
+
+    row = client.get("/api/convergence/candidates").json()["candidates"][0]
+
+    assert row["upper_price"] is None
+    assert row["lower_price"] is None
+    assert row["bars_to_apex"] < 0, "顶点过后应实时显示已越过"
 
 
 def test_candidates_filter_by_level(
@@ -147,6 +175,40 @@ def test_candidates_reject_unknown_level(
 
     response = client.get(
         "/api/convergence/candidates", params={"level": "unknown"}
+    )
+
+    assert response.status_code == 422
+
+
+def test_candidates_sort_volume_or_time(
+    api: tuple[TestClient, ConvergenceStore],
+) -> None:
+    client, store = api
+    _create(store, "OLDERUSDT", volume=9e8, now=_NOW)
+    _create(store, "NEWERUSDT", volume=1e7, now=_NOW + 60)
+
+    by_volume = client.get("/api/convergence/candidates").json()
+    by_time = client.get(
+        "/api/convergence/candidates", params={"sort": "time"}
+    ).json()
+
+    assert [row["symbol"] for row in by_volume["candidates"]] == [
+        "OLDERUSDT",
+        "NEWERUSDT",
+    ], "默认按成交额降序"
+    assert [row["symbol"] for row in by_time["candidates"]] == [
+        "NEWERUSDT",
+        "OLDERUSDT",
+    ], "sort=time 按发现时间倒序"
+
+
+def test_candidates_reject_unknown_sort(
+    api: tuple[TestClient, ConvergenceStore],
+) -> None:
+    client, _ = api
+
+    response = client.get(
+        "/api/convergence/candidates", params={"sort": "unknown"}
     )
 
     assert response.status_code == 422
@@ -331,3 +393,112 @@ def test_sse_chunk_is_event_stream_format(
     assert "event: created\n" in chunk
     assert chunk.endswith("\n\n")
     assert '"symbol":"ETHUSDT"' in chunk
+
+
+def test_breakout_is_exposed_in_candidate_and_event(
+    api: tuple[TestClient, ConvergenceStore],
+) -> None:
+    client, store = api
+    candidate_id = _create(store)
+    store.apply_breakouts(
+        candidate_id,
+        stage=1,
+        direction=ConvergenceDirection.DOWN,
+        at=_NOW - 300,
+        now=_NOW,
+    )
+
+    candidate = client.get("/api/convergence/candidates").json()["candidates"][0]
+    events = client.get("/api/convergence/events").json()["events"]
+
+    assert candidate["state"] == "broken_out"
+    assert candidate["breakout_stage"] == 1
+    assert candidate["breakout_at"] == _NOW - 300
+    assert candidate["direction"] == "down"
+    assert events[-1]["event"] == "breakout"
+    assert events[-1]["stage"] == 1
+    assert events[-1]["at"] == _NOW - 300
+
+
+def test_status_separates_active_and_broken_out(
+    api: tuple[TestClient, ConvergenceStore],
+) -> None:
+    client, store = api
+    candidate_id = _create(store)
+    store.apply_breakouts(
+        candidate_id,
+        stage=1,
+        direction=ConvergenceDirection.UP,
+        at=_NOW,
+        now=_NOW,
+    )
+
+    body = client.get("/api/convergence/status").json()
+
+    assert body["active"] == 0
+    assert body["broken_out"] == 1
+    assert body["total"] == 1
+
+
+def test_settings_defaults(
+    api: tuple[TestClient, ConvergenceStore],
+) -> None:
+    client, _ = api
+
+    body = client.get("/api/convergence/settings").json()
+
+    assert body["universe_size"] == 100
+    assert body["intervals"] == ["1d", "4h", "1h", "30m", "15m"]
+    assert "1m" in body["supported_intervals"]
+    assert "1M" in body["supported_intervals"]
+
+
+def test_settings_round_trip_normalizes_intervals(
+    api: tuple[TestClient, ConvergenceStore],
+) -> None:
+    client, store = api
+
+    response = client.put(
+        "/api/convergence/settings",
+        json={"universe_size": 50, "intervals": ["15m", "1d", "15m"]},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["universe_size"] == 50
+    assert response.json()["intervals"] == ["1d", "15m"]
+    assert store.get_settings().intervals == ("1d", "15m")
+
+
+def test_settings_reject_unknown_interval(
+    api: tuple[TestClient, ConvergenceStore],
+) -> None:
+    client, _ = api
+
+    response = client.put(
+        "/api/convergence/settings",
+        json={"universe_size": 50, "intervals": ["7m"]},
+    )
+
+    assert response.status_code == 422
+
+
+def test_cleanup_archives_disposed_candidates(
+    api: tuple[TestClient, ConvergenceStore],
+) -> None:
+    client, store = api
+    handled = _create(store, "AAAUSDT")
+    _create(store, "BBBUSDT")
+    client.post(
+        f"/api/convergence/candidates/{handled}/disposition",
+        json={"action": "handled"},
+    )
+
+    first = client.post("/api/convergence/cleanup").json()
+    second = client.post("/api/convergence/cleanup").json()
+
+    assert first["archived"] == 1
+    assert second["archived"] == 0
+    assert [
+        row["symbol"]
+        for row in client.get("/api/convergence/candidates").json()["candidates"]
+    ] == ["BBBUSDT"]

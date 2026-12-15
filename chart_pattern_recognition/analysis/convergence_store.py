@@ -26,15 +26,18 @@ from ..zigzag import PivotKind
 from .convergence import (
     ACTIVE_STATES,
     TERMINAL_STATES,
+    TRACKED_STATES,
     ConvergenceAnchor,
     ConvergenceDirection,
     ConvergenceDisposition,
     ConvergenceEvaluation,
     ConvergenceEventKind,
     ConvergenceLevel,
+    ConvergenceSort,
     ConvergenceState,
     ConvergenceStructure,
 )
+from .convergence_settings import ConvergenceSettings
 
 __all__ = [
     "ConvergenceCandidate",
@@ -58,6 +61,9 @@ CREATE TABLE IF NOT EXISTS convergence_candidates (
     upper_slope REAL NOT NULL,
     lower_slope REAL NOT NULL,
     apex_time INTEGER NOT NULL,
+    known_at INTEGER NOT NULL DEFAULT 0,
+    breakout_stage INTEGER NOT NULL DEFAULT 0,
+    breakout_at INTEGER,
     expires_at INTEGER NOT NULL,
     bars_to_apex INTEGER NOT NULL,
     width_start REAL NOT NULL,
@@ -65,6 +71,7 @@ CREATE TABLE IF NOT EXISTS convergence_candidates (
     direction TEXT,
     disposition TEXT NOT NULL DEFAULT 'none',
     disposition_at INTEGER,
+    archived_at INTEGER,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
 );
@@ -77,15 +84,23 @@ CREATE TABLE IF NOT EXISTS convergence_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     candidate_id INTEGER NOT NULL,
     event TEXT NOT NULL,
-    at INTEGER NOT NULL
+    at INTEGER NOT NULL,
+    stage INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_convergence_events_candidate
     ON convergence_events (candidate_id, id);
+
+CREATE TABLE IF NOT EXISTS convergence_settings (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    universe_size INTEGER NOT NULL,
+    intervals TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+);
 """
 
-_ACTIVE_PLACEHOLDERS = ", ".join("?" for _ in ACTIVE_STATES)
-_ACTIVE_VALUES: tuple[str, ...] = tuple(
-    state.value for state in sorted(ACTIVE_STATES, key=lambda item: item.value)
+_TRACKED_PLACEHOLDERS = ", ".join("?" for _ in TRACKED_STATES)
+_TRACKED_VALUES: tuple[str, ...] = tuple(
+    state.value for state in sorted(TRACKED_STATES, key=lambda item: item.value)
 )
 
 _STATE_EVENTS: dict[ConvergenceState, ConvergenceEventKind | None] = {
@@ -118,10 +133,13 @@ class ConvergenceCandidate:
     structure: ConvergenceStructure
     volume: float
     favorite: bool
+    breakout_stage: int
+    breakout_at: int | None
     expires_at: int
     direction: ConvergenceDirection | None
     disposition: ConvergenceDisposition
     disposition_at: int | None
+    archived_at: int | None
     created_at: int
     updated_at: int
 
@@ -134,6 +152,7 @@ class ConvergenceEvent:
     candidate_id: int
     event: ConvergenceEventKind
     at: int
+    stage: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -173,6 +192,28 @@ class ConvergenceStore:
             "favorite",
             "INTEGER NOT NULL DEFAULT 0",
         )
+        _ensure_column(
+            connection,
+            "convergence_candidates",
+            "known_at",
+            "INTEGER NOT NULL DEFAULT 0",
+        )
+        _ensure_column(
+            connection,
+            "convergence_candidates",
+            "breakout_stage",
+            "INTEGER NOT NULL DEFAULT 0",
+        )
+        _ensure_column(
+            connection, "convergence_candidates", "breakout_at", "INTEGER"
+        )
+        _ensure_column(
+            connection, "convergence_candidates", "archived_at", "INTEGER"
+        )
+        _ensure_column(connection, "convergence_events", "stage", "INTEGER")
+        # 旧版 broken_out 是终结状态、没有等级与 known_at；新语义下它会重新进入
+        # 监控列表。一次性归档这些历史行，避免升级后旧突破刷满面板。
+        _archive_legacy_breakouts(connection)
         self._conn: sqlite3.Connection | None = connection
         self._lock = threading.Lock()
 
@@ -212,6 +253,16 @@ class ConvergenceStore:
                 return UpsertResult(
                     candidate_id, (self._event(candidate_id, ConvergenceEventKind.CREATED, now),)
                 )
+            if latest.archived_at is not None:
+                if structure.first_anchor_time <= latest.structure.last_anchor_time:
+                    return UpsertResult(latest.id, ())
+                candidate_id = self._insert(
+                    market, symbol, interval, evaluation, now, volume
+                )
+                return UpsertResult(
+                    candidate_id,
+                    (self._event(candidate_id, ConvergenceEventKind.CREATED, now),),
+                )
             if latest.state in TERMINAL_STATES:
                 if structure.first_anchor_time <= latest.structure.last_anchor_time:
                     return UpsertResult(latest.id, ())
@@ -248,10 +299,12 @@ class ConvergenceStore:
         direction: ConvergenceDirection | None,
         now: int,
     ) -> tuple[ConvergenceEventKind, ...]:
-        """把候选推进到新状态；已终结或状态未变时是幂等的。"""
+        """把候选推进到新状态；已终结、已归档或状态未变时是幂等的。"""
         with self._lock:
             row = self._get_locked(candidate_id)
-            if row is None or row.state in TERMINAL_STATES:
+            if row is None or row.archived_at is not None:
+                return ()
+            if row.state in TERMINAL_STATES:
                 return ()
             if row.state is state and (direction is None or row.direction is direction):
                 return ()
@@ -260,6 +313,10 @@ class ConvergenceStore:
                 "updated_at = ? WHERE id = ?",
                 (state.value, None if direction is None else direction.value, now, candidate_id),
             )
+            # broken_out 升级为可继续跟踪的状态：只有首次进入才写边界突破事件，
+            # 后续方向翻转由 breakout 等级事件表达，避免同一状态反复刷事件。
+            if state is ConvergenceState.BROKEN_OUT and row.state is ConvergenceState.BROKEN_OUT:
+                return ()
             event = _STATE_EVENTS[state]
             if event is None:
                 return ()
@@ -280,22 +337,56 @@ class ConvergenceStore:
         )
         return None if not events else events[0].value
 
-    def sweep_expired(self, now: int) -> list[int]:
-        """把所有到期仍活跃的候选标为 expired；返回候选 id。"""
+    def apply_breakouts(
+        self,
+        candidate_id: int,
+        *,
+        stage: int,
+        direction: ConvergenceDirection,
+        at: int,
+        now: int,
+    ) -> tuple[ConvergenceEventKind, ...]:
+        """把累计突破等级推进到 `stage`；只升不降、重复调用幂等。
+
+        `at` 是突破 bar 的开盘时间，写入候选与事件；`now` 是扫描时间。
+        """
         with self._lock:
-            rows = self._fetchall_locked(
-                f"SELECT id FROM convergence_candidates WHERE state IN ({_ACTIVE_PLACEHOLDERS}) "
-                "AND expires_at <= ? ORDER BY id",
-                (*_ACTIVE_VALUES, now),
+            row = self._get_locked(candidate_id)
+            if row is None or row.archived_at is not None:
+                return ()
+            if stage <= row.breakout_stage:
+                return ()
+            self._connection().execute(
+                "UPDATE convergence_candidates SET state = ?, direction = ?, "
+                "breakout_stage = ?, breakout_at = ?, updated_at = ? WHERE id = ?",
+                (
+                    ConvergenceState.BROKEN_OUT.value,
+                    direction.value,
+                    stage,
+                    at,
+                    now,
+                    candidate_id,
+                ),
             )
-            ids = [int(row["id"]) for row in rows]
-            for candidate_id in ids:
-                self._connection().execute(
-                    "UPDATE convergence_candidates SET state = ?, updated_at = ? WHERE id = ?",
-                    (ConvergenceState.EXPIRED.value, now, candidate_id),
-                )
-                self._event(candidate_id, ConvergenceEventKind.EXPIRED, now)
-            return ids
+            event = self._event(
+                candidate_id, ConvergenceEventKind.BREAKOUT, at, stage=stage
+            )
+            return (event,)
+
+    def archive_disposed(self, now: int) -> int:
+        """归档已处理/已忽略的候选；返回归档数量，重复调用幂等。"""
+        with self._lock:
+            cursor = self._connection().execute(
+                "UPDATE convergence_candidates SET archived_at = ?, updated_at = ? "
+                "WHERE archived_at IS NULL AND disposition IN (?, ?)",
+                (
+                    now,
+                    now,
+                    ConvergenceDisposition.HANDLED.value,
+                    ConvergenceDisposition.IGNORED.value,
+                ),
+            )
+            return int(cursor.rowcount)
 
     def set_disposition(
         self,
@@ -310,7 +401,7 @@ class ConvergenceStore:
         """
         with self._lock:
             row = self._get_locked(candidate_id)
-            if row is None or row.disposition is disposition:
+            if row is None or row.archived_at is not None or row.disposition is disposition:
                 return False
             resolved = disposition is not ConvergenceDisposition.NONE
             self._connection().execute(
@@ -330,7 +421,7 @@ class ConvergenceStore:
         """设置关注标记；与结构状态、人工处置互相独立。"""
         with self._lock:
             row = self._get_locked(candidate_id)
-            if row is None or row.favorite == favorite:
+            if row is None or row.archived_at is not None or row.favorite == favorite:
                 return False
             self._connection().execute(
                 "UPDATE convergence_candidates SET favorite = ?, updated_at = ? "
@@ -347,6 +438,47 @@ class ConvergenceStore:
                 now,
             )
             return True
+
+    # ------------------------------------------------------------------ 设置
+
+    def get_settings(self) -> ConvergenceSettings:
+        """读取扫描设置；没有记录或数据损坏时回退默认值。"""
+        return self.get_settings_or_none() or ConvergenceSettings()
+
+    def get_settings_or_none(self) -> ConvergenceSettings | None:
+        """读取扫描设置；没有记录或数据损坏时返回 None。"""
+        with self._lock:
+            row = self._fetchone_locked(
+                "SELECT universe_size, intervals FROM convergence_settings WHERE id = 1"
+            )
+        if row is None:
+            return None
+        try:
+            raw = json.loads(str(row["intervals"]))
+            if not isinstance(raw, list):
+                return None
+            intervals: list[str] = []
+            for item in cast(list[object], raw):
+                if not isinstance(item, str):
+                    return None
+                intervals.append(item)
+            return ConvergenceSettings(
+                universe_size=int(row["universe_size"]),
+                intervals=tuple(intervals),
+            )
+        except (TypeError, ValueError):
+            return None
+
+    def save_settings(self, settings: ConvergenceSettings, *, now: int) -> None:
+        """写入单行设置；扫描进程每轮读取，无需重启。"""
+        with self._lock:
+            self._connection().execute(
+                "INSERT INTO convergence_settings (id, universe_size, intervals, updated_at) "
+                "VALUES (1, ?, ?, ?) "
+                "ON CONFLICT(id) DO UPDATE SET universe_size = excluded.universe_size, "
+                "intervals = excluded.intervals, updated_at = excluded.updated_at",
+                (settings.universe_size, json.dumps(list(settings.intervals)), now),
+            )
 
     # ------------------------------------------------------------------ 读取
 
@@ -366,17 +498,19 @@ class ConvergenceStore:
         active_only: bool = True,
         states: Sequence[ConvergenceState] | None = None,
         levels: Sequence[ConvergenceLevel] | None = None,
+        sort: ConvergenceSort = ConvergenceSort.VOLUME,
         limit: int = 100,
     ) -> list[ConvergenceCandidate]:
-        """关注置顶 → 活跃优先 → 成交额降序 → 距顶点升序。
+        """关注置顶 → 活跃优先 → 排序键 → 活跃按距顶点升序 / 终结按更新时间倒序。
 
-        `active_only` 与显式状态取交集。
+        排序键由 `sort` 决定：`volume` 按 24h 成交额降序，`time` 按发现时间降序。
+        `active_only` 指监控中状态（含已突破但仍在跟踪的候选），不含已归档行。
         """
-        clauses: list[str] = []
+        clauses: list[str] = ["archived_at IS NULL"]
         params: list[object] = []
         if active_only:
-            clauses.append(f"state IN ({_ACTIVE_PLACEHOLDERS})")
-            params.extend(_ACTIVE_VALUES)
+            clauses.append(f"state IN ({_TRACKED_PLACEHOLDERS})")
+            params.extend(_TRACKED_VALUES)
         if states is not None:
             placeholders = ", ".join("?" for _ in states)
             clauses.append(f"state IN ({placeholders})")
@@ -385,13 +519,17 @@ class ConvergenceStore:
             placeholders = ", ".join("?" for _ in levels)
             clauses.append(f"level IN ({placeholders})")
             params.extend(level.value for level in levels)
-        sql = "SELECT * FROM convergence_candidates"
-        if clauses:
-            sql += " WHERE " + " AND ".join(clauses)
+        sort_column = (
+            "created_at" if sort is ConvergenceSort.TIME else "volume"
+        )
+        sql = "SELECT * FROM convergence_candidates WHERE " + " AND ".join(clauses)
         sql += (
             " ORDER BY favorite DESC,"
             " CASE WHEN state IN ('forming','approaching') THEN 0 ELSE 1 END,"
-            " volume DESC, bars_to_apex ASC, id DESC LIMIT ?"
+            f" {sort_column} DESC,"
+            " CASE WHEN state IN ('forming','approaching') THEN bars_to_apex ELSE 0 END ASC,"
+            " CASE WHEN state IN ('forming','approaching') THEN 0 ELSE updated_at END DESC,"
+            " score DESC, id DESC LIMIT ?"
         )
         params.append(limit)
         with self._lock:
@@ -399,11 +537,11 @@ class ConvergenceStore:
         return [_candidate_from_row(row) for row in rows]
 
     def counts(self) -> dict[str, int]:
-        """按状态计数；用于状态栏与统计，不加载整表。"""
+        """按状态计数；已归档行不计入。"""
         with self._lock:
             rows = self._fetchall_locked(
                 "SELECT state, COUNT(*) AS total FROM convergence_candidates "
-                "GROUP BY state"
+                "WHERE archived_at IS NULL GROUP BY state"
             )
         return {str(row["state"]): int(row["total"]) for row in rows}
 
@@ -441,10 +579,11 @@ class ConvergenceStore:
         cursor = self._connection().execute(
             "INSERT INTO convergence_candidates ("
             "market, symbol, interval, state, level, score, volume, anchors, "
-            "upper_slope, lower_slope, apex_time, expires_at, bars_to_apex, "
+            "upper_slope, lower_slope, apex_time, known_at, breakout_stage, "
+            "breakout_at, expires_at, bars_to_apex, "
             "width_start, width_end, direction, disposition, disposition_at, "
-            "created_at, updated_at"
-            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "archived_at, created_at, updated_at"
+            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 market.value,
                 symbol,
@@ -457,6 +596,9 @@ class ConvergenceStore:
                 structure.upper_slope,
                 structure.lower_slope,
                 structure.apex_time,
+                structure.known_at,
+                0,
+                None,
                 _expires_at(structure.apex_time, interval),
                 structure.bars_to_apex,
                 structure.width_start,
@@ -465,6 +607,7 @@ class ConvergenceStore:
                 if evaluation.direction is None
                 else evaluation.direction.value,
                 ConvergenceDisposition.NONE.value,
+                None,
                 None,
                 now,
                 now,
@@ -483,6 +626,17 @@ class ConvergenceStore:
         volume: float,
     ) -> tuple[ConvergenceEventKind, ...]:
         structure = evaluation.structure
+        state = evaluation.state
+        if latest.state is ConvergenceState.BROKEN_OUT and state in ACTIVE_STATES:
+            # 突破等级一旦产生，结构状态不回退到 forming / approaching。
+            state = ConvergenceState.BROKEN_OUT
+        if evaluation.direction is not None:
+            direction = evaluation.direction
+        elif state is ConvergenceState.BROKEN_OUT:
+            direction = latest.direction
+        else:
+            direction = None
+
         events: list[ConvergenceEventKind] = []
         if (
             structure.level is ConvergenceLevel.CONFIRMED_6PT
@@ -491,12 +645,12 @@ class ConvergenceStore:
             events.append(
                 self._event(latest.id, ConvergenceEventKind.UPGRADED, now)
             )
-        if evaluation.state is ConvergenceState.BROKEN_OUT:
+        if state is ConvergenceState.BROKEN_OUT and latest.state is not ConvergenceState.BROKEN_OUT:
             events.append(
                 self._event(latest.id, ConvergenceEventKind.BROKEN_OUT, now)
             )
         elif (
-            evaluation.state is ConvergenceState.APPROACHING
+            state is ConvergenceState.APPROACHING
             and latest.state is ConvergenceState.FORMING
         ):
             events.append(
@@ -506,10 +660,10 @@ class ConvergenceStore:
         self._connection().execute(
             "UPDATE convergence_candidates SET state = ?, level = ?, score = ?, "
             "volume = ?, anchors = ?, upper_slope = ?, lower_slope = ?, apex_time = ?, "
-            "expires_at = ?, bars_to_apex = ?, width_start = ?, width_end = ?, "
+            "known_at = ?, expires_at = ?, bars_to_apex = ?, width_start = ?, width_end = ?, "
             "direction = ?, updated_at = ? WHERE id = ?",
             (
-                evaluation.state.value,
+                state.value,
                 structure.level.value,
                 structure.score,
                 volume,
@@ -517,13 +671,12 @@ class ConvergenceStore:
                 structure.upper_slope,
                 structure.lower_slope,
                 structure.apex_time,
+                structure.known_at,
                 _expires_at(structure.apex_time, latest.interval),
                 structure.bars_to_apex,
                 structure.width_start,
                 structure.width_end,
-                None
-                if evaluation.direction is None
-                else evaluation.direction.value,
+                None if direction is None else direction.value,
                 now,
                 latest.id,
             ),
@@ -548,11 +701,17 @@ class ConvergenceStore:
         return self._event(candidate_id, event, now)
 
     def _event(
-        self, candidate_id: int, event: ConvergenceEventKind, now: int
+        self,
+        candidate_id: int,
+        event: ConvergenceEventKind,
+        now: int,
+        *,
+        stage: int | None = None,
     ) -> ConvergenceEventKind:
         self._connection().execute(
-            "INSERT INTO convergence_events (candidate_id, event, at) VALUES (?, ?, ?)",
-            (candidate_id, event.value, now),
+            "INSERT INTO convergence_events (candidate_id, event, at, stage) "
+            "VALUES (?, ?, ?, ?)",
+            (candidate_id, event.value, now, stage),
         )
         return event
 
@@ -590,6 +749,15 @@ class ConvergenceStore:
         if self._conn is None:
             return None
         return self._conn.execute(sql, params).fetchone()
+
+
+def _archive_legacy_breakouts(connection: sqlite3.Connection) -> None:
+    """把旧版无等级的 broken_out 行归档；新行有 known_at，不会被误伤。"""
+    connection.execute(
+        "UPDATE convergence_candidates SET archived_at = COALESCE(archived_at, updated_at) "
+        "WHERE archived_at IS NULL AND state = ? AND breakout_stage = 0 AND known_at = 0",
+        (ConvergenceState.BROKEN_OUT.value,),
+    )
 
 
 def _ensure_column(
@@ -637,6 +805,7 @@ def _candidate_from_row(row: sqlite3.Row) -> ConvergenceCandidate:
         width_end=float(row["width_end"]),
         score=float(row["score"]),
         bars_to_apex=int(row["bars_to_apex"]),
+        known_at=int(row["known_at"]),
     )
     direction = row["direction"]
     return ConvergenceCandidate(
@@ -649,12 +818,19 @@ def _candidate_from_row(row: sqlite3.Row) -> ConvergenceCandidate:
         structure=structure,
         volume=float(row["volume"]),
         favorite=bool(row["favorite"]),
+        breakout_stage=int(row["breakout_stage"]),
+        breakout_at=None
+        if row["breakout_at"] is None
+        else int(row["breakout_at"]),
         expires_at=int(row["expires_at"]),
         direction=None if direction is None else ConvergenceDirection(direction),
         disposition=ConvergenceDisposition(row["disposition"]),
         disposition_at=None
         if row["disposition_at"] is None
         else int(row["disposition_at"]),
+        archived_at=None
+        if row["archived_at"] is None
+        else int(row["archived_at"]),
         created_at=int(row["created_at"]),
         updated_at=int(row["updated_at"]),
     )
@@ -666,4 +842,5 @@ def _event_row(row: sqlite3.Row) -> ConvergenceEvent:
         candidate_id=int(row["candidate_id"]),
         event=ConvergenceEventKind(row["event"]),
         at=int(row["at"]),
+        stage=None if row["stage"] is None else int(row["stage"]),
     )

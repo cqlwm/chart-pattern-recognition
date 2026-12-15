@@ -36,6 +36,38 @@ export async function fetchChart(query: ChartQuery): Promise<ChartResponse> {
   return (await response.json()) as ChartResponse;
 }
 
+export interface TickerQuote {
+  symbol: string;
+  /** 最新成交价。 */
+  price: number;
+  /** 24h 涨跌幅，小数；0.01 = 1%。 */
+  change: number;
+}
+
+export interface TickerResponse {
+  market: Market;
+  at: number;
+  tickers: TickerQuote[];
+}
+
+/** 按市场批量读取自选行情；一次请求覆盖同市场全部品种。 */
+export async function fetchTickers(
+  market: Market,
+  symbols: readonly string[],
+  signal?: AbortSignal,
+): Promise<TickerQuote[]> {
+  const params = new URLSearchParams({
+    market,
+    symbols: symbols.join(","),
+  });
+  const response = await fetch(`/api/ticker?${params.toString()}`, { signal });
+  if (!response.ok) {
+    throw new Error(await readError(response));
+  }
+  const payload = (await response.json()) as TickerResponse;
+  return payload.tickers;
+}
+
 /** 请求趋势 K 线；横轴是段序号，时间只作为元数据。 */
 export async function fetchTrendBars(
   query: TrendBarsQuery,

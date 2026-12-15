@@ -408,18 +408,27 @@ P2 不接 `/api/overview`、不改前端；它只回答“哪些 setup 有资格
     仍在两条轨道之间、顶点必须在未来；评分只用于排序与最低门槛，不改变几何谓词。
   - 边界一律用绝对时间（UTC epoch 秒）表达，禁止存窗口下标：扫描窗口每 tick 都会
     滑动，下标不可跨进程复用。
-- `structure_state(structure, close, now, interval)`：对已存结构续判，**先判到期
-  （`now >= apex_time`）再判收盘突破**，避免顶点后两条线交叉造成假突破。
+- `structure_state(structure, close, now, interval)`：对已存结构续判收盘突破；
+  顶点过后**不再**判过期，`bars_to_apex <= 0` 只影响展示。突破等级由
+  `breakout_stage` 独立累计：从 `structure.known_at` 起扫描已收盘 bar，收盘越过
+  尚未突破的折点价格就 +1，等级只升不降；事件时间取该 bar 的开盘时间。
 - `analysis/convergence_store.py`：SQLite。`convergence_candidates` 一行 = 一段结构
   （episode），不是一次扫描；`convergence_events` append-only。同一
-  `(market, symbol, interval)` 的首锚点晚于上一段末锚点才另起一行；已终结
-  （broken_out / invalidated / expired）的行不会被重叠扫描复活。
+  `(market, symbol, interval)` 的首锚点晚于上一段末锚点才另起一行；`invalidated` /
+  `expired` 为终结状态，`broken_out` 可继续更新突破等级。`archived_at` 为手动清理的
+  软删除列：列表与计数排除，`latest` 仍可见以防同一结构复活；事件不删除，SSE 游标单调。
 - 结构状态与人工处置是两个正交字段：`state` ∈ forming / approaching / broken_out /
   invalidated / expired，`disposition` ∈ none / handled / ignored；用户点「已处理」
-  不覆盖之后的失效事实。
-- 候选板排序：**关注置顶 → 活跃优先 → 24h 报价成交额降序 → 距顶点升序**。成交额来自宇宙快照，
+  不覆盖之后的失效事实。`expired` 仅保留历史兼容，不再自动写入。
+- `convergence_settings` 单行表保存标的池数量（默认 100）与周期数组；扫描器每轮读取，
+  标的池数量变化立即失效宇宙缓存，周期变化保留已选周期进度、新增周期自动补扫。
+- 候选板排序：**关注置顶 → 活跃优先 → 排序键 → 距顶点升序（终结按更新时间倒序）**。
+  排序键由 `GET /candidates?sort=` 选择：`volume`（默认，24h 报价成交额降序）或 `time`
+  （`created_at` 发现时间倒序）；前端与服务端使用同一顺序。成交额来自宇宙快照，
   随 `upsert` 写入候选行；老库由 `_ensure_column` 补 `volume` / `favorite` 列。
   关注由 `PUT /candidates/{id}/favorite` 独立维护，写入处置时在存储层同一事务里清零。
+- `POST /cleanup` 只归档 `handled / ignored` 的候选；不提供物理删除，避免事件孤儿与
+  SSE 游标回退。
 - `convergence_jobs.py`：tick 调度器。到期条件是该对的最后一根已收盘 bar 比上次处理的
   新，因此 400 品种的 1h 增量每根 bar 只处理一次，与轮询频率无关；`fetch` / `detect` /
   `universe` 可注入，测试不触网；单对失败只计数、不中断整轮。`--once` 不限批次，
@@ -698,18 +707,20 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 
 | 模块 | 职责 |
 | --- | --- |
-| `binance.py` | Binance 公共 REST 行情拉取与解析：显式指定 `Instrument`（现货 / U 本位永续），不再自动回退；`fetch_klines_range` 按闭区间分页（单页 ≤1000），统一抛 `BinanceError` |
+| `binance.py` | Binance 公共 REST 行情拉取与解析：显式指定 `Instrument`（现货 / U 本位永续），不再自动回退；`fetch_klines_range` 按闭区间分页（单页 ≤1000）；`fetch_ticker_24hr` 拉取指定市场 24hr 全量 ticker，统一抛 `BinanceError` |
+| `tickers.py` | 自选列表批量行情：`TickerService` 拉取 24hr ticker 全量快照、解析为 `TickerQuote(symbol, price, change)`，按市场做 5s `TtlCache`；现货与 U 本位分别缓存，币本位拒绝；不参与图表/结构计算 |
+| `ticker_schemas.py` | 批量 ticker DTO：`TickerResponse(market, at, tickers[])`，`change` 为小数（0.01 = 1%） |
 | `cache.py` | 进程内 TTL 缓存 `TtlCache`：过期判断、容量上限、同 key 单飞（并发只允许一个调用者执行工厂），时钟可注入 |
 | `keepalive.py` | 连接保活 `ConnectionKeepalive`：活跃期内每 4 秒 ping，`idle_timeout` 后自动停；时钟与 ping 可注入 |
 | `klines_store.py` | 磁盘缓存 `KlineStore`：`.data/klines/{market}/{symbol}_{interval}.parquet`，只存已收盘 K 线，按相邻间距判定缺口，记录头部核实下界 `earliest_verified`；`continuous_start` 定位最后一个空洞之后的可用起点 |
 | `quotes.py` | 行情读取编排 `load_ohlcv`：内存 → 磁盘 → 缺口补拉，缓存键为 `(instrument, interval, limit)`；尾部失败时返回 `stale/last_bar_time/age_seconds/warning` |
 | `schemas.py` | API 层 Pydantic DTO（Bar / TrendBar / AlphaPoint / Pivot / Pattern / SmcDTO / TrendSpeedDTO / ChartResponse / Study 系列 / MarketOverviewResponse / 研究面 DTO） |
 | `studies.py` | 纯组装层：给定同一窗口的 DataFrame 与 `{kind, period, atr_multiple}` 列表，按参数去重计算 AlphaTrend/Zigzag/趋势通道/缠论结构，输出带标签折点、最近 N 条通道线与缠论结构数据集；不 import FastAPI |
-| `convergence.py` | 收敛监控 API：`GET /api/convergence/{candidates,events,status,stream}` 与 `POST /candidates/{id}/disposition`；SSE 以 0.5s 轮询 SQLite 实现，边界价按请求时刻重算；只读写候选库，不触发扫描 |
-| `convergence_schemas.py` | 收敛监控 DTO：候选、锚点、事件、心跳、处置请求与状态 |
+| `convergence.py` | 收敛监控 API：`GET /api/convergence/{candidates,events,status,stream}`、`POST /candidates/{id}/disposition`、`PUT /candidates/{id}/favorite`、`GET/PUT /settings`、`POST /cleanup`；SSE 以 0.5s 轮询 SQLite 实现，边界价按请求时刻重算；只读写候选库，不触发扫描 |
+| `convergence_schemas.py` | 收敛监控 DTO：候选、锚点、事件、心跳、设置、处置请求与状态 |
 | `replay.py` | 逐根回放会话编排：`ReplaySessionStore`（TTL 1800s + LRU 上限 16，淘汰即关闭会话）、`create_session`（钉住图表窗口、策略参数解析、手动模式 `unit_notional=1`）、`step`（按 index 跨步或推进一根并应用手动动作）、`to_manual_action`（字段白名单：`open_*` 必须 `notional`，`set_*` 必须 `price`）、`delete_session`；账户 DTO 在此换算成 U |
 | `replay_schemas.py` | 回放 API 的 Pydantic DTO：会话请求/响应、手动动作、单步请求、持仓、成交、账户、帧响应 |
-| `app.py` | FastAPI 应用，`GET /api/chart`（bars/pivots/patterns/smc/trend_speed；`start` 单独给出时覆盖到最新，`start`+`end` 闭区间上限 5000 根）、`GET /api/trend-bars`（AlphaTrend 翻转切段后的趋势 K 线，横轴为段序号）、`POST /api/studies`（与 chart 同窗口，批量计算指标实例数据）、`GET /api/overview`（symbol 级固定五周期事实行；单周期失败为该行 error）、`GET /api/strategies`、`POST /api/backtest`、`POST /api/replay/session`、`POST /api/replay/step`、`DELETE /api/replay/session/{id}`、`GET /api/research/strategies`、`/overview`、`/trials`，参数校验 + 上游异常转 502 |
+| `app.py` | FastAPI 应用，`GET /api/chart`（bars/pivots/patterns/smc/trend_speed；`start` 单独给出时覆盖到最新，`start`+`end` 闭区间上限 5000 根）、`GET /api/ticker`（按市场批量返回自选最新价与 24h 涨跌幅）、`GET /api/trend-bars`（AlphaTrend 翻转切段后的趋势 K 线，横轴为段序号）、`POST /api/studies`（与 chart 同窗口，批量计算指标实例数据）、`GET /api/overview`（symbol 级固定五周期事实行；单周期失败为该行 error）、`GET /api/strategies`、`POST /api/backtest`、`POST /api/replay/session`、`POST /api/replay/step`、`DELETE /api/replay/session/{id}`、`GET /api/research/strategies`、`/overview`、`/trials`，参数校验 + 上游异常转 502 |
 | `research.py` | 只读 `evidence/*.json`、`trials.jsonl` 与 `evidence/samples/*.jsonl`；整理看板/台账/样本，并按样本切行情窗口；不做统计 |
 | `query_api.py` | 服务器只读查询面：`/api/health`（开放）与 `/api/query/*`（Bearer token）；衍生品 parquet、前向 JSONL、交易账本与 jobs 运行记录统一 `limit + cursor` 分页；`capabilities` 给出每个数据集的行数/首末时间/保留窗口 |
 
@@ -849,13 +860,15 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
   和前一个同类确认折点计算。选择周期后打开可拖动/缩放浮窗，
   显示目标周期 K 线 + Zigzag，并叠加主图周期已确认折点；浮窗先取 120 根 warmup
   计算指标，再用 `setVisibleRange` 锁定选区；选区过短时至少展示 6 根目标周期 K 线
-- 收敛监控：右侧图标栏「收敛监控」打开后台扫描候选板。卡片按「活跃 → 未处理 →
-  距顶点更近」排序，`4 点预警` 与 `6 点确认` 用徽章区分；点击卡片把图表切到该
+- 收敛监控：右侧图标栏「收敛监控」打开后台扫描候选板。工具栏可在 `成交额` / `时间`
+  两种排序间切换（关注置顶 → 活跃优先 → 成交额或发现时间降序 → 距顶点升序），
+  `4 点预警` 与 `6 点确认` 用徽章区分；点击卡片把图表切到该
   `symbol + interval`，卡片内「已处理 / 忽略」只写 `disposition`，不改变结构状态。
   面板打开时订阅 `/api/convergence/stream`，关闭即断开；候选列表另有 15s 兜底轮询。
   只做注意力管理，不产生交易信号
 - 右侧图标栏提供「自选 / 行情概览 / 收敛监控 / 趋势速度 / 形态」五个抽屉，默认收起；研究页、审计页已退役。
-  自选列表只读 `/api/chart`（1h 窗口）提取最新价与 24h 涨跌幅，点击行切换 symbol，
+  自选列表按市场分组批量调用 `/api/ticker`（24hr ticker 全量快照，服务端 5s 缓存），
+  一次拿回最新价与官方 24h 涨跌幅；不再逐品种请求 `/api/chart`。点击行切换 symbol，
   列表持久化在 localStorage，默认 8 个主流 USDT 交易对、上限 20 个。
   策略结果抽屉的「研究记录」页签读取 `/api/research/trials` 并按 family 过滤；
   `/api/audit/*` 保留为只读 API，但前端不再提供独立审计入口

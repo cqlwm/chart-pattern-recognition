@@ -2239,13 +2239,17 @@ runtime_heartbeats(run_id PK, status, last_bar_time, heartbeat_at, last_error)
 `PivotKind.HIGH / LOW`。
 
 `ConvergenceStructure`：`level / anchors / upper_slope / lower_slope / apex_time /
-width_start / width_end / score / bars_to_apex`。
+width_start / width_end / score / bars_to_apex / known_at`。
 
 - `level`：`warning_4pt`（2 高 + 2 低，仅预警）/ `confirmed_6pt`（3 高 + 3 低）。
 - `upper_slope / lower_slope`：**每秒**价格斜率；边界值 = 首锚点价格 + 斜率 × 时间差。
 - `apex_time`：两条边界线交点；必须在末锚点之后，否则结构不成立。
 - `width_start / width_end`：首末高点与低点的价差；`width_end < width_start` 才算收敛。
-- `bars_to_apex`：决策根到顶点所在根的剩余根数；`<= 0` 表示结构已过期。
+- 结构跨度上限 `max_span_bars = 400` 根（含首末锚点）；5m 约 33 小时，
+  覆盖 12-11 21:00 → 12-12 22:25 的 305 根示例。
+- `bars_to_apex`：决策根到顶点所在根的剩余根数；`<= 0` 只表示顶点已过，**不再**触发过期。
+- `known_at`：末锚点 `confirm_index` 所在 bar 的开盘时间；结构最早可知时点，
+  突破扫描只能从这里开始，禁止回填到更早的 bar（未来函数）。
 - 全部时间字段是绝对时间，**禁止**用窗口下标：扫描窗口每 tick 滑动，下标不可复用。
 
 ### ConvergenceEvaluation
@@ -2253,13 +2257,30 @@ width_start / width_end / score / bars_to_apex`。
 `state / structure / direction / upper_price / lower_price`。
 
 - `state`：`forming / approaching / broken_out / invalidated / expired`。
-- `direction`：只有 `broken_out` 时有值（`up / down`）。
+- `direction`：最近一次突破方向（`up / down`）；没有突破时为 `None`。
 - `upper_price / lower_price`：判定时刻的两侧边界价，供展示与突破判定。
+- `broken_out` 不是终结状态：候选继续跟踪后续折点突破；`invalidated` 才是终结
+  （被新结构取代），`expired` 仅保留给历史遗留行，不再自动写入。
+
+### 收敛突破等级
+
+- 候选的 `breakout_stage` 是**整个候选**的累计等级：每突破一个尚未突破的折点价格
+  （收盘确认）就 +1，方向不限；4 点结构最多 4 级，6 点结构最多 6 级。
+- 上涨看 HIGH 锚点、下跌看 LOW 锚点；只使用 `known_at` 之后的已收盘 bar。
+- 事件时间取突破 bar 的**开盘时间**，与图表标签一致；同一根越过多个折点时一次性
+  升到累计等级。
+- 等级只升不降；价格回到结构内也不撤销。只越过斜边轨道、没有越过任何折点价格的，
+  保留 `broken_out` 状态但不增加等级。
 
 ### ConvergenceDisposition（人工处置）
 
 `none / handled / ignored`。与 `state` **正交**：用户标记已处理/忽略后，结构仍会
 独立地 broken_out / expired，两个事实都保留。
+
+### ConvergenceSort（排序方式）
+
+`volume / time`：候选板排序键。`volume` 按 24h 报价成交额降序；`time` 按
+`created_at` 发现时间倒序。关注置顶、活跃优先、终结按更新时间倒序在两种模式下不变。
 
 ### 候选表 `convergence_candidates`
 
@@ -2268,34 +2289,53 @@ width_start / width_end / score / bars_to_apex`。
 
 | 字段 | 含义 |
 | --- | --- |
-| `state / level / direction` | 结构状态、完整度、突破方向 |
-| `volume` | 该品种 24h 报价成交额，面板排序主键；老库由 `ALTER TABLE` 补列，默认 0 |
+| `state / level / direction` | 结构状态、完整度、最近一次突破方向 |
+| `volume` | 该品种 24h 报价成交额，成交额排序模式的主键；老库由 `ALTER TABLE` 补列，默认 0 |
 | `favorite` | 关注标记（0/1）：用户认为值得交易但时机未到；置顶排序，做出处置时自动清零 |
 | `anchors` | JSON `[[time, price, kind], ...]`，绝对时间 |
 | `upper_slope / lower_slope / apex_time` | 边界线与顶点 |
-| `expires_at` | 顶点所在 bar 的收盘时刻，到期扫描依据 |
+| `known_at` | 结构可知时点；突破扫描下界 |
+| `breakout_stage / breakout_at` | 累计突破等级与最近一次突破的 bar 开盘时间 |
+| `expires_at` | 顶点所在 bar 的收盘时刻；仅展示/排序参考，不再触发状态变更 |
 | `bars_to_apex` | 最近一次判定时的剩余根数，用于紧急度排序 |
+| `archived_at` | 手动清理时间；非空表示已归档，列表与计数排除，但仍参与 `latest` 防复活 |
 | `disposition / disposition_at` | 人工处置与时间，默认 `none` |
 | `created_at / updated_at` | 首次发现与最近一次更新 |
 
 规则：
 
 1. 同一槽位的同一段结构原地更新；首锚点晚于上一段末锚点才另起一行。
-2. 已终结（`broken_out / invalidated / expired`）的行不会被重叠扫描复活。
+2. `broken_out` 可继续更新突破等级；`invalidated` / `expired` 为终结状态，
+   不会被重叠扫描复活。
 3. `superseded` 不是独立状态：新结构出现时，旧活跃行直接写 `invalidated`。
-4. `sweep_expired` 只扫活跃状态且 `expires_at <= now`，每 tick 一条 SQL，不重算结构。
-5. 面板排序：**关注置顶 → 活跃优先 → 成交额降序 → 距顶点升序**；人工处置只作为徽章展示，
-   不参与排序。成交额来自扫描时的宇宙快照，随每根 bar 的 upsert 刷新。
+4. 不再有自动过期清扫；`sweep_expired` 已移除，`bars_to_apex <= 0` 只影响展示。
+5. 面板排序：**关注置顶 → 活跃优先 → 排序键 → 距顶点升序（终结按更新时间倒序）**。
+   排序键由 `ConvergenceSort` 选择：`volume`（默认，成交额降序）或 `time`（`created_at`
+   发现时间倒序）；人工处置与突破等级只作为徽章展示，不参与排序。成交额来自扫描时的
+   宇宙快照，随每根 bar 的 upsert 刷新。
 6. 关注与处置的关系：关注由用户独立设置；一旦写入 `handled` / `ignored`，关注在同一事务里清零，
    撤销处置不会恢复关注。扫描器的 `_update_active` 不触碰 `favorite`，结构演化不会丢标记。
+7. 手动清理只归档 `disposition = handled / ignored` 的候选；事件表不删除，SSE 游标保持单调。
+
+### 设置表 `convergence_settings`
+
+单行表（`id = 1`），与候选库同文件，供 API 写入、扫描进程每轮读取：
+
+| 字段 | 含义 |
+| --- | --- |
+| `universe_size` | 按 24h 成交额取前 N 个 USDT 永续；默认 100，范围 1–1000 |
+| `intervals` | JSON 周期数组；必须是 `SUPPORTED_INTERVALS` 的非空子集，按周期从大到小排序 |
+| `updated_at` | 最近一次保存时间 |
 
 ### 事件表 `convergence_events`
 
-`id / candidate_id / event / at`，append-only。
+`id / candidate_id / event / at / stage`，append-only。
 
 - `event`：`created / upgraded / approached / broken_out / invalidated / expired /
-  handled / ignored`。
+  handled / ignored / breakout`。
+- `breakout` 的 `stage` 为累计等级；`at` 为突破 bar 的开盘时间。其余事件的 `stage` 为 NULL。
 - `upgraded` 只在 `warning_4pt → confirmed_6pt` 时写一次。
+- `expired` 仅保留历史兼容，不再自动写入。
 - 事件 id 单调递增，可直接作为 SSE `Last-Event-ID` 与增量拉取游标。
 
 ### 监控 API 契约（`/api/convergence/*`）
@@ -2305,9 +2345,14 @@ width_start / width_end / score / bars_to_apex`。
 | `GET /candidates` | 候选板；`active_only`、`state[]`、`level[]`、`limit` |
 | `GET /events?since=` | 增量事件；返回 `events[]` 与 `last_id` |
 | `POST /candidates/{id}/disposition` | 人工处置；`action ∈ handled / ignored / none` |
-| `GET /status` | 活跃/总数、最后事件 id、扫描心跳 |
+| `PUT /candidates/{id}/favorite` | 关注/取消关注 |
+| `GET/PUT /settings` | 读取/保存标的池数量与周期 |
+| `POST /cleanup` | 归档已处理/已忽略的候选；返回归档数量 |
+| `GET /status` | 监控中/已突破/总数、最后事件 id、扫描心跳 |
 | `GET /stream?since=` | SSE；`id / event / data`，断线用 `Last-Event-ID` 续传 |
 
+- `active_only=true` 返回 `forming / approaching / broken_out`（监控中），不含
+  `invalidated / expired` 与已归档行。
 - 事件携带候选快照，前端收到即可渲染，不再二次请求。
 - 边界价按请求时刻用「首锚点 + 每秒斜率」重算，不落库；落库的只有锚点。
 - SSE 是 0.5s 轮询 SQLite 的轻量实现，不是跨进程推送；扫描进程与 API 通过

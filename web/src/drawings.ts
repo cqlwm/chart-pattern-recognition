@@ -1,9 +1,16 @@
 /** 绘图工具定义、数据模型与屏幕几何计算。 */
 
+import {
+  FIB_EDGE_COLOR,
+  FIB_KEY_COLOR,
+  FIB_MINOR_COLOR,
+  fibLevels,
+} from "./fib.ts";
 import { INTERVALS, type Interval } from "./timeframes.ts";
 
 export type DrawingTool =
   | "measure"
+  | "fib-retracement"
   | "long-position"
   | "short-position"
   | "trend-line"
@@ -73,6 +80,15 @@ export const DRAWING_TOOLS: readonly DrawingToolSpec[] = [
     label: "测量",
     points: 2,
     hints: TWIN_HINTS,
+  },
+  {
+    id: "fib-retracement",
+    label: "斐波那契回撤",
+    points: 2,
+    hints: [
+      "单击确定 100% 锚点（起点），移动鼠标预览 · Esc 取消",
+      "再次单击确定 0% 锚点并完成 · Esc 取消",
+    ],
   },
   {
     id: "trend-line",
@@ -266,6 +282,10 @@ export interface ScreenSegment {
   b: ScreenPoint;
   /** 以虚线绘制；仓位工具的入场线用它区别于止盈/止损边界。 */
   dashed?: boolean;
+  /** 线宽覆盖；缺省用默认绘图线宽。 */
+  width?: number;
+  /** 颜色覆盖；斐波那契按级别区分关键位与普通位。 */
+  color?: string;
 }
 
 export interface ScreenRect {
@@ -363,6 +383,46 @@ export function projectDrawingPoints(
     result.push({ x, y });
   }
   return result;
+}
+
+export interface FibLevelGeometry {
+  ratio: number;
+  price: number;
+  key: boolean;
+  /** 级别线的屏幕 y。 */
+  y: number;
+}
+
+/**
+ * 级别线的价格与屏幕位置：0% 在第二锚点、100% 在第一锚点，
+ * 纵向按同一比例在两条锚点 y 之间插值。
+ */
+export function fibGeometry(
+  drawing: Drawing,
+  anchors: readonly ScreenPoint[],
+): FibLevelGeometry[] | null {
+  const start = anchors[0];
+  const end = anchors[1];
+  if (start === undefined || end === undefined) {
+    return null;
+  }
+  const levels = fibLevels(drawing.points);
+  if (levels.length === 0) {
+    return null;
+  }
+  return levels.map((level) => ({
+    ratio: level.ratio,
+    price: level.price,
+    key: level.key,
+    y: end.y + (start.y - end.y) * level.ratio,
+  }));
+}
+
+/** 水平腿没有可用的价格区间，画七条重合线只会变成一团噪声。 */
+function isFlatFib(drawing: Drawing): boolean {
+  const start = drawing.points[0];
+  const end = drawing.points[1];
+  return start !== undefined && end !== undefined && start.price === end.price;
 }
 
 /**
@@ -624,6 +684,31 @@ export function drawingSegments(
       if (segment !== null) {
         segments.push(segment);
       }
+      break;
+    }
+    case "fib-retracement": {
+      const p1 = anchors[1];
+      const geometry = fibGeometry(drawing, anchors);
+      if (p1 === undefined || geometry === null) {
+        break;
+      }
+      if (!isFlatFib(drawing)) {
+        const left = Math.min(p0.x, p1.x);
+        for (const level of geometry) {
+          const edge = level.ratio === 0 || level.ratio === 1;
+          segments.push({
+            a: { x: left, y: level.y },
+            b: { x: bounds.width, y: level.y },
+            width: level.key ? 2 : edge ? 1.4 : 1,
+            color: level.key
+              ? FIB_KEY_COLOR
+              : edge
+                ? FIB_EDGE_COLOR
+                : FIB_MINOR_COLOR,
+          });
+        }
+      }
+      segments.push({ a: p0, b: p1, dashed: true });
       break;
     }
     case "measure":

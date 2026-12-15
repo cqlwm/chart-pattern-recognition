@@ -6,6 +6,7 @@
  */
 
 import {
+  cleanupConvergenceCandidates,
   fetchConvergenceCandidates,
   fetchConvergenceStatus,
   openConvergenceStream,
@@ -13,12 +14,15 @@ import {
   setConvergenceFavorite,
   type ConvergenceAction,
   type ConvergenceCandidate,
+  type ConvergenceSort,
   type ConvergenceStatus,
 } from "./convergenceApi";
 import {
+  breakoutLabel,
   distanceLabel,
   distanceTone,
   dispositionLabel,
+  formatBreakoutTime,
   formatPriceValue,
   formatQuoteVolume,
   formatScore,
@@ -28,11 +32,16 @@ import {
   stateLabel,
   type LevelFilter,
 } from "./convergenceModel";
+import type { ConfirmRequest } from "./confirmDialog";
 import { displayAlias } from "./instrument";
 
 export interface ConvergencePanelOptions {
   /** 点击候选卡：把图表切到该品种 + 周期。 */
   openCandidate: (candidate: ConvergenceCandidate) => void;
+  /** 打开扫描设置弹窗。 */
+  openSettings: () => void;
+  /** 复用页面统一的确认弹窗。 */
+  confirm: (request: ConfirmRequest) => Promise<boolean>;
 }
 
 const AUTO_REFRESH_MS = 15_000;
@@ -46,12 +55,16 @@ export class ConvergencePanel {
   private readonly listEl: HTMLUListElement;
   private readonly emptyEl: HTMLElement;
   private readonly filtersEl: HTMLElement;
+  private readonly sortEl: HTMLElement;
   private readonly activeToggle: HTMLInputElement;
   private readonly refreshButton: HTMLButtonElement;
+  private readonly settingsButton: HTMLButtonElement;
+  private readonly cleanupButton: HTMLButtonElement;
 
   private mounted = false;
   private open = false;
   private filter: LevelFilter = "all";
+  private sort: ConvergenceSort = "volume";
   private candidates: ConvergenceCandidate[] = [];
   private controller: AbortController | null = null;
   private pollTimer: number | null = null;
@@ -61,6 +74,7 @@ export class ConvergencePanel {
   private seq = 0;
   private primed = false;
   private knownIds = new Set<number>();
+  private knownStages = new Map<number, number>();
 
   constructor(root: HTMLElement, options: ConvergencePanelOptions) {
     this.options = options;
@@ -69,6 +83,7 @@ export class ConvergencePanel {
     this.listEl = requireElement<HTMLUListElement>(root, "#convergence-list");
     this.emptyEl = requireElement<HTMLElement>(root, "#convergence-empty");
     this.filtersEl = requireElement<HTMLElement>(root, "#convergence-filters");
+    this.sortEl = requireElement<HTMLElement>(root, "#convergence-sort");
     this.activeToggle = requireElement<HTMLInputElement>(
       root,
       "#convergence-active-only",
@@ -76,6 +91,14 @@ export class ConvergencePanel {
     this.refreshButton = requireElement<HTMLButtonElement>(
       root,
       "#convergence-refresh",
+    );
+    this.settingsButton = requireElement<HTMLButtonElement>(
+      root,
+      "#convergence-settings",
+    );
+    this.cleanupButton = requireElement<HTMLButtonElement>(
+      root,
+      "#convergence-cleanup",
     );
   }
 
@@ -86,6 +109,12 @@ export class ConvergencePanel {
     this.mounted = true;
     this.refreshButton.addEventListener("click", () => {
       void this.refresh();
+    });
+    this.settingsButton.addEventListener("click", () => {
+      this.options.openSettings();
+    });
+    this.cleanupButton.addEventListener("click", () => {
+      void this.cleanup();
     });
     this.filtersEl.addEventListener("click", (event) => {
       const target = event.target;
@@ -99,6 +128,23 @@ export class ConvergencePanel {
       this.filter = value as LevelFilter;
       this.syncFilters();
       this.renderList();
+    });
+    this.sortEl.addEventListener("click", (event) => {
+      const target = event.target;
+      if (!(target instanceof HTMLElement)) {
+        return;
+      }
+      const value = target.dataset["sort"];
+      if (value !== "volume" && value !== "time") {
+        return;
+      }
+      if (value === this.sort) {
+        return;
+      }
+      this.sort = value;
+      this.syncSort();
+      this.renderList();
+      void this.refresh();
     });
     this.activeToggle.addEventListener("change", () => {
       void this.refresh();
@@ -153,7 +199,7 @@ export class ConvergencePanel {
     }, STREAM_DEBOUNCE_MS);
   }
 
-  private async refresh(): Promise<void> {
+  async refresh(): Promise<void> {
     this.controller?.abort();
     const controller = new AbortController();
     this.controller = controller;
@@ -162,7 +208,7 @@ export class ConvergencePanel {
     try {
       const [candidates, status] = await Promise.all([
         fetchConvergenceCandidates(
-          { activeOnly: this.activeToggle.checked },
+          { activeOnly: this.activeToggle.checked, sort: this.sort },
           controller.signal,
         ),
         fetchConvergenceStatus(controller.signal),
@@ -186,9 +232,28 @@ export class ConvergencePanel {
     }
   }
 
+  private async cleanup(): Promise<void> {
+    const confirmed = await this.options.confirm({
+      title: "清理已处置候选",
+      message: "将清理所有已处理/已忽略的候选；事件记录会保留。是否继续？",
+      confirmLabel: "清理",
+    });
+    if (!confirmed) {
+      return;
+    }
+    try {
+      const archived = await cleanupConvergenceCandidates();
+      await this.refresh();
+      this.statusEl.textContent = `已清理 ${archived} 条已处置候选`;
+    } catch (error) {
+      this.renderError(errorMessage(error));
+    }
+  }
+
   private renderStatus(status: ConvergenceStatus): void {
     this.summaryEl.textContent =
-      `活跃 ${status.active} · 共 ${status.total} · 事件 #${status.last_event_id}`;
+      `监控中 ${status.active} · 已突破 ${status.broken_out} · 共 ${status.total}` +
+      ` · 事件 #${status.last_event_id}`;
     const heartbeat = status.heartbeat;
     if (heartbeat === null) {
       this.statusEl.textContent = "扫描进程未启动：cpr scan run";
@@ -202,6 +267,9 @@ export class ConvergencePanel {
     ];
     if (heartbeat.rate > 0) {
       parts.push(`${heartbeat.rate.toFixed(1)} 对/秒`);
+    }
+    if (heartbeat.breakouts > 0) {
+      parts.push(`突破 ${heartbeat.breakouts}`);
     }
     if (heartbeat.failed > 0) {
       parts.push(`失败 ${heartbeat.failed}`);
@@ -217,7 +285,7 @@ export class ConvergencePanel {
   }
 
   private renderList(): void {
-    const rows = selectCandidates(this.candidates, this.filter);
+    const rows = selectCandidates(this.candidates, this.filter, this.sort);
     this.listEl.replaceChildren(...rows.map((row) => this.renderCard(row)));
     this.emptyEl.hidden = rows.length > 0;
     this.emptyEl.textContent =
@@ -229,6 +297,7 @@ export class ConvergencePanel {
     }
     this.primed = true;
     this.syncFilters();
+    this.syncSort();
   }
 
   private renderCard(candidate: ConvergenceCandidate): HTMLLIElement {
@@ -240,6 +309,15 @@ export class ConvergencePanel {
       item.classList.add("new");
       window.setTimeout(() => item.classList.remove("new"), NEW_FLASH_MS);
     }
+    const previousStage = this.knownStages.get(candidate.id) ?? 0;
+    if (this.primed && candidate.breakout_stage > previousStage) {
+      item.classList.add("breakout");
+      window.setTimeout(
+        () => item.classList.remove("breakout"),
+        NEW_FLASH_MS,
+      );
+    }
+    this.knownStages.set(candidate.id, candidate.breakout_stage);
 
     const main = document.createElement("button");
     main.type = "button";
@@ -286,6 +364,14 @@ export class ConvergencePanel {
           `${formatPriceValue(candidate.upper_price)}`,
       ),
     );
+    if (candidate.breakout_at !== null) {
+      facts.append(
+        textSpan(
+          "convergence-fact breakout",
+          `突破 ${formatBreakoutTime(candidate.breakout_at)} UTC`,
+        ),
+      );
+    }
 
     main.append(head, facts);
     item.append(main, this.renderActions(candidate));
@@ -382,6 +468,17 @@ export class ConvergencePanel {
     }
   }
 
+  private syncSort(): void {
+    for (const button of this.sortEl.querySelectorAll<HTMLButtonElement>(
+      "button[data-sort]",
+    )) {
+      button.classList.toggle(
+        "active",
+        button.dataset["sort"] === this.sort,
+      );
+    }
+  }
+
   private renderError(message: string): void {
     this.statusEl.textContent = message;
     this.statusEl.classList.add("warn");
@@ -389,6 +486,10 @@ export class ConvergencePanel {
 }
 
 function stateText(candidate: ConvergenceCandidate): string {
+  const breakout = breakoutLabel(candidate);
+  if (breakout !== null) {
+    return breakout;
+  }
   const label = stateLabel(candidate.state);
   if (candidate.state === "broken_out" && candidate.direction !== null) {
     return `${label} ${candidate.direction === "up" ? "↑" : "↓"}`;

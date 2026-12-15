@@ -21,7 +21,7 @@ import threading
 import time
 from collections.abc import Callable, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -29,20 +29,29 @@ from numpy.typing import NDArray
 from pandas import DataFrame
 
 from .analysis.convergence import (
-    ACTIVE_STATES,
     DEFAULT_CONVERGENCE_SPEC,
+    TERMINAL_STATES,
+    TRACKED_STATES,
     ConvergenceEvaluation,
     ConvergenceEventKind,
     ConvergenceSpec,
     ConvergenceState,
     evaluate_convergence,
     structure_state,
+    track_breakouts,
 )
-from .analysis.convergence_store import ConvergenceStore
+from .analysis.convergence_settings import DEFAULT_SCAN_INTERVALS
+from .analysis.convergence_store import ConvergenceCandidate, ConvergenceStore
 from .atr import atr_series
 from .derivatives.universe import ContractType, UniverseError, fetch_snapshot
-from .instruments import Instrument, InstrumentError
-from .intervals import bar_close, bar_open, shift_open, validate_interval
+from .instruments import Instrument, InstrumentError, Market
+from .intervals import (
+    bar_close,
+    bar_open,
+    bars_between,
+    shift_open,
+    validate_interval,
+)
 from .server.binance import (
     BinanceError,
     OhlcvResult,
@@ -72,6 +81,9 @@ __all__ = [
 
 DEFAULT_HEARTBEAT_PATH = Path(".data/convergence/heartbeat.json")
 _RATE_LIMIT_BACKOFF_SECONDS = 120.0
+#: 首次发现结构时，只有首个突破发生在最近这么多根内才补建候选，
+#: 避免冷启动/停机重启把很久以前的突破一次性刷满面板。
+_MAX_FIRST_SEEN_BREAKOUT_BARS = 3
 
 # 权重阈值：币安 U 本位上限 2400/分钟，留出同 IP 其他进程的余量。
 _WEIGHT_WARN = 800
@@ -106,8 +118,8 @@ class Detection:
 class ScanSpec:
     """扫描调度参数；周期按优先级排列，先处理大周期。"""
 
-    intervals: tuple[str, ...] = ("1d", "4h", "1h", "30m", "15m")
-    universe_size: int = 200
+    intervals: tuple[str, ...] = DEFAULT_SCAN_INTERVALS
+    universe_size: int = 100
     history_bars: int = 500
     batch_size: int = 40
     max_workers: int = 4
@@ -153,6 +165,7 @@ class TickReport:
     created: int
     updated: int
     broken_out: int
+    breakouts: int
     expired: int
     invalidated: int
     failed: int
@@ -274,6 +287,13 @@ class ConvergenceScanner:
         self._last_seen: dict[tuple[str, str], int] = {}
         self._symbols: list[UniverseEntry] = []
         self._universe_at = -1
+        self._settings = store.get_settings_or_none()
+        if self._settings is not None:
+            self._spec = replace(
+                self._spec,
+                universe_size=self._settings.universe_size,
+                intervals=self._settings.intervals,
+            )
         self._limiter = AdaptiveLimiter(spec.requests_per_second)
 
     def tick(self, now: int, *, max_pairs: int | None = None) -> TickReport:
@@ -288,6 +308,7 @@ class ConvergenceScanner:
             set_rate_limit_observer(None)
 
     def _run_tick(self, now: int, *, max_pairs: int | None) -> TickReport:
+        self._reload_settings()
         try:
             symbols = self._symbols_at(now)
         except Exception as exc:  # noqa: BLE001 - 整轮级失败不能杀调度
@@ -301,6 +322,7 @@ class ConvergenceScanner:
             "created": 0,
             "updated": 0,
             "broken_out": 0,
+            "breakouts": 0,
             "expired": 0,
             "invalidated": 0,
             "failed": 0,
@@ -325,7 +347,6 @@ class ConvergenceScanner:
                 if sample_error is None:
                     sample_error = str(exc)
 
-        counts["expired"] += len(self._store.sweep_expired(now))
         return self._finish(
             _report(
                 now,
@@ -434,6 +455,29 @@ class ConvergenceScanner:
                 return results, True
         return results, False
 
+    def _reload_settings(self) -> None:
+        """每轮读取服务端设置；变化时更新调度参数并清理缓存。"""
+        settings = self._store.get_settings_or_none()
+        if settings is None or settings == self._settings:
+            return
+        previous = self._settings
+        self._settings = settings
+        self._spec = replace(
+            self._spec,
+            universe_size=settings.universe_size,
+            intervals=settings.intervals,
+        )
+        if previous is None or previous.universe_size != settings.universe_size:
+            # 标的池变化会改变宇宙与槽位集合；清空进度，重新按新池补扫一遍。
+            self._symbols = []
+            self._universe_at = -1
+            self._last_seen.clear()
+            return
+        if previous.intervals != settings.intervals:
+            for key in list(self._last_seen):
+                if key[1] not in settings.intervals:
+                    del self._last_seen[key]
+
     def _handle(
         self,
         entry: UniverseEntry,
@@ -445,18 +489,17 @@ class ConvergenceScanner:
         detection = self._detect(result.frame, interval, now)
         if detection is None:
             return
+        settled = self._settled_index(result.frame, interval, now)
+        if settled is None:
+            return
         evaluation = detection.evaluation
         market = entry.instrument.market
         symbol = entry.instrument.symbol
         if evaluation is not None:
-            if evaluation.state is ConvergenceState.BROKEN_OUT:
-                active = self._store.latest(
-                    market=market, symbol=symbol, interval=interval
-                )
-                # 首次发现即已突破（扫描停机/重启补扫）不补建候选：面板只收
-                # 「先形成、后突破」的结构，否则首轮会把已错过的突破刷满。
-                if active is None or active.state not in ACTIVE_STATES:
-                    return
+            if not self._allow_first_seen(
+                evaluation, result.frame, interval, market, symbol, settled
+            ):
+                return
             upsert = self._store.upsert(
                 market=market,
                 symbol=symbol,
@@ -474,17 +517,34 @@ class ConvergenceScanner:
                     counts["broken_out"] += 1
                 elif event is ConvergenceEventKind.INVALIDATED:
                     counts["invalidated"] += 1
+            latest = self._store.latest(
+                market=market, symbol=symbol, interval=interval
+            )
+            self._track_breakouts(latest, result.frame, interval, now, settled, counts)
             return
 
         latest = self._store.latest(
             market=market, symbol=symbol, interval=interval
         )
-        if latest is None or latest.state not in ACTIVE_STATES:
+        if (
+            latest is None
+            or latest.archived_at is not None
+            or latest.state in TERMINAL_STATES
+        ):
+            return
+        if now >= latest.structure.apex_time:
+            # 顶点已过：不再用交叉后的边界续判，也不因检测不到而失效。
+            self._track_breakouts(latest, result.frame, interval, now, settled, counts)
             return
         outcome = structure_state(
-            latest.structure, close=detection.close, now=now, interval=interval
+            latest.structure, close=detection.close, now=now
         )
         if outcome is None:
+            if latest.state is ConvergenceState.BROKEN_OUT:
+                self._track_breakouts(
+                    latest, result.frame, interval, now, settled, counts
+                )
+                return
             self._store.apply_state(
                 latest.id,
                 ConvergenceState.INVALIDATED,
@@ -493,13 +553,92 @@ class ConvergenceScanner:
             )
             counts["invalidated"] += 1
             return
-        self._store.apply_state(
+        events = self._store.apply_state(
             latest.id, outcome.state, direction=outcome.direction, now=now
         )
-        if outcome.state is ConvergenceState.BROKEN_OUT:
+        if ConvergenceEventKind.BROKEN_OUT in events:
             counts["broken_out"] += 1
-        elif outcome.state is ConvergenceState.EXPIRED:
-            counts["expired"] += 1
+        self._track_breakouts(latest, result.frame, interval, now, settled, counts)
+
+    def _allow_first_seen(
+        self,
+        evaluation: ConvergenceEvaluation,
+        frame: DataFrame,
+        interval: str,
+        market: Market,
+        symbol: str,
+        settled: int,
+    ) -> bool:
+        """首次发现即已突破时，只补建最近发生的突破，避免冷启动刷屏。"""
+        if evaluation.state is not ConvergenceState.BROKEN_OUT:
+            return True
+        existing = self._store.latest(
+            market=market, symbol=symbol, interval=interval
+        )
+        if existing is not None:
+            if existing.archived_at is None:
+                return True
+            # 已归档的同一段结构不复活；更晚的新结构仍可重新进入监控。
+            return (
+                evaluation.structure.first_anchor_time
+                > existing.structure.last_anchor_time
+            )
+        if "time" not in frame.columns or "close" not in frame.columns:
+            return False
+        events = track_breakouts(
+            evaluation.structure,
+            frame["close"].to_numpy(dtype=np.float64),
+            frame["time"].to_numpy(dtype=np.int64),
+            settled_index=settled,
+        )
+        if not events:
+            return False
+        settled_time = int(frame["time"].to_numpy(dtype=np.int64)[settled])
+        age = bars_between(interval, events[0].time, settled_time) - 1
+        return age <= _MAX_FIRST_SEEN_BREAKOUT_BARS
+
+    def _track_breakouts(
+        self,
+        latest: ConvergenceCandidate | None,
+        frame: DataFrame,
+        interval: str,
+        now: int,
+        settled: int,
+        counts: dict[str, int],
+    ) -> None:
+        """把折点突破等级推进到当前帧能算出的最高等级。"""
+        if latest is None:
+            return
+        if latest.archived_at is not None or latest.state not in TRACKED_STATES:
+            return
+        if "time" not in frame.columns or "close" not in frame.columns:
+            return
+        events = track_breakouts(
+            latest.structure,
+            frame["close"].to_numpy(dtype=np.float64),
+            frame["time"].to_numpy(dtype=np.int64),
+            settled_index=settled,
+        )
+        if not events:
+            return
+        highest = events[-1]
+        applied = self._store.apply_breakouts(
+            latest.id,
+            stage=highest.stage,
+            direction=highest.direction,
+            at=highest.time,
+            now=now,
+        )
+        if ConvergenceEventKind.BREAKOUT in applied:
+            counts["breakouts"] += 1
+
+    @staticmethod
+    def _settled_index(frame: DataFrame, interval: str, now: int) -> int | None:
+        if "time" not in frame.columns:
+            return None
+        return settled_index(
+            frame["time"].to_numpy(dtype=np.int64), interval, now
+        )
 
     def _finish(self, report: TickReport) -> TickReport:
         if self._heartbeat_path is not None:
@@ -532,6 +671,7 @@ def _report(
         created=values.get("created", 0),
         updated=values.get("updated", 0),
         broken_out=values.get("broken_out", 0),
+        breakouts=values.get("breakouts", 0),
         expired=values.get("expired", 0),
         invalidated=values.get("invalidated", 0),
         failed=values.get("failed", 0),

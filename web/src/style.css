@@ -5806,8 +5806,27 @@ body.trend-mode #layout-toggle {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 7px;
+}
+
+.convergence-toolbar-group {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.convergence-toolbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.convergence-toolbar-actions .ghost-btn {
+  padding: 2px 7px;
+  font-size: 9px;
 }
 
 .convergence-filters {
@@ -5906,6 +5925,20 @@ body.trend-mode #layout-toggle {
   animation: convergence-flash 1.4s ease-out;
 }
 
+.convergence-card.breakout {
+  animation: convergence-breakout-flash 1.6s ease-out;
+}
+
+@keyframes convergence-breakout-flash {
+  from {
+    background: rgba(38, 166, 154, 0.28);
+    border-left-color: var(--positive);
+  }
+  to {
+    background: var(--surface);
+  }
+}
+
 @keyframes convergence-flash {
   from {
     background: rgba(56, 189, 248, 0.18);
@@ -5998,6 +6031,51 @@ body.trend-mode #layout-toggle {
 
 .convergence-fact.far {
   color: var(--faint);
+}
+
+.convergence-fact.breakout {
+  color: var(--positive);
+}
+
+.convergence-interval-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+  margin-top: 6px;
+}
+
+.convergence-interval-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 7px;
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.convergence-interval-option:has(input:checked) {
+  color: var(--text);
+  background: var(--accent-dim);
+  border-color: rgba(125, 211, 252, 0.4);
+}
+
+.convergence-interval-option input {
+  accent-color: var(--accent-strong);
+}
+
+.settings-field-block {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.settings-hint.warn {
+  color: var(--warning);
 }
 
 .convergence-actions {

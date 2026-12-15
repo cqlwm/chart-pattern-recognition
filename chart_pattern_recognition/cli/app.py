@@ -167,13 +167,13 @@ def build_parser() -> argparse.ArgumentParser:
     scan_run.add_argument(
         "--universe",
         type=int,
-        default=200,
-        help="按 24h 成交额取前 N 个 USDT 永续（默认 200）",
+        default=None,
+        help="按 24h 成交额取前 N 个 USDT 永续；不传则使用面板设置（默认 100）",
     )
     scan_run.add_argument(
         "--intervals",
-        default="1d,4h,1h,30m,15m",
-        help="逗号分隔的周期，按优先级排列（默认 1d,4h,1h,30m,15m）",
+        default=None,
+        help="逗号分隔的周期；不传则使用面板设置（默认 1d,4h,1h,30m,15m）",
     )
     scan_run.add_argument(
         "--history", type=int, default=500, help="每对读取的 K 线根数（默认 500）"

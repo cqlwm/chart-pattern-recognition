@@ -19,6 +19,7 @@ from chart_pattern_recognition.analysis.convergence import (
     bars_to_apex,
     evaluate_convergence,
     structure_state,
+    track_breakouts,
 )
 from chart_pattern_recognition.zigzag import PivotKind, ZigzagPivot
 
@@ -336,7 +337,7 @@ def test_weak_convergence_is_rejected() -> None:
     )
 
 
-def test_structure_state_expires_at_apex() -> None:
+def test_structure_state_does_not_expire_at_apex() -> None:
     close, atr, times = _series()
     result = evaluate_convergence(
         _six_point(), close, atr, times, interval=_INTERVAL, settled_index=34
@@ -347,11 +348,9 @@ def test_structure_state_expires_at_apex() -> None:
         result.structure,
         close=100.0,
         now=result.structure.apex_time,
-        interval=_INTERVAL,
     )
 
-    assert state is not None
-    assert state.state is ConvergenceState.EXPIRED
+    assert state is None, "顶点过后不再自动过期，也不再用交叉后的边界判突破"
 
 
 def test_structure_state_reports_breakout_before_apex() -> None:
@@ -365,7 +364,6 @@ def test_structure_state_reports_breakout_before_apex() -> None:
         result.structure,
         close=104.0,
         now=_START + 40 * _STEP,
-        interval=_INTERVAL,
     )
 
     assert state is not None
@@ -385,10 +383,123 @@ def test_structure_state_returns_none_while_inside_the_cone() -> None:
             result.structure,
             close=100.0,
             now=_START + 40 * _STEP,
-            interval=_INTERVAL,
         )
         is None
     )
+
+
+def test_known_at_is_last_pivot_confirm_time() -> None:
+    close, atr, times = _series()
+
+    result = evaluate_convergence(
+        _six_point(), close, atr, times, interval=_INTERVAL, settled_index=34
+    )
+
+    assert result is not None
+    assert result.structure.known_at == _START + 34 * _STEP
+
+
+def test_structure_spanning_more_than_300_bars_is_accepted() -> None:
+    """ETHUSDT 5m 示例：12-11 21:00 → 12-12 22:25 共 305 根。"""
+    bars = 360
+    times = np.asarray(
+        [_START + index * _STEP for index in range(bars)], dtype=np.int64
+    )
+    close = np.full(bars, 1455.0, dtype=np.float64)
+    atr = np.ones(bars, dtype=np.float64)
+    pivots = [
+        _pivot(5, 1432.65, PivotKind.LOW),
+        _pivot(105, 1479.62, PivotKind.HIGH),
+        _pivot(205, 1455.79, PivotKind.LOW),
+        _pivot(310, 1471.00, PivotKind.HIGH),
+    ]
+
+    result = evaluate_convergence(
+        pivots, close, atr, times, interval=_INTERVAL, settled_index=320
+    )
+
+    assert result is not None, "305 根的收敛结构不应被 300 根上限拒绝"
+    assert result.structure.level is ConvergenceLevel.WARNING_4PT
+    assert result.structure.last_anchor_time - result.structure.first_anchor_time == (
+        305 * _STEP
+    )
+
+
+def test_track_breakouts_counts_mixed_directions_in_time_order() -> None:
+    close, atr, times = _series()
+    result = evaluate_convergence(
+        _four_point(), close, atr, times, interval=_INTERVAL, settled_index=24
+    )
+    assert result is not None
+
+    known = 24
+    close[known] = 100.0
+    close[known + 1] = 95.0   # 先向下突破最近低点 96
+    close[known + 2] = 107.0  # 再向上突破最近高点 106
+    close[known + 3] = 111.0  # 最后突破最外侧高点 110
+
+    events = track_breakouts(
+        result.structure, close, times, settled_index=known + 3
+    )
+
+    assert [event.stage for event in events] == [1, 2, 3]
+    assert [event.direction for event in events] == [
+        ConvergenceDirection.DOWN,
+        ConvergenceDirection.UP,
+        ConvergenceDirection.UP,
+    ]
+    assert [event.level for event in events] == [96.0, 106.0, 110.0]
+    assert [event.time for event in events] == [
+        _START + (known + 1) * _STEP,
+        _START + (known + 2) * _STEP,
+        _START + (known + 3) * _STEP,
+    ]
+
+
+def test_track_breakouts_ignores_bars_before_known_at() -> None:
+    close, atr, times = _series()
+    result = evaluate_convergence(
+        _four_point(), close, atr, times, interval=_INTERVAL, settled_index=24
+    )
+    assert result is not None
+
+    close[23] = 200.0
+    close[24] = 100.0
+
+    events = track_breakouts(result.structure, close, times, settled_index=24)
+
+    assert events == (), "结构可知前的价格不能用于突破判定"
+
+
+def test_track_breakouts_can_jump_multiple_levels_in_one_bar() -> None:
+    close, atr, times = _series()
+    result = evaluate_convergence(
+        _four_point(), close, atr, times, interval=_INTERVAL, settled_index=24
+    )
+    assert result is not None
+
+    close[24] = 112.0
+
+    events = track_breakouts(result.structure, close, times, settled_index=24)
+
+    assert [event.stage for event in events] == [1, 2]
+    assert [event.level for event in events] == [106.0, 110.0]
+    assert events[0].time == events[1].time == _START + 24 * _STEP
+
+
+def test_track_breakouts_six_point_can_reach_six_levels() -> None:
+    close, atr, times = _series()
+    result = evaluate_convergence(
+        _six_point(), close, atr, times, interval=_INTERVAL, settled_index=34
+    )
+    assert result is not None
+
+    close[34] = 89.0   # 向下依次突破 94 / 92 / 90
+    close[35] = 111.0  # 向上依次突破 106 / 108 / 110
+
+    events = track_breakouts(result.structure, close, times, settled_index=35)
+
+    assert [event.stage for event in events] == [1, 2, 3, 4, 5, 6]
 
 
 def test_bars_to_apex_counts_forward_bars() -> None:

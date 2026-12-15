@@ -14,15 +14,25 @@ import {
   arrowHeadPoints,
   drawingHandlePoints,
   drawingSegments,
+  fibGeometry,
   isPositionTool,
   positionGeometry,
   projectDrawingPoints,
   type Drawing,
   type DrawingProjection,
+  type FibLevelGeometry,
   type PositionGeometry,
   type ScreenBounds,
   type ScreenRect,
 } from "./drawings";
+import {
+  FIB_EDGE_COLOR,
+  FIB_KEY_COLOR,
+  FIB_MINOR_COLOR,
+  FIB_ZONE,
+  fibChipPlan,
+  fibRatioLabel,
+} from "./fib";
 import {
   measureLabelLines,
   measureStats,
@@ -33,6 +43,7 @@ import {
   positionLabelsFit,
   type PositionLabels,
 } from "./positionTool";
+import { formatPrice } from "./priceFormat";
 
 const DEFAULT_COLOR = "#7dd3fc";
 const SELECTED_COLOR = "#f0f3f6";
@@ -54,6 +65,9 @@ const POSITION_TARGET = "#3fb950";
 const POSITION_STOP = "#ef5350";
 const POSITION_TARGET_FILL = "rgba(63, 185, 80, 0.14)";
 const POSITION_STOP_FILL = "rgba(239, 83, 80, 0.14)";
+
+/** 斐波那契：黄金区间淡填充；级别线配色由 fib.ts 统一提供。 */
+const FIB_ZONE_FILL = "rgba(245, 165, 36, 0.10)";
 
 interface MeasureAnnotation {
   stats: MeasureStats;
@@ -223,12 +237,29 @@ class DrawingsPrimitive implements ISeriesPrimitive<Time> {
       );
     }
 
-    context.strokeStyle = color;
-    context.lineWidth = Math.max(
-      1,
-      LINE_WIDTH * Math.max(horizontalPixelRatio, verticalPixelRatio),
-    );
+    const fib =
+      drawing.tool === "fib-retracement"
+        ? fibGeometry(drawing, anchors)
+        : null;
+    if (fib !== null) {
+      this.paintFibZone(
+        context,
+        anchors,
+        fib,
+        bounds,
+        horizontalPixelRatio,
+        verticalPixelRatio,
+      );
+    }
+
     for (const segment of segments) {
+      // 斐波那契按级别着色；草稿态统一用半透明色，避免预览过于抢眼。
+      context.strokeStyle = dashed ? color : segment.color ?? color;
+      context.lineWidth = Math.max(
+        1,
+        (segment.width ?? LINE_WIDTH) *
+          Math.max(horizontalPixelRatio, verticalPixelRatio),
+      );
       context.setLineDash(
         dashed || segment.dashed === true
           ? [5 * horizontalPixelRatio, 4 * horizontalPixelRatio]
@@ -291,6 +322,19 @@ class DrawingsPrimitive implements ISeriesPrimitive<Time> {
       );
     }
 
+    if (fib !== null) {
+      this.paintFibLabels(
+        context,
+        drawing,
+        anchors,
+        bounds,
+        horizontalPixelRatio,
+        verticalPixelRatio,
+        selected,
+        dashed,
+      );
+    }
+
     if (!selected) {
       return;
     }
@@ -339,6 +383,133 @@ class DrawingsPrimitive implements ISeriesPrimitive<Time> {
     };
     fill(geometry.targetRect, POSITION_TARGET_FILL);
     fill(geometry.stopRect, POSITION_STOP_FILL);
+  }
+
+  /** 0.5–0.618 之间淡填充，形成黄金区间。 */
+  private paintFibZone(
+    context: CanvasRenderingContext2D,
+    anchors: readonly { x: number; y: number }[],
+    levels: readonly FibLevelGeometry[],
+    bounds: ScreenBounds,
+    horizontalPixelRatio: number,
+    verticalPixelRatio: number,
+  ): void {
+    const start = anchors[0];
+    const end = anchors[1];
+    const low = levels.find((level) => level.ratio === FIB_ZONE[0]);
+    const high = levels.find((level) => level.ratio === FIB_ZONE[1]);
+    if (
+      start === undefined ||
+      end === undefined ||
+      low === undefined ||
+      high === undefined
+    ) {
+      return;
+    }
+    const left = Math.min(start.x, end.x);
+    const width = bounds.width - left;
+    const top = Math.min(low.y, high.y);
+    const height = Math.abs(high.y - low.y);
+    if (width <= 0 || height <= 0) {
+      return;
+    }
+    context.fillStyle = FIB_ZONE_FILL;
+    context.fillRect(
+      left * horizontalPixelRatio,
+      top * verticalPixelRatio,
+      width * horizontalPixelRatio,
+      height * verticalPixelRatio,
+    );
+  }
+
+  /**
+   * 级别标签贴在右缘：比例在左、价格右对齐。
+   * 选中时全量显示；未选中且互相遮挡时按「关键位 → 0/1 → 隐藏」逐级降级。
+   */
+  private paintFibLabels(
+    context: CanvasRenderingContext2D,
+    drawing: Drawing,
+    anchors: readonly { x: number; y: number }[],
+    bounds: ScreenBounds,
+    horizontalPixelRatio: number,
+    verticalPixelRatio: number,
+    selected: boolean,
+    draft: boolean,
+  ): void {
+    const levels = fibGeometry(drawing, anchors);
+    if (levels === null) {
+      return;
+    }
+    const scale = Math.max(horizontalPixelRatio, verticalPixelRatio);
+    const fontSize = 11 * scale;
+    const padX = 6 * scale;
+    const padY = 3 * scale;
+    const gap = 8 * scale;
+    const margin = 6 * scale;
+    const maxY = bounds.height * verticalPixelRatio - 4 * scale;
+
+    context.save();
+    context.font = `500 ${fontSize}px "IBM Plex Sans", -apple-system, "PingFang SC", sans-serif`;
+    context.textAlign = "left";
+    context.textBaseline = "top";
+
+    const chips = levels.map((level) => {
+      const ratioLabel = fibRatioLabel(level.ratio);
+      const price = formatPrice(level.price, this.state.priceDigits);
+      const width =
+        context.measureText(ratioLabel).width +
+        gap +
+        context.measureText(price).width +
+        padX * 2;
+      const height = fontSize + padY * 2;
+      const top = Math.max(
+        4 * scale,
+        Math.min(maxY - height, level.y * verticalPixelRatio - height / 2),
+      );
+      const edge = level.ratio === 0 || level.ratio === 1;
+      return {
+        ratio: level.ratio,
+        ratioLabel,
+        price,
+        key: level.key,
+        width,
+        height,
+        top,
+        bottom: top + height,
+        color: draft
+          ? DRAFT_COLOR
+          : level.key
+            ? FIB_KEY_COLOR
+            : edge
+              ? FIB_EDGE_COLOR
+              : FIB_MINOR_COLOR,
+      };
+    });
+
+    const visible = fibChipPlan(
+      chips,
+      bounds.width * horizontalPixelRatio,
+      margin,
+      selected,
+    );
+    const right = bounds.width * horizontalPixelRatio - margin;
+    for (const chip of visible) {
+      const left = right - chip.width;
+      context.beginPath();
+      context.roundRect(left, chip.top, chip.width, chip.height, 4 * scale);
+      context.fillStyle = MEASURE_LABEL_BG;
+      context.fill();
+      context.strokeStyle = chip.color;
+      context.lineWidth = Math.max(1, horizontalPixelRatio);
+      context.stroke();
+
+      context.fillStyle = chip.color;
+      context.textAlign = "left";
+      context.fillText(chip.ratioLabel, left + padX, chip.top + padY);
+      context.textAlign = "right";
+      context.fillText(chip.price, left + chip.width - padX, chip.top + padY);
+    }
+    context.restore();
   }
 
   /**

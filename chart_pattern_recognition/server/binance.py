@@ -39,6 +39,10 @@ _PING_URLS: dict[Market, str] = {
     Market.SPOT: "https://api.binance.com/api/v3/ping",
     Market.USDM: "https://fapi.binance.com/fapi/v1/ping",
 }
+_TICKER_URLS: dict[Market, str] = {
+    Market.SPOT: "https://api.binance.com/api/v3/ticker/24hr",
+    Market.USDM: "https://fapi.binance.com/fapi/v1/ticker/24hr",
+}
 _MARKET_LABELS: dict[Market, str] = {
     Market.SPOT: "现货",
     Market.USDM: "U 本位",
@@ -188,6 +192,27 @@ def fetch_ohlcv(
     result = _fetch_ohlcv(instrument, interval, limit, shared_client())
     _keepalive.touch(result.instrument.market)
     return result
+
+
+def fetch_ticker_24hr(
+    market: Market, *, client: httpx.Client | None = None
+) -> object:
+    """拉取指定市场的 24hr ticker 全量快照；币本位暂不支持。"""
+    if market is Market.COINM:
+        raise BinanceError("币本位合约暂不支持")
+    http = client if client is not None else shared_client()
+    try:
+        response = http.get(_TICKER_URLS[market])
+        # 先通知再抛错：429/418 的 retry-after 只在错误响应里。
+        _notify_rate_limit(response)
+        response.raise_for_status()
+        return response.json()
+    except httpx.HTTPStatusError as exc:
+        raise BinanceError(
+            f"Binance 返回 HTTP {exc.response.status_code}"
+        ) from exc
+    except (httpx.HTTPError, ValueError) as exc:
+        raise BinanceError(f"Binance 请求失败: {exc}") from exc
 
 
 def fetch_klines(

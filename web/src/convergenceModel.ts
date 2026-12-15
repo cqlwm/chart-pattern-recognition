@@ -3,10 +3,21 @@
 import type {
   ConvergenceCandidate,
   ConvergenceLevel,
+  ConvergenceSort,
   ConvergenceState,
 } from "./convergenceApi";
 
 export type LevelFilter = "all" | ConvergenceLevel;
+
+export const DEFAULT_CONVERGENCE_INTERVALS: readonly string[] = [
+  "1d",
+  "4h",
+  "1h",
+  "30m",
+  "15m",
+];
+
+export const MAX_CONVERGENCE_UNIVERSE = 1000;
 
 const LEVEL_LABELS: Record<ConvergenceLevel, string> = {
   confirmed_6pt: "6 点确认",
@@ -43,6 +54,51 @@ export function dispositionLabel(
 
 export function isActiveState(state: ConvergenceState): boolean {
   return state === "forming" || state === "approaching";
+}
+
+/** 累计突破等级标签；未突破返回 null，由状态标签兜底。 */
+export function breakoutLabel(candidate: ConvergenceCandidate): string | null {
+  if (candidate.breakout_stage <= 0) {
+    return null;
+  }
+  const arrow =
+    candidate.direction === "up"
+      ? " ↑"
+      : candidate.direction === "down"
+        ? " ↓"
+        : "";
+  return `收敛突破${candidate.breakout_stage}${arrow}`;
+}
+
+/** 突破时间：统一 UTC，显示月-日 时:分，和图表 bar 开盘时间一致。 */
+export function formatBreakoutTime(at: number | null): string {
+  if (at === null || !Number.isFinite(at)) {
+    return "—";
+  }
+  const date = new Date(at * 1000);
+  const month = String(date.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(date.getUTCDate()).padStart(2, "0");
+  const hour = String(date.getUTCHours()).padStart(2, "0");
+  const minute = String(date.getUTCMinutes()).padStart(2, "0");
+  return `${month}-${day} ${hour}:${minute}`;
+}
+
+/** 设置弹窗的纯校验；返回 null 表示通过。 */
+export function validateConvergenceSettings(
+  universeSize: number,
+  intervals: readonly string[],
+): string | null {
+  if (
+    !Number.isInteger(universeSize) ||
+    universeSize < 1 ||
+    universeSize > MAX_CONVERGENCE_UNIVERSE
+  ) {
+    return `标的池数量必须是 1–${MAX_CONVERGENCE_UNIVERSE} 的整数`;
+  }
+  if (intervals.length === 0) {
+    return "至少选择一个周期";
+  }
+  return null;
 }
 
 /** 距顶点根数：0 表示顶点在当根，负值表示已经越过。 */
@@ -121,23 +177,27 @@ export function formatWidthRatio(candidate: ConvergenceCandidate): string {
 }
 
 /**
- * 过滤 + 排序：**关注置顶** → 活跃优先 → 成交额高优先 → 距顶点更近优先；
- * 已终结的按更新时间倒序，避免旧候选沉不下来。
+ * 过滤 + 排序：**关注置顶** → 活跃优先 → 排序键（成交额或发现时间降序）→
+ * 活跃按距顶点升序、终结按更新时间倒序；与服务端 `/candidates?sort=` 顺序一致。
  */
 export function selectCandidates(
   candidates: readonly ConvergenceCandidate[],
   filter: LevelFilter,
+  sort: ConvergenceSort = "volume",
 ): ConvergenceCandidate[] {
   const filtered =
     filter === "all"
       ? candidates
       : candidates.filter((candidate) => candidate.level === filter);
-  return [...filtered].sort(compareCandidates);
+  return [...filtered].sort((left, right) =>
+    compareCandidates(left, right, sort),
+  );
 }
 
 export function compareCandidates(
   left: ConvergenceCandidate,
   right: ConvergenceCandidate,
+  sort: ConvergenceSort = "volume",
 ): number {
   if (left.favorite !== right.favorite) {
     return left.favorite ? -1 : 1;
@@ -147,7 +207,11 @@ export function compareCandidates(
   if (leftActive !== rightActive) {
     return leftActive ? -1 : 1;
   }
-  if (left.volume !== right.volume) {
+  if (sort === "time") {
+    if (left.created_at !== right.created_at) {
+      return right.created_at - left.created_at;
+    }
+  } else if (left.volume !== right.volume) {
     return right.volume - left.volume;
   }
   if (leftActive && rightActive) {
@@ -157,5 +221,8 @@ export function compareCandidates(
   } else if (left.updated_at !== right.updated_at) {
     return right.updated_at - left.updated_at;
   }
-  return right.score - left.score;
+  if (left.score !== right.score) {
+    return right.score - left.score;
+  }
+  return right.id - left.id;
 }

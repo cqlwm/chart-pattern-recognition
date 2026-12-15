@@ -56,8 +56,8 @@ chart_pattern_recognition/
     overview.py                 # L4.5 行情概览：symbol 级五周期事实行
     invariance.py               # L4.6 未来污染与 as-of 不变性审计
     decision_log.py             # L4.5e 决策记录与 JSONL 日志
-    convergence.py              # L4.5b 区间收敛：4 点预警 / 6 点确认 + 顶点到期 + 突破
-    convergence_store.py        # L4.5b 收敛候选与事件（SQLite，幂等 upsert + append-only）
+    convergence.py              # L4.5b 区间收敛：4 点预警 / 6 点确认 + 突破等级 + known_at
+    convergence_store.py        # L4.5b 收敛候选、事件与设置（SQLite，幂等 upsert + append-only + 归档）
     chanlun/
       __init__.py               # 导出 ChanlunResult 与 pipeline 入口
       model.py                  # 领域对象与枚举（frozen dataclass）
@@ -120,7 +120,9 @@ chart_pattern_recognition/
     pattern_report.py           # L4c 读取缓存行情并打印报告
     history.py                  # L4.0 分页拉取 + parquet 缓存（唯一 IO 模块）
   server/
-    binance.py                  # 行情客户端 + 纯解析函数 + 区间分页
+    binance.py                  # 行情客户端 + 纯解析函数 + 区间分页 + 24hr ticker
+    tickers.py                  # 自选批量行情：ticker 快照解析 + 按市场 5s TTL 缓存
+    ticker_schemas.py           # 自选批量行情 DTO
     cache.py                    # 进程内 TTL 缓存 + 同 key 单飞
     keepalive.py                # 连接保活：活跃期内定期 ping，空闲超时自动停
     klines_store.py             # 磁盘缓存：只存已收盘、按间距判缺口、头部核实下界、空洞后移起点
@@ -131,10 +133,13 @@ chart_pattern_recognition/
     app.py                      # FastAPI 应用
 tests/
   test_zigzag.py                # 纯函数核心 + 包装器 + 折点特征化
-  test_convergence.py           # L4.5b 收敛结构：4/6 点、顶点、突破、时点
-  test_convergence_store.py     # 收敛候选：幂等 upsert、事件、处置、过期
-  test_convergence_jobs.py      # 收敛调度：bar 收盘对齐、批次、失败隔离、心跳
-  test_convergence_api.py       # 收敛 API：候选 DTO、事件游标、处置、心跳降级、SSE 帧
+  test_convergence.py           # L4.5b 收敛结构：4/6 点、顶点、突破等级、时点
+  test_convergence_store.py     # 收敛候选：幂等 upsert、事件、突破等级、排序、归档清理
+  test_convergence_jobs.py      # 收敛调度：bar 收盘对齐、批次、失败隔离、设置热更新
+  test_convergence_api.py       # 收敛 API：候选 DTO、排序、事件游标、设置、清理、心跳降级、SSE 帧
+  test_tickers.py               # 自选批量行情：解析、过滤、缓存、市场隔离
+  test_ticker_api.py            # /api/ticker：参数校验、DTO、上游错误
+  test_binance_ticker.py        # 24hr ticker：市场端点、限流观察、错误收敛
   test_trend_bars.py            # 趋势 K 线：翻转归属、OHLC 夹取、未完成段、量能守恒
   test_patterns.py              # L4a 形态识别：规则、状态、时点、去重
   test_entries.py               # L4c 入场变体
@@ -1606,6 +1611,17 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
   价差带符号、百分比以起点价为基准；`drawingLayer.ts` 按价差方向填充半透明底色，
   并在终点附近绘制两行标签（根数·时长 / 价差·百分比），靠右或靠上越界时向另一侧翻转，
   字号、内边距与线宽按像素比缩放。测量与其它绘图共用 v2 存储与「可见周期」过滤。
+- **斐波那契回撤工具**：`fib-retracement` 是两点工具，第一锚点为 100%、第二锚点为 0%
+  （与 TradingView 约定一致），因此先点高或先点低都不需要额外方向开关。`fib.ts` 只做纯计算：
+  七档比例 `0/0.236/0.382/0.5/0.618/0.786/1` 的价格按 `end + (start − end) × ratio` 插值，
+  `0.382/0.5/0.618` 标记为关键位；比例文案 0/1 不带小数，其余去掉末尾 0。
+  `drawings.ts` 的 `fibGeometry` 把价格比例同步映射到两锚点的屏幕 y，`drawingSegments`
+  从左侧锚点时间向右延伸到视口边缘输出七条水平线（关键位线宽 2、边缘位 1.4、辅助位 1，
+  并通过 `ScreenSegment.color` 按级别着色），再加一条 `dashed` 测量腿；两锚点同价时只保留
+  测量腿，避免七条线完全重合。`drawingLayer.ts` 在 0.5–0.618 之间填 10% 琥珀色黄金区间，
+  右缘绘制「比例 + 价格」胶囊；未选中且标签互相遮挡时按「关键位 → 0/1 → 隐藏」降级，
+  选中态始终全量（`fibChipPlan`）。渲染层对非草稿的 `ScreenSegment.color` 优先于选中色，
+  保证选中时仍能看出关键位层级。
 - **可见周期 UI**：选中绘图时在图表底部显示 `#drawing-visibility` 胶囊面板，
   含「全部」与 1m/5m/15m/1h/4h/1d 多选芯片；当前周期用虚线描边标识。
   取消当前周期时该绘图立即从画布隐藏但面板保留，便于重新勾选；切换周期时若选中绘图

@@ -30,12 +30,15 @@ from ..zigzag import PivotKind, ZigzagPivot
 __all__ = [
     "ACTIVE_STATES",
     "DEFAULT_CONVERGENCE_SPEC",
+    "TRACKED_STATES",
     "ConvergenceAnchor",
+    "ConvergenceBreakout",
     "ConvergenceDirection",
     "ConvergenceDisposition",
     "ConvergenceEvaluation",
     "ConvergenceEventKind",
     "ConvergenceLevel",
+    "ConvergenceSort",
     "ConvergenceSpec",
     "ConvergenceState",
     "ConvergenceStructure",
@@ -43,6 +46,7 @@ __all__ = [
     "boundary_values",
     "evaluate_convergence",
     "structure_state",
+    "track_breakouts",
 ]
 
 
@@ -78,6 +82,13 @@ class ConvergenceDisposition(StrEnum):
     IGNORED = "ignored"
 
 
+class ConvergenceSort(StrEnum):
+    """候选板排序方式：成交额降序或发现时间倒序。"""
+
+    VOLUME = "volume"
+    TIME = "time"
+
+
 class ConvergenceEventKind(StrEnum):
     """事件表取值。"""
 
@@ -91,14 +102,22 @@ class ConvergenceEventKind(StrEnum):
     IGNORED = "ignored"
     FAVORITED = "favorited"
     UNFAVORITED = "unfavorited"
+    BREAKOUT = "breakout"
 
 
 ACTIVE_STATES: frozenset[ConvergenceState] = frozenset(
     {ConvergenceState.FORMING, ConvergenceState.APPROACHING}
 )
+#: 默认候选板展示的监控中状态：已突破仍继续跟踪折点等级。
+TRACKED_STATES: frozenset[ConvergenceState] = frozenset(
+    {
+        ConvergenceState.FORMING,
+        ConvergenceState.APPROACHING,
+        ConvergenceState.BROKEN_OUT,
+    }
+)
 TERMINAL_STATES: frozenset[ConvergenceState] = frozenset(
     {
-        ConvergenceState.BROKEN_OUT,
         ConvergenceState.INVALIDATED,
         ConvergenceState.EXPIRED,
     }
@@ -114,7 +133,7 @@ class ConvergenceSpec:
     triangle_step_atr: float = 0.25
     max_width_ratio: float = 0.85
     min_width_atr: float = 0.3
-    max_span_bars: int = 300
+    max_span_bars: int = 400
     max_apex_bars: int = 500
     min_score: float = 0.45
     approach_bars: int = 12
@@ -156,6 +175,8 @@ class ConvergenceStructure:
     width_end: float
     score: float
     bars_to_apex: int
+    #: 末锚点 `confirm_index` 所在 bar 的开盘时间；突破扫描的时点下界。
+    known_at: int
 
     @property
     def first_anchor_time(self) -> int:
@@ -164,6 +185,17 @@ class ConvergenceStructure:
     @property
     def last_anchor_time(self) -> int:
         return self.anchors[-1].time
+
+
+@dataclass(frozen=True, slots=True)
+class ConvergenceBreakout:
+    """一次折点价格突破；`stage` 是整个候选的累计等级。"""
+
+    stage: int
+    direction: ConvergenceDirection
+    time: int
+    price: float
+    level: float
 
 
 @dataclass(frozen=True, slots=True)
@@ -258,25 +290,18 @@ def structure_state(
     *,
     close: float,
     now: int,
-    interval: str,
 ) -> ConvergenceEvaluation | None:
-    """对已存结构做续判：突破 / 过期，仍有效时返回 None。
+    """对已存结构做续判：只判收盘边界突破，不再自动过期。
 
-    顶点之后两条轨道已经交叉，此时再比较收盘价会把「交叉后的错位」误判成突破，
-    因此先判过期再判突破。
+    顶点之后两条轨道已经交叉，边界不再有效，因此直接返回 None；候选保留，
+    折点突破等级仍由 `track_breakouts` 独立累计。
     """
     values = boundary_values(structure, at_time=now)
     if values is None:
         return None
     upper, lower = values
     if now >= structure.apex_time:
-        return ConvergenceEvaluation(
-            state=ConvergenceState.EXPIRED,
-            structure=structure,
-            direction=None,
-            upper_price=upper,
-            lower_price=lower,
-        )
+        return None
     if close > upper:
         return ConvergenceEvaluation(
             state=ConvergenceState.BROKEN_OUT,
@@ -294,6 +319,81 @@ def structure_state(
             lower_price=lower,
         )
     return None
+
+
+def track_breakouts(
+    structure: ConvergenceStructure,
+    close: NDArray[np.float64],
+    times: NDArray[np.int64],
+    *,
+    settled_index: int,
+) -> tuple[ConvergenceBreakout, ...]:
+    """从结构可知时点起，按收盘价累计折点突破等级。
+
+    - 只使用 `known_at` 之后（含）的已收盘 bar，禁止回填到更早的 bar；
+    - 上涨看 HIGH 锚点，按价格从低到高依次突破；下跌看 LOW 锚点，按价格从高到低；
+    - 每突破一个尚未突破的锚点价格，等级 +1；同一根可连续升级；
+    - 等级只升不降，函数本身无状态，调用方按返回结果取最大值落库。
+    """
+    close_arr = np.asarray(close, dtype=np.float64)
+    time_arr = np.asarray(times, dtype=np.int64)
+    size = close_arr.shape[0]
+    if time_arr.shape != (size,):
+        raise ValueError("close / times 必须等长")
+    if not 0 <= settled_index < size:
+        raise ValueError("settled_index 越界")
+    if structure.known_at <= 0:
+        return ()
+
+    start = int(np.searchsorted(time_arr, structure.known_at, side="left"))
+    if start > settled_index:
+        return ()
+
+    highs = sorted(
+        anchor.price
+        for anchor in structure.anchors
+        if anchor.kind is PivotKind.HIGH
+    )
+    lows = sorted(
+        (
+            anchor.price
+            for anchor in structure.anchors
+            if anchor.kind is PivotKind.LOW
+        ),
+        reverse=True,
+    )
+    high_index = 0
+    low_index = 0
+    stage = 0
+    events: list[ConvergenceBreakout] = []
+    for index in range(start, settled_index + 1):
+        price = float(close_arr[index])
+        bar_time = int(time_arr[index])
+        while high_index < len(highs) and price > highs[high_index]:
+            stage += 1
+            events.append(
+                ConvergenceBreakout(
+                    stage=stage,
+                    direction=ConvergenceDirection.UP,
+                    time=bar_time,
+                    price=price,
+                    level=highs[high_index],
+                )
+            )
+            high_index += 1
+        while low_index < len(lows) and price < lows[low_index]:
+            stage += 1
+            events.append(
+                ConvergenceBreakout(
+                    stage=stage,
+                    direction=ConvergenceDirection.DOWN,
+                    time=bar_time,
+                    price=price,
+                    level=lows[low_index],
+                )
+            )
+            low_index += 1
+    return tuple(events)
 
 
 def boundary_values(
@@ -445,6 +545,9 @@ def _fit(
         )
         for pivot in window
     )
+    confirm_index = window[-1].confirm_index
+    if confirm_index is None:
+        return None
     return ConvergenceStructure(
         level=(
             ConvergenceLevel.CONFIRMED_6PT
@@ -461,6 +564,7 @@ def _fit(
         bars_to_apex=bars_to_apex(
             apex_time=apex, now=settled_time, interval=interval
         ),
+        known_at=int(times[confirm_index]),
     )
 
 
