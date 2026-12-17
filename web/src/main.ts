@@ -80,7 +80,9 @@ import { fetchTrials } from "./researchApi";
 import { ReviewController } from "./review";
 import { SelectionOverlay } from "./selectionOverlay";
 import {
+  DEFAULT_ACCOUNT_SETTINGS,
   DEFAULT_FEE_PERCENT,
+  DEFAULT_RANGE_MODE,
   DEFAULT_SLIPPAGE_PERCENT,
 } from "./settingsDialog";
 import { fetchStudies } from "./studiesApi";
@@ -1080,12 +1082,20 @@ function openStrategySettings(strategy: ActiveStrategy): void {
       segment: strategy.segment,
       feePercent: strategy.feePercent,
       slippagePercent: strategy.slippagePercent,
+      rangeMode: strategy.rangeMode,
+      rangeStart: strategy.rangeStart,
+      rangeEnd: strategy.rangeEnd,
+      account: strategy.account,
     },
     defaultExtra: {
       bars: DEFAULT_STRATEGY_BARS,
       segment: "full",
       feePercent: DEFAULT_FEE_PERCENT,
       slippagePercent: DEFAULT_SLIPPAGE_PERCENT,
+      rangeMode: DEFAULT_RANGE_MODE,
+      rangeStart: "",
+      rangeEnd: "",
+      account: { ...DEFAULT_ACCOUNT_SETTINGS },
     },
     onSubmit: (values, extra) => {
       const segment = extra.segment ?? "full";

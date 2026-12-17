@@ -141,6 +141,24 @@ def load_ohlcv_range(
         )
 
 
+def load_cached_ohlcv(instrument: Instrument, interval: str) -> DataFrame:
+    """只读磁盘缓存、不触网：返回该 (instrument, interval) 全部连续已收盘 K 线。
+
+    头部无法补齐的缺口按 `continuous_start` 裁掉；缓存为空时返回空表。
+    """
+    key = KlineKey.from_instrument(instrument, interval)
+    with _store.session(key):
+        stored = _store.read(key)
+    frame = stored.frame
+    if frame.empty:
+        return frame
+    times = frame["time"].to_numpy(dtype=np.int64)
+    resume = continuous_start(times, int(times[0]), int(times[-1]), interval)
+    if resume > int(times[0]):
+        frame = frame.loc[frame["time"] >= resume].reset_index(drop=True)
+    return frame
+
+
 def clear_cache() -> None:
     """清空内存行情缓存（测试与手动刷新用）；磁盘缓存不在此列。"""
     _cache.clear()

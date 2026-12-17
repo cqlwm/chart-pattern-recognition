@@ -1655,3 +1655,77 @@ BH 校正 p<0.05；entry 效应（e1x0−e0x0）不得为负。任一不满足�
    无止损时单笔 `mfe_r/mae_r` 为空，聚合自动退回 `mfe/mae` 百分比口径，不补 0。
 4. 帧末 `OpenPosition` 不进入路径分布；`MARK_OPEN` 的估值成交按 `ExitKind.OPEN`
    计入，与现有统计口径一致。
+
+## 三十三、策略回测账户派生层口径（L4.7，2026-12-17）
+
+回测展示引入 TradingView 式账户模拟（初始资金、每笔名义、多空杠杆与保证金），与
+第二十七节的研究口径**双轨并存**：研究口径（1 单位名义、小数收益、算术加总）仍是
+证据、台账与 tier 的唯一事实来源；账户层只是派生展示。设计见
+`.memory/57-tradingview-backtest-alignment-design.md` 第四节。
+
+### 配置（`AccountConfig`，请求级展示参数）
+
+| 字段 | 默认 | 约束 | 说明 |
+| --- | --- | --- | --- |
+| `initial_capital` | 100000 U | > 0 | 初始资金 |
+| `sizing` | `fixed_notional` | `fixed_notional` / `strategy_notional` | 每笔名义来源 |
+| `order_notional` | 100000 U | > 0 | `fixed_notional` 的每笔名义 |
+| `leverage_long` / `leverage_short` | 1x / 1x | `[1, 100]` | 多空杠杆 |
+
+`pnl_u`：`fixed_notional` 为 `order_notional × net`；`strategy_notional` 为 `trade.pnl`
+（`notional × net`，金字塔层名义即 U）。`total_pnl = Σ pnl_u`；
+`final_equity = initial_capital + total_pnl`；`total_return = total_pnl / initial_capital`。
+
+### 曲线与回撤
+
+- 逐根已实现权益：`equity_i = initial_capital + Σ_{exit_index <= i} pnl_u`（按 K 线收盘累计）。
+- `peak_i = max(initial_capital, max_{j<=i} equity_j)`；`drawdown_i = equity_i - peak_i`（≤ 0）。
+- `max_drawdown = min(drawdown_i)`；`max_drawdown_pct = max_drawdown / initial_capital`（负值）。
+- 曲线按 K 线时间等距采样 ≤ 300 点，保留首尾（与 `equity_curve` 采样规则一致）。
+
+### 保证金
+
+- 第 i 根在场成交：`entry_index <= i < exit_index`（`exit_kind=open` 的估值成交在末根释放）。
+- `margin_used_i = Σ 在场 notional_u / leverage(direction)`；`margin_utilization_i = margin_used_i / equity_i`（权益 ≤ 0 时为 `None`）。
+- `avg_margin_used` 为全部 K 线均值（空仓为 0）；`margin_efficiency = total_pnl / avg_margin_used`（均值为 0 时 `None`）。
+- `margin_calls` 为 `margin_used_i > 0 且 equity_i < margin_used_i` 的连续段数；`margin_call_bars` 为满足条件的根数；不模拟强制平仓，`total_liquidations = 0`。
+
+### 不变式
+
+1. 账户层只吃**已平仓成交**（含 `MARK_OPEN` 的 `exit_kind=open` 估值成交）；帧末 `open_positions` 不进入账户曲线与统计。
+2. `AccountConfig` 与 `all_history` 不进入 `spec_hash`、台账与证据；`fee/slippage` 仍进入 `spec_hash`。
+3. 引擎版本不递增（`_ENGINE_VERSION = "3"`），撮合、成交价与离场优先级不变。
+4. 空帧/空成交返回零值与空曲线；无除零、无 NaN/Inf；同输入重复计算逐位一致。
+5. 账户层计算全部在 `strategy/account.py` 纯函数中完成，`server/` 只做 DTO 映射。
+
+## 三十四、策略回测展示分析口径（L4.7，2026-12-17）
+
+与第三十三节配套的展示派生分析（`strategy/analytics.py`）：输入全量已平仓成交与行情帧，
+不进入 `spec_hash`、台账与证据；完整定义见 `.memory/57-tradingview-backtest-alignment-design.md`
+第 4.4–4.7 节。要点：
+
+- 成交按 `(exit_time, entry_time, exit_index)` 排序并编号（1-based 全量序号）；截断只影响
+  `trades` 返回条数，不影响任何分析结果。
+- **分布**：直方图箱数 `min(30, max(10, ceil(sqrt(n))))`，范围 `[min(net), max(net)]` 等宽，
+  全相等退化为单箱；预期 = `mean_net` / 平均 `pnl_u`；异常值 `|net - mean| > 2σ`（ddof=1，
+  `n < 3` 或 `σ == 0` 记 0）；盈亏平衡点 `net == 0` 的笔数与占比。
+- **连续**：`net > 0` / `net < 0` 分别计连胜/连败，`net == 0` 中断且不计数；`best/worst_trades`
+  按 `net` 取前 5 / 后 5（并列按编号升序）。
+- **时间形态**：按入场时间 UTC 分组（小时 0–23、星期 0=周一..6、月份 1–12），空桶保留；
+  最佳项取净损益最大、并列取更小 key；无成交为 `None`；`avg_duration_seconds` 为持仓时长均值。
+- **波动幅度**：单位取 `path_unit`（全有止损为 R，否则百分比）；聚合用 `max(0, mfe)` 与
+  `|mae|` 热度；`ratio = mean_mfe / mean_mae`（分母 0 为 `None`）。
+- **期刊**：UTC 日历日权益序列（无 K 线日前向填充，前值 ≤0 时收益记 0）；CAGR
+  `(final/initial)^(365/days) - 1`（`days = max(1, 窗口秒数/86400)`，`final ≤ 0` 为 `None`）；
+  夏普 `mean/std(ddof=1) × √365`（日收益数 <2 或 std=0 为 `None`）；Sortino
+  `mean/downside × √365`（`downside = sqrt(mean(min(r,0)^2))`，为 0 时 `None`）；周期盈亏只
+  返回有成交的周期，`return = pnl_u / 期初权益`，`favorable/adverse_excursion_u` 按
+  `mfe_pct/mae_pct × notional_u` 求和。
+- **基准**：`buy_hold_return = 首末收盘比 - 1`；`excess = strategy_return - buy_hold_return`；
+  周期网格与期刊一致，基准周期盈亏按周期末收盘前向填充计算；相关性为整段周期收益的 Pearson
+  （周期数 <3 或任一标准差为 0 → `None`）；曲线与账户权益曲线同采样点。
+- **增长与衰退**：平仓时点事件序列（同时间合并，起点 `stats_start`/初始资金，终点
+  `stats_end`/期末权益）；上升为涨势段、下降为回撤段，持平点并入当前段；幅度相对初始资金；
+  平均持续时间与最大/平均/当前幅度在全部段上计算，返回的 `segments` 采样 ≤300。
+- **不变式**：空帧返回空分析；空成交返回零值/空桶/`None`；同输入重复计算逐位一致；
+  帧末 `open_positions` 不进入任何分析。

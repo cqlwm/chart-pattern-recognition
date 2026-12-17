@@ -1254,9 +1254,57 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
 5. **默认仓位口径固定 1 单位名义**，统计用算术加总，不复利、不折算美元；`PyramidPlan`
    逐层加仓按层名义记账（`StrategyTrade.notional/pnl`），是唯一例外，面板与 CLI 报告
    需按名义折算 U。
+5b. **账户模拟派生层（`strategy/account.py`）**：只做展示，不参与 `spec_hash`、台账与证据。
+   `AccountConfig`（初始资金、`fixed_notional`/`strategy_notional`、每笔名义、多空杠杆）
+   由回测请求的 `account` 传入；`build_account_curve` 只吃已平仓成交与帧时间列，逐根计算
+   已实现权益、回撤（`peak` 含初始资金）与保证金占用（在场成交 `entry_index <= i < exit_index`，
+   名义 / 方向杠杆），采样 ≤300 点。`margin_calls` 只统计 `margin_used > 0 且 equity < margin_used`
+   的连续段；不模拟强平，`total_liquidations` 恒 0。研究口径与账户口径分离，引擎版本不递增。
+   公共底层 `bar_equity(trades, frame, config)` 与 `sample_indices(length, max_points)` 供
+   `analytics.py` 复用，避免两处各算一份逐根权益。
+5c. **展示派生分析（`strategy/analytics.py`）**：`build_analytics(trades, frame, stats, account, config)`
+   纯函数，输入全量已平仓成交（`trades` 截断前）与行情帧；不 import `server/`、不触网不读盘。
+   - 成交统一按 `(exit_time, entry_time, exit_index)` 排序并编号（1-based 全量序号），
+     连续、时间形态、分布、波动幅度、前 5/后 5 均用该编号。
+   - 周期网格 `_period_keys(first, last, granularity)` 覆盖窗口内连续日/ISO 周（周一开始）/
+     季度/年；基准按周期末收盘前向填充计算周期盈亏与收益，策略按周期平仓 `pnl_u` 与
+     期初权益计算；相关性用整段周期收益序列 Pearson（`len < 3` 或零方差为 `None`）。
+   - 期刊的夏普/Sortino 基于 UTC 日历日权益序列（无 K 线日前向填充；前值 ≤0 时收益记 0）；
+     CAGR 用 `days = max(1, (times[-1]-times[0])/86400)`；`final <= 0` 时 `cagr = None`。
+   - 增长/衰退按平仓时点事件序列（同时间合并、起点/终点补齐）分段，持平点并入当前段；
+     幅度相对初始资金；统计量在全量分段上计算，返回的 `segments` 采样 ≤300。
+   - 分布直方图箱数 `min(30, max(10, ceil(sqrt(n))))`，全相等时退化为单箱；异常值按
+     `|net - mean_net| > 2σ`（`n < 3` 或 `σ == 0` 记 0）；波动幅度复用 `stats.path_unit`。
+   - 空帧返回空分析；空成交返回零值/空桶/`None`，不抛错。
+   - DTO 映射只在 `backtest_presenters.py`：`period_return` 序列化为 JSON `return`，
+     直方图箱 `all_count/long_count/short_count` 序列化为 `all/long/short`
+     （用 `serialization_alias`，构造仍用字段名）。
+5d. **前端结果抽屉（M3）**：`backtestMetrics.ts` 只做纯展示派生（格式化 U/%/比率/时长、
+   摘要卡、明细行、方向盈亏条、期刊/基准/保证金/增长衰退行），`backtestCharts.ts` 只做
+   纯 SVG 字符串生成（表现/回撤主图、周期盈亏、基准对比、保证金利用率、增长衰退），两者
+   都不碰 DOM、可在 Node 直接断言。`strategyResults.ts` 负责状态（表现/回撤、`$`/`%`、
+   图例开关、所有指标子页签、日周季年粒度）与 DOM 装配，图表经 `innerHTML` 写入
+   `.results-chart`；无数据返回 `null` 由调用方显示占位文案。`resultsPanel.ts` 集中查询
+   新元素；`index.html` 概览区移除旧权益曲线/多空对比静态节点，改为新工具栏、摘要卡、
+   主图卡与所有指标卡。
+5e. **前端交易分析、交易清单与设置（M4）**：
+   - `backtestMetrics.ts` 追加交易分析行（分布 / 连续 / 时间形态 / 波动幅度）；
+     `backtestCharts.ts` 追加直方图（全部/做多/做空）、连胜连败、时间形态（小时/日/个月）、
+     交易波动（逐笔 net/mfe/mae，采样 ≤120 点）纯 SVG 生成器。
+   - `strategyResults.ts` 新增「交易分析」页签（4 子页签 + 事件委托切换分布范围与时间粒度）；
+     交易清单列沿用后端 `number` 与 `pnl_u`/`cumulative_net`/`duration_seconds`，未平仓
+     伪行由前端补序号并在 U/累计列显示「—」；`backtestExport.ts` 纯函数生成交易清单 CSV
+     （UTF-8 BOM 由下载层加）与策略报告 JSON，`downloadText` 用 Blob 触发下载。
+   - `settingsDialog.ts` 新增 `RangeMode`（默认根数 / 过去 7/30/90/365 天 / 可用图表范围 /
+     整个历史 / 自定义日期）与 `AccountSettings`（初始资金、仓位模式、每笔名义、多空杠杆）；
+     `strategyModel.resolveBacktestWindow` 以最新 K 线为锚换算 `start/end`（UTC 日期），
+     缺锚点或自定义非法回退默认根数；`accountRequest` 映射为请求 `account`；`prefs.ts`
+     持久化新字段并对旧缓存缺失字段回默认；`strategyDesk.applySettings` 更新配置后立即重跑。
 6. **行情来源统一**：`POST /api/backtest` 用 `server/quotes` 的
    `.data/klines/{market}/{symbol}_{interval}.parquet`，与图表同一份缓存、同一套缺口补齐，
    不再是另一份离线语料。窗口由 `bars`（默认 5000 根）或 `start/end` 决定；
+   `all_history=true` 走 `quotes.load_cached_ohlcv` 只读本地缓存连续语料（不触网，
+   `continuous_start` 裁头部缺口），与 `start/end` 互斥（422）；上位周期同步走缓存。
    `load_ohlcv_range` 负责闭区间补拉，结束时间落在未收盘根时自动裁到最后一根已收盘 K 线。
    `strategy/data.py` 只在 `run_query(frame=None)` 时使用（CLI / 验收测试），
    API 永远传已裁好的 frame，策略层仍然不知道数据从哪来。
@@ -1283,6 +1331,8 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
    `DROP` 的持仓追加为最后一行，`net` 为按最后收盘计算的浮动净回报。
 10. **DTO 显式转换**：`strategy/` 只产出 dataclass，`server/schemas.py` 定义
    `BacktestResponse` 等 DTO，`app.py` 负责组装；`strategy/` 不 import FastAPI。
+   `BacktestResponse.analytics.account` 由 `backtest_presenters.account_analytics_dto`
+   把 `BacktestRun.account`（`AccountCurve`）逐字段映射，DTO 层不做二次计算。
 11. **趋势线突破关键位策略**：`builtins/trendline.py` 复用 `analysis/trendline.detect_trend_events`，
    只取 `BREAK` 事件；止损 = 破线价 ± `stop_buffer_atr` ATR，并保证至少 `min_risk_atr`；
    止盈 = 最近 `key_level_lookback` 个已确认对侧折点中，满足 `min_rr` 的最近关键位；

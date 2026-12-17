@@ -12,13 +12,19 @@ import {
   type StoredStrategyWorkspace,
 } from "./prefs.ts";
 import {
+  DEFAULT_ACCOUNT_SETTINGS,
   DEFAULT_FEE_PERCENT,
+  DEFAULT_RANGE_MODE,
   DEFAULT_SLIPPAGE_PERCENT,
   type SettingsExtra,
 } from "./settingsDialog.ts";
 import {
   DEFAULT_STRATEGY_BARS,
+  accountRequest,
+  clampAccountSettings,
   createRestoredStrategy,
+  normalizeRangeMode,
+  resolveBacktestWindow,
   type ActiveStrategy,
 } from "./strategyModel.ts";
 import type { StrategyResultTab } from "./strategyResults.ts";
@@ -169,6 +175,10 @@ export class StrategyDesk {
       segment: "full",
       feePercent: DEFAULT_FEE_PERCENT,
       slippagePercent: DEFAULT_SLIPPAGE_PERCENT,
+      rangeMode: DEFAULT_RANGE_MODE,
+      rangeStart: "",
+      rangeEnd: "",
+      account: { ...DEFAULT_ACCOUNT_SETTINGS },
       visible: true,
       running: false,
       error: null,
@@ -243,6 +253,14 @@ export class StrategyDesk {
     strategy.feePercent = extra.feePercent ?? DEFAULT_FEE_PERCENT;
     strategy.slippagePercent =
       extra.slippagePercent ?? DEFAULT_SLIPPAGE_PERCENT;
+    strategy.rangeMode = normalizeRangeMode(
+      extra.rangeMode ?? DEFAULT_RANGE_MODE,
+    );
+    strategy.rangeStart = extra.rangeStart ?? "";
+    strategy.rangeEnd = extra.rangeEnd ?? "";
+    strategy.account = clampAccountSettings(
+      extra.account ?? { ...DEFAULT_ACCOUNT_SETTINGS },
+    );
     this.persistStrategies();
     void this.runStrategy(strategy);
   }
@@ -444,6 +462,10 @@ export class StrategyDesk {
         segment: strategy.segment,
         feePercent: strategy.feePercent,
         slippagePercent: strategy.slippagePercent,
+        rangeMode: strategy.rangeMode,
+        rangeStart: strategy.rangeStart,
+        rangeEnd: strategy.rangeEnd,
+        account: strategy.account,
         visible: strategy.visible,
       })),
     });
@@ -468,19 +490,28 @@ export class StrategyDesk {
     strategy.run = null;
     this.updateWorkspace();
 
+    const window = resolveBacktestWindow(
+      strategy,
+      data.bars[0]?.time ?? null,
+      data.bars.at(-1)?.time ?? null,
+    );
     const body: BacktestRequest = {
       strategy_id: strategy.row.id,
       market: data.market,
       symbol: data.symbol,
       interval: data.interval,
       params: strategy.params,
-      bars: strategy.bars,
+      bars: window.bars,
       segment: strategy.segment,
+      start: window.start,
+      end: window.end,
+      all_history: window.all_history,
       marker_start: data.bars[0]?.time ?? null,
       marker_end: data.bars.at(-1)?.time ?? null,
       acknowledge_holdout: strategy.segment === "holdout",
       fee: strategy.feePercent / 100,
       slippage: strategy.slippagePercent / 100,
+      account: accountRequest(strategy.account),
     };
 
     try {

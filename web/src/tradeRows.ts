@@ -16,6 +16,7 @@ export function openPositionAsTrade(
   position: BacktestOpenPosition,
 ): BacktestTrade {
   return {
+    number: 0,
     entry_time: position.entry_time,
     exit_time: position.last_time,
     direction: position.direction,
@@ -23,6 +24,9 @@ export function openPositionAsTrade(
     exit: position.last,
     bars: position.bars,
     net: position.net,
+    pnl_u: 0,
+    cumulative_net: 0,
+    duration_seconds: Math.max(0, position.last_time - position.entry_time),
     mfe: position.mfe,
     mae: position.mae,
     mfe_pct: position.mfe,
@@ -40,7 +44,8 @@ export function openPositionAsTrade(
 }
 
 /**
- * 交易清单按时间正序编号；帧末未平仓持仓追加在末尾。
+ * 交易清单按时间正序编号（使用后端返回的全量序号，兼容 2000 笔截断）；
+ * 帧末未平仓持仓追加在末尾，序号接在最后一条之后。
  *
  * `MARK_OPEN` 策略会把帧末持仓按最后收盘估值后放进 `trades`，此时
  * `open_positions` 只用于图表 marker，不能再追加一行，否则同一持仓出现两次。
@@ -53,9 +58,9 @@ export function buildTradeRows(
       .filter((trade) => trade.exit_kind === "open")
       .map((trade) => `${trade.entry_time}:${trade.direction}`),
   );
-  const rows: TradeRow[] = run.trades.map((trade, index) => ({
+  const rows: TradeRow[] = run.trades.map((trade) => ({
     trade,
-    number: index + 1,
+    number: trade.number,
   }));
 
   for (const position of run.open_positions) {
@@ -64,10 +69,10 @@ export function buildTradeRows(
       continue;
     }
     represented.add(key);
-    rows.push({
-      trade: openPositionAsTrade(position),
-      number: rows.length + 1,
-    });
+    const lastNumber = rows[rows.length - 1]?.number ?? 0;
+    const trade = openPositionAsTrade(position);
+    trade.number = lastNumber + 1;
+    rows.push({ trade, number: trade.number });
   }
 
   return rows;

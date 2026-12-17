@@ -1,5 +1,41 @@
-/** 图表下方的策略结果抽屉：概览指标、权益曲线与交易清单。 */
+/** 图表下方的策略结果抽屉：概览（表现/回撤 + 所有指标）、交易清单、路径与研究记录。 */
 
+import {
+  buildBenchmarkRows,
+  buildDetailRows,
+  buildDirectionBars,
+  buildDistributionRows,
+  buildExcursionRows,
+  buildGrowthRows,
+  buildMarginRows,
+  buildPeriodicalRows,
+  buildStreakRows,
+  buildSummaryCards,
+  buildTimePatternRows,
+  formatDuration,
+  granularityLabel,
+  PERIOD_GRANULARITIES,
+  signedUsd,
+  type BarSpec,
+  type MetricRow,
+  type Tone,
+} from "./backtestMetrics";
+import {
+  renderBenchmarkChart,
+  renderDistributionChart,
+  renderExcursionChart,
+  renderGrowthChart,
+  renderMainChart,
+  renderMarginChart,
+  renderPeriodChart,
+  renderStreakChart,
+  renderTimePatternChart,
+} from "./backtestCharts";
+import {
+  buildReportJson,
+  buildTradesCsv,
+  exportFileName,
+} from "./backtestExport";
 import { copyText } from "./clipboard";
 import { displayAlias, marketLabel } from "./instrument";
 import { percent, signedPercent, signedR } from "./numberFormat";
@@ -8,29 +44,24 @@ import { formatTradeReport, segmentLabel } from "./tradeReport";
 import { buildTradeRows } from "./tradeRows";
 import type {
   BacktestMetrics,
+  BacktestPeriodGranularity,
   BacktestResponse,
   BacktestTrade,
   TrialRow,
 } from "./types";
 
-type Tone = "positive" | "negative" | null;
-type ResultsTab = "overview" | "trades" | "path" | "research";
-type BarFill = "gross" | "cost" | "positive" | "negative";
+type ResultsTab = "overview" | "trades" | "analysis" | "path" | "research";
+type PerfView = "performance" | "drawdown";
+type PerfUnit = "$" | "%";
+type MetricTab = "detail" | "periodical" | "benchmark" | "margin" | "growth";
+type AnalysisTab = "distribution" | "streaks" | "time_patterns" | "excursions";
+type DistributionMode = "all" | "long" | "short";
+type TimePatternKind = "hour" | "weekday" | "month";
 
 const usdFormatter = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 
 function formatUsd(value: number): string {
   return `${usdFormatter.format(Math.round(value))}U`;
-}
-
-interface BarSpec {
-  label: string;
-  hint: string;
-  value: number;
-  display: string;
-  fill: BarFill;
-  tone: Tone;
-  total?: boolean;
 }
 
 export interface StrategyResultTab {
@@ -51,10 +82,12 @@ export interface StrategyResultsOptions {
   status: HTMLElement;
   tabOverview: HTMLButtonElement;
   tabTrades: HTMLButtonElement;
+  tabAnalysis: HTMLButtonElement;
   tabPath: HTMLButtonElement;
   tabResearch: HTMLButtonElement;
   overviewPane: HTMLElement;
   tradesPane: HTMLElement;
+  analysisPane: HTMLElement;
   pathPane: HTMLElement;
   researchPane: HTMLElement;
   researchWarning: HTMLElement;
@@ -69,17 +102,27 @@ export interface StrategyResultsOptions {
   researchHistoryEmpty: HTMLElement;
   researchHistoryCount: HTMLElement;
   expandButton: HTMLButtonElement;
-  metricsHost: HTMLElement;
-  waterfallHost: HTMLElement;
-  costNote: HTMLElement;
-  outcomeHost: HTMLElement;
-  outcomeNote: HTMLElement;
-  directionsHost: HTMLElement;
-  directionsNote: HTMLElement;
-  equityHost: HTMLElement;
-  equityNote: HTMLElement;
+  viewPerformance: HTMLButtonElement;
+  viewDrawdown: HTMLButtonElement;
+  unitUsd: HTMLButtonElement;
+  unitPct: HTMLButtonElement;
+  legendStrategy: HTMLInputElement;
+  legendBenchmark: HTMLInputElement;
+  legendMargin: HTMLInputElement;
+  summaryHost: HTMLElement;
+  mainChartTitle: HTMLElement;
+  mainChartNote: HTMLElement;
+  mainChartHost: HTMLElement;
+  metricTabDetail: HTMLButtonElement;
+  metricTabPeriodical: HTMLButtonElement;
+  metricTabBenchmark: HTMLButtonElement;
+  metricTabMargin: HTMLButtonElement;
+  metricTabGrowth: HTMLButtonElement;
+  metricPanelHost: HTMLElement;
   tradesHost: HTMLTableSectionElement;
   tradesEmpty: HTMLElement;
+  exportCsv: HTMLButtonElement;
+  exportJson: HTMLButtonElement;
   note: HTMLElement;
   closeButton: HTMLButtonElement;
   onSelectStrategy: (id: string) => void;
@@ -87,15 +130,22 @@ export interface StrategyResultsOptions {
   onClose: () => void;
 }
 
-const SVG_NS = "http://www.w3.org/2000/svg";
-const EQUITY_WIDTH = 360;
-const EQUITY_HEIGHT = 112;
 const COPY_TRADE_LABEL = "复制";
 const COPY_FEEDBACK_MS = 1400;
 
 export class StrategyResultsView {
   private readonly options: StrategyResultsOptions;
   private tab: ResultsTab = "overview";
+  private perfView: PerfView = "performance";
+  private perfUnit: PerfUnit = "$";
+  private legendStrategy = true;
+  private legendBenchmark = true;
+  private legendMargin = true;
+  private metricTab: MetricTab = "detail";
+  private periodGranularity: BacktestPeriodGranularity = "daily";
+  private analysisTab: AnalysisTab = "distribution";
+  private distributionMode: DistributionMode = "all";
+  private timeKind: TimePatternKind = "hour";
   private expanded = false;
   private activeTradeRow: HTMLTableRowElement | null = null;
   private currentRun: BacktestResponse | null = null;
@@ -113,12 +163,107 @@ export class StrategyResultsView {
     });
     this.options.tabOverview.addEventListener("click", () => this.setTab("overview"));
     this.options.tabTrades.addEventListener("click", () => this.setTab("trades"));
+    this.options.tabAnalysis.addEventListener("click", () => this.setTab("analysis"));
     this.options.tabPath.addEventListener("click", () => this.setTab("path"));
     this.options.tabResearch.addEventListener("click", () => this.setTab("research"));
     this.options.researchCopy.addEventListener("click", () => {
       void this.copySpec();
     });
     this.options.expandButton.addEventListener("click", () => this.toggleExpand());
+    this.options.exportCsv.addEventListener("click", () => this.exportTradesCsv());
+    this.options.exportJson.addEventListener("click", () => this.exportReportJson());
+    this.options.analysisPane.addEventListener("click", (event) => {
+      const target = event.target;
+      if (!(target instanceof Element)) {
+        return;
+      }
+      const analysisButton = target.closest("button[data-analysis-tab]");
+      if (analysisButton instanceof HTMLButtonElement) {
+        const value = analysisButton.dataset.analysisTab;
+        if (
+          value === "distribution" ||
+          value === "streaks" ||
+          value === "time_patterns" ||
+          value === "excursions"
+        ) {
+          this.analysisTab = value;
+          this.renderAnalysisPanel();
+        }
+        return;
+      }
+      const modeButton = target.closest("button[data-distribution-mode]");
+      if (modeButton instanceof HTMLButtonElement) {
+        const value = modeButton.dataset.distributionMode;
+        if (value === "all" || value === "long" || value === "short") {
+          this.distributionMode = value;
+          this.renderAnalysisPanel();
+        }
+        return;
+      }
+      const kindButton = target.closest("button[data-time-kind]");
+      if (kindButton instanceof HTMLButtonElement) {
+        const value = kindButton.dataset.timeKind;
+        if (value === "hour" || value === "weekday" || value === "month") {
+          this.timeKind = value;
+          this.renderAnalysisPanel();
+        }
+      }
+    });
+    this.options.viewPerformance.addEventListener("click", () => {
+      this.setPerfView("performance");
+    });
+    this.options.viewDrawdown.addEventListener("click", () => {
+      this.setPerfView("drawdown");
+    });
+    this.options.unitUsd.addEventListener("click", () => this.setPerfUnit("$"));
+    this.options.unitPct.addEventListener("click", () => this.setPerfUnit("%"));
+    this.options.legendStrategy.addEventListener("change", () => {
+      this.legendStrategy = this.options.legendStrategy.checked;
+      this.refreshMainChart();
+    });
+    this.options.legendBenchmark.addEventListener("change", () => {
+      this.legendBenchmark = this.options.legendBenchmark.checked;
+      this.refreshMainChart();
+    });
+    this.options.legendMargin.addEventListener("change", () => {
+      this.legendMargin = this.options.legendMargin.checked;
+      this.refreshMainChart();
+    });
+    this.options.metricTabDetail.addEventListener("click", () => {
+      this.setMetricTab("detail");
+    });
+    this.options.metricTabPeriodical.addEventListener("click", () => {
+      this.setMetricTab("periodical");
+    });
+    this.options.metricTabBenchmark.addEventListener("click", () => {
+      this.setMetricTab("benchmark");
+    });
+    this.options.metricTabMargin.addEventListener("click", () => {
+      this.setMetricTab("margin");
+    });
+    this.options.metricTabGrowth.addEventListener("click", () => {
+      this.setMetricTab("growth");
+    });
+    this.options.metricPanelHost.addEventListener("click", (event) => {
+      const target = event.target;
+      if (!(target instanceof Element)) {
+        return;
+      }
+      const button = target.closest("button[data-granularity]");
+      if (!(button instanceof HTMLButtonElement)) {
+        return;
+      }
+      const granularity = button.dataset.granularity;
+      if (
+        granularity === "daily" ||
+        granularity === "weekly" ||
+        granularity === "quarterly" ||
+        granularity === "yearly"
+      ) {
+        this.periodGranularity = granularity;
+        this.renderMetricPanel();
+      }
+    });
   }
 
   get expandedState(): boolean {
@@ -225,56 +370,18 @@ export class StrategyResultsView {
   }
 
   private renderRun(run: BacktestResponse): void {
-    const metrics = run.metrics;
-    const cost = metrics.fee_cost + metrics.slippage_cost;
-    // 引擎口径 net = gross - round_trip：净损益 + 全部成本 = 未扣成本的价格毛收益。
-    const priceGross = metrics.total_net + cost;
-    const perTradeCost = metrics.n > 0 ? cost / metrics.n : 0;
-
-    const headline: Array<[string, string, string, Tone]> = [
-      [
-        "净损益",
-        signedPercent(metrics.total_net),
-        `每笔 ${signedPercent(metrics.mean_net)} · ${metrics.n} 笔${metrics.mean_r === null ? "" : ` · 均 ${signedR(metrics.mean_r)}`}`,
-        sign(metrics.total_net),
-      ],
-      [
-        "最大回撤",
-        signedPercent(metrics.max_drawdown),
-        "权益峰值以来",
-        sign(metrics.max_drawdown),
-      ],
-      [
-        "盈利交易",
-        `${(metrics.win_rate * 100).toFixed(1)}%`,
-        `${metrics.wins} 胜 / ${metrics.losses} 负`,
-        null,
-      ],
-      [
-        "盈利因子",
-        metrics.profit_factor === null ? "—" : metrics.profit_factor.toFixed(2),
-        metrics.gross_loss > 0 ? "盈利单净额 ÷ 亏损单净额" : "没有亏损交易",
-        null,
-      ],
-    ];
+    const summaryRows: MetricRow[] = buildSummaryCards(run);
     if (run.account !== null && run.account !== undefined) {
-      headline.push([
-        "账户资金",
-        formatUsd(run.account.final),
-        `每笔 ${run.account.risk_pct}% 风险 · 最低 ${formatUsd(run.account.low)} · 最高 ${formatUsd(run.account.high)}`,
-        sign(run.account.total_return),
-      ]);
+      summaryRows.push({
+        label: "账户资金",
+        value: formatUsd(run.account.final),
+        hint: `每笔 ${run.account.risk_pct}% 风险 · 最低 ${formatUsd(run.account.low)} · 最高 ${formatUsd(run.account.high)}`,
+        tone: sign(run.account.total_return),
+      });
     }
-    this.options.metricsHost.replaceChildren(
-      ...headline.map(([label, value, hint, tone]) => kpi(label, value, hint, tone)),
+    this.options.summaryHost.replaceChildren(
+      ...summaryRows.map((row) => kpi(row.label, row.value, row.hint, row.tone)),
     );
-    this.renderAttribution(metrics, priceGross, perTradeCost);
-    this.renderOutcome(metrics);
-    this.renderDirections(metrics);
-    this.options.equityNote.textContent =
-      metrics.n > 0
-        ? `${signedPercent(metrics.total_net)} · ${metrics.n} 笔 · 回撤 ${percent(metrics.max_drawdown)}`
-        : "";
 
     this.options.note.textContent = [
       run.trades_truncated ? "交易清单只显示最近 2000 笔" : "",
@@ -286,16 +393,397 @@ export class StrategyResultsView {
       .filter((line) => line !== "")
       .join(" ｜ ");
 
-    this.drawEquity(run);
+    this.refreshMainChart();
+    this.renderMetricPanel();
+    this.renderAnalysis(run);
     this.renderTrades(run);
     this.pathPanel.render(run);
     this.setTab(this.tab);
+  }
+
+  private renderAnalysis(run: BacktestResponse): void {
+    this.currentRun = run;
+    this.renderAnalysisPanel();
+  }
+
+  private renderAnalysisPanel(): void {
+    const run = this.currentRun;
+    const host = this.options.analysisPane;
+    if (run === null) {
+      host.replaceChildren();
+      return;
+    }
+    const wrap = document.createElement("div");
+    wrap.className = "analysis-panel";
+
+    const tabs = document.createElement("div");
+    tabs.className = "seg-control analysis-tabs";
+    tabs.setAttribute("role", "tablist");
+    tabs.setAttribute("aria-label", "交易分析");
+    const tabDefs: ReadonlyArray<readonly [AnalysisTab, string]> = [
+      ["distribution", "分布"],
+      ["streaks", "连续"],
+      ["time_patterns", "时间形态"],
+      ["excursions", "波动幅度"],
+    ];
+    for (const [value, label] of tabDefs) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = this.analysisTab === value ? "seg-btn active" : "seg-btn";
+      button.setAttribute("role", "tab");
+      button.setAttribute("aria-selected", String(this.analysisTab === value));
+      button.dataset.analysisTab = value;
+      button.textContent = label;
+      tabs.append(button);
+    }
+    wrap.append(tabs);
+
+    const body = document.createElement("div");
+    body.className = "metric-panel-body";
+    if (this.analysisTab === "distribution") {
+      this.renderDistributionTab(run, body);
+    } else if (this.analysisTab === "streaks") {
+      this.renderStreaksTab(run, body);
+    } else if (this.analysisTab === "time_patterns") {
+      this.renderTimePatternsTab(run, body);
+    } else {
+      this.renderExcursionsTab(run, body);
+    }
+    wrap.append(body);
+    host.replaceChildren(wrap);
+  }
+
+  private renderDistributionTab(run: BacktestResponse, host: HTMLElement): void {
+    host.append(metricGrid(buildDistributionRows(run)));
+    const modes: ReadonlyArray<readonly [DistributionMode, string]> = [
+      ["all", "全部"],
+      ["long", "做多"],
+      ["short", "做空"],
+    ];
+    const modeSwitch = document.createElement("div");
+    modeSwitch.className = "seg-control metric-granularity";
+    modeSwitch.setAttribute("role", "group");
+    modeSwitch.setAttribute("aria-label", "收益分配范围");
+    for (const [value, label] of modes) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className =
+        this.distributionMode === value ? "seg-btn active" : "seg-btn";
+      button.dataset.distributionMode = value;
+      button.textContent = label;
+      modeSwitch.append(button);
+    }
+    const chart = document.createElement("div");
+    chart.className = "results-chart";
+    renderChartHost(
+      chart,
+      renderDistributionChart(run, this.distributionMode),
+      "当前回测没有收益分布",
+    );
+    host.append(
+      sectionCard("收益分配", "单笔净收益分布 · 全部 / 做多 / 做空", [
+        modeSwitch,
+        chart,
+      ]),
+    );
+  }
+
+  private renderStreaksTab(run: BacktestResponse, host: HTMLElement): void {
+    host.append(metricGrid(buildStreakRows(run)));
+    const chart = document.createElement("div");
+    chart.className = "results-chart";
+    renderChartHost(chart, renderStreakChart(run), "当前回测没有连续段");
+    host.append(sectionCard("连胜和连败", "按平仓时间顺序 · 净收益为 0 中断", [chart]));
+
+    const streaks = run.analytics.trade_analysis.streaks;
+    const briefs = document.createElement("div");
+    briefs.className = "overview-grid overview-grid-even metric-panel-grid";
+    briefs.append(
+      tradeBriefCard("涨幅榜", streaks.best_trades),
+      tradeBriefCard("跌幅榜", streaks.worst_trades),
+    );
+    host.append(briefs);
+  }
+
+  private renderTimePatternsTab(run: BacktestResponse, host: HTMLElement): void {
+    host.append(metricGrid(buildTimePatternRows(run)));
+    const kinds: ReadonlyArray<readonly [TimePatternKind, string]> = [
+      ["hour", "小时"],
+      ["weekday", "日"],
+      ["month", "个月"],
+    ];
+    const kindSwitch = document.createElement("div");
+    kindSwitch.className = "seg-control metric-granularity";
+    kindSwitch.setAttribute("role", "group");
+    kindSwitch.setAttribute("aria-label", "时间形态粒度");
+    for (const [value, label] of kinds) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = this.timeKind === value ? "seg-btn active" : "seg-btn";
+      button.dataset.timeKind = value;
+      button.textContent = label;
+      kindSwitch.append(button);
+    }
+    const chart = document.createElement("div");
+    chart.className = "results-chart";
+    renderChartHost(
+      chart,
+      renderTimePatternChart(run, this.timeKind),
+      "当前回测没有时间形态数据",
+    );
+    host.append(
+      sectionCard("结果按时间排序", "按入场时间（UTC）分组 · 净损益", [
+        kindSwitch,
+        chart,
+      ]),
+    );
+  }
+
+  private renderExcursionsTab(run: BacktestResponse, host: HTMLElement): void {
+    host.append(metricGrid(buildExcursionRows(run)));
+    const chart = document.createElement("div");
+    chart.className = "results-chart";
+    renderChartHost(
+      chart,
+      renderExcursionChart(run),
+      "当前回测没有波动幅度数据",
+    );
+    host.append(
+      sectionCard(
+        "交易波动",
+        "净利润 / 净亏损 / 有利波动 / 不利波动 · 逐笔明细见「路径」页签",
+        [chart],
+      ),
+    );
+  }
+
+  private exportTradesCsv(): void {
+    const run = this.currentRun;
+    if (run === null) {
+      return;
+    }
+    downloadText(
+      exportFileName(run, "trades"),
+      `\uFEFF${buildTradesCsv(run)}`,
+      "text/csv;charset=utf-8",
+    );
+  }
+
+  private exportReportJson(): void {
+    const run = this.currentRun;
+    if (run === null) {
+      return;
+    }
+    downloadText(
+      exportFileName(run, "report"),
+      buildReportJson(run),
+      "application/json;charset=utf-8",
+    );
+  }
+
+  private refreshMainChart(): void {
+    const run = this.currentRun;
+    if (run === null) {
+      return;
+    }
+    const drawdown = this.perfView === "drawdown";
+    const account = run.analytics.account;
+    this.options.mainChartTitle.textContent = drawdown ? "回撤" : "表现";
+    this.options.mainChartNote.textContent = drawdown
+      ? `最大回撤 ${signedPercent(account.max_drawdown_pct)} · ${signedUsd(account.max_drawdown)}`
+      : `${signedPercent(run.metrics.total_net)} · ${run.metrics.n} 笔`;
+    const svg = renderMainChart(run, {
+      view: this.perfView,
+      unit: this.perfUnit,
+      showStrategy: this.legendStrategy,
+      showBenchmark: this.legendBenchmark,
+      showMargin: this.legendMargin,
+    });
+    renderChartHost(
+      this.options.mainChartHost,
+      svg,
+      drawdown ? "样本不足，暂无回撤曲线" : "没有可显示的曲线",
+    );
+  }
+
+  private setPerfView(view: PerfView): void {
+    this.perfView = view;
+    syncPressed(this.options.viewPerformance, view === "performance");
+    syncPressed(this.options.viewDrawdown, view === "drawdown");
+    this.refreshMainChart();
+  }
+
+  private setPerfUnit(unit: PerfUnit): void {
+    this.perfUnit = unit;
+    syncPressed(this.options.unitUsd, unit === "$");
+    syncPressed(this.options.unitPct, unit === "%");
+    this.refreshMainChart();
+  }
+
+  private setMetricTab(tab: MetricTab): void {
+    this.metricTab = tab;
+    syncSelected(this.options.metricTabDetail, tab === "detail");
+    syncSelected(this.options.metricTabPeriodical, tab === "periodical");
+    syncSelected(this.options.metricTabBenchmark, tab === "benchmark");
+    syncSelected(this.options.metricTabMargin, tab === "margin");
+    syncSelected(this.options.metricTabGrowth, tab === "growth");
+    this.renderMetricPanel();
+  }
+
+  private renderMetricPanel(): void {
+    const run = this.currentRun;
+    if (run === null) {
+      this.options.metricPanelHost.replaceChildren();
+      return;
+    }
+    const content = document.createElement("div");
+    content.className = "metric-panel-body";
+    if (this.metricTab === "detail") {
+      this.renderDetailPanel(run, content);
+    } else if (this.metricTab === "periodical") {
+      this.renderPeriodicalPanel(run, content);
+    } else if (this.metricTab === "benchmark") {
+      this.renderBenchmarkPanel(run, content);
+    } else if (this.metricTab === "margin") {
+      this.renderMarginPanel(run, content);
+    } else {
+      this.renderGrowthPanel(run, content);
+    }
+    this.options.metricPanelHost.replaceChildren(content);
+  }
+
+  private renderDetailPanel(run: BacktestResponse, host: HTMLElement): void {
+    const metrics = run.metrics;
+    const cost = metrics.fee_cost + metrics.slippage_cost;
+    // 引擎口径 net = gross - round_trip：净损益 + 全部成本 = 未扣成本的价格毛收益。
+    const priceGross = metrics.total_net + cost;
+    const perTradeCost = metrics.n > 0 ? cost / metrics.n : 0;
+
+    host.append(metricGrid(buildDetailRows(run)));
+
+    const directionBars = document.createElement("div");
+    directionBars.className = "bar-list";
+    renderBars(directionBars, buildDirectionBars(run));
+    const directionNote = document.createElement("p");
+    directionNote.className = "overview-note";
+    directionNote.textContent =
+      metrics.n > 0
+        ? sumEquation(metrics.net_long, metrics.net_short, metrics.total_net)
+        : "";
+    host.append(
+      sectionCard("利润和亏损", "按方向 · 两侧 / 多头 / 空头", [
+        directionBars,
+        directionNote,
+      ]),
+    );
+
+    const waterfallHost = document.createElement("div");
+    waterfallHost.className = "bar-list";
+    const costNote = document.createElement("p");
+    costNote.className = "overview-note";
+    this.renderAttribution(metrics, priceGross, perTradeCost, waterfallHost, costNote);
+
+    const outcomeHost = document.createElement("div");
+    outcomeHost.className = "bar-list";
+    const outcomeNote = document.createElement("p");
+    outcomeNote.className = "overview-note";
+    this.renderOutcome(metrics, outcomeHost, outcomeNote);
+
+    const grid = document.createElement("div");
+    grid.className = "overview-grid overview-grid-even metric-panel-grid";
+    grid.append(
+      sectionCard("盈亏归因", "价格毛收益 − 手续费 − 滑点 = 净损益", [
+        waterfallHost,
+        costNote,
+      ]),
+      sectionCard("胜负结构", "单笔净额 · 已扣成本", [outcomeHost, outcomeNote]),
+    );
+    host.append(grid);
+  }
+
+  private renderPeriodicalPanel(run: BacktestResponse, host: HTMLElement): void {
+    host.append(metricGrid(buildPeriodicalRows(run)));
+    host.append(this.granularitySwitch());
+    const granularity = this.periodGranularity;
+    const chart = document.createElement("div");
+    chart.className = "results-chart";
+    renderChartHost(
+      chart,
+      renderPeriodChart(run, granularity),
+      `${granularityLabel(granularity)}暂无周期成交`,
+    );
+    host.append(
+      sectionCard(
+        "每日盈亏",
+        `${granularityLabel(granularity)} · 已实现利润 / 已实现亏损 / 有利波动 / 不利波动`,
+        [chart],
+      ),
+    );
+  }
+
+  private renderBenchmarkPanel(run: BacktestResponse, host: HTMLElement): void {
+    host.append(metricGrid(buildBenchmarkRows(run, this.periodGranularity)));
+    host.append(this.granularitySwitch());
+    const granularity = this.periodGranularity;
+    const chart = document.createElement("div");
+    chart.className = "results-chart";
+    renderChartHost(
+      chart,
+      renderBenchmarkChart(run, granularity),
+      `${granularityLabel(granularity)}暂无基准周期`,
+    );
+    host.append(
+      sectionCard(
+        "策略 vs 基准",
+        `${granularityLabel(granularity)} · 策略损益 / 买入和持有损益`,
+        [chart],
+      ),
+    );
+  }
+
+  private renderMarginPanel(run: BacktestResponse, host: HTMLElement): void {
+    host.append(metricGrid(buildMarginRows(run)));
+    const chart = document.createElement("div");
+    chart.className = "results-chart";
+    renderChartHost(chart, renderMarginChart(run), "保证金利用率数据不足");
+    host.append(sectionCard("保证金利用率", "已用保证金 ÷ 权益 · 阈值 100%", [chart]));
+  }
+
+  private renderGrowthPanel(run: BacktestResponse, host: HTMLElement): void {
+    host.append(metricGrid(buildGrowthRows(run)));
+    const chart = document.createElement("div");
+    chart.className = "results-chart";
+    renderChartHost(chart, renderGrowthChart(run), "没有增长或回撤分段");
+    host.append(
+      sectionCard("增长与衰退交替出现", "上涨 / 回撤分段幅度（相对初始资金）", [
+        chart,
+      ]),
+    );
+  }
+
+  private granularitySwitch(): HTMLElement {
+    const wrap = document.createElement("div");
+    wrap.className = "seg-control metric-granularity";
+    wrap.setAttribute("role", "group");
+    wrap.setAttribute("aria-label", "统计粒度");
+    for (const granularity of PERIOD_GRANULARITIES) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className =
+        this.periodGranularity === granularity ? "seg-btn active" : "seg-btn";
+      button.dataset.granularity = granularity;
+      button.textContent = granularityLabel(granularity);
+      wrap.append(button);
+    }
+    return wrap;
   }
 
   private renderAttribution(
     metrics: BacktestMetrics,
     priceGross: number,
     perTradeCost: number,
+    waterfallHost: HTMLElement,
+    costNote: HTMLElement,
   ): void {
     const n = metrics.n;
     const rows: BarSpec[] = [
@@ -336,10 +824,10 @@ export class StrategyResultsView {
         total: true,
       },
     ];
-    renderBars(this.options.waterfallHost, rows);
+    renderBars(waterfallHost, rows);
 
     if (n === 0) {
-      this.options.costNote.textContent = "当前窗口没有成交，暂无成本归因。";
+      costNote.textContent = "当前窗口没有成交，暂无成本归因。";
       return;
     }
     const totalCost = metrics.fee_cost + metrics.slippage_cost;
@@ -350,14 +838,18 @@ export class StrategyResultsView {
         : share > 1
           ? `成本是毛收益的 ${share.toFixed(1)} 倍`
           : `吞噬毛收益的 ${(share * 100).toFixed(1)}%`;
-    this.options.costNote.textContent = [
+    costNote.textContent = [
       `成本合计 ${percent(totalCost)}`,
       `每笔往返 ${percent(perTradeCost)}`,
       shareText,
     ].join(" · ");
   }
 
-  private renderOutcome(metrics: BacktestMetrics): void {
+  private renderOutcome(
+    metrics: BacktestMetrics,
+    outcomeHost: HTMLElement,
+    outcomeNote: HTMLElement,
+  ): void {
     const rows: BarSpec[] = [
       {
         label: "盈利单净额",
@@ -376,40 +868,14 @@ export class StrategyResultsView {
         tone: "negative",
       },
     ];
-    renderBars(this.options.outcomeHost, rows);
-    this.options.outcomeNote.textContent =
+    renderBars(outcomeHost, rows);
+    outcomeNote.textContent =
       metrics.n > 0
         ? [
             `净额相抵 ${signedPercent(metrics.gross_profit)} − ${percent(metrics.gross_loss)} = ${signedPercent(metrics.total_net)}`,
             `单笔最大 ${signedPercent(metrics.largest_win)} / ${signedPercent(metrics.largest_loss)}`,
             `均持仓 ${metrics.avg_bars.toFixed(0)} 根`,
           ].join(" · ")
-        : "";
-  }
-
-  private renderDirections(metrics: BacktestMetrics): void {
-    const rows: BarSpec[] = [
-      {
-        label: "做多",
-        hint: `${metrics.n_long} 笔 · 胜率 ${(metrics.win_rate_long * 100).toFixed(1)}%`,
-        value: metrics.net_long,
-        display: signedPercent(metrics.net_long),
-        fill: metrics.net_long >= 0 ? "positive" : "negative",
-        tone: sign(metrics.net_long),
-      },
-      {
-        label: "做空",
-        hint: `${metrics.n_short} 笔 · 胜率 ${(metrics.win_rate_short * 100).toFixed(1)}%`,
-        value: metrics.net_short,
-        display: signedPercent(metrics.net_short),
-        fill: metrics.net_short >= 0 ? "positive" : "negative",
-        tone: sign(metrics.net_short),
-      },
-    ];
-    renderBars(this.options.directionsHost, rows);
-    this.options.directionsNote.textContent =
-      metrics.n > 0
-        ? sumEquation(metrics.net_long, metrics.net_short, metrics.total_net)
         : "";
   }
 
@@ -428,7 +894,10 @@ export class StrategyResultsView {
       .map(({ trade, number }) => {
         const row = document.createElement("tr");
         const isOpen = trade.exit_kind === "open";
+        const isPseudo = isOpen && trade.number > run.metrics.n;
         const net = isOpen ? `浮 ${percent(trade.net)}` : percent(trade.net);
+        const pnl = isPseudo ? "—" : signedUsd(trade.pnl_u);
+        const cumulative = isPseudo ? "—" : signedPercent(trade.cumulative_net);
         const cells: Array<[string, string]> = [
           [String(number), ""],
           [trade.direction > 0 ? "做多" : "做空", ""],
@@ -437,8 +906,11 @@ export class StrategyResultsView {
           [isOpen ? "未平仓" : formatTime(trade.exit_time), ""],
           [isOpen ? "—" : formatPrice(trade.exit), "num"],
           [net, "num trade-net"],
+          [pnl, "num trade-pnl"],
+          [cumulative, "num trade-cumulative"],
           [percent(trade.mfe), "num"],
           [percent(trade.mae), "num"],
+          [formatDuration(trade.duration_seconds), ""],
         ];
         cells.forEach(([text, className], cellIndex) => {
           const cell = document.createElement("td");
@@ -447,6 +919,10 @@ export class StrategyResultsView {
             cell.className = `trade-direction ${trade.direction > 0 ? "long" : "short"}`;
           } else if (cellIndex === 6) {
             cell.className = `${className} ${trade.net >= 0 ? "positive" : "negative"}`;
+          } else if (cellIndex === 7 && !isPseudo) {
+            cell.className = `${className} ${trade.pnl_u >= 0 ? "positive" : "negative"}`;
+          } else if (cellIndex === 8 && !isPseudo) {
+            cell.className = `${className} ${trade.cumulative_net >= 0 ? "positive" : "negative"}`;
           } else if (className !== "") {
             cell.className = className;
           }
@@ -484,18 +960,22 @@ export class StrategyResultsView {
     this.tab = tab;
     const overview = tab === "overview";
     const trades = tab === "trades";
+    const analysis = tab === "analysis";
     const path = tab === "path";
     const research = tab === "research";
     this.options.overviewPane.hidden = !overview;
     this.options.tradesPane.hidden = !trades;
+    this.options.analysisPane.hidden = !analysis;
     this.options.pathPane.hidden = !path;
     this.options.researchPane.hidden = !research;
     this.options.tabOverview.classList.toggle("active", overview);
     this.options.tabTrades.classList.toggle("active", trades);
+    this.options.tabAnalysis.classList.toggle("active", analysis);
     this.options.tabPath.classList.toggle("active", path);
     this.options.tabResearch.classList.toggle("active", research);
     this.options.tabOverview.setAttribute("aria-selected", String(overview));
     this.options.tabTrades.setAttribute("aria-selected", String(trades));
+    this.options.tabAnalysis.setAttribute("aria-selected", String(analysis));
     this.options.tabPath.setAttribute("aria-selected", String(path));
     this.options.tabResearch.setAttribute("aria-selected", String(research));
   }
@@ -746,113 +1226,118 @@ export class StrategyResultsView {
   }
 
   private clearMetrics(): void {
-    this.options.metricsHost.replaceChildren();
-    this.options.waterfallHost.replaceChildren();
-    this.options.costNote.textContent = "";
-    this.options.outcomeHost.replaceChildren();
-    this.options.outcomeNote.textContent = "";
-    this.options.directionsHost.replaceChildren();
-    this.options.directionsNote.textContent = "";
-    this.options.equityHost.replaceChildren();
-    this.options.equityNote.textContent = "";
+    this.options.summaryHost.replaceChildren();
+    this.options.mainChartTitle.textContent = "表现";
+    this.options.mainChartNote.textContent = "";
+    this.options.mainChartHost.replaceChildren();
+    this.options.metricPanelHost.replaceChildren();
+    this.options.analysisPane.replaceChildren();
     this.options.tradesHost.replaceChildren();
     this.options.tradesEmpty.hidden = true;
     this.options.note.textContent = "";
   }
+}
 
-  private drawEquity(run: BacktestResponse): void {
-    const host = this.options.equityHost;
-    host.replaceChildren();
-    const points = run.equity;
-    if (points.length < 2) {
-      const empty = document.createElement("div");
-      empty.className = "results-equity-empty";
-      empty.textContent = "样本不足，暂无权益曲线";
-      host.append(empty);
-      return;
+function tradeBriefCard(
+  title: string,
+  items: readonly { number: number; entry_time: number; direction: number; net: number; pnl_u: number }[],
+): HTMLElement {
+  const list = document.createElement("ul");
+  list.className = "trade-brief-list";
+  if (items.length === 0) {
+    const empty = document.createElement("li");
+    empty.className = "trade-brief-empty";
+    empty.textContent = "暂无成交";
+    list.append(empty);
+  } else {
+    for (const item of items) {
+      const row = document.createElement("li");
+      row.className = "trade-brief-row";
+      const number = document.createElement("span");
+      number.className = "trade-brief-number";
+      number.textContent = `#${item.number}`;
+      const direction = document.createElement("span");
+      direction.className =
+        item.direction > 0 ? "trade-brief-long" : "trade-brief-short";
+      direction.textContent = item.direction > 0 ? "做多" : "做空";
+      const time = document.createElement("span");
+      time.className = "trade-brief-time";
+      time.textContent = formatTime(item.entry_time);
+      const net = document.createElement("span");
+      net.className = `trade-brief-net ${item.net >= 0 ? "positive" : "negative"}`;
+      net.textContent = signedPercent(item.net);
+      const pnl = document.createElement("span");
+      pnl.className = "trade-brief-pnl";
+      pnl.textContent = signedUsd(item.pnl_u);
+      row.append(number, direction, time, net, pnl);
+      list.append(row);
     }
-    const values = points.map((point) => point.value);
-    const min = Math.min(...values);
-    const max = Math.max(...values);
-    const span = max - min || 1;
-    const step = EQUITY_WIDTH / (points.length - 1);
-    const plot = (value: number): number =>
-      EQUITY_HEIGHT - ((value - min) / span) * (EQUITY_HEIGHT - 10) - 5;
-    const coords = values.map((value, index) => ({
-      x: index * step,
-      y: plot(value),
-    }));
-    const first = coords[0];
-    const last = coords[coords.length - 1];
-    if (first === undefined || last === undefined) {
-      return;
-    }
-
-    const svg = document.createElementNS(SVG_NS, "svg");
-    svg.setAttribute("viewBox", `0 0 ${EQUITY_WIDTH} ${EQUITY_HEIGHT}`);
-    svg.setAttribute("preserveAspectRatio", "none");
-
-    const color = run.metrics.total_net >= 0 ? "#26a69a" : "#ef5350";
-    const defs = document.createElementNS(SVG_NS, "defs");
-    const gradient = document.createElementNS(SVG_NS, "linearGradient");
-    gradient.setAttribute("id", "equity-area");
-    gradient.setAttribute("x1", "0");
-    gradient.setAttribute("y1", "0");
-    gradient.setAttribute("x2", "0");
-    gradient.setAttribute("y2", "1");
-    const topStop = document.createElementNS(SVG_NS, "stop");
-    topStop.setAttribute("offset", "0%");
-    topStop.setAttribute("stop-color", color);
-    topStop.setAttribute("stop-opacity", "0.26");
-    const bottomStop = document.createElementNS(SVG_NS, "stop");
-    bottomStop.setAttribute("offset", "100%");
-    bottomStop.setAttribute("stop-color", color);
-    bottomStop.setAttribute("stop-opacity", "0");
-    gradient.append(topStop, bottomStop);
-    defs.append(gradient);
-
-    const pathData = coords
-      .map(
-        (point, index) =>
-          `${index === 0 ? "M" : "L"} ${point.x.toFixed(2)} ${point.y.toFixed(2)}`,
-      )
-      .join(" ");
-    const area = document.createElementNS(SVG_NS, "path");
-    area.setAttribute(
-      "d",
-      `${pathData} L ${last.x.toFixed(2)} ${EQUITY_HEIGHT} L ${first.x.toFixed(2)} ${EQUITY_HEIGHT} Z`,
-    );
-    area.setAttribute("fill", "url(#equity-area)");
-
-    const zero = document.createElementNS(SVG_NS, "line");
-    const zeroY = plot(0);
-    zero.setAttribute("x1", "0");
-    zero.setAttribute("x2", String(EQUITY_WIDTH));
-    zero.setAttribute("y1", zeroY.toFixed(2));
-    zero.setAttribute("y2", zeroY.toFixed(2));
-    zero.setAttribute("stroke", "rgba(255, 255, 255, 0.14)");
-    zero.setAttribute("stroke-dasharray", "3 3");
-
-    const line = document.createElementNS(SVG_NS, "polyline");
-    line.setAttribute(
-      "points",
-      coords
-        .map((point) => `${point.x.toFixed(2)},${point.y.toFixed(2)}`)
-        .join(" "),
-    );
-    line.setAttribute("fill", "none");
-    line.setAttribute("stroke", color);
-    line.setAttribute("stroke-width", "1.8");
-
-    const dot = document.createElementNS(SVG_NS, "circle");
-    dot.setAttribute("cx", last.x.toFixed(2));
-    dot.setAttribute("cy", last.y.toFixed(2));
-    dot.setAttribute("r", "2.4");
-    dot.setAttribute("fill", color);
-
-    svg.append(defs, area, zero, line, dot);
-    host.append(svg);
   }
+  return sectionCard(title, "按净收益排序", [list]);
+}
+
+function downloadText(filename: string, text: string, mime: string): void {
+  const blob = new Blob([text], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.style.display = "none";
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+function syncPressed(button: HTMLButtonElement, active: boolean): void {
+  button.classList.toggle("active", active);
+  button.setAttribute("aria-pressed", String(active));
+}
+
+function syncSelected(button: HTMLButtonElement, active: boolean): void {
+  button.classList.toggle("active", active);
+  button.setAttribute("aria-selected", String(active));
+}
+
+function metricGrid(rows: MetricRow[]): HTMLElement {
+  const grid = document.createElement("div");
+  grid.className = "metric-grid";
+  grid.append(...rows.map((row) => kpi(row.label, row.value, row.hint, row.tone)));
+  return grid;
+}
+
+function sectionCard(
+  title: string,
+  hint: string,
+  body: HTMLElement[],
+): HTMLElement {
+  const card = document.createElement("section");
+  card.className = "overview-card";
+  const head = document.createElement("header");
+  head.className = "overview-card-head";
+  const heading = document.createElement("h3");
+  heading.textContent = title;
+  const note = document.createElement("span");
+  note.textContent = hint;
+  head.append(heading, note);
+  card.append(head, ...body);
+  return card;
+}
+
+function renderChartHost(
+  host: HTMLElement,
+  svg: string | null,
+  emptyText: string,
+): void {
+  host.replaceChildren();
+  if (svg === null) {
+    const empty = document.createElement("div");
+    empty.className = "results-equity-empty";
+    empty.textContent = emptyText;
+    host.append(empty);
+    return;
+  }
+  host.innerHTML = svg;
 }
 
 function kpi(label: string, value: string, hint: string, tone: Tone): HTMLElement {

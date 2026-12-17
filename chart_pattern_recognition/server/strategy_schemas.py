@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from ..instruments import Market
 from ..strategy.contracts import DEFAULT_COST, ExitKind, ExitMode, PathShape, PathUnit
@@ -40,14 +40,26 @@ class StrategyListResponse(BaseModel):
     strategies: list[StrategyRowDTO]
 
 
+class AccountConfigDTO(BaseModel):
+    """账户模拟展示参数；不进入 `spec_hash`，不影响研究口径。"""
+
+    initial_capital: float = Field(default=100_000.0, gt=0.0)
+    sizing: Literal["fixed_notional", "strategy_notional"] = "fixed_notional"
+    order_notional: float = Field(default=100_000.0, gt=0.0)
+    leverage_long: float = Field(default=1.0, ge=1.0, le=100.0)
+    leverage_short: float = Field(default=1.0, ge=1.0, le=100.0)
+
+
 class BacktestRequest(BaseModel):
     """一次回测请求。
 
     - `bars`：行情窗口（最近 N 根已收盘 K 线，默认 5000）；
     - `start` / `end`：给出时按闭区间读取，忽略 `bars`；
+    - `all_history`：读取本地缓存中该品种周期的全部连续语料，与 `start/end` 互斥；
     - `segment`：在所选窗口内再按 70/30 切训练段 / holdout；
     - `fee` / `slippage`：单边比例（0.0005 = 5bp = 0.05%），填 0
-      可查看未扣成本的价格毛收益。
+      可查看未扣成本的价格毛收益；
+    - `account`：账户模拟展示参数（USDT 金额、回撤、杠杆保证金）。
     """
 
     strategy_id: str
@@ -59,11 +71,19 @@ class BacktestRequest(BaseModel):
     segment: Literal["full", "train", "holdout"] = "full"
     start: str | None = None
     end: str | None = None
+    all_history: bool = False
     marker_start: int | None = None
     marker_end: int | None = None
     acknowledge_holdout: bool = False
     fee: float = Field(default=DEFAULT_COST.fee, ge=0.0, le=0.1)
     slippage: float = Field(default=DEFAULT_COST.slippage, ge=0.0, le=0.1)
+    account: AccountConfigDTO = Field(default_factory=AccountConfigDTO)
+
+    @model_validator(mode="after")
+    def _validate_all_history(self) -> BacktestRequest:
+        if self.all_history and (self.start is not None or self.end is not None):
+            raise ValueError("all_history 不能与 start/end 同时给出")
+        return self
 
 
 class BacktestWindowDTO(BaseModel):
@@ -141,6 +161,7 @@ class BacktestStatsDTO(BaseModel):
 
 
 class BacktestTradeDTO(BaseModel):
+    number: int
     entry_time: int
     exit_time: int
     direction: int
@@ -148,6 +169,9 @@ class BacktestTradeDTO(BaseModel):
     exit: float
     bars: int
     net: float
+    pnl_u: float
+    cumulative_net: float
+    duration_seconds: int
     mfe: float
     mae: float
     mfe_pct: float
@@ -180,6 +204,203 @@ class BacktestOpenPositionDTO(BaseModel):
 class EquityPointDTO(BaseModel):
     time: int
     value: float
+
+
+class CurvePointDTO(BaseModel):
+    """账户/分析曲线点；`value=None` 表示该点无定义（如权益非正时的保证金利用率）。"""
+
+    time: int
+    value: float | None
+
+
+class AccountAnalyticsDTO(BaseModel):
+    """账户模拟派生层：USDT 金额、权益/回撤/保证金曲线与摘要。"""
+
+    initial_capital: float
+    sizing: Literal["fixed_notional", "strategy_notional"]
+    order_notional: float
+    leverage_long: float
+    leverage_short: float
+    final_equity: float
+    total_pnl: float
+    total_return: float
+    max_drawdown: float
+    max_drawdown_pct: float
+    avg_margin_used: float
+    margin_efficiency: float | None
+    margin_calls: int
+    margin_call_bars: int
+    total_liquidations: int
+    equity_curve: list[CurvePointDTO]
+    drawdown_curve: list[CurvePointDTO]
+    margin_curve: list[CurvePointDTO]
+    margin_utilization_curve: list[CurvePointDTO]
+
+
+class BenchmarkPointDTO(BaseModel):
+    time: int
+    strategy_pnl_u: float
+    benchmark_pnl_u: float
+
+
+class BenchmarkPeriodDTO(BaseModel):
+    period: str
+    strategy_return: float
+    benchmark_return: float
+    strategy_pnl_u: float
+    benchmark_pnl_u: float
+
+
+class BenchmarkDTO(BaseModel):
+    strategy_return: float
+    buy_hold_return: float
+    excess_return: float
+    correlation: dict[str, float | None]
+    curves: list[BenchmarkPointDTO]
+    periods: dict[str, list[BenchmarkPeriodDTO]]
+
+
+class PeriodStatsDTO(BaseModel):
+    """一个周期的已实现盈亏与有利/不利波动；JSON 字段名用 `return`。"""
+
+    period: str
+    pnl_u: float
+    period_return: float = Field(serialization_alias="return")
+    realized_profit_u: float
+    realized_loss_u: float
+    favorable_excursion_u: float
+    adverse_excursion_u: float
+
+
+class PeriodicalDTO(BaseModel):
+    cagr: float | None
+    total_return: float
+    sharpe: float | None
+    sortino: float | None
+    periods: dict[str, list[PeriodStatsDTO]]
+
+
+class GrowthSegmentDTO(BaseModel):
+    kind: Literal["growth", "decline"]
+    start_time: int
+    end_time: int
+    duration_seconds: float
+    amplitude_u: float
+    amplitude_pct: float
+
+
+class GrowthDeclineDTO(BaseModel):
+    avg_growth_duration_seconds: float | None
+    avg_decline_duration_seconds: float | None
+    max_drawdown: float
+    max_drawdown_pct: float
+    current_kind: Literal["growth", "decline"] | None
+    current_amplitude_pct: float | None
+    growth_max_pct: float | None
+    growth_avg_pct: float | None
+    growth_current_pct: float | None
+    decline_max_pct: float | None
+    decline_avg_pct: float | None
+    segments: list[GrowthSegmentDTO]
+
+
+class DistributionBinDTO(BaseModel):
+    """直方图箱；JSON 字段名用 `all` / `long` / `short`。"""
+
+    lower: float
+    upper: float
+    all_count: int = Field(serialization_alias="all")
+    long_count: int = Field(serialization_alias="long")
+    short_count: int = Field(serialization_alias="short")
+
+
+class DistributionDTO(BaseModel):
+    bin_width: float
+    bins: list[DistributionBinDTO]
+    expectancy_pct: float
+    expectancy_u: float
+    outlier_pnl_pct: float
+    outlier_pnl_u: float
+    break_even: int
+    break_even_share: float
+
+
+class TradeBriefDTO(BaseModel):
+    number: int
+    entry_time: int
+    direction: int
+    net: float
+    pnl_u: float
+
+
+class StreakRunDTO(BaseModel):
+    kind: Literal["win", "loss"]
+    length: int
+    start_trade: int
+    end_trade: int
+
+
+class StreaksDTO(BaseModel):
+    longest_win: int
+    longest_loss: int
+    avg_win: float | None
+    avg_loss: float | None
+    runs: list[StreakRunDTO]
+    best_trades: list[TradeBriefDTO]
+    worst_trades: list[TradeBriefDTO]
+
+
+class TimeBucketDTO(BaseModel):
+    key: int
+    n: int
+    net: float
+    wins: int
+    losses: int
+    win_rate: float
+
+
+class TimePatternsDTO(BaseModel):
+    best_entry_hour: int | None
+    best_entry_weekday: int | None
+    best_entry_month: int | None
+    avg_duration_seconds: float
+    by_hour: list[TimeBucketDTO]
+    by_weekday: list[TimeBucketDTO]
+    by_month: list[TimeBucketDTO]
+
+
+class ExcursionPointDTO(BaseModel):
+    number: int
+    net: float
+    mfe: float
+    mae: float
+
+
+class ExcursionsDTO(BaseModel):
+    unit: PathUnit
+    max_mfe: float | None
+    max_mae: float | None
+    mean_mfe: float | None
+    mean_mae: float | None
+    ratio: float | None
+    points: list[ExcursionPointDTO]
+
+
+class TradeAnalysisDTO(BaseModel):
+    distribution: DistributionDTO
+    streaks: StreaksDTO
+    time_patterns: TimePatternsDTO
+    excursions: ExcursionsDTO
+
+
+class BacktestAnalyticsDTO(BaseModel):
+    """回测展示派生分析：账户层、基准、期刊、增长衰退与交易分析。"""
+
+    account: AccountAnalyticsDTO
+    benchmark: BenchmarkDTO
+    periodical: PeriodicalDTO
+    growth_decline: GrowthDeclineDTO
+    trade_analysis: TradeAnalysisDTO
 
 
 class AccountStatsDTO(BaseModel):
@@ -224,6 +445,7 @@ class BacktestResponse(BaseModel):
     tier: str
     tier_reason: str
     warnings: list[str]
+    analytics: BacktestAnalyticsDTO
     account: AccountStatsDTO | None = None
 
 

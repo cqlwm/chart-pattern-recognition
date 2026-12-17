@@ -11,7 +11,7 @@ from pandas import DataFrame
 
 from ..instruments import Instrument
 from ..intervals import bars_between, interval_approx_seconds
-from ..strategy import Strategy, resolve_params
+from ..strategy import CorpusNotFoundError, Strategy, resolve_params
 from . import quotes
 from .binance import OhlcvResult
 from .replay_schemas import ReplaySessionRequest
@@ -99,8 +99,21 @@ def load_backtest_frame(
 ) -> DataFrame:
     """回测行情统一走 `.data/klines/{market}/` 缓存（与图表同一份数据）。
 
+    `all_history=True` 时只读本地缓存里的全部连续已收盘 K 线，不触网；
     `start`/`end` 都给时按闭区间读取；否则取最近 `bars` 根（默认 5000）。
     """
+    if request.all_history:
+        if request.start is not None or request.end is not None:
+            raise HTTPException(
+                status_code=422, detail="all_history 不能与 start/end 同时给出"
+            )
+        frame = quotes.load_cached_ohlcv(instrument, request.interval)
+        if frame.empty:
+            raise CorpusNotFoundError(
+                f"本地没有 {instrument.key} {request.interval} 的缓存行情，"
+                "无法运行整个历史回测"
+            )
+        return frame
     if request.start is not None or request.end is not None:
         if request.start is None or request.end is None:
             raise HTTPException(status_code=422, detail="自定义区间需要同时给出 start 与 end")
@@ -173,12 +186,21 @@ def load_htf_frame(
     end: datetime | None,
     bars: int,
     strategy: Strategy,
+    all_history: bool = False,
 ) -> DataFrame | None:
     """`requires_htf` 的策略需要上位周期；窗口按主周期根数折算。"""
     if not strategy.requires_htf:
         return None
     resolved = resolve_params(strategy, params)
     htf_interval = resolve_htf_interval(interval, int(resolved.get("htf_minutes", 0)))
+    if all_history:
+        frame = quotes.load_cached_ohlcv(instrument, htf_interval)
+        if frame.empty:
+            raise CorpusNotFoundError(
+                f"本地没有 {instrument.key} {htf_interval} 的缓存行情，"
+                "无法运行整个历史回测"
+            )
+        return frame
     if start is not None and end is not None:
         return quotes.load_ohlcv_range(
             instrument, htf_interval, int(start.timestamp()), int(end.timestamp())

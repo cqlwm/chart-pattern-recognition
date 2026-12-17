@@ -447,6 +447,16 @@ function storedState(
     segment: "train",
     feePercent: 0.1,
     slippagePercent: 0.02,
+    rangeMode: "bars",
+    rangeStart: "",
+    rangeEnd: "",
+    account: {
+      initialCapital: 100_000,
+      sizing: "fixed_notional",
+      orderNotional: 100_000,
+      leverageLong: 1,
+      leverageShort: 1,
+    },
     visible: false,
     ...overrides,
   };
@@ -631,14 +641,26 @@ function storedState(
       params: { period: 10 },
       bars: DEFAULT_STRATEGY_BARS,
       segment: "full",
+      start: null,
+      end: null,
+      all_history: false,
       marker_start: 100,
       marker_end: 200,
       acknowledge_holdout: false,
       fee: DEFAULT_FEE_PERCENT / 100,
       slippage: DEFAULT_SLIPPAGE_PERCENT / 100,
+      account: {
+        initial_capital: 100_000,
+        sizing: "fixed_notional",
+        order_notional: 100_000,
+        leverage_long: 1,
+        leverage_short: 1,
+      },
     },
     "回测请求体字段完整",
   );
+  assertEqual(strategy?.rangeMode, "bars", "默认测试期模式");
+  assertEqual(strategy?.account.initialCapital, 100_000, "默认初始资金");
   const activeOverlays = harness.overlays.at(-1)?.[0] as Array<{
     key: string;
     visible: boolean;
@@ -918,6 +940,59 @@ function storedState(
   assertEqual(row?.meta, "回测失败", "失败策略 meta 显示回测失败");
   assertEqual(row?.warning, true, "失败策略图例标记警告");
   assertEqual(harness.results.calls.at(-1), "error:a:失败", "失败结果写入抽屉");
+}
+
+// --- 测试期与账户参数：设置后进入回测请求 ---------------------------------
+
+{
+  const harness = createHarness();
+  harness.desk.add(STRATEGY_A);
+  await flush();
+  harness.desk.applySettings("a", { period: 20 }, {
+    rangeMode: "all",
+    account: {
+      initialCapital: 50_000,
+      sizing: "strategy_notional",
+      orderNotional: 25_000,
+      leverageLong: 2,
+      leverageShort: 3,
+    },
+  });
+  await flush();
+  const request = harness.backtestRequests.at(-1);
+  assertEqual(request?.all_history, true, "整个历史模式传 all_history");
+  assertEqual(request?.start, null, "整个历史不带 start");
+  assertEqual(request?.end, null, "整个历史不带 end");
+  assertDeepEqual(
+    request?.account,
+    {
+      initial_capital: 50_000,
+      sizing: "strategy_notional",
+      order_notional: 25_000,
+      leverage_long: 2,
+      leverage_short: 3,
+    },
+    "账户参数映射进请求",
+  );
+
+  harness.desk.applySettings("a", { period: 20 }, {
+    rangeMode: "custom",
+    rangeStart: "2026-01-01",
+    rangeEnd: "2026-02-01",
+  });
+  await flush();
+  const custom = harness.backtestRequests.at(-1);
+  assertEqual(custom?.start, "2026-01-01", "自定义开始日期");
+  assertEqual(custom?.end, "2026-02-01", "自定义结束日期");
+  assertEqual(custom?.all_history, false, "自定义范围不传 all_history");
+
+  harness.desk.applySettings("a", { period: 20 }, {
+    rangeMode: "days7",
+  });
+  await flush();
+  const days = harness.backtestRequests.at(-1);
+  assertEqual(days?.start, "1969-12-25", "过去 7 天以最新 K 线为锚");
+  assertEqual(days?.end, "1970-01-01", "过去 7 天结束日期");
 }
 
 // --- focusTrade ---------------------------------------------------------

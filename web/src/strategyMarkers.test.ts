@@ -12,6 +12,7 @@ const BAR_TIMES = new Set([100, 200, 300, 400]);
 
 function closedTrade(overrides: Partial<BacktestTrade> = {}): BacktestTrade {
   return {
+    number: 1,
     entry_time: 100,
     exit_time: 300,
     direction: 1,
@@ -19,6 +20,9 @@ function closedTrade(overrides: Partial<BacktestTrade> = {}): BacktestTrade {
     exit: 120,
     bars: 2,
     net: 0.2,
+    pnl_u: 200,
+    cumulative_net: 0.2,
+    duration_seconds: 200,
     mfe: 0.25,
     mae: -0.05,
     mfe_pct: 0.24,

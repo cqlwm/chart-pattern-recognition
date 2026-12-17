@@ -308,6 +308,15 @@
                   交易清单
                 </button>
                 <button
+                  id="results-tab-analysis"
+                  class="results-tab"
+                  type="button"
+                  role="tab"
+                  aria-selected="false"
+                >
+                  交易分析
+                </button>
+                <button
                   id="results-tab-path"
                   class="results-tab"
                   type="button"
@@ -343,46 +352,135 @@
             <div id="results-status" class="results-status" hidden></div>
 
             <div id="results-overview" class="results-pane">
-              <div id="backtest-metrics" class="results-metrics"></div>
-              <div class="overview-grid">
-                <section class="overview-card">
-                  <header class="overview-card-head">
-                    <h3>盈亏归因</h3>
-                    <span>价格毛收益 − 手续费 − 滑点 = 净损益</span>
-                  </header>
-                  <div id="backtest-waterfall" class="bar-list"></div>
-                  <p id="backtest-cost-note" class="overview-note"></p>
-                </section>
-                <section class="overview-card">
-                  <header class="overview-card-head">
-                    <h3>权益曲线</h3>
-                    <span id="backtest-equity-note"></span>
-                  </header>
-                  <div id="backtest-equity" class="results-equity"></div>
-                </section>
+              <div class="perf-toolbar">
+                <div class="seg-control" role="group" aria-label="概览视图">
+                  <button
+                    id="backtest-view-performance"
+                    class="seg-btn active"
+                    type="button"
+                    aria-pressed="true"
+                  >
+                    表现
+                  </button>
+                  <button
+                    id="backtest-view-drawdown"
+                    class="seg-btn"
+                    type="button"
+                    aria-pressed="false"
+                  >
+                    回撤
+                  </button>
+                </div>
+                <div class="seg-control" role="group" aria-label="纵轴单位">
+                  <button
+                    id="backtest-unit-usd"
+                    class="seg-btn active"
+                    type="button"
+                    aria-pressed="true"
+                  >
+                    $
+                  </button>
+                  <button
+                    id="backtest-unit-pct"
+                    class="seg-btn"
+                    type="button"
+                    aria-pressed="false"
+                  >
+                    %
+                  </button>
+                </div>
+                <div id="backtest-legend" class="perf-legend">
+                  <label class="perf-legend-item">
+                    <input id="backtest-legend-strategy" type="checkbox" checked />
+                    <span>累计损益</span>
+                  </label>
+                  <label class="perf-legend-item">
+                    <input id="backtest-legend-benchmark" type="checkbox" checked />
+                    <span>买入和持有</span>
+                  </label>
+                  <label class="perf-legend-item">
+                    <input id="backtest-legend-margin" type="checkbox" checked />
+                    <span>追加保证金</span>
+                  </label>
+                </div>
               </div>
-              <div class="overview-grid overview-grid-even">
-                <section class="overview-card">
-                  <header class="overview-card-head">
-                    <h3>胜负结构</h3>
-                    <span>单笔净额 · 已扣成本</span>
-                  </header>
-                  <div id="backtest-outcome" class="bar-list"></div>
-                  <p id="backtest-outcome-note" class="overview-note"></p>
-                </section>
-                <section class="overview-card">
-                  <header class="overview-card-head">
-                    <h3>多空对比</h3>
-                    <span>净损益贡献</span>
-                  </header>
-                  <div id="backtest-directions" class="bar-list"></div>
-                  <p id="backtest-directions-note" class="overview-note"></p>
-                </section>
-              </div>
+
+              <div id="backtest-summary" class="results-metrics"></div>
+
+              <section class="overview-card overview-card-chart">
+                <header class="overview-card-head">
+                  <h3 id="backtest-main-chart-title">表现</h3>
+                  <span id="backtest-main-chart-note"></span>
+                </header>
+                <div id="backtest-main-chart" class="results-chart"></div>
+              </section>
+
+              <section class="all-metrics">
+                <header class="all-metrics-head">
+                  <h3>所有指标</h3>
+                  <div class="seg-control" role="tablist" aria-label="所有指标">
+                    <button
+                      id="backtest-metric-detail"
+                      class="seg-btn active"
+                      type="button"
+                      role="tab"
+                      aria-selected="true"
+                    >
+                      明细
+                    </button>
+                    <button
+                      id="backtest-metric-periodical"
+                      class="seg-btn"
+                      type="button"
+                      role="tab"
+                      aria-selected="false"
+                    >
+                      期刊
+                    </button>
+                    <button
+                      id="backtest-metric-benchmark"
+                      class="seg-btn"
+                      type="button"
+                      role="tab"
+                      aria-selected="false"
+                    >
+                      基准
+                    </button>
+                    <button
+                      id="backtest-metric-margin"
+                      class="seg-btn"
+                      type="button"
+                      role="tab"
+                      aria-selected="false"
+                    >
+                      保证金使用
+                    </button>
+                    <button
+                      id="backtest-metric-growth"
+                      class="seg-btn"
+                      type="button"
+                      role="tab"
+                      aria-selected="false"
+                    >
+                      增长与衰退
+                    </button>
+                  </div>
+                </header>
+                <div id="backtest-metric-panel" class="metric-panel"></div>
+              </section>
+
               <p id="backtest-note" class="results-note"></p>
             </div>
 
             <div id="results-trades" class="results-pane" hidden>
+              <div class="trade-toolbar">
+                <button id="backtest-export-csv" class="ghost-btn" type="button">
+                  导出交易清单 CSV
+                </button>
+                <button id="backtest-export-json" class="ghost-btn" type="button">
+                  导出策略报告 JSON
+                </button>
+              </div>
               <div class="trade-table-wrap">
                 <table class="trade-table">
                   <thead>
@@ -393,9 +491,12 @@
                       <th class="num">入场价</th>
                       <th>出场时间</th>
                       <th class="num">出场价</th>
-                      <th class="num">回报</th>
+                      <th class="num">净收益</th>
+                      <th class="num">U 盈亏</th>
+                      <th class="num">累计</th>
                       <th class="num">MFE</th>
                       <th class="num">MAE</th>
+                      <th>持仓时长</th>
                       <th class="trade-copy-head">复制</th>
                     </tr>
                   </thead>
@@ -404,6 +505,8 @@
                 <p id="backtest-trades-empty" class="trade-empty" hidden>当前回测没有成交</p>
               </div>
             </div>
+
+            <div id="results-analysis" class="results-pane" hidden></div>
 
             <div id="results-path" class="results-pane" hidden></div>
 

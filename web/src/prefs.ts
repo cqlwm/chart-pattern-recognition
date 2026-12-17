@@ -16,6 +16,12 @@ import {
 } from "./autoRefresh.ts";
 import { parseDrawing, type Drawing } from "./drawings.ts";
 import type { StoredIndicatorInstance } from "./indicatorInstances";
+import {
+  DEFAULT_ACCOUNT_SETTINGS,
+  DEFAULT_RANGE_MODE,
+  type AccountSettings,
+  type RangeMode,
+} from "./settingsDialog.ts";
 import type { BacktestSegment } from "./types";
 import { parseWorkspaceState, type StoredWorkspaceState } from "./workspaceState.ts";
 
@@ -404,6 +410,10 @@ export interface StoredStrategyState {
   segment: BacktestSegment;
   feePercent: number;
   slippagePercent: number;
+  rangeMode: RangeMode;
+  rangeStart: string;
+  rangeEnd: string;
+  account: AccountSettings;
   visible: boolean;
 }
 
@@ -488,7 +498,55 @@ function storedStrategyState(value: unknown): StoredStrategyState | null {
     segment,
     feePercent,
     slippagePercent,
+    rangeMode: storedRangeMode(value["rangeMode"]),
+    rangeStart: typeof value["rangeStart"] === "string" ? value["rangeStart"] : "",
+    rangeEnd: typeof value["rangeEnd"] === "string" ? value["rangeEnd"] : "",
+    account: storedAccountSettings(value["account"]),
     visible,
+  };
+}
+
+function storedRangeMode(value: unknown): RangeMode {
+  const allowed: readonly RangeMode[] = [
+    "bars",
+    "days7",
+    "days30",
+    "days90",
+    "days365",
+    "chart",
+    "all",
+    "custom",
+  ];
+  return typeof value === "string" && allowed.some((mode) => mode === value)
+    ? (value as RangeMode)
+    : DEFAULT_RANGE_MODE;
+}
+
+function storedAccountSettings(value: unknown): AccountSettings {
+  if (!isRecord(value)) {
+    return { ...DEFAULT_ACCOUNT_SETTINGS };
+  }
+  const positive = (raw: unknown, fallback: number): number =>
+    typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? raw : fallback;
+  const leverage = (raw: unknown): number =>
+    typeof raw === "number" && Number.isFinite(raw)
+      ? Math.min(100, Math.max(1, raw))
+      : 1;
+  return {
+    initialCapital: positive(
+      value["initialCapital"],
+      DEFAULT_ACCOUNT_SETTINGS.initialCapital,
+    ),
+    sizing:
+      value["sizing"] === "strategy_notional"
+        ? "strategy_notional"
+        : "fixed_notional",
+    orderNotional: positive(
+      value["orderNotional"],
+      DEFAULT_ACCOUNT_SETTINGS.orderNotional,
+    ),
+    leverageLong: leverage(value["leverageLong"]),
+    leverageShort: leverage(value["leverageShort"]),
   };
 }
 

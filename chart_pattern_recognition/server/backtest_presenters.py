@@ -2,19 +2,57 @@
 
 from __future__ import annotations
 
-from ..strategy import BacktestRun, Strategy, StrategyTrade
+from ..strategy import (
+    AccountCurve,
+    BacktestAnalytics,
+    BacktestRun,
+    BenchmarkStats,
+    CurvePoint,
+    DistributionStats,
+    ExcursionStats,
+    GrowthDeclineStats,
+    PeriodicalStats,
+    Strategy,
+    StrategyTrade,
+    StreakStats,
+    TimeBucket,
+    TimePatternStats,
+    TradeAnalysis,
+    TradeBrief,
+    trade_pnl_u,
+)
 from ..strategy.money_management import simulate_equity_fraction
 from .strategy_schemas import (
+    AccountAnalyticsDTO,
     AccountStatsDTO,
+    BacktestAnalyticsDTO,
     BacktestOpenPositionDTO,
     BacktestResponse,
     BacktestStatsDTO,
     BacktestTradeDTO,
     BacktestWindowDTO,
+    BenchmarkDTO,
+    BenchmarkPeriodDTO,
+    BenchmarkPointDTO,
+    CurvePointDTO,
+    DistributionBinDTO,
+    DistributionDTO,
     EquityPointDTO,
+    ExcursionPointDTO,
+    ExcursionsDTO,
+    GrowthDeclineDTO,
+    GrowthSegmentDTO,
     LedgerStatusDTO,
+    PeriodicalDTO,
+    PeriodStatsDTO,
     StrategyParamDTO,
     StrategyRowDTO,
+    StreakRunDTO,
+    StreaksDTO,
+    TimeBucketDTO,
+    TimePatternsDTO,
+    TradeAnalysisDTO,
+    TradeBriefDTO,
 )
 
 
@@ -62,6 +100,227 @@ def account_stats(
         max_drawdown=simulation.max_drawdown,
         total_return=simulation.total_return,
         worst_trade=simulation.worst_trade,
+    )
+
+
+def _curve_points(points: tuple[CurvePoint, ...]) -> list[CurvePointDTO]:
+    return [CurvePointDTO(time=point.time, value=point.value) for point in points]
+
+
+def account_analytics_dto(curve: AccountCurve) -> AccountAnalyticsDTO:
+    config = curve.config
+    return AccountAnalyticsDTO(
+        initial_capital=config.initial_capital,
+        sizing=config.sizing.value,
+        order_notional=config.order_notional,
+        leverage_long=config.leverage_long,
+        leverage_short=config.leverage_short,
+        final_equity=curve.final_equity,
+        total_pnl=curve.total_pnl,
+        total_return=curve.total_return,
+        max_drawdown=curve.max_drawdown,
+        max_drawdown_pct=curve.max_drawdown_pct,
+        avg_margin_used=curve.avg_margin_used,
+        margin_efficiency=curve.margin_efficiency,
+        margin_calls=curve.margin_calls,
+        margin_call_bars=curve.margin_call_bars,
+        total_liquidations=curve.total_liquidations,
+        equity_curve=_curve_points(curve.equity_curve),
+        drawdown_curve=_curve_points(curve.drawdown_curve),
+        margin_curve=_curve_points(curve.margin_curve),
+        margin_utilization_curve=_curve_points(curve.margin_utilization_curve),
+    )
+
+
+def _benchmark_dto(benchmark: BenchmarkStats) -> BenchmarkDTO:
+    return BenchmarkDTO(
+        strategy_return=benchmark.strategy_return,
+        buy_hold_return=benchmark.buy_hold_return,
+        excess_return=benchmark.excess_return,
+        correlation=dict(benchmark.correlation),
+        curves=[
+            BenchmarkPointDTO(
+                time=point.time,
+                strategy_pnl_u=point.strategy_pnl_u,
+                benchmark_pnl_u=point.benchmark_pnl_u,
+            )
+            for point in benchmark.curves
+        ],
+        periods={
+            granularity: [
+                BenchmarkPeriodDTO(
+                    period=row.period,
+                    strategy_return=row.strategy_return,
+                    benchmark_return=row.benchmark_return,
+                    strategy_pnl_u=row.strategy_pnl_u,
+                    benchmark_pnl_u=row.benchmark_pnl_u,
+                )
+                for row in rows
+            ]
+            for granularity, rows in benchmark.periods.items()
+        },
+    )
+
+
+def _periodical_dto(periodical: PeriodicalStats) -> PeriodicalDTO:
+    return PeriodicalDTO(
+        cagr=periodical.cagr,
+        total_return=periodical.total_return,
+        sharpe=periodical.sharpe,
+        sortino=periodical.sortino,
+        periods={
+            granularity: [
+                PeriodStatsDTO(
+                    period=row.period,
+                    pnl_u=row.pnl_u,
+                    period_return=row.period_return,
+                    realized_profit_u=row.realized_profit_u,
+                    realized_loss_u=row.realized_loss_u,
+                    favorable_excursion_u=row.favorable_excursion_u,
+                    adverse_excursion_u=row.adverse_excursion_u,
+                )
+                for row in rows
+            ]
+            for granularity, rows in periodical.periods.items()
+        },
+    )
+
+
+def _growth_decline_dto(growth: GrowthDeclineStats) -> GrowthDeclineDTO:
+    return GrowthDeclineDTO(
+        avg_growth_duration_seconds=growth.avg_growth_duration_seconds,
+        avg_decline_duration_seconds=growth.avg_decline_duration_seconds,
+        max_drawdown=growth.max_drawdown,
+        max_drawdown_pct=growth.max_drawdown_pct,
+        current_kind=growth.current_kind,
+        current_amplitude_pct=growth.current_amplitude_pct,
+        growth_max_pct=growth.growth_max_pct,
+        growth_avg_pct=growth.growth_avg_pct,
+        growth_current_pct=growth.growth_current_pct,
+        decline_max_pct=growth.decline_max_pct,
+        decline_avg_pct=growth.decline_avg_pct,
+        segments=[
+            GrowthSegmentDTO(
+                kind=segment.kind,
+                start_time=segment.start_time,
+                end_time=segment.end_time,
+                duration_seconds=segment.duration_seconds,
+                amplitude_u=segment.amplitude_u,
+                amplitude_pct=segment.amplitude_pct,
+            )
+            for segment in growth.segments
+        ],
+    )
+
+
+def _distribution_dto(distribution: DistributionStats) -> DistributionDTO:
+    return DistributionDTO(
+        bin_width=distribution.bin_width,
+        bins=[
+            DistributionBinDTO(
+                lower=bucket.lower,
+                upper=bucket.upper,
+                all_count=bucket.all_count,
+                long_count=bucket.long_count,
+                short_count=bucket.short_count,
+            )
+            for bucket in distribution.bins
+        ],
+        expectancy_pct=distribution.expectancy_pct,
+        expectancy_u=distribution.expectancy_u,
+        outlier_pnl_pct=distribution.outlier_pnl_pct,
+        outlier_pnl_u=distribution.outlier_pnl_u,
+        break_even=distribution.break_even,
+        break_even_share=distribution.break_even_share,
+    )
+
+
+def _trade_brief_dto(item: TradeBrief) -> TradeBriefDTO:
+    return TradeBriefDTO(
+        number=item.number,
+        entry_time=item.entry_time,
+        direction=item.direction,
+        net=item.net,
+        pnl_u=item.pnl_u,
+    )
+
+
+def _streaks_dto(streaks: StreakStats) -> StreaksDTO:
+    return StreaksDTO(
+        longest_win=streaks.longest_win,
+        longest_loss=streaks.longest_loss,
+        avg_win=streaks.avg_win,
+        avg_loss=streaks.avg_loss,
+        runs=[
+            StreakRunDTO(
+                kind=run.kind,
+                length=run.length,
+                start_trade=run.start_trade,
+                end_trade=run.end_trade,
+            )
+            for run in streaks.runs
+        ],
+        best_trades=[_trade_brief_dto(item) for item in streaks.best_trades],
+        worst_trades=[_trade_brief_dto(item) for item in streaks.worst_trades],
+    )
+
+
+def _time_bucket_dto(bucket: TimeBucket) -> TimeBucketDTO:
+    return TimeBucketDTO(
+        key=bucket.key,
+        n=bucket.n,
+        net=bucket.net,
+        wins=bucket.wins,
+        losses=bucket.losses,
+        win_rate=bucket.win_rate,
+    )
+
+
+def _time_patterns_dto(patterns: TimePatternStats) -> TimePatternsDTO:
+    return TimePatternsDTO(
+        best_entry_hour=patterns.best_entry_hour,
+        best_entry_weekday=patterns.best_entry_weekday,
+        best_entry_month=patterns.best_entry_month,
+        avg_duration_seconds=patterns.avg_duration_seconds,
+        by_hour=[_time_bucket_dto(bucket) for bucket in patterns.by_hour],
+        by_weekday=[_time_bucket_dto(bucket) for bucket in patterns.by_weekday],
+        by_month=[_time_bucket_dto(bucket) for bucket in patterns.by_month],
+    )
+
+
+def _excursions_dto(excursions: ExcursionStats) -> ExcursionsDTO:
+    return ExcursionsDTO(
+        unit=excursions.unit,
+        max_mfe=excursions.max_mfe,
+        max_mae=excursions.max_mae,
+        mean_mfe=excursions.mean_mfe,
+        mean_mae=excursions.mean_mae,
+        ratio=excursions.ratio,
+        points=[
+            ExcursionPointDTO(
+                number=point.number, net=point.net, mfe=point.mfe, mae=point.mae
+            )
+            for point in excursions.points
+        ],
+    )
+
+
+def _trade_analysis_dto(analysis: TradeAnalysis) -> TradeAnalysisDTO:
+    return TradeAnalysisDTO(
+        distribution=_distribution_dto(analysis.distribution),
+        streaks=_streaks_dto(analysis.streaks),
+        time_patterns=_time_patterns_dto(analysis.time_patterns),
+        excursions=_excursions_dto(analysis.excursions),
+    )
+
+
+def analytics_dto(analytics: BacktestAnalytics) -> BacktestAnalyticsDTO:
+    return BacktestAnalyticsDTO(
+        account=account_analytics_dto(analytics.account),
+        benchmark=_benchmark_dto(analytics.benchmark),
+        periodical=_periodical_dto(analytics.periodical),
+        growth_decline=_growth_decline_dto(analytics.growth_decline),
+        trade_analysis=_trade_analysis_dto(analytics.trade_analysis),
     )
 
 
@@ -148,6 +407,7 @@ def backtest_response(run: BacktestRun) -> BacktestResponse:
         equity=[EquityPointDTO(time=point.time, value=point.value) for point in run.equity],
         trades=[
             BacktestTradeDTO(
+                number=run.trade_offset + index + 1,
                 entry_time=trade.entry_time,
                 exit_time=trade.exit_time,
                 direction=trade.direction,
@@ -155,6 +415,9 @@ def backtest_response(run: BacktestRun) -> BacktestResponse:
                 exit=trade.exit_price,
                 bars=trade.bars,
                 net=trade.net,
+                pnl_u=trade_pnl_u(trade, run.account.config),
+                cumulative_net=run.trade_cumulative_net[index],
+                duration_seconds=int(trade.exit_time - trade.entry_time),
                 mfe=trade.mfe,
                 mae=trade.mae,
                 mfe_pct=trade.mfe_pct,
@@ -169,7 +432,7 @@ def backtest_response(run: BacktestRun) -> BacktestResponse:
                 path_shape=trade.path_shape,
                 exit_kind=trade.exit_kind,
             )
-            for trade in run.trades
+            for index, trade in enumerate(run.trades)
         ],
         open_positions=[
             BacktestOpenPositionDTO(
@@ -198,6 +461,7 @@ def backtest_response(run: BacktestRun) -> BacktestResponse:
         tier=run.tier.value,
         tier_reason=run.tier_reason,
         warnings=list(run.warnings),
+        analytics=analytics_dto(run.analytics),
         account=(
             account_stats(run.trades, float(run.params["risk_pct"]))
             if "risk_pct" in run.params and run.params["risk_pct"] > 0.0

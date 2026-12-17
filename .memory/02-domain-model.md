@@ -1150,6 +1150,12 @@ stop_pct, take_profit_pct, target_net, max_loss_net)` 是逐层加仓的组合�
 3. 收益是**固定 1 单位名义的小数收益**，统计用算术加总，不复利，不做美元换算。
 4. 同根同时触发多空入场属于策略 bug，引擎必须抛错而不是二选一。
 5. `trades` 只返回最近 2000 条；`truncated=True` 表示被截断，统计仍按全量计算。
+6. `account: AccountCurve` 是账户口径展示派生（见下节），只由已平仓成交计算，
+   不进入 `spec_hash`、台账与证据；`open_positions` 不进入账户曲线。
+7. `analytics: BacktestAnalytics` 是展示派生分析（见下节），同样只吃全量已平仓成交，
+   在 `trades` 截断前计算，不进入 `spec_hash`、台账与证据。
+8. `trade_offset` 与 `trade_cumulative_net` 让截断后的 `trades` 仍保留全量序号与累计净收益；
+   普通回测 `trade_offset = 0`。
 
 ### BacktestStats（路径分布）
 
@@ -1166,6 +1172,52 @@ stop_pct, take_profit_pct, target_net, max_loss_net)` 是逐层加仓的组合�
 | `n_favorable_first / n_adverse_first / n_same_bar / n_favorable_only / n_adverse_only / n_flat_path` | 路径形态计数 |
 
 `n_path < 30` 时只展示散点与原始分布，不画平滑线，也不据此下结论。
+
+## AccountConfig / AccountCurve（L4.7 展示派生，不落库）
+
+账户模拟只做展示：把已平仓成交从研究口径（1 单位名义小数收益）换算成 USDT 金额、
+权益/回撤曲线与保证金占用；不参与 `spec_hash`、台账、证据与 tier 判定。
+
+### AccountConfig
+
+| 字段 | 默认 | 约束 | 说明 |
+| --- | --- | --- | --- |
+| `initial_capital` | `100000.0` | > 0 | 初始资金（U） |
+| `sizing` | `fixed_notional` | `fixed_notional` / `strategy_notional` | 每笔名义来源 |
+| `order_notional` | `100000.0` | > 0 | `fixed_notional` 时每笔名义（U） |
+| `leverage_long` | `1.0` | `[1, 100]` | 多头杠杆 |
+| `leverage_short` | `1.0` | `[1, 100]` | 空头杠杆 |
+
+### AccountCurve
+
+| 字段 | 说明 |
+| --- | --- |
+| `final_equity / total_pnl / total_return` | `total_pnl = Σ pnl_u`；`final_equity = initial_capital + total_pnl`；`total_return = total_pnl / initial_capital` |
+| `equity_curve / drawdown_curve` | 逐根已实现权益 `equity_i = initial + Σ_{exit_index <= i} pnl_u` 与 `drawdown_i = equity_i - peak_i`（`peak` 含初始资金）；按 K 线时间采样 ≤300 点，保留首尾 |
+| `margin_curve / margin_utilization_curve` | 第 i 根在场成交 `entry_index <= i < exit_index` 的 `notional_u / leverage` 之和；利用率 = 已用保证金 / 权益（权益 ≤ 0 时为 `None`） |
+| `avg_margin_used / margin_efficiency` | 全部 K 线均值（空仓为 0）；效率 = `total_pnl / avg_margin_used`（均值为 0 时 `None`） |
+| `margin_calls / margin_call_bars` | `margin_used > 0 且 equity < margin_used` 的连续段个数 / 根数 |
+| `total_liquidations` | 不模拟强制平仓，恒 0 |
+
+`CurvePoint(time, value)` 中 `value=None` 表示该点无定义（仅保证金利用率在权益非正时出现）。
+`pnl_u`：`fixed_notional` 为 `order_notional × net`；`strategy_notional` 为 `trade.pnl`。
+`AccountConfig` 与 `all_history` 都是请求级展示/窗口参数，不进入 `spec_hash`。
+
+## BacktestAnalytics（L4.7 展示派生分析，不落库）
+
+`strategy/analytics.py` 的 `build_analytics(trades, frame, stats, account, config)` 产出；
+成交先按 `(exit_time, entry_time, exit_index)` 排序并给 1-based 全量序号 `number`。
+
+| 子结构 | 字段 / 口径 |
+| --- | --- |
+| `BenchmarkStats` | `strategy_return`（= `account.total_return`）、`buy_hold_return`（窗口首末收盘比 − 1）、`excess_return`、`correlation`（日/周/季/年周期收益 Pearson，<3 或零方差为 `None`）、`curves`（与权益曲线同采样点的策略/基准 U 损益）、`periods`（有成交周期） |
+| `PeriodicalStats` | `cagr`（`(final/initial)^(365/days)−1`，`days=max(1,窗口天数)`，final≤0 为 `None`）、`total_return`、`sharpe`（日收益均值/样本标准差 × √365，<2 或零方差为 `None`）、`sortino`（下行偏差为 0 为 `None`）、`periods`（日/周/季/年，只含有成交周期） |
+| `PeriodStats` | `period`、`pnl_u`、`period_return`（= 周期盈亏 / 期初权益）、`realized_profit_u`、`realized_loss_u`、`favorable_excursion_u`（Σ `mfe_pct × notional_u`）、`adverse_excursion_u`（Σ `mae_pct × notional_u`） |
+| `GrowthDeclineStats` | `avg_growth/decline_duration_seconds`、`max_drawdown/max_drawdown_pct`（同账户层）、`current_kind/current_amplitude_pct`、`growth_max/avg/current_pct`、`decline_max/avg_pct`、`segments`（涨势/回撤分段，幅度相对初始资金，采样 ≤300） |
+| `TradeAnalysis` | `distribution`（直方图 `bins[{lower,upper,all_count,long_count,short_count}]`、`bin_width`、`expectancy_pct/u`、`outlier_pnl_pct/u`、`break_even/break_even_share`）、`streaks`（最长/平均连胜连败、`runs`、`best/worst_trades` 前 5/后 5）、`time_patterns`（UTC 小时 0–23/星期 0=周一/月份 1–12 桶、最佳项、平均持仓秒数）、`excursions`（`unit`、最大/平均 MFE 与 MAE 热度、`ratio`、`points`） |
+
+边界：空帧返回空分析（曲线/周期/分段为空、比率为 `None`、分布桶为空）；空成交返回零值与空桶。
+`period_return` 在 DTO 中序列化为 JSON 字段 `return`；直方图箱序列化为 `all` / `long` / `short`。
 
 ## ReplayFrame / ReplayAccount（L4.10 逐根回放，派生对象，不落库）
 
@@ -1252,12 +1304,20 @@ stop_pct, take_profit_pct, target_net, max_loss_net)` 是逐层加仓的组合�
 | StudiesResponse | symbol, interval, market, window, datasets | `/api/studies`；数据集按首次出现顺序返回 |
 | StrategyParamDTO | name, label, kind, default, min, max, step | 策略参数元数据 |
 | StrategyRowDTO | id, name, description, version, family, intervals, params | `/api/strategies` 的一项 |
-| BacktestRequest | strategy_id, symbol, interval, market, params, bars, segment, start, end, marker_start, marker_end, acknowledge_holdout, fee, slippage | `market` 必填；`bars` 默认 5000；给出 `start/end` 时按闭区间读取并忽略 `bars`；`fee/slippage` 为单边比例，默认 0.0005/0.0002，填 0 即不计成本 |
+| BacktestRequest | strategy_id, symbol, interval, market, params, bars, segment, start, end, all_history, marker_start, marker_end, acknowledge_holdout, fee, slippage, account | `market` 必填；`bars` 默认 5000；给出 `start/end` 时按闭区间读取并忽略 `bars`；`all_history=true` 只读本地缓存连续语料，与 `start/end` 互斥（422）；`fee/slippage` 为单边比例，默认 0.0005/0.0002，填 0 即不计成本；`account` 为展示参数，不进入 `spec_hash` |
 | BacktestWindowDTO | stats_start, stats_end, bars, split, split_time, chart_start, chart_end | 统计窗口与图表窗口分离 |
-| BacktestTradeDTO | entry_time, exit_time, direction, entry, exit, bars, net, mfe, mae, mfe_pct, mae_pct, mfe_r, mae_r, capture, giveback_r, bars_to_mfe, bars_to_mae, path_shape, exit_kind | 图上买卖点与交易清单用；MFE/MAE 为行情偏移小数，mfe_pct/mae_pct 为持仓偏移百分比；R 字段无止损时为 null；`exit_kind=open` 表示按帧末收盘估值 |
+| BacktestTradeDTO | number, entry_time, exit_time, direction, entry, exit, bars, net, pnl_u, cumulative_net, duration_seconds, mfe, mae, mfe_pct, mae_pct, mfe_r, mae_r, capture, giveback_r, bars_to_mfe, bars_to_mae, path_shape, exit_kind | 图上买卖点与交易清单用；`number` 为按平仓排序的 1-based 全量序号（截断后仍保留）；`pnl_u` 为账户口径单笔 U 盈亏；`cumulative_net` 为研究口径累计净收益；`duration_seconds = exit_time - entry_time`；MFE/MAE 为行情偏移小数，mfe_pct/mae_pct 为持仓偏移百分比；R 字段无止损时为 null；`exit_kind=open` 表示按帧末收盘估值 |
 | BacktestStatsDTO | ...（原有指标）, path_unit, n_path, mean/median/p90_mae, mean/median/p90_mfe, mean/median_capture, mean/median_giveback, winner/loser MAE, bars_to_*, 形态计数 | 路径单位由 `path_unit` 决定：全部有止损为 `r`，否则为 `pct` |
 | BacktestOpenPositionDTO | entry_time, last_time, direction, entry, last, bars, mfe, mae, net | 帧末未平仓持仓，图上画「持」标记，交易清单追加一行；`net` 为扣除往返成本后的浮动回报 |
-| BacktestResponse | strategy_id, symbol, interval, market, segment, window, metrics, equity, trades, open_positions, trades_truncated, ledger | `metrics` 含总损益/回撤/盈亏比/毛利毛损/平均与最大单笔/手续费与滑点/多空分项；`trades` 取最近 2000 笔 |
+| BacktestResponse | strategy_id, symbol, interval, market, segment, window, metrics, equity, trades, open_positions, trades_truncated, ledger, analytics | `metrics` 含总损益/回撤/盈亏比/毛利毛损/平均与最大单笔/手续费与滑点/多空分项；`trades` 取最近 2000 笔；`analytics.account` 为账户模拟派生结果 |
+| AccountConfigDTO | initial_capital, sizing, order_notional, leverage_long, leverage_short | 账户模拟展示参数；默认 100000 U / fixed_notional / 100000 U / 1x / 1x |
+| CurvePointDTO | time, value | `value=None` 表示该点无定义（权益非正时的保证金利用率） |
+| AccountAnalyticsDTO | initial_capital, sizing, order_notional, leverage_long, leverage_short, final_equity, total_pnl, total_return, max_drawdown, max_drawdown_pct, avg_margin_used, margin_efficiency, margin_calls, margin_call_bars, total_liquidations, equity_curve, drawdown_curve, margin_curve, margin_utilization_curve | 账户口径派生结果；`max_drawdown` / `max_drawdown_pct` 为负值，百分比相对初始资金 |
+| BacktestAnalyticsDTO | account, benchmark, periodical, growth_decline, trade_analysis | 回测展示派生分析；各子结构字段见「BacktestAnalytics」一节 |
+| BenchmarkDTO | strategy_return, buy_hold_return, excess_return, correlation, curves, periods | `correlation` 为 `{daily, weekly, quarterly, yearly}`；`curves` 为 `{time, strategy_pnl_u, benchmark_pnl_u}`；`periods` 为各粒度 `{period, strategy_return, benchmark_return, strategy_pnl_u, benchmark_pnl_u}` |
+| PeriodicalDTO | cagr, total_return, sharpe, sortino, periods | `periods` 为各粒度 `{period, pnl_u, return, realized_profit_u, realized_loss_u, favorable_excursion_u, adverse_excursion_u}`（JSON 字段名 `return`） |
+| GrowthDeclineDTO | avg_growth_duration_seconds, avg_decline_duration_seconds, max_drawdown, max_drawdown_pct, current_kind, current_amplitude_pct, growth_max_pct, growth_avg_pct, growth_current_pct, decline_max_pct, decline_avg_pct, segments | `segments` 为 `{kind, start_time, end_time, duration_seconds, amplitude_u, amplitude_pct}` |
+| TradeAnalysisDTO | distribution, streaks, time_patterns, excursions | 分布箱 JSON 字段 `lower/upper/all/long/short`；时间桶 `{key, n, net, wins, losses, win_rate}`；波动点 `{number, net, mfe, mae}` |
 
 - `pivots`、`patterns[].points`、`patterns[].lines` 的 `time` 都由 `index` 映射到对应
   K 线的 `time`，不使用 DataFrame 标签，避免索引类型差异。

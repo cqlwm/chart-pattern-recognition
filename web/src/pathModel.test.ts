@@ -14,6 +14,7 @@ import type { BacktestTrade } from "./types.ts";
 
 function trade(overrides: Partial<BacktestTrade> = {}): BacktestTrade {
   return {
+    number: 1,
     entry_time: 0,
     exit_time: 300,
     direction: 1,
@@ -21,6 +22,9 @@ function trade(overrides: Partial<BacktestTrade> = {}): BacktestTrade {
     exit: 102,
     bars: 1,
     net: 0.02,
+    pnl_u: 2,
+    cumulative_net: 0.02,
+    duration_seconds: 300,
     mfe: 0.03,
     mae: -0.01,
     mfe_pct: 0.03,

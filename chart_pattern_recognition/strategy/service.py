@@ -17,6 +17,13 @@ from ..evaluation.evidence import spec_hash_of
 from ..evaluation.ledger import DEFAULT_FAMILY_BUDGET, TrialLedger, TrialRecord
 from ..evidence_tier import EvidenceTier
 from ..instruments import Instrument
+from .account import (
+    DEFAULT_ACCOUNT,
+    AccountConfig,
+    AccountCurve,
+    build_account_curve,
+)
+from .analytics import BacktestAnalytics, build_analytics
 from .contracts import (
     DEFAULT_COST,
     CostModel,
@@ -62,6 +69,12 @@ class BacktestQuery:
     acknowledge_holdout: bool = False
     fee: float = DEFAULT_COST.fee
     slippage: float = DEFAULT_COST.slippage
+    account: AccountConfig = DEFAULT_ACCOUNT
+    all_history: bool = False
+
+    def __post_init__(self) -> None:
+        if self.all_history and (self.start is not None or self.end is not None):
+            raise ValueError("all_history 不能与 start/end 同时给出")
 
     @property
     def cost(self) -> CostModel:
@@ -103,8 +116,12 @@ class BacktestRun:
     query: BacktestQuery
     params: Mapping[str, float]
     stats: BacktestStats
+    account: AccountCurve
+    analytics: BacktestAnalytics
     equity: tuple[EquityPoint, ...]
     trades: tuple[StrategyTrade, ...]
+    trade_offset: int
+    trade_cumulative_net: tuple[float, ...]
     open_positions: tuple[OpenPosition, ...]
     trades_truncated: bool
     window: BacktestWindow
@@ -210,6 +227,8 @@ def run_query(
     outcome = run_backtest(segment_frame, signals, query.instrument, cost=query.cost)
     trades = outcome.trades
     stats = summarize_trades(trades, cost=query.cost)
+    account = build_account_curve(trades, segment_frame, query.account)
+    analytics = build_analytics(trades, segment_frame, stats, account, query.account)
     equity = equity_curve(trades)
 
     seg_start, seg_end = frame_bounds(segment_frame)
@@ -256,14 +275,25 @@ def run_query(
         warnings.append("train 区间不含 holdout；holdout 需在面板显式确认后单独运行")
 
     rows, truncated = _trade_rows(trades)
+    trade_offset = len(trades) - len(rows)
+    running = 0.0
+    cumulative: list[float] = []
+    for trade in trades:
+        running += trade.net
+        cumulative.append(running)
+    trade_cumulative_net = tuple(cumulative[trade_offset:])
 
     return BacktestRun(
         strategy=strategy,
         query=query,
         params=params,
         stats=stats,
+        account=account,
+        analytics=analytics,
         equity=equity,
         trades=rows,
+        trade_offset=trade_offset,
+        trade_cumulative_net=trade_cumulative_net,
         open_positions=outcome.open_positions,
         trades_truncated=truncated,
         window=BacktestWindow(

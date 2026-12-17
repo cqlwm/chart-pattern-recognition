@@ -16,11 +16,54 @@ export const DEFAULT_FEE_PERCENT = 0.05;
 export const DEFAULT_SLIPPAGE_PERCENT = 0.02;
 export const MAX_COST_PERCENT = 10;
 
+export type RangeMode =
+  | "bars"
+  | "days7"
+  | "days30"
+  | "days90"
+  | "days365"
+  | "chart"
+  | "all"
+  | "custom";
+
+export const DEFAULT_RANGE_MODE: RangeMode = "bars";
+
+export const RANGE_OPTIONS: ReadonlyArray<readonly [RangeMode, string]> = [
+  ["bars", "默认（最近 N 根）"],
+  ["days7", "过去 7 天"],
+  ["days30", "过去 30 天"],
+  ["days90", "过去 90 天"],
+  ["days365", "过去 365 天"],
+  ["chart", "可用图表范围"],
+  ["all", "整个历史（本地缓存）"],
+  ["custom", "自定义日期范围"],
+];
+
+export interface AccountSettings {
+  initialCapital: number;
+  sizing: "fixed_notional" | "strategy_notional";
+  orderNotional: number;
+  leverageLong: number;
+  leverageShort: number;
+}
+
+export const DEFAULT_ACCOUNT_SETTINGS: AccountSettings = {
+  initialCapital: 100_000,
+  sizing: "fixed_notional",
+  orderNotional: 100_000,
+  leverageLong: 1,
+  leverageShort: 1,
+};
+
 export interface SettingsExtra {
   bars?: number;
   segment?: BacktestSegment;
   feePercent?: number;
   slippagePercent?: number;
+  rangeMode?: RangeMode;
+  rangeStart?: string;
+  rangeEnd?: string;
+  account?: AccountSettings;
 }
 
 export interface SettingsConfig {
@@ -61,6 +104,14 @@ export class SettingsDialog {
   private segmentSelect: HTMLSelectElement | null = null;
   private feeInput: HTMLInputElement | null = null;
   private slippageInput: HTMLInputElement | null = null;
+  private rangeModeSelect: HTMLSelectElement | null = null;
+  private rangeStartInput: HTMLInputElement | null = null;
+  private rangeEndInput: HTMLInputElement | null = null;
+  private initialCapitalInput: HTMLInputElement | null = null;
+  private orderNotionalInput: HTMLInputElement | null = null;
+  private sizingSelect: HTMLSelectElement | null = null;
+  private leverageLongInput: HTMLInputElement | null = null;
+  private leverageShortInput: HTMLInputElement | null = null;
 
   constructor(options: SettingsDialogOptions) {
     this.options = options;
@@ -104,6 +155,14 @@ export class SettingsDialog {
     this.segmentSelect = null;
     this.feeInput = null;
     this.slippageInput = null;
+    this.rangeModeSelect = null;
+    this.rangeStartInput = null;
+    this.rangeEndInput = null;
+    this.initialCapitalInput = null;
+    this.orderNotionalInput = null;
+    this.sizingSelect = null;
+    this.leverageLongInput = null;
+    this.leverageShortInput = null;
   }
 
   private renderBody(config: SettingsConfig): void {
@@ -114,12 +173,31 @@ export class SettingsDialog {
 
     if (config.kind === "strategy") {
       const bars = selectField(
-        "回测根数",
+        "回测根数（默认范围）",
         BARS_OPTIONS.map((bars) => [String(bars), `最近 ${bars} 根`] as const),
         String(config.extra?.bars ?? 5000),
       );
       this.barsSelect = bars.select;
       nodes.push(bars.label);
+      const rangeMode = selectField(
+        "测试期",
+        RANGE_OPTIONS,
+        config.extra?.rangeMode ?? DEFAULT_RANGE_MODE,
+      );
+      this.rangeModeSelect = rangeMode.select;
+      nodes.push(rangeMode.label);
+      const rangeStart = dateField(
+        "自定义开始日期（UTC）",
+        config.extra?.rangeStart ?? "",
+      );
+      this.rangeStartInput = rangeStart.input;
+      nodes.push(rangeStart.label);
+      const rangeEnd = dateField(
+        "自定义结束日期（UTC）",
+        config.extra?.rangeEnd ?? "",
+      );
+      this.rangeEndInput = rangeEnd.input;
+      nodes.push(rangeEnd.label);
       const segment = selectField(
         "统计口径",
         SEGMENT_OPTIONS,
@@ -139,11 +217,65 @@ export class SettingsDialog {
       );
       this.slippageInput = slippage.input;
       nodes.push(slippage.label);
+
+      const account = config.extra?.account ?? DEFAULT_ACCOUNT_SETTINGS;
+      const initialCapital = numericField(
+        "初始资金（U）",
+        account.initialCapital,
+        1,
+        1_000_000_000,
+        1_000,
+      );
+      this.initialCapitalInput = initialCapital.input;
+      nodes.push(initialCapital.label);
+      const sizing = selectField(
+        "仓位模式",
+        [
+          ["fixed_notional", "固定名义"],
+          ["strategy_notional", "按成交名义"],
+        ],
+        account.sizing,
+      );
+      this.sizingSelect = sizing.select;
+      nodes.push(sizing.label);
+      const orderNotional = numericField(
+        "每笔名义（U）",
+        account.orderNotional,
+        1,
+        1_000_000_000,
+        1_000,
+      );
+      this.orderNotionalInput = orderNotional.input;
+      nodes.push(orderNotional.label);
+      const leverageLong = numericField(
+        "多头杠杆",
+        account.leverageLong,
+        1,
+        100,
+        1,
+      );
+      this.leverageLongInput = leverageLong.input;
+      nodes.push(leverageLong.label);
+      const leverageShort = numericField(
+        "空头杠杆",
+        account.leverageShort,
+        1,
+        100,
+        1,
+      );
+      this.leverageShortInput = leverageShort.input;
+      nodes.push(leverageShort.label);
+
       const hint = document.createElement("p");
       hint.className = "settings-hint";
       hint.textContent =
         "Holdout 会写入试验台账，同一 spec 只能消费一次。往返成本 = 2 × (手续费 + 滑点)，两者填 0 可查看未扣成本的价格毛收益。";
       nodes.push(hint);
+      const accountHint = document.createElement("p");
+      accountHint.className = "settings-hint";
+      accountHint.textContent =
+        "测试期：日期类范围按 UTC 闭区间读取，整个历史只读本地缓存不触网。账户参数只影响 USDT 金额、回撤金额、CAGR、保证金等展示派生，不改变研究口径与台账。";
+      nodes.push(accountHint);
     }
 
     if (config.params.length === 0 && config.kind === "indicator") {
@@ -221,6 +353,31 @@ export class SettingsDialog {
         defaults?.slippagePercent ?? DEFAULT_SLIPPAGE_PERCENT,
       );
     }
+    if (this.rangeModeSelect !== null) {
+      this.rangeModeSelect.value = defaults?.rangeMode ?? DEFAULT_RANGE_MODE;
+    }
+    if (this.rangeStartInput !== null) {
+      this.rangeStartInput.value = defaults?.rangeStart ?? "";
+    }
+    if (this.rangeEndInput !== null) {
+      this.rangeEndInput.value = defaults?.rangeEnd ?? "";
+    }
+    const account = defaults?.account ?? DEFAULT_ACCOUNT_SETTINGS;
+    if (this.initialCapitalInput !== null) {
+      this.initialCapitalInput.value = String(account.initialCapital);
+    }
+    if (this.sizingSelect !== null) {
+      this.sizingSelect.value = account.sizing;
+    }
+    if (this.orderNotionalInput !== null) {
+      this.orderNotionalInput.value = String(account.orderNotional);
+    }
+    if (this.leverageLongInput !== null) {
+      this.leverageLongInput.value = String(account.leverageLong);
+    }
+    if (this.leverageShortInput !== null) {
+      this.leverageShortInput.value = String(account.leverageShort);
+    }
   }
 
   private apply(): void {
@@ -266,6 +423,38 @@ export class SettingsDialog {
         DEFAULT_SLIPPAGE_PERCENT,
       );
     }
+    if (this.rangeModeSelect !== null) {
+      extra.rangeMode = parseRangeMode(this.rangeModeSelect.value);
+    }
+    if (this.rangeStartInput !== null) {
+      extra.rangeStart = this.rangeStartInput.value.trim();
+    }
+    if (this.rangeEndInput !== null) {
+      extra.rangeEnd = this.rangeEndInput.value.trim();
+    }
+    const accountDefaults = config.extra?.account ?? DEFAULT_ACCOUNT_SETTINGS;
+    extra.account = {
+      initialCapital: positiveNumber(
+        this.initialCapitalInput?.value,
+        accountDefaults.initialCapital,
+      ),
+      sizing:
+        this.sizingSelect?.value === "strategy_notional"
+          ? "strategy_notional"
+          : "fixed_notional",
+      orderNotional: positiveNumber(
+        this.orderNotionalInput?.value,
+        accountDefaults.orderNotional,
+      ),
+      leverageLong: clampLeverage(
+        this.leverageLongInput?.value,
+        accountDefaults.leverageLong,
+      ),
+      leverageShort: clampLeverage(
+        this.leverageShortInput?.value,
+        accountDefaults.leverageShort,
+      ),
+    };
     this.close();
     config.onSubmit(values, extra);
   }
@@ -291,6 +480,68 @@ function selectField(
   select.value = value;
   label.append(term, select);
   return { label, select };
+}
+
+function dateField(
+  labelText: string,
+  value: string,
+): { label: HTMLLabelElement; input: HTMLInputElement } {
+  const label = document.createElement("label");
+  label.className = "settings-field";
+  const term = document.createElement("span");
+  term.className = "settings-label";
+  term.textContent = labelText;
+  const input = document.createElement("input");
+  input.type = "date";
+  input.value = value;
+  label.append(term, input);
+  return { label, input };
+}
+
+function numericField(
+  labelText: string,
+  value: number,
+  min: number,
+  max: number,
+  step: number,
+): { label: HTMLLabelElement; input: HTMLInputElement } {
+  const label = document.createElement("label");
+  label.className = "settings-field";
+  const term = document.createElement("span");
+  term.className = "settings-label";
+  term.textContent = labelText;
+  const input = document.createElement("input");
+  input.type = "number";
+  input.min = String(min);
+  input.max = String(max);
+  input.step = String(step);
+  input.value = String(value);
+  label.append(term, input);
+  return { label, input };
+}
+
+function parseRangeMode(raw: string): RangeMode {
+  const match = RANGE_OPTIONS.find(([mode]) => mode === raw);
+  return match === undefined ? DEFAULT_RANGE_MODE : match[0];
+}
+
+function positiveNumber(raw: string | undefined, fallback: number): number {
+  if (raw === undefined) {
+    return fallback;
+  }
+  const value = Number(raw);
+  return Number.isFinite(value) && value > 0 ? value : fallback;
+}
+
+function clampLeverage(raw: string | undefined, fallback: number): number {
+  if (raw === undefined) {
+    return fallback;
+  }
+  const value = Number(raw);
+  if (!Number.isFinite(value)) {
+    return fallback;
+  }
+  return Math.min(100, Math.max(1, value));
 }
 
 function percentField(

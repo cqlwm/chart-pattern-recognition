@@ -295,6 +295,7 @@ export function buildTradingOverlay(
         continue;
       }
       trades.push({
+        number: trades.length + 1,
         entry_time: position.entry_time,
         exit_time: position.exit_time,
         direction: position.position_side === "long" ? 1 : -1,
@@ -302,6 +303,9 @@ export function buildTradingOverlay(
         exit: position.exit_price,
         bars: 0,
         net: position.realized_pnl,
+        pnl_u: 0,
+        cumulative_net: 0,
+        duration_seconds: Math.max(0, position.exit_time - position.entry_time),
         mfe: 0,
         mae: 0,
         mfe_pct: 0,

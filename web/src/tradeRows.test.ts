@@ -8,6 +8,7 @@ import type { BacktestOpenPosition, BacktestTrade } from "./types.ts";
 
 function closedTrade(overrides: Partial<BacktestTrade> = {}): BacktestTrade {
   return {
+    number: 1,
     entry_time: 100,
     exit_time: 300,
     direction: 1,
@@ -15,6 +16,9 @@ function closedTrade(overrides: Partial<BacktestTrade> = {}): BacktestTrade {
     exit: 120,
     bars: 2,
     net: 0.2,
+    pnl_u: 200,
+    cumulative_net: 0.2,
+    duration_seconds: 200,
     mfe: 0.25,
     mae: -0.05,
     mfe_pct: 0.24,
@@ -130,6 +134,19 @@ function assertCount(actual: number, expected: number, label: string): void {
   assertEqual(trade.entry, 110, "转换入场价");
   assertEqual(trade.exit, 120, "转换最后价");
   assertEqual(trade.exit_kind, "open", "转换 exit_kind");
+  assertEqual(trade.duration_seconds, 200, "转换持仓秒数");
 }
 
-console.log("tradeRows: 5 checks passed");
+// 6. 截断后沿用后端全量序号，未平仓行接在最后一条之后
+{
+  const rows = buildTradeRows({
+    trades: [closedTrade({ number: 1999 })],
+    open_positions: [openPosition()],
+  });
+  assertCount(rows.length, 2, "截断 + 未平仓行数");
+  assertEqual(rows[0]?.number, 1999, "已平仓沿用全量序号");
+  assertEqual(rows[1]?.number, 2000, "未平仓行序号接在最后一条之后");
+  assertEqual(rows[1]?.trade.number, 2000, "伪成交同步编号");
+}
+
+console.log("tradeRows: 6 checks passed");

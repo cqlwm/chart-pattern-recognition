@@ -5,7 +5,12 @@
  */
 
 import { formatTradeReport } from "./tradeReport.ts";
-import type { BacktestMetrics, BacktestResponse, BacktestTrade } from "./types.ts";
+import type {
+  BacktestAnalytics,
+  BacktestMetrics,
+  BacktestResponse,
+  BacktestTrade,
+} from "./types.ts";
 
 const ENTRY_TIME = Date.UTC(2026, 2, 2, 4, 0, 0) / 1000;
 const EXIT_TIME = Date.UTC(2026, 2, 2, 18, 0, 0) / 1000;
@@ -73,6 +78,7 @@ const metrics: BacktestMetrics = {
 };
 
 const trade: BacktestTrade = {
+  number: 1,
   entry_time: ENTRY_TIME,
   exit_time: EXIT_TIME,
   direction: 1,
@@ -80,6 +86,9 @@ const trade: BacktestTrade = {
   exit: 69110.5,
   bars: 14,
   net: 0.0062,
+  pnl_u: 620,
+  cumulative_net: 1.04,
+  duration_seconds: EXIT_TIME - ENTRY_TIME,
   mfe: 0.0135,
   mae: -0.0028,
   mfe_pct: 0.012,
@@ -130,6 +139,7 @@ function makeRun(overrides: Partial<BacktestResponse> = {}): BacktestResponse {
     tier: "T2",
     tier_reason: "holdout",
     warnings: [],
+    analytics: {} as unknown as BacktestAnalytics,
     ...overrides,
   };
 }

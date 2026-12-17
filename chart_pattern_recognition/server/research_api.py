@@ -8,6 +8,8 @@ from fastapi import APIRouter, HTTPException
 
 from ..evaluation.ledger import DEFAULT_FAMILY_BUDGET, LedgerBudgetExceeded
 from ..strategy import (
+    AccountConfig,
+    AccountSizing,
     BacktestQuery,
     CorpusNotFoundError,
     HoldoutRejectedError,
@@ -64,6 +66,14 @@ def post_backtest(request: BacktestRequest) -> BacktestResponse:
         acknowledge_holdout=request.acknowledge_holdout,
         fee=request.fee,
         slippage=request.slippage,
+        account=AccountConfig(
+            initial_capital=request.account.initial_capital,
+            sizing=AccountSizing(request.account.sizing),
+            order_notional=request.account.order_notional,
+            leverage_long=request.account.leverage_long,
+            leverage_short=request.account.leverage_short,
+        ),
+        all_history=request.all_history,
     )
     try:
         strategy = get_strategy(request.strategy_id)
@@ -76,6 +86,7 @@ def post_backtest(request: BacktestRequest) -> BacktestResponse:
             end=windows.parse_day(request.end),
             bars=request.bars,
             strategy=strategy,
+            all_history=request.all_history,
         )
         run = run_query(query, frame=frame, htf_frame=htf, ledger_path=LEDGER_PATH)
     except UnknownStrategyError as exc:

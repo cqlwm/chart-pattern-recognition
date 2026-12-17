@@ -640,6 +640,8 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | 模块 | 职责 |
 | --- | --- |
 | `contracts.py` | `ParamSpec` / `ExitMode`（动态/静态/混合离场）/ `SignalFrame`（四个布尔数组 + `cooldown_bars` + `max_concurrent` + 可选 `PyramidPlan`）/ `LimitFills`（首触成交事件：long/short 标志 + 成交价）/ `Barriers`（止损/止盈/到期/`TrailingStop`/逐根结构下限 `trail_stop`）/ `PyramidPlan`（逐层加仓：首层/加仓名义、层数上限、层数计数累计/同时持有、价格模式任意/更优/更不利、可选单层百分比止损与止盈、组合净止盈与净止损）/ `CostModel` / `StrategyTrade`（含 `notional` 与 `pnl`）/ `OpenPosition` / `BacktestOutcome` / `Strategy` Protocol（含 `exit_mode`）/ `validate_exit_mode`（声明与信号一致性校验） |
+| `account.py` | 账户模拟展示派生层：`AccountConfig`（初始资金、`fixed_notional`/`strategy_notional`、每笔名义、多空杠杆）、`AccountCurve`、`CurvePoint`、`trade_pnl_u` / `trade_notional_u`、`bar_equity`、`build_account_curve`：按已平仓成交逐根计算已实现权益、回撤与保证金占用（纯函数）；不进入 `spec_hash`、台账与证据 |
+| `analytics.py` | 回测展示派生分析：`build_analytics` 由全量已平仓成交 + 行情帧 + 账户层派生 `BenchmarkStats`（买入持有/超额/相关性/周期序列）、`PeriodicalStats`（CAGR/夏普/Sortino/日周季年盈亏）、`GrowthDeclineStats`（涨势/回撤分段与比较）、`TradeAnalysis`（分布直方图/连续/时间形态/波动幅度）；纯函数，不进入 `spec_hash`、台账与证据 |
 | `levels.py` | 策略层共用关键位工具：`visible_pivot_series`（逐 bar 最近已确认同类折点价格）与 `select_key_level_target`（满足 `min_rr` 的最近对侧折点目标） |
 | `engine.py` | `run_backtest`：先出场后入场、反向信号同根平旧开新、单仓、收盘成交、固定 1 单位名义；`LimitFills` 非空时在信号出场后、市价入场前按限价成交（要求空仓且该根 low/high 触及限价）；支持可选移动止损（到达 breakeven_r 倍 R 后移保本、按 trail_r 追踪，R 始终以入场止损为分母）与逐根结构止损下限（`trail_stop[i]` 从 i+1 起生效、只收紧）；支持 `cooldown_bars` 按方向冷却与 `max_concurrent` 并发上限（仅 `INDEPENDENT`，0=不限，屏障先处理后释放名额）；`PyramidPlan` 非空时由引擎独占管理逐层状态（首层/加仓名义、价格模式过滤、`max_layers` 按累计或同时持有计数、可选单层止损/止盈、收盘组合净止盈/净止损、全平后重置），策略只输出候选信号；返回已平仓成交 + 帧末未平仓 `open_positions`。`run_backtest` 只是 `BacktestStepper.step_to(n-1).outcome()` 的便利封装：`BacktestStepper` 把同一套每根处理顺序（止损→组合止损→逻辑离场→到期→止盈→组合止盈→限价→市价入场→手动动作）做成可逐根推进的状态机，每步返回 `StepResult`（本根开/平仓、在场持仓按收盘估值、已实现/未实现/权益）；`ManualAction`（OpenLong/OpenShort/CloseLong/CloseShort/CloseAll/SetStop/SetTarget）是回放里的手动动作，同样按当根收盘成交，手动平仓记为 `ExitKind.MANUAL`。逐根推进与整段回测必须逐笔一致，由 `tests/test_engine_stepper.py` 守门 |
 | `path.py` | `PathMetrics` / `measure_path`：单笔路径统计。行情偏移 `mfe/mae` 取 `[entry, exit]` 极值；持仓偏移 `mfe_pct/mae_pct` 与 `mfe_r/mae_r` 从入场根下一根起算，止损/止盈触发侧截断到出场价，R 口径再按初始止损归一；输出 `bars_to_mfe/bars_to_mae` 与 `path_shape`。无止损时单笔 R 为空，聚合用持仓百分比 |
@@ -757,7 +759,7 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | `cache.py` | 进程内 TTL 缓存 `TtlCache`：过期判断、容量上限、同 key 单飞（并发只允许一个调用者执行工厂），时钟可注入 |
 | `keepalive.py` | 连接保活 `ConnectionKeepalive`：活跃期内每 4 秒 ping，`idle_timeout` 后自动停；时钟与 ping 可注入 |
 | `klines_store.py` | 磁盘缓存 `KlineStore`：`.data/klines/{market}/{symbol}_{interval}.parquet`，只存已收盘 K 线，按相邻间距判定缺口，记录头部核实下界 `earliest_verified`；`continuous_start` 定位最后一个空洞之后的可用起点 |
-| `quotes.py` | 行情读取编排 `load_ohlcv`：内存 → 磁盘 → 缺口补拉，缓存键为 `(instrument, interval, limit)`；尾部失败时返回 `stale/last_bar_time/age_seconds/warning` |
+| `quotes.py` | 行情读取编排 `load_ohlcv`：内存 → 磁盘 → 缺口补拉，缓存键为 `(instrument, interval, limit)`；尾部失败时返回 `stale/last_bar_time/age_seconds/warning`；`load_cached_ohlcv` 只读磁盘缓存（全部连续已收盘 K 线，`continuous_start` 裁头部缺口，不触网），供回测 `all_history` 使用 |
 | `schemas.py` | API 层 Pydantic DTO（Bar / TrendBar / AlphaPoint / Pivot / Pattern / SmcDTO / TrendSpeedDTO / ChartResponse / Study 系列 / MarketOverviewResponse / 研究面 DTO） |
 | `studies.py` | 纯组装层：给定同一窗口的 DataFrame 与 `{kind, period, atr_multiple}` 列表，按参数去重计算 AlphaTrend/Zigzag/趋势通道/缠论结构，输出带标签折点、最近 N 条通道线与缠论结构数据集；不 import FastAPI |
 | `convergence.py` | 收敛监控 API：`GET /api/convergence/{candidates,events,status,stream}`、`POST /candidates/{id}/disposition`、`PUT /candidates/{id}/favorite`、`GET/PUT /settings`、`POST /cleanup`；SSE 以 0.5s 轮询 SQLite 实现，边界价按请求时刻重算；只读写候选库，不触发扫描 |
@@ -880,12 +882,33 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
 - 策略：`/api/strategies` 读取注册表；添加后按当前 symbol/interval 调 `/api/backtest`，
   交易标记按策略颜色叠加；帧末仍未平仓的持仓单独返回 `open_positions`，图上画入场箭头
   与最后一根的「持」标记，`exit_kind=open` 的估值成交不再画伪造的出场方块；
-  图下方结果抽屉展示指标、权益和交易清单；帧末未平仓持仓追加为清单最后一行
-  （`MARK_OPEN` 的估值成交已在内，不重复）；
+  图下方结果抽屉「概览」按 TradingView 结构重组：顶部为 `表现 / 回撤` 视图与 `$ / %`
+  单位切换、图例开关（累计损益 / 买入和持有 / 追加保证金），主图由 `backtestCharts.ts`
+  的纯 SVG 生成器绘制（表现含策略+基准曲线与保证金标记，回撤为回撤面积）；摘要卡 4 张
+  （总损益 / 最大回撤 / 盈利交易 / 盈利因子，研究口径 % 为主、账户口径 U 为辅）；
+  「所有指标」含 5 个子页签：明细（毛利润 / 毛亏损 / 盈利因子 / 手续费与滑点 / 单笔极值 /
+  利润和亏损按方向 / 盈亏归因 / 胜负结构）、期刊（CAGR / 总回报 / 夏普 / Sortino +
+  日周季年周期盈亏图）、基准（策略 / 买入持有 / 超额 / 相关性 + 周期对比图）、保证金使用
+  （效率 / 平均占用 / 追加保证金 / 总清算量 / 杠杆 + 利用率图）、增长与衰退（平均持续时间 /
+  最大回撤 / 当前状态 / 比较 + 分段图）；展示行与格式化在 `backtestMetrics.ts` 纯函数中，
+  DTO 类型见 `web/src/types.ts` 的 `BacktestAnalytics`；交易清单、路径、研究记录页签保留；
+  新增「交易分析」页签：分布（预期 / 异常值损益 / 胜率 / 盈亏平衡点 / 平均与最大盈亏 +
+  全部/做多/做空收益分布直方图）、连续（最长/平均连胜连败 + 连胜连败图 + 涨幅榜/跌幅榜）、
+  时间形态（最佳入场时间/日期/月份 / 平均持仓时长 + 小时/日/个月柱状图）、波动幅度
+  （最大/平均有利与不利偏差 / 比值 + 逐笔 net/mfe/mae 交易波动图），展示行在
+  `backtestMetrics.ts`、图表在 `backtestCharts.ts`；
+  交易清单列：编号（沿用后端全量 `number`，兼容 2000 笔截断）/ 方向 / 入场与出场时间价格 /
+  净收益 / U 盈亏 / 累计净收益 / MFE / MAE / 持仓时长 / 复制，另提供「导出交易清单 CSV」与
+  「导出策略报告 JSON」（`backtestExport.ts` 纯文本生成 + Blob 下载，无付费门槛）；
+  帧末未平仓持仓追加为清单最后一行（`MARK_OPEN` 的估值成交已在内，不重复）；
   「研究记录」页签展示本次口径、本族 Holdout 尝试预算进度和本族历史记录；
   交易清单每行提供「复制」，把该笔交易连同运行上下文导出为自包含文本，供外部复查；
   点击交易时若超出当前窗口，按「入场前 300 根 → 最新」补历史
-  （`/api/chart?start=`，上限 50000 根）
+  （`/api/chart?start=`，上限 50000 根）；
+  策略设置弹窗新增「测试期」（默认根数 / 过去 7/30/90/365 天 / 可用图表范围 / 整个历史 /
+  自定义日期，`strategyModel.resolveBacktestWindow` 换算为 `bars` / `start+end` / `all_history`）
+  与「账户模拟」（初始资金、仓位模式、每笔名义、多空杠杆，映射为请求 `account`），
+  随策略工作区持久化；账户参数只影响展示派生，不改变 `spec_hash` 与台账
 - 折点：series markers，已确认/未确认用不同颜色；形态列表在右侧抽屉，支持搜索、跳转、
   区间高亮、颈线与轨道
 - 十字光标：价格轴提示由 `web/src/priceAxisTip.ts` 的 DOM 叠加层绘制，跟随鼠标纵向位置
@@ -1111,8 +1134,10 @@ strategy/contracts.py ──→ 无（纯值对象）
 strategy/levels.py ──→ zigzag.py（PivotKind / ZigzagPivot）
 strategy/engine.py ──→ strategy/contracts.py
 strategy/stats.py ──→ strategy/contracts.py + evaluation/stats.py
+strategy/account.py ──→ strategy/contracts.py + numpy（纯计算，不触网不读盘）
+strategy/analytics.py ──→ strategy/{account,contracts,stats}.py + numpy（纯计算，不触网不读盘）
 strategy/data.py ──→ server/klines_store.py（仅 continuous_start 纯函数；只读 parquet）
-strategy/service.py ──→ strategy/{engine,registry,data,stats}.py + evaluation/{ledger,evidence}.py
+strategy/service.py ──→ strategy/{engine,registry,data,stats,account,analytics}.py + evaluation/{ledger,evidence}.py
 strategy/money_management.py ──→ 无（纯值对象 + numpy 可选）
 strategy/money_report.py ──→ strategy/{money_management,engine,registry,data}.py + builtins/alpha_double_break.py
 strategy/builtins/alpha_flip.py ──→ alpha_trend_indicator.py + strategy/contracts.py

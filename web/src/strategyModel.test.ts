@@ -1,9 +1,12 @@
 /** 策略工作区模型：参数校正、成本夹取与恢复对象构造。 */
 
 import {
+  accountRequest,
+  clampAccountSettings,
   clampPercentValue,
   createRestoredStrategy,
   mergeParamValues,
+  resolveBacktestWindow,
   type ParamDefinition,
 } from "./strategyModel.ts";
 import type { StoredStrategyState } from "./prefs.ts";
@@ -64,6 +67,16 @@ const stored: StoredStrategyState = {
   segment: "train",
   feePercent: 0.1,
   slippagePercent: Number.NaN,
+  rangeMode: "days7",
+  rangeStart: "",
+  rangeEnd: "",
+  account: {
+    initialCapital: 50_000,
+    sizing: "fixed_notional",
+    orderNotional: 25_000,
+    leverageLong: 2,
+    leverageShort: 1,
+  },
   visible: false,
 };
 
@@ -75,6 +88,9 @@ assertEqual(restored.bars, 20000, "合法 bar 数保持");
 assertEqual(restored.segment, "train", "保留回测段");
 assertEqual(restored.feePercent, 0.1, "保留合法手续费");
 assertEqual(restored.slippagePercent, 0.02, "非法滑点回退默认");
+assertEqual(restored.rangeMode, "days7", "保留测试期模式");
+assertEqual(restored.account.initialCapital, 50_000, "保留初始资金");
+assertEqual(restored.account.orderNotional, 25_000, "保留每笔名义");
 assertEqual(restored.visible, false, "保留可见性");
 assertEqual(restored.running, false, "运行态初始为 false");
 assertEqual(restored.error, null, "错误初始为 null");
@@ -89,3 +105,106 @@ const invalidBars = createRestoredStrategy(
 assertEqual(invalidBars.bars, 5000, "不在选项中的 bar 数回退默认");
 assertEqual(invalidBars.feePercent, 10, "超限手续费夹到上限");
 assertEqual(invalidBars.slippagePercent, 0.03, "合法滑点保持");
+
+// 账户设置夹取
+const clamped = clampAccountSettings({
+  initialCapital: 0,
+  sizing: "strategy_notional",
+  orderNotional: Number.NaN,
+  leverageLong: 0,
+  leverageShort: 500,
+});
+assertEqual(clamped.initialCapital, 100_000, "初始资金非法回退默认");
+assertEqual(clamped.sizing, "strategy_notional", "仓位模式保留");
+assertEqual(clamped.orderNotional, 100_000, "每笔名义非法回退默认");
+assertEqual(clamped.leverageLong, 1, "杠杆低于 1 夹到 1");
+assertEqual(clamped.leverageShort, 100, "杠杆高于 100 夹到 100");
+
+// 请求账户参数映射
+const accountBody = accountRequest({
+  initialCapital: 50_000,
+  sizing: "fixed_notional",
+  orderNotional: 25_000,
+  leverageLong: 2,
+  leverageShort: 3,
+});
+assertEqual(accountBody.initial_capital, 50_000, "映射初始资金");
+assertEqual(accountBody.sizing, "fixed_notional", "映射仓位模式");
+assertEqual(accountBody.order_notional, 25_000, "映射每笔名义");
+assertEqual(accountBody.leverage_long, 2, "映射多头杠杆");
+assertEqual(accountBody.leverage_short, 3, "映射空头杠杆");
+
+function assertJsonEqual(actual: unknown, expected: unknown, label: string): void {
+  const actualText = JSON.stringify(actual);
+  const expectedText = JSON.stringify(expected);
+  if (actualText !== expectedText) {
+    throw new Error(`${label}：期望 ${expectedText}，实际 ${actualText}`);
+  }
+}
+
+const baseWindow = { bars: 5000, rangeStart: "", rangeEnd: "" };
+const firstTime = Date.UTC(2026, 0, 1) / 1000;
+const lastTime = Date.UTC(2026, 0, 10, 12) / 1000;
+
+assertJsonEqual(
+  resolveBacktestWindow({ ...baseWindow, rangeMode: "bars" }, firstTime, lastTime),
+  { bars: 5000, start: null, end: null, all_history: false },
+  "默认按根数",
+);
+assertJsonEqual(
+  resolveBacktestWindow({ ...baseWindow, rangeMode: "all" }, firstTime, lastTime),
+  { bars: 5000, start: null, end: null, all_history: true },
+  "整个历史只开 all_history",
+);
+assertJsonEqual(
+  resolveBacktestWindow({ ...baseWindow, rangeMode: "days7" }, firstTime, lastTime),
+  { bars: 5000, start: "2026-01-03", end: "2026-01-10", all_history: false },
+  "过去 7 天以最新 K 线为锚",
+);
+assertJsonEqual(
+  resolveBacktestWindow({ ...baseWindow, rangeMode: "days7" }, firstTime, null),
+  { bars: 5000, start: null, end: null, all_history: false },
+  "缺少锚点回退默认",
+);
+assertJsonEqual(
+  resolveBacktestWindow({ ...baseWindow, rangeMode: "chart" }, firstTime, lastTime),
+  { bars: 5000, start: "2026-01-01", end: "2026-01-10", all_history: false },
+  "可用图表范围",
+);
+assertJsonEqual(
+  resolveBacktestWindow(
+    {
+      ...baseWindow,
+      rangeMode: "custom",
+      rangeStart: "2026-01-02",
+      rangeEnd: "2026-01-09",
+    },
+    firstTime,
+    lastTime,
+  ),
+  { bars: 5000, start: "2026-01-02", end: "2026-01-09", all_history: false },
+  "自定义日期范围",
+);
+assertJsonEqual(
+  resolveBacktestWindow(
+    {
+      ...baseWindow,
+      rangeMode: "custom",
+      rangeStart: "2026-01-09",
+      rangeEnd: "2026-01-02",
+    },
+    firstTime,
+    lastTime,
+  ),
+  { bars: 5000, start: null, end: null, all_history: false },
+  "自定义倒置区间回退默认",
+);
+assertJsonEqual(
+  resolveBacktestWindow(
+    { ...baseWindow, rangeMode: "custom", rangeStart: "", rangeEnd: "" },
+    firstTime,
+    lastTime,
+  ),
+  { bars: 5000, start: null, end: null, all_history: false },
+  "自定义缺失日期回退默认",
+);

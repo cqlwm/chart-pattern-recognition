@@ -695,6 +695,14 @@ export interface StrategyListResponse {
 
 export type BacktestSegment = "full" | "train" | "holdout";
 
+export interface BacktestAccountConfig {
+  initial_capital: number;
+  sizing: "fixed_notional" | "strategy_notional";
+  order_notional: number;
+  leverage_long: number;
+  leverage_short: number;
+}
+
 export interface BacktestRequest {
   strategy_id: string;
   market: Market;
@@ -705,6 +713,7 @@ export interface BacktestRequest {
   segment?: BacktestSegment;
   start?: string | null;
   end?: string | null;
+  all_history?: boolean;
   marker_start?: number | null;
   marker_end?: number | null;
   acknowledge_holdout?: boolean;
@@ -712,6 +721,7 @@ export interface BacktestRequest {
   fee?: number;
   /** 单边比例；0.0002 = 0.02%。 */
   slippage?: number;
+  account?: BacktestAccountConfig;
 }
 
 export interface BacktestWindow {
@@ -805,6 +815,7 @@ export type BacktestExitKind =
   | "open";
 
 export interface BacktestTrade {
+  number: number;
   entry_time: number;
   exit_time: number;
   direction: number;
@@ -812,6 +823,9 @@ export interface BacktestTrade {
   exit: number;
   bars: number;
   net: number;
+  pnl_u: number;
+  cumulative_net: number;
+  duration_seconds: number;
   mfe: number;
   mae: number;
   mfe_pct: number;
@@ -994,6 +1008,199 @@ export interface TrialsResponse {
   records: TrialRow[];
 }
 
+export type BacktestPeriodGranularity =
+  | "daily"
+  | "weekly"
+  | "quarterly"
+  | "yearly";
+
+export interface CurvePoint {
+  time: number;
+  value: number | null;
+}
+
+export interface AccountAnalytics {
+  initial_capital: number;
+  sizing: "fixed_notional" | "strategy_notional";
+  order_notional: number;
+  leverage_long: number;
+  leverage_short: number;
+  final_equity: number;
+  total_pnl: number;
+  total_return: number;
+  max_drawdown: number;
+  max_drawdown_pct: number;
+  avg_margin_used: number;
+  margin_efficiency: number | null;
+  margin_calls: number;
+  margin_call_bars: number;
+  total_liquidations: number;
+  equity_curve: CurvePoint[];
+  drawdown_curve: CurvePoint[];
+  margin_curve: CurvePoint[];
+  margin_utilization_curve: CurvePoint[];
+}
+
+export interface BenchmarkPoint {
+  time: number;
+  strategy_pnl_u: number;
+  benchmark_pnl_u: number;
+}
+
+export interface BenchmarkPeriod {
+  period: string;
+  strategy_return: number;
+  benchmark_return: number;
+  strategy_pnl_u: number;
+  benchmark_pnl_u: number;
+}
+
+export interface BenchmarkAnalytics {
+  strategy_return: number;
+  buy_hold_return: number;
+  excess_return: number;
+  correlation: Record<BacktestPeriodGranularity, number | null>;
+  curves: BenchmarkPoint[];
+  periods: Record<BacktestPeriodGranularity, BenchmarkPeriod[]>;
+}
+
+export interface PeriodStats {
+  period: string;
+  pnl_u: number;
+  return: number;
+  realized_profit_u: number;
+  realized_loss_u: number;
+  favorable_excursion_u: number;
+  adverse_excursion_u: number;
+}
+
+export interface PeriodicalAnalytics {
+  cagr: number | null;
+  total_return: number;
+  sharpe: number | null;
+  sortino: number | null;
+  periods: Record<BacktestPeriodGranularity, PeriodStats[]>;
+}
+
+export interface GrowthSegment {
+  kind: "growth" | "decline";
+  start_time: number;
+  end_time: number;
+  duration_seconds: number;
+  amplitude_u: number;
+  amplitude_pct: number;
+}
+
+export interface GrowthDeclineAnalytics {
+  avg_growth_duration_seconds: number | null;
+  avg_decline_duration_seconds: number | null;
+  max_drawdown: number;
+  max_drawdown_pct: number;
+  current_kind: "growth" | "decline" | null;
+  current_amplitude_pct: number | null;
+  growth_max_pct: number | null;
+  growth_avg_pct: number | null;
+  growth_current_pct: number | null;
+  decline_max_pct: number | null;
+  decline_avg_pct: number | null;
+  segments: GrowthSegment[];
+}
+
+export interface DistributionBin {
+  lower: number;
+  upper: number;
+  all: number;
+  long: number;
+  short: number;
+}
+
+export interface DistributionAnalytics {
+  bin_width: number;
+  bins: DistributionBin[];
+  expectancy_pct: number;
+  expectancy_u: number;
+  outlier_pnl_pct: number;
+  outlier_pnl_u: number;
+  break_even: number;
+  break_even_share: number;
+}
+
+export interface TradeBrief {
+  number: number;
+  entry_time: number;
+  direction: number;
+  net: number;
+  pnl_u: number;
+}
+
+export interface StreakRun {
+  kind: "win" | "loss";
+  length: number;
+  start_trade: number;
+  end_trade: number;
+}
+
+export interface StreaksAnalytics {
+  longest_win: number;
+  longest_loss: number;
+  avg_win: number | null;
+  avg_loss: number | null;
+  runs: StreakRun[];
+  best_trades: TradeBrief[];
+  worst_trades: TradeBrief[];
+}
+
+export interface TimeBucket {
+  key: number;
+  n: number;
+  net: number;
+  wins: number;
+  losses: number;
+  win_rate: number;
+}
+
+export interface TimePatternsAnalytics {
+  best_entry_hour: number | null;
+  best_entry_weekday: number | null;
+  best_entry_month: number | null;
+  avg_duration_seconds: number;
+  by_hour: TimeBucket[];
+  by_weekday: TimeBucket[];
+  by_month: TimeBucket[];
+}
+
+export interface ExcursionPoint {
+  number: number;
+  net: number;
+  mfe: number;
+  mae: number;
+}
+
+export interface ExcursionsAnalytics {
+  unit: "r" | "pct";
+  max_mfe: number | null;
+  max_mae: number | null;
+  mean_mfe: number | null;
+  mean_mae: number | null;
+  ratio: number | null;
+  points: ExcursionPoint[];
+}
+
+export interface TradeAnalysisAnalytics {
+  distribution: DistributionAnalytics;
+  streaks: StreaksAnalytics;
+  time_patterns: TimePatternsAnalytics;
+  excursions: ExcursionsAnalytics;
+}
+
+export interface BacktestAnalytics {
+  account: AccountAnalytics;
+  benchmark: BenchmarkAnalytics;
+  periodical: PeriodicalAnalytics;
+  growth_decline: GrowthDeclineAnalytics;
+  trade_analysis: TradeAnalysisAnalytics;
+}
+
 export interface BacktestResponse {
   strategy_id: string;
   strategy_name: string;
@@ -1012,6 +1219,7 @@ export interface BacktestResponse {
   tier: string;
   tier_reason: string;
   warnings: string[];
+  analytics: BacktestAnalytics;
   account?: AccountStats | null;
 }
 
