@@ -32,6 +32,7 @@ from ...analysis.swings import detect_swings
 from ...atr import atr_series
 from ..contracts import (
     Barriers,
+    ExitMode,
     FrameEnd,
     Lifecycle,
     ParamSpec,
@@ -134,6 +135,7 @@ class SmcStructureFvg:
     lifecycle: Lifecycle = Lifecycle.ACTIVE
     intervals: tuple[str, ...] = ("15m", "1h", "4h")
     requires_htf: bool = False
+    exit_mode: ExitMode = ExitMode.STATIC
     params: tuple[ParamSpec, ...] = (
         ParamSpec(
             name="atr_period",

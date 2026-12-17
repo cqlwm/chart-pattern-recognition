@@ -35,6 +35,7 @@ from ...patterns import (
 from ...zigzag import zigzag_indicator
 from ..contracts import (
     Barriers,
+    ExitMode,
     FrameEnd,
     Lifecycle,
     ParamSpec,
@@ -132,6 +133,7 @@ class SymmetricTriangleBreakout:
     lifecycle: Lifecycle = Lifecycle.ACTIVE
     intervals: tuple[str, ...] = ("4h",)
     requires_htf: bool = False
+    exit_mode: ExitMode = ExitMode.STATIC
     params: tuple[ParamSpec, ...] = (
         ParamSpec(
             name="stop_atr",

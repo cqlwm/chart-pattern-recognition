@@ -26,6 +26,7 @@ from ...atr import atr_series
 from ...zigzag import PivotKind, zigzag_indicator
 from ..contracts import (
     Barriers,
+    ExitMode,
     FrameEnd,
     Lifecycle,
     ParamSpec,
@@ -95,6 +96,7 @@ class AlphaFadeFlip:
     lifecycle: Lifecycle = Lifecycle.ACTIVE
     intervals: tuple[str, ...] = ("1m", "5m", "15m", "1h", "4h", "1d")
     requires_htf: bool = False
+    exit_mode: ExitMode = ExitMode.HYBRID
     params: tuple[ParamSpec, ...] = (
         ParamSpec(
             name="atr_period",

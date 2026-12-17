@@ -23,6 +23,7 @@ from ...atr import atr_series
 from ...zigzag import zigzag_indicator
 from ..contracts import (
     Barriers,
+    ExitMode,
     FrameEnd,
     Lifecycle,
     ParamSpec,
@@ -43,6 +44,7 @@ class ZoneEntry:
     lifecycle: Lifecycle = Lifecycle.ACTIVE
     intervals: tuple[str, ...] = ("1h",)
     requires_htf: bool = True
+    exit_mode: ExitMode = ExitMode.STATIC
     params: tuple[ParamSpec, ...] = (
         ParamSpec(name="stop_atr", label="止损 ATR", kind="float", default=1.5, min=0.5, max=5.0, step=0.1),
         ParamSpec(

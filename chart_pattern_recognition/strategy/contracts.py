@@ -29,6 +29,19 @@ class PositionPolicy(StrEnum):
     INDEPENDENT = "independent"
 
 
+class ExitMode(StrEnum):
+    """离场类型：动态 / 静态 / 混合。
+
+    - `DYNAMIC`：入场时不预设价格止损/止盈，行情条件不再支持持仓时离场；
+    - `STATIC`：入场时定好止损/止盈，只等价格触发；
+    - `HYBRID`：预设止损/止盈，同时按行情条件动态离场。
+    """
+
+    DYNAMIC = "dynamic"
+    STATIC = "static"
+    HYBRID = "hybrid"
+
+
 class FrameEnd(StrEnum):
     """帧末仍有持仓时的处理：丢弃 / 按最后收盘结算。"""
 
@@ -140,7 +153,8 @@ class TrailingStop:
 class Barriers:
     """按入场根给出的止损/止盈/到期根；NaN 或 -1 表示没有。
 
-    `deadline[i]` 是**到期根下标**：该根先判止损/止盈，未触发则按收盘超时平仓。
+    `deadline[i]` 是**到期根下标**：该根先判止损与逻辑离场，未触发则按收盘超时平仓；
+    止盈在到期之后才判。
     `trail` 为可选的移动止损计划，None 表示止损入场后不再移动。
     `trail_stop[i]` 是第 i 根收盘可知的结构止损下限，从第 i+1 根起生效，
     只收紧不放宽；NaN 表示该根不更新。与 `trail` 可叠加。
@@ -398,6 +412,72 @@ def _validate_limits(signals: SignalFrame) -> None:
         raise ValueError("限价成交根不能同时有市价信号")
 
 
+def validate_exit_mode(mode: ExitMode, signals: SignalFrame) -> None:
+    """校验策略声明的离场类型与实际信号一致。
+
+    - `DYNAMIC` 必须有 `exit_*`，且不得声明价格止损/止盈/移动止损或 `PyramidPlan`；
+    - `STATIC` 不得输出 `exit_*`，每个入场根（含限价成交根）必须有价格止损或止盈，
+      金字塔策略以 `stop_pct` / `take_profit_pct` 代替；
+    - `HYBRID` 不额外限制。
+    无入场根时跳过存在性检查，避免空语料误报。
+
+    Raises
+    ------
+    ValueError
+        声明与信号不符。
+    """
+    has_signal_exit = bool(np.any(signals.exit_long) or np.any(signals.exit_short))
+    entry = signals.entry_long | signals.entry_short
+
+    if mode is ExitMode.DYNAMIC:
+        if signals.pyramid is not None:
+            raise ValueError("DYNAMIC 策略不能声明 PyramidPlan（静态止损/止盈或组合目标）")
+        barriers = signals.barriers
+        if barriers is not None and barriers.trail is not None:
+            raise ValueError("DYNAMIC 策略不能声明移动止损")
+        if barriers is not None and (
+            np.any(np.isfinite(barriers.stop))
+            or np.any(np.isfinite(barriers.target))
+            or (
+                barriers.trail_stop is not None
+                and np.any(np.isfinite(barriers.trail_stop))
+            )
+        ):
+            raise ValueError("DYNAMIC 策略不能声明价格止损/止盈")
+        if np.any(entry) and not has_signal_exit:
+            raise ValueError("DYNAMIC 策略必须输出 exit_long/exit_short，否则永远无法离场")
+        return
+
+    if mode is ExitMode.HYBRID:
+        return
+
+    if has_signal_exit:
+        raise ValueError("STATIC 策略不能输出 exit_long/exit_short，只允许屏障离场")
+
+    if signals.pyramid is not None:
+        plan = signals.pyramid
+        if plan.stop_pct is None and plan.take_profit_pct is None:
+            raise ValueError(
+                "STATIC 金字塔策略必须声明 stop_pct 或 take_profit_pct"
+            )
+        return
+
+    entry_mask = entry
+    if signals.limits is not None:
+        entry_mask = entry_mask | signals.limits.long | signals.limits.short
+    if not np.any(entry_mask):
+        return
+
+    if signals.barriers is None:
+        first = int(np.flatnonzero(entry_mask)[0])
+        raise ValueError(f"STATIC 策略第 {first} 根入场缺少价格止损/止盈")
+    covered = np.isfinite(signals.barriers.stop) | np.isfinite(signals.barriers.target)
+    missing = entry_mask & ~covered
+    if np.any(missing):
+        first = int(np.flatnonzero(missing)[0])
+        raise ValueError(f"STATIC 策略第 {first} 根入场缺少价格止损/止盈")
+
+
 @dataclass(frozen=True, slots=True)
 class StrategyTrade:
     """一笔已平仓交易；`net` 是按 `notional` 名义的小数收益。"""
@@ -499,6 +579,7 @@ class Strategy(Protocol):
     intervals: tuple[str, ...]
     params: tuple[ParamSpec, ...]
     requires_htf: bool
+    exit_mode: ExitMode
 
     def signals(
         self,

@@ -1061,6 +1061,19 @@ Binance `GET /api/v3/klines` 每行字段映射（只取前 6 个）：
 多少根内忽略该方向的新入场；0 表示不冷却）与 `max_concurrent`（`INDEPENDENT` 下最多
 同时持有的笔数；0 表示不限；屏障先于入场处理，当根释放的名额可在同一根收盘复用）。
 
+`Strategy.exit_mode: ExitMode` 声明策略的离场类型，不是可选注释：
+
+| 值 | 含义 | 契约 |
+| --- | --- | --- |
+| `dynamic` | 入场时不预设价格止损/止盈，行情条件失效才离场 | 必须输出 `exit_*`；不得有价格止损/止盈/移动止损或 `PyramidPlan` |
+| `static` | 入场时定好止损/止盈，只等价格触发 | 不得输出 `exit_*`；每个入场根（含限价成交根）必须有价格止损或止盈 |
+| `hybrid` | 预设止损/止盈 + 持仓中按行情条件动态离场 | 两类机制并存，不额外限制 |
+
+无入场根时跳过存在性检查（静态的屏障、动态的 `exit_*`），避免空数据误报；
+「静态不得输出 `exit_*`」「动态不得声明价格屏障」始终校验。同一根内的离场优先级见
+`.memory/04-evaluation.md` 第二十七节。
+
+
 可选 `PyramidPlan(first_notional, add_notional, max_layers, slot_mode, price_mode,
 stop_pct, take_profit_pct, target_net, max_loss_net)` 是逐层加仓的组合规则：首层与
 后续层名义、单轮层数上限、层数计数方式（`total` 累计开仓 / `concurrent` 同时持有，

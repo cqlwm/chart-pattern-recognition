@@ -14,6 +14,7 @@ from chart_pattern_recognition.instruments import Instrument, Market
 from chart_pattern_recognition.strategy.contracts import (
     Barriers,
     ExitKind,
+    ExitMode,
     Lifecycle,
     ParamSpec,
     SignalFrame,
@@ -62,6 +63,7 @@ class _TestStrategy:
     intervals: tuple[str, ...] = (_INTERVAL,)
     params: tuple[ParamSpec, ...] = ()
     requires_htf: bool = False
+    exit_mode: ExitMode = ExitMode.HYBRID
     long_entry: int = 5
     short_entry: int | None = None
     exit_long: int | None = None

@@ -49,6 +49,7 @@ const row: StrategyRow = {
   family: "test",
   intervals: ["1h"],
   requires_htf: false,
+  exit_mode: "hybrid",
   params: [
     { ...defs[0]!, label: "周期", step: 1 },
     { ...defs[1]!, label: "倍数", step: 0.1 },

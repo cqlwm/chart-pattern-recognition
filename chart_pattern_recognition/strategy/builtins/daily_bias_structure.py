@@ -28,6 +28,7 @@ from ...atr import atr_series, ema_series
 from ...zigzag import PivotKind, ZigzagPivot, zigzag_indicator
 from ..contracts import (
     Barriers,
+    ExitMode,
     FrameEnd,
     Lifecycle,
     ParamSpec,
@@ -753,6 +754,7 @@ class DailyBiasTrendPullback:
     lifecycle: Lifecycle = Lifecycle.ACTIVE
     intervals: tuple[str, ...] = ("5m",)
     requires_htf: bool = True
+    exit_mode: ExitMode = ExitMode.HYBRID
     params: tuple[ParamSpec, ...] = (
         *_COMMON_PARAMS,
         ParamSpec(
@@ -864,6 +866,7 @@ class DailyBiasCountertrendRetest:
     lifecycle: Lifecycle = Lifecycle.ACTIVE
     intervals: tuple[str, ...] = ("5m",)
     requires_htf: bool = True
+    exit_mode: ExitMode = ExitMode.HYBRID
     params: tuple[ParamSpec, ...] = (
         *_COMMON_PARAMS,
         ParamSpec(

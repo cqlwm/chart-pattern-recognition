@@ -28,6 +28,7 @@ from ...atr import atr_series
 from ...zigzag import PivotKind, ZigzagSegment, zigzag_indicator
 from ..contracts import (
     Barriers,
+    ExitMode,
     FrameEnd,
     Lifecycle,
     LimitFills,
@@ -261,6 +262,7 @@ class AlphaZigzagFvgPullback:
     lifecycle: Lifecycle = Lifecycle.ACTIVE
     intervals: tuple[str, ...] = ("15m", "1h", "4h", "1d")
     requires_htf: bool = False
+    exit_mode: ExitMode = ExitMode.HYBRID
     params: tuple[ParamSpec, ...] = (
         ParamSpec(
             name="atr_period",

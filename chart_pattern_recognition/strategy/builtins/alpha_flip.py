@@ -12,7 +12,7 @@ import numpy as np
 from pandas import DataFrame
 
 from ...alpha_trend_indicator import alpha_trend_indicator
-from ..contracts import Lifecycle, ParamSpec, SignalFrame
+from ..contracts import ExitMode, Lifecycle, ParamSpec, SignalFrame
 
 _BREAKOUT_COLUMN = "is_breakout"
 _TREND_COLUMN = "trend"
@@ -30,6 +30,7 @@ class AlphaBreakoutFlip:
     lifecycle: Lifecycle = Lifecycle.ACTIVE
     intervals: tuple[str, ...] = ("1m", "5m", "15m", "1h", "4h", "1d")
     requires_htf: bool = False
+    exit_mode: ExitMode = ExitMode.DYNAMIC
     params: tuple[ParamSpec, ...] = (
         ParamSpec(name="atr_period", label="ATR/MFI 周期", kind="int", default=8, min=2, max=50, step=1),
         ParamSpec(

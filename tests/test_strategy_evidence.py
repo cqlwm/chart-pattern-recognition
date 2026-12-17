@@ -13,6 +13,7 @@ from chart_pattern_recognition.evidence_tier import EvidenceTier
 from chart_pattern_recognition.instruments import Instrument, Market
 from chart_pattern_recognition.strategy.contracts import (
     Barriers,
+    ExitMode,
     Lifecycle,
     ParamSpec,
     SignalFrame,
@@ -40,6 +41,7 @@ class _StopStrategy:
     lifecycle: Lifecycle = Lifecycle.ACTIVE
     intervals: tuple[str, ...] = ("1h",)
     params: tuple[ParamSpec, ...] = ()
+    exit_mode = ExitMode.STATIC
 
     def signals(
         self,

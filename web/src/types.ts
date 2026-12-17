@@ -685,6 +685,7 @@ export interface StrategyRow {
   family: string;
   intervals: string[];
   requires_htf: boolean;
+  exit_mode: "dynamic" | "static" | "hybrid";
   params: StrategyParam[];
 }
 

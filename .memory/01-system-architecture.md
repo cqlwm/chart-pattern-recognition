@@ -639,9 +639,9 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 
 | 模块 | 职责 |
 | --- | --- |
-| `contracts.py` | `ParamSpec` / `SignalFrame`（四个布尔数组 + `cooldown_bars` + `max_concurrent` + 可选 `PyramidPlan`）/ `LimitFills`（首触成交事件：long/short 标志 + 成交价）/ `Barriers`（止损/止盈/到期/`TrailingStop`/逐根结构下限 `trail_stop`）/ `PyramidPlan`（逐层加仓：首层/加仓名义、层数上限、层数计数累计/同时持有、价格模式任意/更优/更不利、可选单层百分比止损与止盈、组合净止盈与净止损）/ `CostModel` / `StrategyTrade`（含 `notional` 与 `pnl`）/ `OpenPosition` / `BacktestOutcome` / `Strategy` Protocol |
+| `contracts.py` | `ParamSpec` / `ExitMode`（动态/静态/混合离场）/ `SignalFrame`（四个布尔数组 + `cooldown_bars` + `max_concurrent` + 可选 `PyramidPlan`）/ `LimitFills`（首触成交事件：long/short 标志 + 成交价）/ `Barriers`（止损/止盈/到期/`TrailingStop`/逐根结构下限 `trail_stop`）/ `PyramidPlan`（逐层加仓：首层/加仓名义、层数上限、层数计数累计/同时持有、价格模式任意/更优/更不利、可选单层百分比止损与止盈、组合净止盈与净止损）/ `CostModel` / `StrategyTrade`（含 `notional` 与 `pnl`）/ `OpenPosition` / `BacktestOutcome` / `Strategy` Protocol（含 `exit_mode`）/ `validate_exit_mode`（声明与信号一致性校验） |
 | `levels.py` | 策略层共用关键位工具：`visible_pivot_series`（逐 bar 最近已确认同类折点价格）与 `select_key_level_target`（满足 `min_rr` 的最近对侧折点目标） |
-| `engine.py` | `run_backtest`：先出场后入场、反向信号同根平旧开新、单仓、收盘成交、固定 1 单位名义；`LimitFills` 非空时在信号出场后、市价入场前按限价成交（要求空仓且该根 low/high 触及限价）；支持可选移动止损（到达 breakeven_r 倍 R 后移保本、按 trail_r 追踪，R 始终以入场止损为分母）与逐根结构止损下限（`trail_stop[i]` 从 i+1 起生效、只收紧）；支持 `cooldown_bars` 按方向冷却与 `max_concurrent` 并发上限（仅 `INDEPENDENT`，0=不限，屏障先处理后释放名额）；`PyramidPlan` 非空时由引擎独占管理逐层状态（首层/加仓名义、价格模式过滤、`max_layers` 按累计或同时持有计数、可选单层止损/止盈、收盘组合净止盈/净止损、全平后重置），策略只输出候选信号；返回已平仓成交 + 帧末未平仓 `open_positions`。`run_backtest` 只是 `BacktestStepper.step_to(n-1).outcome()` 的便利封装：`BacktestStepper` 把同一套每根处理顺序（屏障→出场信号→组合止盈止损→限价→市价入场→手动动作）做成可逐根推进的状态机，每步返回 `StepResult`（本根开/平仓、在场持仓按收盘估值、已实现/未实现/权益）；`ManualAction`（OpenLong/OpenShort/CloseLong/CloseShort/CloseAll/SetStop/SetTarget）是回放里的手动动作，同样按当根收盘成交，手动平仓记为 `ExitKind.MANUAL`。逐根推进与整段回测必须逐笔一致，由 `tests/test_engine_stepper.py` 守门 |
+| `engine.py` | `run_backtest`：先出场后入场、反向信号同根平旧开新、单仓、收盘成交、固定 1 单位名义；`LimitFills` 非空时在信号出场后、市价入场前按限价成交（要求空仓且该根 low/high 触及限价）；支持可选移动止损（到达 breakeven_r 倍 R 后移保本、按 trail_r 追踪，R 始终以入场止损为分母）与逐根结构止损下限（`trail_stop[i]` 从 i+1 起生效、只收紧）；支持 `cooldown_bars` 按方向冷却与 `max_concurrent` 并发上限（仅 `INDEPENDENT`，0=不限，屏障先处理后释放名额）；`PyramidPlan` 非空时由引擎独占管理逐层状态（首层/加仓名义、价格模式过滤、`max_layers` 按累计或同时持有计数、可选单层止损/止盈、收盘组合净止盈/净止损、全平后重置），策略只输出候选信号；返回已平仓成交 + 帧末未平仓 `open_positions`。`run_backtest` 只是 `BacktestStepper.step_to(n-1).outcome()` 的便利封装：`BacktestStepper` 把同一套每根处理顺序（止损→组合止损→逻辑离场→到期→止盈→组合止盈→限价→市价入场→手动动作）做成可逐根推进的状态机，每步返回 `StepResult`（本根开/平仓、在场持仓按收盘估值、已实现/未实现/权益）；`ManualAction`（OpenLong/OpenShort/CloseLong/CloseShort/CloseAll/SetStop/SetTarget）是回放里的手动动作，同样按当根收盘成交，手动平仓记为 `ExitKind.MANUAL`。逐根推进与整段回测必须逐笔一致，由 `tests/test_engine_stepper.py` 守门 |
 | `path.py` | `PathMetrics` / `measure_path`：单笔路径统计。行情偏移 `mfe/mae` 取 `[entry, exit]` 极值；持仓偏移 `mfe_pct/mae_pct` 与 `mfe_r/mae_r` 从入场根下一根起算，止损/止盈触发侧截断到出场价，R 口径再按初始止损归一；输出 `bars_to_mfe/bars_to_mae` 与 `path_shape`。无止损时单笔 R 为空，聚合用持仓百分比 |
 | `stats.py` | `BacktestStats`、`summarize_trades`（复用 `evaluation/stats.py`）、`equity_curve`；路径分布聚合（R/百分比自适应、MAE 取正热度、capture、giveback、形态计数） |
 | `registry.py` | `STRATEGIES` 注册表、`resolve_params` 参数校验（中文报错） |
@@ -688,6 +688,22 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 已实现盈亏与在场合计净盈亏。反向候选信号在一轮内直接忽略；全部层离场后本轮结束，
 下一次信号重新按首层名义开仓。与 `Barriers` / `LimitFills` / `cooldown_bars` 互斥，
 避免两套止损或成交语义叠加。
+
+**离场类型（`ExitMode`）是策略声明的一部分，不只是文档分类**：
+
+| 模式 | 含义 | 契约约束 |
+| --- | --- | --- |
+| `dynamic` | 入场时不预设价格止损/止盈，行情条件不再支持持仓时离场 | 必须输出 `exit_*`；不得声明 `Barriers` 的价格止损/止盈/移动止损或 `PyramidPlan` |
+| `static` | 入场时定好止损/止盈，只等价格触发 | 不得输出 `exit_*`；每个入场根（含限价成交根）必须有价格止损或止盈；金字塔策略须有 `stop_pct` 或 `take_profit_pct` |
+| `hybrid` | 预设止损/止盈，同时按行情条件动态离场 | 不额外限制，但行为上应同时具备两类离场机制 |
+
+`validate_exit_mode(strategy.exit_mode, signals)` 在 `service.run_query` 生成信号后、
+撮合前调用；声明与实际信号不符直接 `ValueError`，避免「声明是静态、实际偷偷动态」
+或「声明动态、却永远不离场」。同一根内的离场优先级固定为：
+**止损（含移动/结构止损）> 金字塔组合止损 `max_loss_net` > 逻辑离场 `exit_*` >
+到期 > 止盈 > 金字塔组合止盈 `target_net`**。止损先于一切是风控要求；逻辑离场先于
+止盈是因为「趋势不再支持」比价格目标更早失效；到期先于止盈是时间屏障优先。
+
 
 **最大并发（`SignalFrame.max_concurrent`）同样是引擎级状态**：`0` 表示不限，只对
 `INDEPENDENT` 生效（`SINGLE` 天然最多 1 笔）。引擎在每根收盘先处理屏障与显式出场，

@@ -14,6 +14,8 @@ from chart_pattern_recognition.instruments import Instrument
 from chart_pattern_recognition.server import quotes, research_api, windows
 from chart_pattern_recognition.server.binance import BinanceError
 from chart_pattern_recognition.strategy.contracts import (
+    Barriers,
+    ExitMode,
     FrameEnd,
     Lifecycle,
     ParamSpec,
@@ -98,6 +100,10 @@ def test_strategies_endpoint_lists_flip_strategy() -> None:
         "atr_multiple",
         "invert",
     ]
+    modes = {row["id"]: row["exit_mode"] for row in rows}
+    assert modes["alpha_breakout_flip"] == "dynamic"
+    assert modes["alpha_trend_pyramid"] == "static"
+    assert modes["alpha_double_break_v5"] == "hybrid"
 
 
 def test_no_overlap_strategy_is_listed_with_expected_params() -> None:
@@ -552,19 +558,28 @@ class _OpenAtFrameEndStrategy:
     intervals = ("5m",)
     params: tuple[ParamSpec, ...] = ()
     requires_htf = False
+    exit_mode = ExitMode.STATIC
 
     def signals(
         self, frame: pd.DataFrame, params: Mapping[str, float], *, htf: pd.DataFrame | None = None
     ) -> SignalFrame:
+        del params, htf
         n = len(frame)
         entry = np.zeros(n, dtype=np.bool_)
         entry[-1] = True
         empty = np.zeros(n, dtype=np.bool_)
+        stop = np.full(n, np.nan, dtype=np.float64)
+        stop[-1] = float(frame["close"].to_numpy(dtype=np.float64)[-1]) * 0.9
         return SignalFrame(
             entry_long=entry,
             entry_short=empty,
             exit_long=empty,
             exit_short=empty,
+            barriers=Barriers(
+                stop=stop,
+                target=np.full(n, np.nan, dtype=np.float64),
+                deadline=np.full(n, -1, dtype=np.int64),
+            ),
             frame_end=FrameEnd.DROP,
         )
 

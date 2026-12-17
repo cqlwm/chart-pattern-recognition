@@ -17,7 +17,14 @@ from ..evaluation.evidence import spec_hash_of
 from ..evaluation.ledger import DEFAULT_FAMILY_BUDGET, TrialLedger, TrialRecord
 from ..evidence_tier import EvidenceTier
 from ..instruments import Instrument
-from .contracts import DEFAULT_COST, CostModel, OpenPosition, Strategy, StrategyTrade
+from .contracts import (
+    DEFAULT_COST,
+    CostModel,
+    OpenPosition,
+    Strategy,
+    StrategyTrade,
+    validate_exit_mode,
+)
 from .data import frame_bounds, load_corpus, split_index
 from .engine import run_backtest
 from .errors import HoldoutRejectedError
@@ -32,7 +39,7 @@ from .stats import (
 
 Segment = Literal["full", "train", "holdout"]
 
-_ENGINE_VERSION = "2"
+_ENGINE_VERSION = "3"
 _SIZING = "unit_arithmetic"
 _MAX_TRADE_ROWS = 2000
 _MIN_BARS = 60
@@ -199,6 +206,7 @@ def run_query(
 
     segment_frame, split = _segment_frame(frame, query.segment)
     signals = strategy.signals(segment_frame, params, htf=htf_frame)
+    validate_exit_mode(strategy.exit_mode, signals)
     outcome = run_backtest(segment_frame, signals, query.instrument, cost=query.cost)
     trades = outcome.trades
     stats = summarize_trades(trades, cost=query.cost)

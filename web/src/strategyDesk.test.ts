@@ -78,6 +78,7 @@ const STRATEGY_A: StrategyRow = {
   family: "test",
   intervals: ["1h", "4h"],
   requires_htf: false,
+  exit_mode: "hybrid",
   params: [
     { name: "period", label: "周期", kind: "int", default: 10, min: 2, max: 100, step: 1 },
   ],
@@ -91,6 +92,7 @@ const STRATEGY_B: StrategyRow = {
   family: "test",
   intervals: ["1h"],
   requires_htf: false,
+  exit_mode: "static",
   params: [
     { name: "mult", label: "倍数", kind: "float", default: 1.5, min: 0.1, max: 5, step: 0.1 },
   ],

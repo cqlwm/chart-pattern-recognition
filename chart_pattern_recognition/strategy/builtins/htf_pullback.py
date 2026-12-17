@@ -28,6 +28,7 @@ from ...atr import atr_series
 from ...zigzag import PivotKind, ZigzagPivot, zigzag_indicator
 from ..contracts import (
     Barriers,
+    ExitMode,
     FrameEnd,
     Lifecycle,
     ParamSpec,
@@ -272,6 +273,7 @@ class HtfPullback:
     lifecycle: Lifecycle = Lifecycle.ACTIVE
     intervals: tuple[str, ...] = ("1m", "5m", "15m", "1h")
     requires_htf: bool = True
+    exit_mode: ExitMode = ExitMode.HYBRID
     invalidate_on_htf_flip: bool = False
     params: tuple[ParamSpec, ...] = (
         ParamSpec(

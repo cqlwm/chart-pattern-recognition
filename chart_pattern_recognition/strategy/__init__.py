@@ -7,6 +7,7 @@ from .contracts import (
     Barriers,
     CostModel,
     ExitKind,
+    ExitMode,
     FrameEnd,
     Lifecycle,
     OpenPosition,
@@ -17,6 +18,7 @@ from .contracts import (
     SignalFrame,
     Strategy,
     StrategyTrade,
+    validate_exit_mode,
 )
 from .engine import run_backtest
 from .errors import (
@@ -42,6 +44,7 @@ __all__ = [
     "DeskStatus",
     "EquityPoint",
     "ExitKind",
+    "ExitMode",
     "FrameEnd",
     "HoldoutRejectedError",
     "InvalidParamsError",
@@ -65,4 +68,5 @@ __all__ = [
     "run_backtest",
     "run_query",
     "summarize_trades",
+    "validate_exit_mode",
 ]

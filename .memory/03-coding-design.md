@@ -1200,8 +1200,11 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
 2. **逐笔波动**：`mfe / mae` 取 `entry_index..exit_index` 内的最高/最低价相对入场价的比例，
    多空镜像；这是回测面板「有利/不利波动」列的数据来源，不参与收益计算。
 2b. **屏障与到期**：`Barriers(stop, target, deadline)` 按入场根给出；引擎从入场根之后逐根判定，
-   **止损优先于止盈**（同根双触按止损），到期根先判屏障、未触发按收盘超时。
-   `deadline=-1` 表示无期限；到期根超出帧尾时按 `frame_end` 处理（`drop` / `mark_open`）。
+   同一根内的离场优先级固定为 **止损（含移动/结构止损）> 金字塔组合止损 `max_loss_net` >
+   逻辑离场 `exit_*` > 到期 > 止盈 > 金字塔组合止盈 `target_net`**。止损先于一切是风控要求；
+   逻辑离场先于止盈与到期，因为「行情不再支持持仓」比价格目标/时间屏障更早失效；
+   到期先于止盈，即到期根即使盘中触及止盈也按收盘超时。`deadline=-1` 表示无期限；
+   到期根超出帧尾时按 `frame_end` 处理（`drop` / `mark_open`）。
 2c. **持仓模型**：`PositionPolicy.SINGLE` 为翻转单仓（现行为），`INDEPENDENT` 允许并发重叠，
    每笔独立持有自己的屏障与到期。研究类假设用 `INDEPENDENT`；翻转类策略用 `SINGLE`。
 2d. **双口径记账**：百分比口径 `net = direction*(exit/entry-1) - 2*(fee+slippage)` 保留给图表面板；
@@ -1224,10 +1227,23 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
    （`path_unit`），不得在同一张图里混用两种单位。引擎在 `_make_trade` 调用一次，
    stats 与前端不得重复计算窗口极值；聚合只在 `stats.py` 实现，MAE 取绝对值（正热度），
    并同时报 `n_path`；`n_path < 30` 不画平滑线。
-3. **引擎语义**（逐根收盘）：
-   - 有仓且 `exit_*` → 平仓；
+2h. **离场类型（`ExitMode`）必须可校验**：`Strategy.exit_mode` 只能是
+   `dynamic / static / hybrid`；`validate_exit_mode(mode, signals)` 在生成信号后、
+   撮合前调用，声明与信号不符直接 `ValueError`。校验只看信号事实，不看策略文档：
+   `dynamic` 要求有 `exit_*` 且没有价格止损/止盈/移动止损与 `PyramidPlan`；
+   `static` 要求没有 `exit_*`，且每个入场根（含限价成交根）有价格止损或止盈，
+   金字塔策略则以 `stop_pct` / `take_profit_pct` 代替；`hybrid` 不额外限制。
+   无入场根时跳过存在性检查，避免空语料误报。
+3. **引擎语义**（逐根收盘，按优先级顺序）：
+   - 有仓且触发止损（含移动/结构止损）→ 按止损价平仓；
+   - 金字塔本轮合计净盈亏 ≤ -`max_loss_net` → 收盘全平（组合止损）；
+   - 有仓且 `exit_*` → 按收盘平仓（`exit_requires_profit=True` 时只在浮盈时生效）；
+   - 到期根且未触发止损/逻辑离场 → 按收盘超时；
+   - 盘中触及止盈 → 按止盈价平仓；
+   - 金字塔本轮合计净盈亏 ≥ `target_net` → 收盘全平（组合止盈）；
    - 有反向 `entry_*` → 在同一根收盘平旧仓并开新仓（翻转策略靠这条，不需要写 `exit_*`）；
    - 已持同向仓 → 忽略重复入场；
+   - 同一根已触发组合止损/止盈 → 忽略该根的新入场；
    - 同根同时触发多空入场 → `ValueError`（策略 bug，不做二选一）；
    - 帧末仍持仓 → `DROP` 不计入已实现成交，`MARK_OPEN` 按最后收盘估值；
      两种策略都始终返回 `OpenPosition`，前端据此画「持」标记而不是伪造出场。

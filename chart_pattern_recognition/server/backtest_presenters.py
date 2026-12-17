@@ -27,6 +27,7 @@ def strategy_row_dto(strategy: Strategy) -> StrategyRowDTO:
         family=strategy.family,
         intervals=list(strategy.intervals),
         requires_htf=strategy.requires_htf,
+        exit_mode=strategy.exit_mode,
         params=[
             StrategyParamDTO(
                 name=spec.name,

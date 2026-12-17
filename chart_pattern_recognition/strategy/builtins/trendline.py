@@ -27,6 +27,7 @@ from ...atr import atr_series
 from ...zigzag import zigzag_indicator
 from ..contracts import (
     Barriers,
+    ExitMode,
     FrameEnd,
     Lifecycle,
     ParamSpec,
@@ -53,6 +54,7 @@ class TrendlineBreakKeylevel:
     lifecycle: Lifecycle = Lifecycle.ACTIVE
     intervals: tuple[str, ...] = ("1h", "4h")
     requires_htf: bool = False
+    exit_mode: ExitMode = ExitMode.STATIC
     params: tuple[ParamSpec, ...] = (
         ParamSpec(
             name="stop_buffer_atr",

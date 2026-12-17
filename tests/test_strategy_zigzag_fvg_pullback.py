@@ -407,7 +407,11 @@ def test_planner_is_prefix_stable_with_limit_fill() -> None:
 
 def test_engine_fills_limit_and_targets_first_pullback_fvg() -> None:
     high, low, close = _arrays(
-        30, close={10: 118.0, 20: 125.0}, low={12: 104.0}, high={20: 130.0}, low_default=110.0
+        30,
+        close={10: 118.0, 19: 115.0, 20: 125.0},
+        low={12: 104.0},
+        high={19: 130.0, 20: 130.0},
+        low_default=110.0,
     )
     fvgs = (
         _fvg(FvgSide.BULLISH, 3, 30, 100.0, 105.0),
@@ -434,7 +438,7 @@ def test_engine_fills_limit_and_targets_first_pullback_fvg() -> None:
     assert len(trades) == 1
     trade = trades[0]
     assert (trade.entry_index, trade.entry_price) == (12, 105.0)
-    assert (trade.exit_index, trade.exit_price) == (20, 112.0)
+    assert (trade.exit_index, trade.exit_price) == (19, 112.0)
     assert trade.exit_kind is ExitKind.TARGET
     assert signals.position is PositionPolicy.SINGLE
 

@@ -18,6 +18,7 @@ from ...evaluation.setup_samples import facts_until, precompute_facts
 from ...zigzag import zigzag_indicator
 from ..contracts import (
     Barriers,
+    ExitMode,
     FrameEnd,
     Lifecycle,
     ParamSpec,
@@ -41,6 +42,7 @@ class _SetupStrategy:
     lifecycle: Lifecycle = Lifecycle.ACTIVE
     intervals: tuple[str, ...] = ("15m", "1h", "4h")
     requires_htf: bool = False
+    exit_mode: ExitMode = ExitMode.STATIC
     params: tuple[ParamSpec, ...] = (
         ParamSpec(name="atr_period", label="ATR 周期", kind="int", default=8, min=2, max=50),
         ParamSpec(name="sl_atr", label="止损 ATR", kind="float", default=1.0, min=0.2, max=5.0, step=0.1),

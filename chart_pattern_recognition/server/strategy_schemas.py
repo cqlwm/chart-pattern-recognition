@@ -7,7 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from ..instruments import Market
-from ..strategy.contracts import DEFAULT_COST, ExitKind, PathShape, PathUnit
+from ..strategy.contracts import DEFAULT_COST, ExitKind, ExitMode, PathShape, PathUnit
 
 
 class StrategyParamDTO(BaseModel):
@@ -32,6 +32,7 @@ class StrategyRowDTO(BaseModel):
     family: str
     intervals: list[str]
     requires_htf: bool
+    exit_mode: ExitMode
     params: list[StrategyParamDTO]
 
 

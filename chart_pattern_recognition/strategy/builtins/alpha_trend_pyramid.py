@@ -20,6 +20,7 @@ from pandas import DataFrame
 
 from ...alpha_trend_indicator import alpha_trend_indicator
 from ..contracts import (
+    ExitMode,
     FrameEnd,
     LayerPriceMode,
     LayerSlotMode,
@@ -50,6 +51,7 @@ class AlphaTrendPyramid:
     lifecycle: Lifecycle = Lifecycle.ACTIVE
     intervals: tuple[str, ...] = ("1m", "5m", "15m", "1h", "4h", "1d")
     requires_htf: bool = False
+    exit_mode: ExitMode = ExitMode.STATIC
     params: tuple[ParamSpec, ...] = (
         ParamSpec(
             name="atr_period",

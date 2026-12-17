@@ -101,7 +101,6 @@ def test_target_exit_marks_target_kind_and_r_multiple() -> None:
         entry_long=[1],
         stops={1: 99.0},
         targets={1: 103.0},
-        deadlines={1: 2},
     )
 
     trade = run_backtest(frame, signals, _SPOT, cost=CostModel(fee=0.0, slippage=0.0)).trades[0]

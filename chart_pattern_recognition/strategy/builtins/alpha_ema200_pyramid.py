@@ -26,6 +26,7 @@ from pandas import DataFrame
 from ...alpha_trend_indicator import alpha_trend_indicator
 from ...atr import ema_series
 from ..contracts import (
+    ExitMode,
     FrameEnd,
     Lifecycle,
     ParamSpec,
@@ -142,6 +143,7 @@ class AlphaEma200Pyramid:
     lifecycle: Lifecycle = Lifecycle.RETIRED
     intervals: tuple[str, ...] = ("1m", "5m", "15m", "1h", "4h", "1d")
     requires_htf: bool = False
+    exit_mode: ExitMode = ExitMode.DYNAMIC
     params: tuple[ParamSpec, ...] = (
         ParamSpec(
             name="atr_period",

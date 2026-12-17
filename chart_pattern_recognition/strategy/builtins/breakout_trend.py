@@ -32,6 +32,7 @@ from ...atr import atr_series, ema_series
 from ...zigzag import PivotKind
 from ..contracts import (
     Barriers,
+    ExitMode,
     FrameEnd,
     Lifecycle,
     ParamSpec,
@@ -108,6 +109,7 @@ class BreakoutTrendLong:
     lifecycle: Lifecycle = Lifecycle.ACTIVE
     intervals: tuple[str, ...] = ("1h",)
     requires_htf: bool = False
+    exit_mode: ExitMode = ExitMode.STATIC
     params: tuple[ParamSpec, ...] = (
         ParamSpec(name="breakout_lookback", label="突破回看根数", kind="int", default=20, min=2, max=200, step=1),
         ParamSpec(name="ema_period", label="EMA 周期", kind="int", default=200, min=10, max=500, step=1),

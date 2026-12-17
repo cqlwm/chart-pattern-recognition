@@ -5,6 +5,12 @@ import type { StrategyRow } from "./types";
 
 export type PickerKind = "indicator" | "strategy";
 
+const EXIT_MODE_LABELS: Record<StrategyRow["exit_mode"], string> = {
+  dynamic: "动态离场",
+  static: "静态止盈止损",
+  hybrid: "动态 + 静态",
+};
+
 export interface AddMenuOptions {
   root: HTMLElement;
   tabIndicator: HTMLButtonElement;
@@ -126,7 +132,7 @@ export class AddMenu {
       items.map((strategy) => ({
         key: strategy.id,
         name: strategy.name,
-        description: strategy.description,
+        description: `${EXIT_MODE_LABELS[strategy.exit_mode]} · ${strategy.description}`,
         active: this.options.isActive("strategy", strategy.id),
         onAdd: () => {
           this.options.onAddStrategy(strategy);

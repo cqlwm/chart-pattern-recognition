@@ -23,6 +23,7 @@ from ...analysis.pools import TargetRule
 from ...atr import atr_series
 from ..contracts import (
     Barriers,
+    ExitMode,
     FrameEnd,
     Lifecycle,
     ParamSpec,
@@ -45,6 +46,7 @@ class _SmcStrategy:
     lifecycle: Lifecycle = Lifecycle.ACTIVE
     intervals: tuple[str, ...] = ("15m", "1h", "4h")
     requires_htf: bool = False
+    exit_mode: ExitMode = ExitMode.STATIC
     params: tuple[ParamSpec, ...] = (
         ParamSpec(name="target_rule", label="目标规则(0 pool/1 2R/2 3R)", kind="int", default=0, min=0, max=2),
         ParamSpec(name="max_hold", label="最长持仓根数", kind="int", default=200, min=10, max=1000, step=10),

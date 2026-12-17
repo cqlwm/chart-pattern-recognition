@@ -29,6 +29,7 @@ from ...alpha_trend_indicator import alpha_trend_indicator
 from ...atr import ema_series
 from ..contracts import (
     Barriers,
+    ExitMode,
     FrameEnd,
     Lifecycle,
     ParamSpec,
@@ -233,6 +234,7 @@ class AlphaSegmentFilter:
     lifecycle: Lifecycle = Lifecycle.ACTIVE
     intervals: tuple[str, ...] = ("1m", "5m", "15m", "1h", "4h", "1d")
     requires_htf: bool = False
+    exit_mode: ExitMode = ExitMode.STATIC
     params: tuple[ParamSpec, ...] = (
         ParamSpec(name="atr_period", label="ATR/MFI 周期", kind="int", default=8, min=2, max=50, step=1),
         ParamSpec(name="atr_multiple", label="ATR 倍数", kind="float", default=1.0, min=0.2, max=5.0, step=0.1),

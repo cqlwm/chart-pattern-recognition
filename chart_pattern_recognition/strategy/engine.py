@@ -2,13 +2,15 @@
 
 逐根收盘处理，顺序固定：
 
-1. 已持仓：按上一根推进移动止损（结构下限与 R 追踪，均只收紧）→ 先判止损 →
-   再判止盈（同根双触按止损）→ 到期根按收盘超时。
+1. 已持仓：按上一根推进移动止损（结构下限与 R 追踪，均只收紧）→ 判止损；
+   金字塔组合止损 `max_loss_net` 在收盘确认，先于逻辑离场。
 2. 剩余持仓：收到本方向 `exit_*` 时按收盘平仓；`exit_requires_profit=True`
    时只有在该方向处于毛浮盈（收盘价优于入场价）时才平仓，浮亏/打平忽略。
-3. 限价成交：`LimitFills` 中标记的根按限价开仓（成交根必须空仓，且该根
+3. 剩余持仓：到期根按收盘超时；未到期的才判止盈。金字塔组合止盈 `target_net`
+   同样在收盘确认，排在止盈之后。
+4. 限价成交：`LimitFills` 中标记的根按限价开仓（成交根必须空仓，且该根
    low/high 必须触及限价）；成交根本身不判屏障。
-4. 空仓/可加仓：按 `entry_*` 在当根收盘开仓（入场根本身不判屏障）；若该方向
+5. 空仓/可加仓：按 `entry_*` 在当根收盘开仓（入场根本身不判屏障）；若该方向
    仍在 `cooldown_bars` 冷却窗口内则忽略。
 
 两种持仓模型：
@@ -22,8 +24,9 @@
 与已实现盈亏：首层/加仓按 `PyramidPlan` 名义开仓，同向候选按 `price_mode` 过滤
 （任意 / 更有利 / 更不利），`max_layers` 可按累计开仓（`total`）或同时持有
 （`concurrent`）计数；每层可按 `stop_pct` 与 `take_profit_pct` 设置固定价格
-止损/止盈，反向候选忽略；本轮已实现 + 在场合计扣成本净盈亏在收盘 ≥ `target_net`
-或 ≤ -`max_loss_net` 时全平；全部层离场后重置，下一次候选重新按首层开仓。
+止损/止盈，反向候选忽略；本轮已实现 + 在场合计扣成本净盈亏在收盘 ≤ -`max_loss_net`
+时全平（组合止损，先于逻辑离场）、≥ `target_net` 时全平（组合止盈，后于止盈）；
+全部层离场后重置，下一次候选重新按首层开仓。
 
 帧末仍有持仓：`DROP` 只丢弃已实现统计但仍返回 `open_positions` 供图表显示；
 `MARK_OPEN` 额外按最后收盘结算并标记 `ExitKind.OPEN`。
@@ -280,26 +283,18 @@ class BacktestStepper:
         if long_in and short_in:
             raise ValueError(f"第 {i} 根同时触发多空入场信号，策略输出非法")
 
-        # 1) 屏障与到期：只在入场根之后判定
-        still_open: list[_Open] = []
+        # 1) 止损（含移动/结构止损）：风控优先于一切其他离场
         for position in self._open:
-            if position.entry_index >= i:
-                still_open.append(position)
-                continue
-            if self._pyramid is None:
+            if position.entry_index < i and self._pyramid is None:
                 _advance_stop(position, i - 1, high, low, self._barriers)
-            hit = _barrier_exit(position, i, high, low, close)
-            if hit is None:
-                still_open.append(position)
-            else:
-                kind, exit_index, exit_price = hit
-                self._finish(position, exit_index, exit_price, kind)
-        self._open = still_open
+        self._exit_stage(
+            i, lambda position, index: _stop_exit(position, index, high, low)
+        )
 
-        if self._pyramid is not None and not self._open:
-            self._pyramid_state.reset()
+        # 2) 金字塔组合止损：收盘确认，先于逻辑离场
+        basket_stopped = self._close_pyramid_basket(i, target=False)
 
-        # 2) 显式出场信号：平掉对应方向的全部持仓
+        # 3) 逻辑离场：行情条件不再支持持仓，先于到期与止盈
         if signals.exit_long[i] and any(p.direction > 0 for p in self._open):
             _close_direction(
                 self._open,
@@ -321,22 +316,23 @@ class BacktestStepper:
                 require_profit=signals.exit_requires_profit,
             )
 
+        # 4) 到期：收盘超时，先于止盈
+        self._exit_stage(
+            i, lambda position, index: _timeout_exit(position, index, close)
+        )
+
+        # 5) 止盈：盘中触及目标价
+        self._exit_stage(
+            i, lambda position, index: _target_exit(position, index, high, low)
+        )
+
+        # 6) 金字塔组合止盈：收盘确认，排在止盈之后
+        basket_closed = basket_stopped or self._close_pyramid_basket(i, target=True)
+
         if self._pyramid is not None and not self._open:
             self._pyramid_state.reset()
 
-        # 3) 逐层加仓的组合目标：收盘确认，计入已实现盈亏与往返成本
-        basket_closed = False
-        if self._pyramid is not None and self._open:
-            total = _pyramid_basket_pnl(
-                self._pyramid_state.realized, self._open, float(close[i]), self._round_trip
-            )
-            kind = _pyramid_exit_kind(self._pyramid, total)
-            if kind is not None:
-                _close_all(self._open, i, float(close[i]), kind, self._finish)
-                self._pyramid_state.reset()
-                basket_closed = True
-
-        # 4) 限价首触成交：成交根必须空仓，价格必须被该根 low/high 触及
+        # 7) 限价首触成交：成交根必须空仓，价格必须被该根 low/high 触及
         _fill_limits(
             self._open,
             signals.limits,
@@ -351,7 +347,7 @@ class BacktestStepper:
             last_exit=self._last_exit,
         )
 
-        # 5) 市价入场
+        # 8) 市价入场
         if long_in:
             if self._pyramid is None:
                 _enter(
@@ -376,6 +372,46 @@ class BacktestStepper:
                 _enter_pyramid(
                     self._open, _SHORT, i, float(close[i]), self._pyramid, self._pyramid_state
                 )
+
+    def _exit_stage(
+        self,
+        i: int,
+        hit_of: Callable[[_Open, int], tuple[ExitKind, int, float] | None],
+    ) -> None:
+        """执行一个离场阶段；入场根本身不判，命中者按命中价平仓。"""
+        survivors: list[_Open] = []
+        for position in self._open:
+            if position.entry_index >= i:
+                survivors.append(position)
+                continue
+            hit = hit_of(position, i)
+            if hit is None:
+                survivors.append(position)
+                continue
+            kind, exit_index, exit_price = hit
+            self._finish(position, exit_index, exit_price, kind)
+        self._open = survivors
+
+    def _close_pyramid_basket(self, i: int, *, target: bool) -> bool:
+        """收盘检查金字塔组合净止损/净止盈；触发时全平并重置本轮。"""
+        plan = self._pyramid
+        if plan is None or not self._open:
+            return False
+        price = float(self._close[i])
+        total = _pyramid_basket_pnl(
+            self._pyramid_state.realized, self._open, price, self._round_trip
+        )
+        if target:
+            hit = plan.target_net is not None and total >= plan.target_net
+            kind = ExitKind.TARGET
+        else:
+            hit = plan.max_loss_net is not None and total <= -plan.max_loss_net
+            kind = ExitKind.STOP
+        if not hit:
+            return False
+        _close_all(self._open, i, price, kind, self._finish)
+        self._pyramid_state.reset()
+        return True
 
     def _finish(self, position: _Open, exit_index: int, exit_price: float, kind: ExitKind) -> None:
         self._last_exit[position.direction] = exit_index
@@ -608,26 +644,48 @@ def _advance_stop(
             position.stop = min(position.stop, position.best + trail.trail_r * risk)
 
 
-def _barrier_exit(
+def _stop_exit(
     position: _Open,
     i: int,
     high: NDArray[np.float64],
     low: NDArray[np.float64],
+) -> tuple[ExitKind, int, float] | None:
+    """止损：多头 low 触及、空头 high 触及，按止损价成交。"""
+    if not np.isfinite(position.stop):
+        return None
+    if position.direction > 0:
+        if low[i] <= position.stop:
+            return ExitKind.STOP, i, position.stop
+    elif high[i] >= position.stop:
+        return ExitKind.STOP, i, position.stop
+    return None
+
+
+def _timeout_exit(
+    position: _Open,
+    i: int,
     close: NDArray[np.float64],
 ) -> tuple[ExitKind, int, float] | None:
-    """当根是否有出场；止损优先于止盈，到期根在两者之后按收盘平。"""
-    if position.direction > 0:
-        if np.isfinite(position.stop) and low[i] <= position.stop:
-            return ExitKind.STOP, i, position.stop
-        if np.isfinite(position.target) and high[i] >= position.target:
-            return ExitKind.TARGET, i, position.target
-    else:
-        if np.isfinite(position.stop) and high[i] >= position.stop:
-            return ExitKind.STOP, i, position.stop
-        if np.isfinite(position.target) and low[i] <= position.target:
-            return ExitKind.TARGET, i, position.target
+    """到期根按收盘超时；先于止盈判定。"""
     if position.deadline >= 0 and i >= position.deadline:
         return ExitKind.TIMEOUT, i, float(close[i])
+    return None
+
+
+def _target_exit(
+    position: _Open,
+    i: int,
+    high: NDArray[np.float64],
+    low: NDArray[np.float64],
+) -> tuple[ExitKind, int, float] | None:
+    """止盈：多头 high 触及、空头 low 触及，按目标价成交。"""
+    if not np.isfinite(position.target):
+        return None
+    if position.direction > 0:
+        if high[i] >= position.target:
+            return ExitKind.TARGET, i, position.target
+    elif low[i] <= position.target:
+        return ExitKind.TARGET, i, position.target
     return None
 
 
@@ -685,15 +743,6 @@ def _pyramid_basket_pnl(
         gross = position.direction * (price / position.entry_price - 1.0)
         total += position.notional * (gross - round_trip)
     return total
-
-
-def _pyramid_exit_kind(plan: PyramidPlan, total: float) -> ExitKind | None:
-    """组合净盈亏是否触发止盈或止损。"""
-    if plan.target_net is not None and total >= plan.target_net:
-        return ExitKind.TARGET
-    if plan.max_loss_net is not None and total <= -plan.max_loss_net:
-        return ExitKind.STOP
-    return None
 
 
 def _enter_pyramid(

@@ -17,6 +17,7 @@ from pandas import DataFrame
 from ...alpha_trend_indicator import alpha_trend_indicator
 from ..contracts import (
     Barriers,
+    ExitMode,
     FrameEnd,
     Lifecycle,
     ParamSpec,
@@ -209,6 +210,7 @@ class AlphaDoubleBreak:
     lifecycle: Lifecycle = Lifecycle.ACTIVE
     intervals: tuple[str, ...] = ("1m", "5m", "15m", "1h", "4h", "1d")
     requires_htf: bool = False
+    exit_mode: ExitMode = ExitMode.HYBRID
     require_favorable: bool = False
     risk_reward: float | None = None
     exit_on_reversal: bool = True
@@ -327,6 +329,7 @@ class AlphaDoubleBreakV3(AlphaDoubleBreakV2):
     )
     family: str = "strategy-alpha-double-break-v3"
     hypothesis_id: str = "ALPHA_DOUBLE_BREAK_V3"
+    exit_mode: ExitMode = ExitMode.STATIC
     risk_reward: float | None = 3.0
     exit_on_reversal: bool = False
 
@@ -342,6 +345,7 @@ class AlphaDoubleBreakV4(AlphaDoubleBreakV2):
     )
     family: str = "strategy-alpha-double-break-v4"
     hypothesis_id: str = "ALPHA_DOUBLE_BREAK_V4"
+    exit_mode: ExitMode = ExitMode.STATIC
     risk_reward: float | None = None
     exit_on_reversal: bool = False
     trail: TrailingStop | None = TrailingStop(breakeven_r=1.0)
