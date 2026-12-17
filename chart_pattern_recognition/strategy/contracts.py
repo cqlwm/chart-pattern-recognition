@@ -48,6 +48,24 @@ class ExitKind(StrEnum):
     OPEN = "open"
 
 
+class PathShape(StrEnum):
+    """单笔路径形态：最大有利/不利极值的先后关系。"""
+
+    FAVORABLE_FIRST = "favorable_first"
+    ADVERSE_FIRST = "adverse_first"
+    SAME_BAR = "same_bar"
+    FAVORABLE_ONLY = "favorable_only"
+    ADVERSE_ONLY = "adverse_only"
+    FLAT = "flat"
+
+
+class PathUnit(StrEnum):
+    """路径聚合的计量单位：有止损用 R，无止损退回入场价百分比。"""
+
+    R = "r"
+    PCT = "pct"
+
+
 class Lifecycle(StrEnum):
     """策略生命周期：退休后不再参与研究台排序。"""
 
@@ -403,6 +421,15 @@ class StrategyTrade:
     r_gross: float | None
     r_net: float | None
     exit_kind: ExitKind
+    #: 持仓偏移：从入场根下一根起算、按初始风险归一；无止损时为 None。
+    mfe_r: float | None = None
+    mae_r: float | None = None
+    bars_to_mfe: int | None = None
+    bars_to_mae: int | None = None
+    path_shape: PathShape = PathShape.FLAT
+    #: 持仓偏移百分比：从入场根下一根起算、屏障触发侧截断到出场价。
+    mfe_pct: float = 0.0
+    mae_pct: float = 0.0
 
     @property
     def is_win(self) -> bool:
@@ -412,6 +439,20 @@ class StrategyTrade:
     def pnl(self) -> float:
         """按名义折算的净盈亏（U）。"""
         return self.notional * self.net
+
+    @property
+    def capture(self) -> float | None:
+        """净收益 / 最大顺势；没有 R 口径或 MFE 为零时为 None。"""
+        if self.mfe_r is None or self.r_net is None or self.mfe_r <= 0.0:
+            return None
+        return self.r_net / self.mfe_r
+
+    @property
+    def giveback_r(self) -> float | None:
+        """从最大顺势回吐到离场的 R；没有 R 口径时为 None。"""
+        if self.mfe_r is None or self.r_net is None:
+            return None
+        return self.mfe_r - self.r_net
 
 
 @dataclass(frozen=True, slots=True)

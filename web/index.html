@@ -308,6 +308,15 @@
                   交易清单
                 </button>
                 <button
+                  id="results-tab-path"
+                  class="results-tab"
+                  type="button"
+                  role="tab"
+                  aria-selected="false"
+                >
+                  路径
+                </button>
+                <button
                   id="results-tab-research"
                   class="results-tab"
                   type="button"
@@ -395,6 +404,8 @@
                 <p id="backtest-trades-empty" class="trade-empty" hidden>当前回测没有成交</p>
               </div>
             </div>
+
+            <div id="results-path" class="results-pane" hidden></div>
 
             <div id="results-research" class="results-pane" hidden>
               <div id="research-warning" class="research-warning" hidden></div>

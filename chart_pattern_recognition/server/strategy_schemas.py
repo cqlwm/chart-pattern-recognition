@@ -7,7 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from ..instruments import Market
-from ..strategy.contracts import DEFAULT_COST, ExitKind
+from ..strategy.contracts import DEFAULT_COST, ExitKind, PathShape, PathUnit
 
 
 class StrategyParamDTO(BaseModel):
@@ -113,6 +113,30 @@ class BacktestStatsDTO(BaseModel):
     n_target: int
     n_timeout: int
     n_open: int
+    path_unit: PathUnit
+    n_path: int
+    mean_mae: float | None
+    median_mae: float | None
+    p90_mae: float | None
+    mean_mfe: float | None
+    median_mfe: float | None
+    p90_mfe: float | None
+    mean_capture: float | None
+    median_capture: float | None
+    mean_giveback: float | None
+    median_giveback: float | None
+    winner_mean_mae: float | None
+    winner_p90_mae: float | None
+    loser_mean_mae: float | None
+    loser_p90_mae: float | None
+    mean_bars_to_mfe: float | None
+    mean_bars_to_mae: float | None
+    n_favorable_first: int
+    n_adverse_first: int
+    n_same_bar: int
+    n_favorable_only: int
+    n_adverse_only: int
+    n_flat_path: int
 
 
 class BacktestTradeDTO(BaseModel):
@@ -125,6 +149,16 @@ class BacktestTradeDTO(BaseModel):
     net: float
     mfe: float
     mae: float
+    mfe_pct: float
+    mae_pct: float
+    mfe_r: float | None
+    mae_r: float | None
+    r_net: float | None
+    capture: float | None
+    giveback_r: float | None
+    bars_to_mfe: int | None
+    bars_to_mae: int | None
+    path_shape: PathShape
     exit_kind: ExitKind
 
 

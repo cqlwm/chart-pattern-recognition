@@ -1607,3 +1607,41 @@ spot 稳健性（2018-01-01 ~ 2026-11-12，同 spec，只读，不进台账/M）
 止盈可用率>25%）；exit 效应（e1x1−e1x0）`lift>0` 且 bootstrap CI 下界>0、
 BH 校正 p<0.05；entry 效应（e1x0−e0x0）不得为负。任一不满足即按预注册结案，
 不调参重开。报告只写 `.data/trade-review/`，不写 evidence、不写台账。
+
+## 三十二、策略路径统计口径（L4.7，2026-12-17）
+
+回测除结果分布外，另报过程分布。路径指标只做诊断，不参与收益计算，也不得在同一批样本上
+据此调参后宣称有效。
+
+### 单笔口径
+
+| 指标 | 定义 |
+| --- | --- |
+| `mfe / mae` | 行情偏移：`[entry_index, exit_index]` 内 high/low 相对入场价的小数，`mfe ≥ 0`、`mae ≤ 0`；含入场根，只描述"行情走了多少" |
+| `mfe_pct / mae_pct` | 持仓偏移百分比：与 `mfe_r/mae_r` 同一窗口（入场根下一根起算）与同一屏障截断，除以入场价；无止损时也可用 |
+| `mfe_r / mae_r` | 持仓偏移：从入场根**下一根**到出场根的 high/low，按初始止损距离 R 归一；`mfe_r ≥ 0`、`mae_r ≤ 0`；无止损时为空 |
+| 屏障截断 | `exit_kind=target` 时有利侧取 `exit_price`；`exit_kind=stop` 时不利侧取 `exit_price`；未触发侧保留 bar 级极值，作为上界 |
+| `bars_to_mfe / bars_to_mae` | 极值相对入场根的下标差；持仓偏移窗口为空时为 0 |
+| `path_shape` | `favorable_first / adverse_first / same_bar / favorable_only / adverse_only / flat`，按两个极值的先后判定 |
+| `capture` | `r_net / mfe_r`，仅 `mfe_r > 0` |
+| `giveback_r` | `mfe_r - r_net`，即从最大浮盈回吐到离场的 R |
+
+### 聚合口径
+
+- `path_unit`：全部成交都有止损时用 `r`；无止损或混合样本统一用 `pct`。
+- `n_path`：进入路径统计的成交数，等于全部已平仓成交数（路径只要求入场与出场）。
+- `r` 口径取 `mfe_r / mae_r / r_net`；`pct` 口径取 `mfe_pct / mae_pct / net`（持仓偏移百分比）。
+- `mean/median/p90_mae`：取对应口径 `abs(mae_r)` 或 `abs(mae_pct)` 的**正热度**，避免负值分位数方向反转。
+- `mean/median/p90_mfe`：正 MFE。
+- 赢家/输家热度：`r_net > 0` / `r_net < 0`（`r` 口径）或 `net > 0` / `net < 0`（`pct` 口径）。
+- `capture` 分位数只用 `mfe > 0` 的样本。
+- `n_path < 30` 只展示散点，不画平滑线；单位由 `path_unit` 决定，不在同一张图里混用 R 与百分比。
+
+### 不变式
+
+1. 路径指标不得改变 `gross / net / r_net`，也不得改变出场顺序。
+2. `mfe_r` 必须 ≥ `max(0, r_net)`（忽略成本与屏障截断时），否则视为口径 bug。
+3. 入场根不计入持仓偏移；限价成交的入场根同样不计入，方向保守（低估而非高估）。
+   无止损时单笔 `mfe_r/mae_r` 为空，聚合自动退回 `mfe/mae` 百分比口径，不补 0。
+4. 帧末 `OpenPosition` 不进入路径分布；`MARK_OPEN` 的估值成交按 `ExitKind.OPEN`
+   计入，与现有统计口径一致。

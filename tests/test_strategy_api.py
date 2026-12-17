@@ -284,6 +284,70 @@ def test_breakout_trend_long_backtest_is_wired(corpus: Path) -> None:
     assert "n" in payload["metrics"]
 
 
+def test_backtest_exposes_path_metrics_for_stop_based_strategy(corpus: Path) -> None:
+    payload = _post(
+        {"strategy_id": "breakout_trend_long", "symbol": "BTCUSDT", "interval": "1h"}
+    ).json()
+
+    metrics = payload["metrics"]
+    assert metrics["n"] > 0
+    assert metrics["n_path"] == metrics["n"], "该策略每笔都有结构止损"
+    assert metrics["path_unit"] == "r"
+    assert metrics["mean_mae"] is not None
+    assert metrics["p90_mae"] is not None
+    assert metrics["mean_mfe"] is not None
+    assert metrics["median_capture"] is not None
+
+    path_trades = [trade for trade in payload["trades"] if trade["mfe_r"] is not None]
+    assert path_trades, "交易清单必须带出 R 口径路径字段"
+    for trade in path_trades:
+        assert trade["mae_r"] is not None
+        assert trade["mfe_pct"] is not None
+        assert trade["mae_pct"] is not None
+        assert trade["bars_to_mfe"] is not None
+        assert trade["bars_to_mae"] is not None
+        assert trade["mfe_r"] >= trade["r_net"] - 1e-12, "MFE 不能低于最终 R"
+        if trade["mfe_r"] > 0:
+            assert trade["capture"] == pytest.approx(
+                trade["r_net"] / trade["mfe_r"]
+            )
+            assert trade["giveback_r"] == pytest.approx(
+                trade["mfe_r"] - trade["r_net"]
+            )
+        else:
+            assert trade["capture"] is None
+
+
+def test_backtest_without_stop_uses_percentage_path(corpus: Path) -> None:
+    payload = _post(
+        {"strategy_id": "alpha_breakout_flip", "symbol": "BTCUSDT", "interval": "5m"}
+    ).json()
+
+    metrics = payload["metrics"]
+    assert metrics["n"] > 0
+    assert metrics["n_path"] == metrics["n"], "没有止损也要统计全部成交的路径"
+    assert metrics["path_unit"] == "pct", "无止损时退回入场价百分比"
+    assert metrics["mean_mae"] is not None
+    assert metrics["mean_mfe"] is not None
+    assert metrics["median_capture"] is not None
+    trade = payload["trades"][0]
+    assert trade["mfe_r"] is None
+    assert trade["mae_r"] is None
+    assert trade["mfe_pct"] is not None, "无止损也必须有持仓百分比偏移"
+    assert trade["mae_pct"] is not None
+    assert trade["capture"] is None, "单笔 R 口径字段仍为空，百分比由路径页签计算"
+    assert trade["giveback_r"] is None
+    assert trade["bars_to_mfe"] is not None
+    assert trade["path_shape"] in {
+        "favorable_first",
+        "adverse_first",
+        "same_bar",
+        "favorable_only",
+        "adverse_only",
+        "flat",
+    }
+
+
 def test_zero_cost_run_returns_price_gross_and_new_spec_hash(corpus: Path) -> None:
     """fee/slippage 归零后 net 就是价格毛收益，且成本属于 spec 身份。"""
     base = _post(

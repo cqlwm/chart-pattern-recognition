@@ -2731,6 +2731,218 @@ body.trend-mode #layout-toggle {
   line-height: 1.6;
 }
 
+/* ---------- 路径页签 ---------- */
+
+.path-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  padding: 14px 16px 0;
+}
+
+.path-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  min-width: 0;
+}
+
+.path-kpi-label {
+  color: var(--muted);
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.path-kpi-value {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.path-kpi-hint {
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-style: normal;
+}
+
+.path-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 12px 16px 0;
+}
+
+.path-card {
+  min-width: 0;
+}
+
+.results-pane > .path-card {
+  margin: 12px 16px 0;
+}
+
+.path-chart {
+  padding: 4px 12px 10px;
+}
+
+.path-chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.path-grid-line {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.path-zero-line {
+  stroke: var(--border-strong);
+  stroke-width: 1;
+  stroke-dasharray: 3 4;
+}
+
+.path-axis-label {
+  fill: var(--faint);
+  font-family: var(--font-mono);
+  font-size: 9px;
+}
+
+.path-axis-title {
+  fill: var(--muted);
+  font-family: var(--font-sans);
+  font-size: 10px;
+}
+
+.path-dot-win {
+  fill: var(--positive);
+  opacity: 0.78;
+}
+
+.path-dot-loss {
+  fill: var(--negative);
+  opacity: 0.72;
+}
+
+.path-band {
+  fill: var(--accent-dim);
+  stroke: none;
+}
+
+.path-median {
+  fill: none;
+  stroke: var(--accent-strong);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.path-legend {
+  display: flex;
+  gap: 12px;
+  padding: 0 2px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+}
+
+.path-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.path-legend-item::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.path-legend-win {
+  color: var(--positive);
+}
+
+.path-legend-loss {
+  color: var(--negative);
+}
+
+.path-shapes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 16px 14px;
+}
+
+.path-shape-row {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr) 40px;
+  align-items: center;
+  gap: 10px;
+}
+
+.path-shape-label {
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.path-shape-track {
+  height: 8px;
+  background: var(--surface-2);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.path-shape-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+}
+
+.path-shape-fill.warn {
+  background: var(--warning);
+}
+
+.path-shape-fill.win {
+  background: var(--positive);
+}
+
+.path-shape-fill.neutral {
+  background: var(--faint);
+}
+
+.path-shape-count {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.path-empty {
+  margin: 0;
+  padding: 18px 16px;
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.7;
+}
+
+@media (max-width: 980px) {
+  .path-summary,
+  .path-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 /* ---------- 研究记录页签 ---------- */
 
 .research-warning {

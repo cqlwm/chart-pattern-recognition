@@ -25,6 +25,16 @@ export function openPositionAsTrade(
     net: position.net,
     mfe: position.mfe,
     mae: position.mae,
+    mfe_pct: position.mfe,
+    mae_pct: position.mae,
+    mfe_r: null,
+    mae_r: null,
+    r_net: null,
+    capture: null,
+    giveback_r: null,
+    bars_to_mfe: null,
+    bars_to_mae: null,
+    path_shape: "flat",
     exit_kind: "open",
   };
 }

@@ -3,6 +3,7 @@
 import { copyText } from "./clipboard";
 import { displayAlias, marketLabel } from "./instrument";
 import { percent, signedPercent, signedR } from "./numberFormat";
+import { PathPanel } from "./pathPanel";
 import { formatTradeReport, segmentLabel } from "./tradeReport";
 import { buildTradeRows } from "./tradeRows";
 import type {
@@ -13,7 +14,7 @@ import type {
 } from "./types";
 
 type Tone = "positive" | "negative" | null;
-type ResultsTab = "overview" | "trades" | "research";
+type ResultsTab = "overview" | "trades" | "path" | "research";
 type BarFill = "gross" | "cost" | "positive" | "negative";
 
 const usdFormatter = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
@@ -50,9 +51,11 @@ export interface StrategyResultsOptions {
   status: HTMLElement;
   tabOverview: HTMLButtonElement;
   tabTrades: HTMLButtonElement;
+  tabPath: HTMLButtonElement;
   tabResearch: HTMLButtonElement;
   overviewPane: HTMLElement;
   tradesPane: HTMLElement;
+  pathPane: HTMLElement;
   researchPane: HTMLElement;
   researchWarning: HTMLElement;
   researchRunFacts: HTMLElement;
@@ -98,16 +101,19 @@ export class StrategyResultsView {
   private currentRun: BacktestResponse | null = null;
   private trials: TrialRow[] = [];
   private trialsError: string | null = null;
+  private readonly pathPanel: PathPanel;
   private readonly copyTimers = new WeakMap<HTMLButtonElement, number>();
 
   constructor(options: StrategyResultsOptions) {
     this.options = options;
+    this.pathPanel = new PathPanel(options.pathPane);
     this.options.closeButton.addEventListener("click", () => {
       this.hide();
       this.options.onClose();
     });
     this.options.tabOverview.addEventListener("click", () => this.setTab("overview"));
     this.options.tabTrades.addEventListener("click", () => this.setTab("trades"));
+    this.options.tabPath.addEventListener("click", () => this.setTab("path"));
     this.options.tabResearch.addEventListener("click", () => this.setTab("research"));
     this.options.researchCopy.addEventListener("click", () => {
       void this.copySpec();
@@ -129,6 +135,7 @@ export class StrategyResultsView {
     this.options.status.textContent = "正在运行回测，结果返回后自动刷新";
     this.setStatusBadge(null, tab);
     this.clearMetrics();
+    this.pathPanel.clear();
     this.clearResearch("回测运行中，完成后显示研究记录");
     this.options.root.classList.remove("expanded");
     this.expanded = false;
@@ -145,6 +152,7 @@ export class StrategyResultsView {
     this.options.status.textContent = message;
     this.setStatusBadge(null, tab);
     this.clearMetrics();
+    this.pathPanel.clear();
     this.clearResearch("回测失败，暂无研究记录");
     this.setTab("overview");
   }
@@ -186,6 +194,7 @@ export class StrategyResultsView {
     this.options.root.classList.remove("expanded");
     this.expanded = false;
     this.currentRun = null;
+    this.pathPanel.clear();
   }
 
   private renderTabs(tabs: StrategyResultTab[], activeId: string | null): void {
@@ -279,6 +288,7 @@ export class StrategyResultsView {
 
     this.drawEquity(run);
     this.renderTrades(run);
+    this.pathPanel.render(run);
     this.setTab(this.tab);
   }
 
@@ -474,15 +484,19 @@ export class StrategyResultsView {
     this.tab = tab;
     const overview = tab === "overview";
     const trades = tab === "trades";
+    const path = tab === "path";
     const research = tab === "research";
     this.options.overviewPane.hidden = !overview;
     this.options.tradesPane.hidden = !trades;
+    this.options.pathPane.hidden = !path;
     this.options.researchPane.hidden = !research;
     this.options.tabOverview.classList.toggle("active", overview);
     this.options.tabTrades.classList.toggle("active", trades);
+    this.options.tabPath.classList.toggle("active", path);
     this.options.tabResearch.classList.toggle("active", research);
     this.options.tabOverview.setAttribute("aria-selected", String(overview));
     this.options.tabTrades.setAttribute("aria-selected", String(trades));
+    this.options.tabPath.setAttribute("aria-selected", String(path));
     this.options.tabResearch.setAttribute("aria-selected", String(research));
   }
 

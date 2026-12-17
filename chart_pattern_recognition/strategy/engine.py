@@ -76,6 +76,7 @@ from .contracts import (
     frame_low,
     frame_times,
 )
+from .path import measure_path
 
 _LONG = 1
 _SHORT = -1
@@ -860,11 +861,11 @@ def _make_open_position(
     window_high = float(high[position.entry_index : last_index + 1].max())
     window_low = float(low[position.entry_index : last_index + 1].min())
     if position.direction > 0:
-        mfe = (window_high - entry_price) / entry_price
-        mae = (window_low - entry_price) / entry_price
+        mfe = max(0.0, (window_high - entry_price) / entry_price)
+        mae = min(0.0, (window_low - entry_price) / entry_price)
     else:
-        mfe = (entry_price - window_low) / entry_price
-        mae = (entry_price - window_high) / entry_price
+        mfe = max(0.0, (entry_price - window_low) / entry_price)
+        mae = min(0.0, (entry_price - window_high) / entry_price)
 
     return OpenPosition(
         symbol=instrument.symbol,
@@ -906,25 +907,30 @@ def _make_trade(
     entry_price = position.entry_price
     direction = position.direction
     gross = direction * (exit_price / entry_price - 1.0)
-    window_high = float(high[position.entry_index : exit_index + 1].max())
-    window_low = float(low[position.entry_index : exit_index + 1].min())
-    if direction > 0:
-        mfe = (window_high - entry_price) / entry_price
-        mae = (window_low - entry_price) / entry_price
-    else:
-        mfe = (entry_price - window_low) / entry_price
-        mae = (entry_price - window_high) / entry_price
 
     risk: float | None = None
+    if np.isfinite(position.initial_stop):
+        candidate = direction * (entry_price - position.initial_stop)
+        if candidate > 0.0:
+            risk = candidate
+
+    path = measure_path(
+        high=high,
+        low=low,
+        entry_index=position.entry_index,
+        exit_index=exit_index,
+        entry_price=entry_price,
+        exit_price=exit_price,
+        direction=direction,
+        risk=risk,
+        exit_kind=kind,
+    )
+
     r_gross: float | None = None
     r_net: float | None = None
-    if np.isfinite(position.initial_stop):
-        risk = direction * (entry_price - position.initial_stop)
-        if risk > 0.0:
-            r_gross = direction * (exit_price - entry_price) / risk
-            r_net = r_gross - entry_price * round_trip / risk
-        else:
-            risk = None
+    if risk is not None:
+        r_gross = direction * (exit_price - entry_price) / risk
+        r_net = r_gross - entry_price * round_trip / risk
 
     return StrategyTrade(
         symbol=instrument.symbol,
@@ -940,10 +946,17 @@ def _make_trade(
         gross=gross,
         net=gross - round_trip,
         notional=position.notional,
-        mfe=mfe,
-        mae=mae,
+        mfe=path.mfe,
+        mae=path.mae,
+        mfe_pct=path.mfe_pct,
+        mae_pct=path.mae_pct,
         risk=risk,
         r_gross=r_gross,
         r_net=r_net,
         exit_kind=kind,
+        mfe_r=path.mfe_r,
+        mae_r=path.mae_r,
+        bars_to_mfe=path.bars_to_mfe,
+        bars_to_mae=path.bars_to_mae,
+        path_shape=path.path_shape,
     )

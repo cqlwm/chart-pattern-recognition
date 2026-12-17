@@ -240,3 +240,31 @@ def test_engine_matches_legacy_barrier_simulation() -> None:
         compared += 1
 
     assert compared >= 3, "至少要覆盖到几种不同的出场结果"
+
+
+def test_target_exit_caps_position_mfe_at_target() -> None:
+    frame = _frame([100.0, 100.0, 100.0])
+    frame.loc[2, "high"] = 110.0
+    frame.loc[2, "low"] = 99.0
+    signals = _signals(3, entry_long=[1], stops={1: 98.0}, targets={1: 102.0})
+
+    trade = run_backtest(frame, signals, _SPOT, cost=CostModel(fee=0.0, slippage=0.0)).trades[0]
+
+    assert trade.exit_kind is ExitKind.TARGET
+    assert trade.mfe == pytest.approx(0.10), "行情偏移保留最高 110"
+    assert trade.mfe_r == pytest.approx(1.0), "止盈 102 已离场，不能记成 5R"
+    assert trade.mae_r == pytest.approx(-0.5), "同根最低 99，风险 2"
+
+
+def test_stop_exit_caps_position_mae_at_stop() -> None:
+    frame = _frame([100.0, 100.0, 100.0])
+    frame.loc[2, "high"] = 101.0
+    frame.loc[2, "low"] = 90.0
+    signals = _signals(3, entry_long=[1], stops={1: 97.0}, targets={1: 110.0})
+
+    trade = run_backtest(frame, signals, _SPOT, cost=CostModel(fee=0.0, slippage=0.0)).trades[0]
+
+    assert trade.exit_kind is ExitKind.STOP
+    assert trade.mae == pytest.approx(-0.10), "行情偏移保留最低 90"
+    assert trade.mae_r == pytest.approx(-1.0), "止损 97 已离场，不能记成 -3.33R"
+    assert trade.mfe_r == pytest.approx(1.0 / 3.0)

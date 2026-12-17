@@ -1217,6 +1217,13 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
 2f. **最大并发（`SignalFrame.max_concurrent`）**：0=不限，仅 `INDEPENDENT` 生效；
    引擎先处理屏障/出场再处理入场，当根释放的名额可被同一根收盘的新信号使用；达到
    上限的入场直接丢弃。`PyramidPlan` 自带 `max_layers`（`concurrent` 口径），二者互斥。
+2g. **路径指标（`strategy/path.py`）**：纯函数只吃 OHLC 数组、入场/出场下标、方向、
+   初始风险与出场类型，返回单笔 `PathMetrics`。`mfe/mae` 保留行情偏移（含入场根），
+   `mfe_r/mae_r` 为持仓偏移（排除入场根、止损/止盈触发侧截断到出场价），无止损时 R 为空。
+   路径统计只要求入场与出场：聚合时全部成交有止损用 R，否则统一退回入场价百分比
+   （`path_unit`），不得在同一张图里混用两种单位。引擎在 `_make_trade` 调用一次，
+   stats 与前端不得重复计算窗口极值；聚合只在 `stats.py` 实现，MAE 取绝对值（正热度），
+   并同时报 `n_path`；`n_path < 30` 不画平滑线。
 3. **引擎语义**（逐根收盘）：
    - 有仓且 `exit_*` → 平仓；
    - 有反向 `entry_*` → 在同一根收盘平旧仓并开新仓（翻转策略靠这条，不需要写 `exit_*`）；

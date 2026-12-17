@@ -304,6 +304,16 @@ export function buildTradingOverlay(
         net: position.realized_pnl,
         mfe: 0,
         mae: 0,
+        mfe_pct: 0,
+        mae_pct: 0,
+        mfe_r: null,
+        mae_r: null,
+        r_net: null,
+        capture: null,
+        giveback_r: null,
+        bars_to_mfe: null,
+        bars_to_mae: null,
+        path_shape: "flat",
         exit_kind: mapExitKind(position.exit_reason),
       });
       continue;

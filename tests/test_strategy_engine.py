@@ -7,6 +7,7 @@ import pytest
 from chart_pattern_recognition.evidence_tier import EvidenceTier
 from chart_pattern_recognition.instruments import Instrument, Market
 from chart_pattern_recognition.strategy.contracts import (
+    Barriers,
     CostModel,
     ExitKind,
     FrameEnd,
@@ -229,6 +230,39 @@ def test_trade_records_favorable_and_adverse_excursion() -> None:
 
     assert trade.mfe == pytest.approx(0.06), "持仓期内最高 106（收盘 105 + 1）相对入场 100"
     assert trade.mae == pytest.approx(-0.05), "最低 95（收盘 96 - 1）相对入场 100"
+
+
+def test_position_excursion_excludes_entry_bar() -> None:
+    """入场在信号根收盘，入场根自身的极值属于入场前行情。"""
+    frame = _frame([100.0, 100.0, 105.0, 103.0])
+    frame.loc[1, "high"] = 110.0
+    frame.loc[1, "low"] = 90.0
+    frame.loc[2, "low"] = 95.0
+
+    zeros = np.zeros(4, dtype=np.bool_)
+    entry_long = zeros.copy()
+    entry_long[1] = True
+    exit_long = zeros.copy()
+    exit_long[3] = True
+    barriers = Barriers.empty(4)
+    barriers.stop[1] = 90.0
+    signals = SignalFrame(
+        entry_long=entry_long,
+        entry_short=zeros.copy(),
+        exit_long=exit_long,
+        exit_short=zeros.copy(),
+        barriers=barriers,
+    )
+
+    trade = run_backtest(frame, signals, _SPOT, cost=CostModel(fee=0.0, slippage=0.0)).trades[0]
+
+    assert trade.mfe == pytest.approx(0.10), "行情偏移包含入场根的 110"
+    assert trade.mae == pytest.approx(-0.10), "行情偏移包含入场根的 90"
+    assert trade.risk == pytest.approx(10.0)
+    assert trade.mfe_r == pytest.approx(0.6), "持仓最高 106，不含入场根 110"
+    assert trade.mae_r == pytest.approx(-0.5), "持仓最低 95，不含入场根 90"
+    assert trade.bars_to_mfe == 1
+    assert trade.bars_to_mae == 1
 
 
 def test_short_trade_excursions_are_mirrored() -> None:

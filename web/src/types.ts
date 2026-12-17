@@ -723,6 +723,8 @@ export interface BacktestWindow {
   chart_end: number | null;
 }
 
+export type BacktestPathUnit = "r" | "pct";
+
 export interface BacktestMetrics {
   n: number;
   wins: number;
@@ -759,7 +761,39 @@ export interface BacktestMetrics {
   n_target: number;
   n_timeout: number;
   n_open: number;
+  path_unit: BacktestPathUnit;
+  n_path: number;
+  mean_mae: number | null;
+  median_mae: number | null;
+  p90_mae: number | null;
+  mean_mfe: number | null;
+  median_mfe: number | null;
+  p90_mfe: number | null;
+  mean_capture: number | null;
+  median_capture: number | null;
+  mean_giveback: number | null;
+  median_giveback: number | null;
+  winner_mean_mae: number | null;
+  winner_p90_mae: number | null;
+  loser_mean_mae: number | null;
+  loser_p90_mae: number | null;
+  mean_bars_to_mfe: number | null;
+  mean_bars_to_mae: number | null;
+  n_favorable_first: number;
+  n_adverse_first: number;
+  n_same_bar: number;
+  n_favorable_only: number;
+  n_adverse_only: number;
+  n_flat_path: number;
 }
+
+export type BacktestPathShape =
+  | "favorable_first"
+  | "adverse_first"
+  | "same_bar"
+  | "favorable_only"
+  | "adverse_only"
+  | "flat";
 
 export type BacktestExitKind =
   | "signal"
@@ -779,6 +813,16 @@ export interface BacktestTrade {
   net: number;
   mfe: number;
   mae: number;
+  mfe_pct: number;
+  mae_pct: number;
+  mfe_r: number | null;
+  mae_r: number | null;
+  r_net: number | null;
+  capture: number | null;
+  giveback_r: number | null;
+  bars_to_mfe: number | null;
+  bars_to_mae: number | null;
+  path_shape: BacktestPathShape;
   exit_kind: BacktestExitKind;
 }
 

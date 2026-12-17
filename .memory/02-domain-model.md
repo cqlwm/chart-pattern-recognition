@@ -1098,7 +1098,11 @@ stop_pct, take_profit_pct, target_net, max_loss_net)` 是逐层加仓的组合�
 | `bars` | `exit_index - entry_index` |
 | `gross / net` | 小数收益；`net = gross - 2*(fee+slippage)` |
 | `notional / pnl` | 该笔名义（U）；`pnl = notional * net`。普通策略固定 1 单位名义，逐层加仓策略按层名义记账 |
-| `mfe / mae` | 持仓期内最大有利/不利波动（相对入场价的小数），按 entry..exit 的最值计算 |
+| `mfe / mae` | 行情偏移：按 `entry..exit` 的 high/low 相对入场价的小数；`mfe ≥ 0`、`mae ≤ 0`，含入场根 |
+| `mfe_pct / mae_pct` | 持仓偏移百分比：从入场根**下一根**起算，与 `mfe_r/mae_r` 同一窗口与屏障截断，除以入场价；无止损时也可用 |
+| `mfe_r / mae_r` | 持仓偏移：从入场根**下一根**到出场根的 high/low，按初始止损距离 R 归一；`mfe_r ≥ 0`、`mae_r ≤ 0`；止损/止盈触发侧截断到出场价；无止损时为 `None` |
+| `bars_to_mfe / bars_to_mae` | 极值相对入场根的下标差；持仓偏移窗口为空时为 0 |
+| `path_shape` | `favorable_first / adverse_first / same_bar / favorable_only / adverse_only / flat` |
 | `risk / r_gross / r_net` | 风险单位（`direction*(entry-stop)`）与 R 倍数；无止损时全为 `None` |
 | `exit_kind` | `signal / reverse / stop / target / timeout / open` |
 
@@ -1133,6 +1137,22 @@ stop_pct, take_profit_pct, target_net, max_loss_net)` 是逐层加仓的组合�
 3. 收益是**固定 1 单位名义的小数收益**，统计用算术加总，不复利，不做美元换算。
 4. 同根同时触发多空入场属于策略 bug，引擎必须抛错而不是二选一。
 5. `trades` 只返回最近 2000 条；`truncated=True` 表示被截断，统计仍按全量计算。
+
+### BacktestStats（路径分布）
+
+| 字段 | 说明 |
+| --- | --- |
+| `path_unit` | `r`（全部成交有止损）/ `pct`（无止损或混合样本） |
+| `n_path` | 进入路径统计的成交数，等于全部已平仓成交数 |
+| `mean/median/p90_mae` | 对应口径 `abs(mae_r)` 或 `abs(mae_pct)` 的正热度分布，单位由 `path_unit` 决定 |
+| `mean/median/p90_mfe` | 正 MFE 分布 |
+| `mean/median_capture` | `最终结果 / mfe`，仅 `mfe > 0` |
+| `mean/median_giveback` | `mfe - 最终结果` |
+| `winner_* / loser_*` | 按最终结果正负分组的 MAE 热度均值与 p90 |
+| `mean_bars_to_mfe / mean_bars_to_mae` | 极值出现位置 |
+| `n_favorable_first / n_adverse_first / n_same_bar / n_favorable_only / n_adverse_only / n_flat_path` | 路径形态计数 |
+
+`n_path < 30` 时只展示散点与原始分布，不画平滑线，也不据此下结论。
 
 ## ReplayFrame / ReplayAccount（L4.10 逐根回放，派生对象，不落库）
 
@@ -1221,7 +1241,8 @@ stop_pct, take_profit_pct, target_net, max_loss_net)` 是逐层加仓的组合�
 | StrategyRowDTO | id, name, description, version, family, intervals, params | `/api/strategies` 的一项 |
 | BacktestRequest | strategy_id, symbol, interval, market, params, bars, segment, start, end, marker_start, marker_end, acknowledge_holdout, fee, slippage | `market` 必填；`bars` 默认 5000；给出 `start/end` 时按闭区间读取并忽略 `bars`；`fee/slippage` 为单边比例，默认 0.0005/0.0002，填 0 即不计成本 |
 | BacktestWindowDTO | stats_start, stats_end, bars, split, split_time, chart_start, chart_end | 统计窗口与图表窗口分离 |
-| BacktestTradeDTO | entry_time, exit_time, direction, entry, exit, bars, net, mfe, mae, exit_kind | 图上买卖点与交易清单用；MFE/MAE 为小数；`exit_kind=open` 表示按帧末收盘估值 |
+| BacktestTradeDTO | entry_time, exit_time, direction, entry, exit, bars, net, mfe, mae, mfe_pct, mae_pct, mfe_r, mae_r, capture, giveback_r, bars_to_mfe, bars_to_mae, path_shape, exit_kind | 图上买卖点与交易清单用；MFE/MAE 为行情偏移小数，mfe_pct/mae_pct 为持仓偏移百分比；R 字段无止损时为 null；`exit_kind=open` 表示按帧末收盘估值 |
+| BacktestStatsDTO | ...（原有指标）, path_unit, n_path, mean/median/p90_mae, mean/median/p90_mfe, mean/median_capture, mean/median_giveback, winner/loser MAE, bars_to_*, 形态计数 | 路径单位由 `path_unit` 决定：全部有止损为 `r`，否则为 `pct` |
 | BacktestOpenPositionDTO | entry_time, last_time, direction, entry, last, bars, mfe, mae, net | 帧末未平仓持仓，图上画「持」标记，交易清单追加一行；`net` 为扣除往返成本后的浮动回报 |
 | BacktestResponse | strategy_id, symbol, interval, market, segment, window, metrics, equity, trades, open_positions, trades_truncated, ledger | `metrics` 含总损益/回撤/盈亏比/毛利毛损/平均与最大单笔/手续费与滑点/多空分项；`trades` 取最近 2000 笔 |
 

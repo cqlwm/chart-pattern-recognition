@@ -12,10 +12,18 @@ from dataclasses import dataclass
 from math import isfinite
 
 import numpy as np
+from numpy.typing import NDArray
 
 from ..evaluation.stats import StatsConfig, summarize
 from ..evidence_tier import EvidenceTier
-from .contracts import DEFAULT_COST, CostModel, ExitKind, StrategyTrade
+from .contracts import (
+    DEFAULT_COST,
+    CostModel,
+    ExitKind,
+    PathShape,
+    PathUnit,
+    StrategyTrade,
+)
 
 _STATS = StatsConfig()
 _MIN_SAMPLES = 30
@@ -62,6 +70,31 @@ class BacktestStats:
     n_target: int
     n_timeout: int
     n_open: int
+    #: 路径分布：有止损用 R，无止损退回入场价百分比；n_path 统计全部成交。
+    path_unit: PathUnit = PathUnit.PCT
+    n_path: int = 0
+    mean_mae: float | None = None
+    median_mae: float | None = None
+    p90_mae: float | None = None
+    mean_mfe: float | None = None
+    median_mfe: float | None = None
+    p90_mfe: float | None = None
+    mean_capture: float | None = None
+    median_capture: float | None = None
+    mean_giveback: float | None = None
+    median_giveback: float | None = None
+    winner_mean_mae: float | None = None
+    winner_p90_mae: float | None = None
+    loser_mean_mae: float | None = None
+    loser_p90_mae: float | None = None
+    mean_bars_to_mfe: float | None = None
+    mean_bars_to_mae: float | None = None
+    n_favorable_first: int = 0
+    n_adverse_first: int = 0
+    n_same_bar: int = 0
+    n_favorable_only: int = 0
+    n_adverse_only: int = 0
+    n_flat_path: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,6 +146,160 @@ def empty_stats() -> BacktestStats:
     )
 
 
+@dataclass(frozen=True, slots=True)
+class _PathAggregates:
+    """路径分布的中间汇总；MAE 以正热度表示，单位由 `unit` 决定。"""
+
+    unit: PathUnit
+    n_path: int
+    mean_mae: float | None
+    median_mae: float | None
+    p90_mae: float | None
+    mean_mfe: float | None
+    median_mfe: float | None
+    p90_mfe: float | None
+    mean_capture: float | None
+    median_capture: float | None
+    mean_giveback: float | None
+    median_giveback: float | None
+    winner_mean_mae: float | None
+    winner_p90_mae: float | None
+    loser_mean_mae: float | None
+    loser_p90_mae: float | None
+    mean_bars_to_mfe: float | None
+    mean_bars_to_mae: float | None
+    n_favorable_first: int
+    n_adverse_first: int
+    n_same_bar: int
+    n_favorable_only: int
+    n_adverse_only: int
+    n_flat_path: int
+
+
+def _path_unit(trades: Sequence[StrategyTrade]) -> PathUnit:
+    """全部成交都有止损时用 R；否则统一退回入场价百分比。"""
+    if all(
+        trade.mfe_r is not None and trade.mae_r is not None and trade.r_net is not None
+        for trade in trades
+    ):
+        return PathUnit.R
+    return PathUnit.PCT
+
+
+def _empty_path_aggregates() -> _PathAggregates:
+    return _PathAggregates(
+        unit=PathUnit.PCT,
+        n_path=0,
+        mean_mae=None,
+        median_mae=None,
+        p90_mae=None,
+        mean_mfe=None,
+        median_mfe=None,
+        p90_mfe=None,
+        mean_capture=None,
+        median_capture=None,
+        mean_giveback=None,
+        median_giveback=None,
+        winner_mean_mae=None,
+        winner_p90_mae=None,
+        loser_mean_mae=None,
+        loser_p90_mae=None,
+        mean_bars_to_mfe=None,
+        mean_bars_to_mae=None,
+        n_favorable_first=0,
+        n_adverse_first=0,
+        n_same_bar=0,
+        n_favorable_only=0,
+        n_adverse_only=0,
+        n_flat_path=0,
+    )
+
+
+def _summarize_path(trades: Sequence[StrategyTrade]) -> _PathAggregates:
+    if not trades:
+        return _empty_path_aggregates()
+
+    unit = _path_unit(trades)
+    heat: list[float] = []
+    mfe: list[float] = []
+    final: list[float] = []
+    bars_to_mfe: list[float] = []
+    bars_to_mae: list[float] = []
+    shapes: dict[PathShape, int] = {shape: 0 for shape in PathShape}
+
+    for trade in trades:
+        if unit is PathUnit.R:
+            if trade.mfe_r is None or trade.mae_r is None or trade.r_net is None:
+                continue
+            heat.append(abs(trade.mae_r))
+            mfe.append(trade.mfe_r)
+            final.append(trade.r_net)
+        else:
+            heat.append(abs(trade.mae_pct))
+            mfe.append(max(0.0, trade.mfe_pct))
+            final.append(trade.net)
+        if trade.bars_to_mfe is not None:
+            bars_to_mfe.append(float(trade.bars_to_mfe))
+        if trade.bars_to_mae is not None:
+            bars_to_mae.append(float(trade.bars_to_mae))
+        shapes[trade.path_shape] += 1
+
+    if not heat:
+        return _empty_path_aggregates()
+
+    heat_arr = np.asarray(heat, dtype=np.float64)
+    mfe_arr = np.asarray(mfe, dtype=np.float64)
+    final_arr = np.asarray(final, dtype=np.float64)
+    positive_mfe = mfe_arr > 0.0
+    capture_arr = final_arr[positive_mfe] / mfe_arr[positive_mfe]
+    giveback_arr = mfe_arr - final_arr
+    winner_heat = heat_arr[final_arr > 0.0]
+    loser_heat = heat_arr[final_arr < 0.0]
+
+    return _PathAggregates(
+        unit=unit,
+        n_path=len(heat),
+        mean_mae=float(heat_arr.mean()),
+        median_mae=float(np.median(heat_arr)),
+        p90_mae=float(np.percentile(heat_arr, 90)),
+        mean_mfe=float(mfe_arr.mean()),
+        median_mfe=float(np.median(mfe_arr)),
+        p90_mfe=float(np.percentile(mfe_arr, 90)),
+        mean_capture=_mean_or_none(capture_arr),
+        median_capture=_median_or_none(capture_arr),
+        mean_giveback=float(giveback_arr.mean()),
+        median_giveback=float(np.median(giveback_arr)),
+        winner_mean_mae=_mean_or_none(winner_heat),
+        winner_p90_mae=_p90_or_none(winner_heat),
+        loser_mean_mae=_mean_or_none(loser_heat),
+        loser_p90_mae=_p90_or_none(loser_heat),
+        mean_bars_to_mfe=_mean_or_none(
+            np.asarray(bars_to_mfe, dtype=np.float64)
+        ),
+        mean_bars_to_mae=_mean_or_none(
+            np.asarray(bars_to_mae, dtype=np.float64)
+        ),
+        n_favorable_first=shapes[PathShape.FAVORABLE_FIRST],
+        n_adverse_first=shapes[PathShape.ADVERSE_FIRST],
+        n_same_bar=shapes[PathShape.SAME_BAR],
+        n_favorable_only=shapes[PathShape.FAVORABLE_ONLY],
+        n_adverse_only=shapes[PathShape.ADVERSE_ONLY],
+        n_flat_path=shapes[PathShape.FLAT],
+    )
+
+
+def _mean_or_none(values: NDArray[np.float64]) -> float | None:
+    return float(values.mean()) if values.size else None
+
+
+def _median_or_none(values: NDArray[np.float64]) -> float | None:
+    return float(np.median(values)) if values.size else None
+
+
+def _p90_or_none(values: NDArray[np.float64]) -> float | None:
+    return float(np.percentile(values, 90)) if values.size else None
+
+
 def summarize_trades(
     trades: Sequence[StrategyTrade], *, cost: CostModel = DEFAULT_COST
 ) -> BacktestStats:
@@ -132,6 +319,7 @@ def summarize_trades(
     short_nets = np.array([t.net for t in trades if t.direction < 0], dtype=np.float64)
     r_values = np.array([t.r_net for t in trades if t.r_net is not None], dtype=np.float64)
     dist_r = summarize(r_values.tolist(), _STATS) if r_values.size else None
+    path = _summarize_path(trades)
 
     return BacktestStats(
         n=len(trades),
@@ -170,6 +358,30 @@ def summarize_trades(
         n_target=sum(1 for t in trades if t.exit_kind is ExitKind.TARGET),
         n_timeout=sum(1 for t in trades if t.exit_kind is ExitKind.TIMEOUT),
         n_open=sum(1 for t in trades if t.exit_kind is ExitKind.OPEN),
+        n_path=path.n_path,
+        path_unit=path.unit,
+        mean_mae=path.mean_mae,
+        median_mae=path.median_mae,
+        p90_mae=path.p90_mae,
+        mean_mfe=path.mean_mfe,
+        median_mfe=path.median_mfe,
+        p90_mfe=path.p90_mfe,
+        mean_capture=path.mean_capture,
+        median_capture=path.median_capture,
+        mean_giveback=path.mean_giveback,
+        median_giveback=path.median_giveback,
+        winner_mean_mae=path.winner_mean_mae,
+        winner_p90_mae=path.winner_p90_mae,
+        loser_mean_mae=path.loser_mean_mae,
+        loser_p90_mae=path.loser_p90_mae,
+        mean_bars_to_mfe=path.mean_bars_to_mfe,
+        mean_bars_to_mae=path.mean_bars_to_mae,
+        n_favorable_first=path.n_favorable_first,
+        n_adverse_first=path.n_adverse_first,
+        n_same_bar=path.n_same_bar,
+        n_favorable_only=path.n_favorable_only,
+        n_adverse_only=path.n_adverse_only,
+        n_flat_path=path.n_flat_path,
     )
 
 
