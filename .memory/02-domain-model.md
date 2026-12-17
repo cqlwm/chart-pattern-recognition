@@ -367,6 +367,46 @@ BOS / CHoCH = 已确认摆动点被**收盘价**突破。只描述结构状态�
 5. 摆动点在确认时若已被收盘穿越（高点 `close[confirm_index] > price`，低点镜像），属于陈旧 level，直接丢弃，不参与后续突破。
 6. 同一根最多一个事件；被破一侧所有低于（高于）突破收盘的未消费 level 一并消费，避免陈旧 level 再次触发。收盘突破 + 因果确认下，同一根同时突破上下两个有效 level 不可能发生；代码保留防脏数据的双向分支，但不作为有效场景。
 
+## VolumeBreakoutEvent（放量突破 zigzag 折点，派生对象，不落库）
+
+`analysis/volume_breakout.py` 的事件：已确认 AlphaTrend Zigzag 折点被**收盘价**突破，
+并度量突破后第 k 个同向折点的离开幅度。与 `ZigzagStructureBreak` 的区别是：
+每侧只保留最近一个未消费 level 且显式丢弃陈旧 level，事件带量能倍数与后续折线观测。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| direction | int | `+1` 上破 / `-1` 下破 |
+| index / close | int / float | 突破根与收盘价（研究起点） |
+| level_price / level_kind | float / PivotKind | 被破折点价格与类型 |
+| level_index / level_confirm_index | int / int | 折点极值根与可知时刻 |
+| bars_to_breakout | int | 突破根 − level 可知时刻 |
+| volume_ratio | float | 突破根成交量 / 前 `lookback` 根均量 |
+| is_volume_surge | bool | `volume_ratio >= volume_multiple` |
+| legs | tuple[ForwardLeg, ...] | 后续第 1..k 个同向折点的离开幅度 |
+
+`ForwardLeg`：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| horizon | int | 第几根同向折线（1 起） |
+| observed | bool | 折点是否已确认且不晚于 as-of |
+| pivot_index / pivot_price | int \| None / float \| None | 同向折点极值根与价格 |
+| bars | int \| None | 突破根到折点极值根的 K 线数 |
+| excursion_pct | float \| None | 方向化离开比例：向上 `(price - close) / close`，向下镜像 |
+| confirm_index / confirm_price | int \| None / float \| None | 折点确认根与该根收盘价 |
+| confirm_excursion_pct | float \| None | 确认时价格相对突破起点的方向化离开比例，可能为负 |
+
+不变式：
+
+1. 事件只使用 `confirmed=True` 且 `confirm_index <= as_of_index` 的折点。
+2. 每侧只保留最近一个未消费折点；同侧新折点直接替换旧 level，避免一次连续行情重复计数。
+3. 折点确认当根收盘已在另一侧（高点 `close > price`，低点镜像）时视为陈旧，直接丢弃并计数。
+4. 突破要求收盘价严格越过 level，影线不算；突破根当根消费该侧 level。
+5. 均量窗口为 `[index - lookback, index)`，不含突破根；均量非正或数据不足时跳过事件并计数，但 level 已被消费。
+6. 后续同向折点必须 `index > 突破根`；不足 k 个时该 horizon 记 `observed=False`（右截尾），不计入分母。
+7. 确认时口径使用折点 `confirm_index` 的收盘价，与极值口径的差值即"折点确认滞后"的成本；该值可为负。
+8. 相邻事件共享折点与后续腿，样本不独立；描述性统计不得按二项分布做显著性检验。
+
 ## ZigzagStructureBreak（Zigzag 结构突破，派生对象，不落库）
 
 `analysis/structure_breakout.py` 的 BOS/CHoCH 事件：已确认 AlphaTrend Zigzag 折点被
