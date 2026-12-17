@@ -176,7 +176,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--universe",
         type=int,
         default=None,
-        help="按 24h 成交额取前 N 个 USDT 永续；不传则使用面板设置（默认 100）",
+        help="四层漏斗筛选后最多返回 N 个 USDT 永续；不传则使用面板设置（默认 100）",
     )
     scan_run.add_argument(
         "--intervals",

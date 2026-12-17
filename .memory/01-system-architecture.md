@@ -14,6 +14,7 @@
 | L0 输入 | OHLCV 行情（high/low/close/volume 必填，datetime 可选） | 调用方 DataFrame |
 | L0.1 数据探测 | 只读探测 Binance 衍生品端点：可用性、时间范围、字段、鉴权；不写行情库 | `data_probe.py` |
 | L0.3 宇宙普查 | `exchangeInfo` + `ticker/24hr` → 合约目录/类别/上市日/状态/流动性；与本地缓存 join，只输出覆盖事实 | `derivatives/universe.py`、`evaluation/universe_census_report.py` |
+| L0.4 标的池筛选 | 可交易性 → 流动性下限 → 容量上限 → 竞争密度（点差）四层漏斗；每个拒绝都记录原因，结果按成交额降序 | `derivatives/liquidity_screen.py` |
 | L1 指标 | 波动率自适应趋势线与方向状态 | `alpha_trend_indicator.py` |
 | L2 信号 | 单仓持仓状态机 entry/exit（含门禁与止盈止损） | `strategy/`（`SignalFrame` + 引擎持仓策略） |
 | L3 结构 | 趋势段 → zigzag 折点 | `zigzag.py` |
@@ -26,6 +27,7 @@
 | L4a 规则形态 | 基于折点 + ATR + 收盘价的确定性几何谓词（头肩/双顶/三角/楔形） | `patterns.py` |
 | L4b 相似性 | 结构窗口 → kNN 历史类比与概率输出，需要语料库 | —（规划中） |
 | L4c 交易计划 | 形态 + 入场决策 → 结构止损、分层止盈、跟踪退出与成交模拟 | `entries.py`、`exits.py` |
+| L4d 贝叶斯前向 | 低频策略的三态判定：怀疑先验 + 每笔净 R 更新 `P(μ>0)`；`confirm/observe/reject`，替代固定 n 门槛 | `evaluation/bayes_forward.py` |
 | L4.5a 快照 | 把折点/指标/形态折叠成 **as-of 市场状态快照** | `analysis/snapshot.py` |
 | L4.5b Setup | 在 as-of 折点上判定可证伪的交易假设（趋势回撤/区间反转/区间突破） | `analysis/setups.py` |
 | L4.5b 摆动点 | 5 根分形高低点，`confirm_index` 决定可知时刻；SMC 结构事实 | `analysis/swings.py` |
@@ -110,6 +112,29 @@ long-short / taker / aggTrades / forceOrders；`probe()` 发一次小样本请�
 输出类别概览、上市年龄、流动性分桶、状态分布与“高成交额但未缓存”的补数清单。
 口径与闸门见 `.memory/43-universe-census.md`。
 
+### 标的池筛选（L0.4）
+
+`derivatives/liquidity_screen.py` 在普查快照之上做筛选，回答“哪些品种既进得去、
+又没人抢”。四层漏斗按固定顺序执行，第一个不满足的条件即拒绝原因：
+
+1. **可交易性**：`TRADING` / `PERPETUAL` / `underlyingType=COIN` / `quoteAsset=USDT` / 上市满 `min_age_days`；
+2. **流动性下限**：24h 成交额 ≥ `min_quote_volume`（跟单笔仓位走，不是固定值）；
+3. **容量上限**：剔除成交额前 `exclude_top_n`（机构必争区）与超过 `max_quote_volume` 的品种；
+4. **竞争密度**：`bookTicker` 点差落在 `[min_spread_bp, max_spread_bp]`；点差窄=做市商密集，
+   点差过宽=真实流动性不足，两侧都排除。
+
+可选闸门：`min_history_bars` 需调用方注入 `bar_counts` 才生效（筛选器不读磁盘）；
+`max_avg_trade_usd` 默认关闭，仅用于事后排查刷量。
+
+通过全部闸门后**不按成交额取前 N**，而是 `select_by_quota` 按成交额分档配额抽样
+（<$2M 10% / $2–10M 42% / $10–50M 40% / ≥$50M 8%），同档内优先点差更窄的品种；
+某档不足时剩余名额顺延给其它档。按成交额取前 N 会把最贵、机构最密集的品种
+全部捡回来，等于抵消 L0.4 的设计。
+
+`derivatives/universe.py` 提供 `BookTicker` 与 `spread_bp`，`evaluation/execution_cost.py`
+复用同一实现，不再各自解析盘口。筛选结果带 `spec.fingerprint()`，池子规则变化可追溯。
+
+
 ### 交易系统基调（L0，2026-12-08）
 
 - `.memory/44-trading-system.md`：五条基调（净 R 计、R 倍数取舍、先毛后仓、
@@ -188,6 +213,7 @@ P0 只做**事实层**与**审计层**，不产生交易信号、不计算收益
 | `analysis/structure_stats.py` | `StructureStatsSpec` / `classify_window` / `scan_containments` / `measure_forward` / `breakout_outcome`：三笔窗口四类结构（上升/下降/收敛/扩散）、包含事件、未来 N 笔结构与收盘突破；只做结构事实 |
 | `analysis/convergent_spring.py` | `ConvergentSpringSpec` / `detect_convergent_springs` / `spec_hash`：外层上升笔 → 至少 2 个递减高点 + 2 个递增低点的收敛结构 → 跌破最近内部低点但守住外层低点的终低点；只做结构事实，不计算收益 |
 | `analysis/structure_transition.py` | `TransitionSpec` / `build_transition_table` / `survival_probability` / `wilson_interval` / `table_to_dict`：笔幅度层 × Fib 比例桶 × 后续第 k 根同向笔的破位率转移表；样本低于 `min_trials` 拒绝出概率；纯函数，不含行情 |
+| `analysis/volume_breakout.py` | `VolumeBreakoutSpec` / `scan_volume_breakouts`：已确认 zigzag 折点的收盘突破；每侧只保留最近一个未消费 level，陈旧 level 丢弃；放量 = 突破根量 / 前 `lookback` 根均量；度量后续第 k 个同向折点的极值与确认时离开幅度、右截尾；只做结构事实 |
 | `analysis/fib_retrace_stats.py` | `FibRetraceSpec` / `scan_fib_retraces` / `bucket_for_ratio`：在已确认 zigzag 腿上度量反弹笔（或回调笔）相对前一笔的 Fibonacci 回撤比例并分桶，统计后续第 1/2/3 根同向笔的段内 `low`/`high` 是否影线刺破前一笔端点；右截尾显式标记，只做结构事实 |
 | `analysis/time_patterns.py` | `TimePatternSpec` / `build_buckets` / `generate_candidates` / `settle_candidate`：北京时间 1h 小时桶、5 日同向候选、年龄与 14bp 成本结算；只做结构事实 |
 | `analysis/trendline.py` | `TrendLineSpec` / `build_trendlines` / `detect_trend_events`：最近两个已确认同类折点的两点趋势线，回踩/突破事件；只做结构事实 |
@@ -237,6 +263,7 @@ P0 只做**事实层**与**审计层**，不产生交易信号、不计算收益
 | `mtf_pullback.py` | MTF 回抽：H3 1h 机会 × 15m CHoCH / HL 回抽入场，固定 2R/3R 与 15m 结构退出；写 `.data/trade-review/MTF_PULLBACK.md/.json`，仅诊断 |
 | `structure_scan.py` | 结构基率：同一 1 ATR 止损 + 2R/3R 目标比较 S1/S2/S3/H3 的命中率、超额、train/holdout；写 `.data/trade-review/STRUCTURE_SCAN.md/.json`，仅诊断 |
 | `structure_stats_report.py` | 包含结构统计：8 品种 5m × 未来 3/5/7/9 笔结构分布、收盘突破、同端点基线与品种广度；写 `.data/trade-review/STRUCTURE_CONTAINMENT_{market}_{interval}.md/.json`，仅诊断 |
+| `volume_breakout_report.py` | 放量突破诊断：8 品种 1h/4h × 突破根放量（默认 1.5× 前 20 根均量）vs 非放量对照 × 后续 1/2/3 条同向折线的同向离开率与幅度分位；写 `.data/trade-review/VOLUME_BREAKOUT_{market}_{interval}.md/.json`，仅诊断 |
 | `convergent_spring_report.py` | 收敛内破统计：8 品种 5m × 终低点确认根收盘入场 × 可配置盈亏比（默认 1:1）无时间屏障；胜率、Wilson 区间、毛/净 R、成本/R、风险 ATR、年份与品种广度；写 `.data/trade-review/CONVERGENT_SPRING_{market}_{interval}[_R{reward_r}].md/.json`，仅诊断 |
 | `orb_report.py` | ORB-NY 诊断：8 品种 5m × 4 个时段（NY 09:30 + 安慰剂 05:30/13:30/伦敦 03:00 ET）；季度聚类 bootstrap、广度、2025/2026 分层与安慰剂 lift；写 `.data/trade-review/ORB_NY_{market}_5m.md/.json`，仅诊断 |
 | `fib_retrace_report.py` | Fib 反弹幅度统计：单品种（默认 ETHUSDT usdm 15m）× 反弹/回调比例分桶 × 后续 1/2/3 根同向笔影线刺破，输出生存式分布与各笔边际率；写 `.data/trade-review/FIB_RETRACE_{market}_{interval}.md/.json`，仅诊断 |

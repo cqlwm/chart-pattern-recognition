@@ -17,7 +17,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import cast
 
 import httpx
 import numpy as np
@@ -26,14 +25,15 @@ import pandas as pd
 from ..analysis.barriers import BarrierKind, BarrierSpec, simulate_barrier_arrays
 from ..analysis.structure_breakout import detect_structure_breaks
 from ..atr import atr_series
+from ..derivatives.universe import BookTicker, parse_book_tickers, spread_bp
 from ..zigzag import ZigzagPivot, zigzag_indicator
 from .perp_bos_funding_report import load_samples
 
 __all__ = [
     "Bars",
+    "BookTicker",
     "ExecutionReport",
     "GapStats",
-    "Quote",
     "ScenarioRow",
     "evaluate",
     "fetch_quotes",
@@ -78,16 +78,6 @@ class Bars:
 
 
 @dataclass(frozen=True, slots=True)
-class Quote:
-    """一次盘口快照。"""
-
-    symbol: str
-    bid: float
-    ask: float
-    time: int
-
-
-@dataclass(frozen=True, slots=True)
 class StopFill:
     """一次止损出场的成交区间：开盘穿价（下界）与盘中极值（上界）。"""
 
@@ -122,7 +112,7 @@ class ScenarioRow:
 class ExecutionReport:
     """执行成本审计的产物。"""
 
-    quotes: tuple[Quote, ...]
+    quotes: tuple[BookTicker, ...]
     gaps: dict[str, GapStats]
     rows: tuple[ScenarioRow, ...]
     base_r: float
@@ -131,40 +121,16 @@ class ExecutionReport:
     generated_at: str
 
 
-def spread_bp(*, bid: float, ask: float) -> float:
-    """买卖价差（bp，按中间价）。"""
-    if not (bid > 0.0 and ask > 0.0):
-        raise ValueError(f"bid/ask 必须为正：{bid}/{ask}")
-    if ask < bid:
-        raise ValueError(f"盘口倒挂：bid={bid} > ask={ask}")
-    mid = (bid + ask) / 2.0
-    return (ask - bid) / mid * 10_000.0
-
-
 def parse_quotes(
     payload: object, symbols: Sequence[str]
-) -> tuple[Quote, ...]:
+) -> tuple[BookTicker, ...]:
     """从 bookTicker 数组里取出目标品种，按 symbol 排序。"""
-    if not isinstance(payload, list):
-        raise TypeError("bookTicker 响应不是数组")
     wanted = set(symbols)
-    quotes: dict[str, Quote] = {}
-    for raw in cast(list[object], payload):
-        if not isinstance(raw, dict):
-            continue
-        row = {
-            str(key): value
-            for key, value in cast(dict[object, object], raw).items()
-        }
-        symbol = row.get("symbol")
-        if not isinstance(symbol, str) or symbol not in wanted:
-            continue
-        quotes[symbol] = Quote(
-            symbol=symbol,
-            bid=float(str(row.get("bidPrice"))),
-            ask=float(str(row.get("askPrice"))),
-            time=int(str(row.get("time"))),
-        )
+    quotes = {
+        item.symbol: item
+        for item in parse_book_tickers(payload)
+        if item.symbol in wanted
+    }
     return tuple(quotes[symbol] for symbol in sorted(quotes))
 
 
@@ -172,7 +138,7 @@ def fetch_quotes(
     symbols: Sequence[str] = SYMBOLS,
     *,
     client: httpx.Client | None = None,
-) -> tuple[Quote, ...]:
+) -> tuple[BookTicker, ...]:
     """拉一次全市场盘口快照并落盘；只读端点，不需要签名。"""
     owned = client is None
     http = client or httpx.Client(timeout=20.0)
@@ -296,7 +262,7 @@ def scenario_rows(
     )
 
 
-def evaluate(quotes: tuple[Quote, ...] | None = None) -> ExecutionReport:
+def evaluate(quotes: tuple[BookTicker, ...] | None = None) -> ExecutionReport:
     """汇总点差、穿价与重定价；网络失败时 `quotes` 可为空。"""
     live = quotes if quotes is not None else _safe_quotes()
     gaps: dict[str, GapStats] = {}
@@ -521,14 +487,14 @@ def main() -> None:
         print(f"{row.name:<12} +{row.extra_bp:5.1f}bp → {row.net_r:+.3f}R")
 
 
-def _safe_quotes() -> tuple[Quote, ...]:
+def _safe_quotes() -> tuple[BookTicker, ...]:
     try:
         return fetch_quotes()
     except (httpx.HTTPError, ValueError, TypeError):
         return ()
 
 
-def _save_snapshot(quotes: Sequence[Quote]) -> None:
+def _save_snapshot(quotes: Sequence[BookTicker]) -> None:
     if not quotes:
         return
     SNAP_DIR.mkdir(parents=True, exist_ok=True)

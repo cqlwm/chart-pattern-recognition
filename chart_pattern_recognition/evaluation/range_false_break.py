@@ -23,7 +23,8 @@ import numpy as np
 import pandas as pd
 
 from ..atr import atr_series
-from .corpus import spot_path
+from ..instruments import InstrumentParseError, Market
+from .corpus import market_path
 from .episodes import DEFAULT_EPISODE_CONFIG
 
 _DATA_DIR = Path(".data")
@@ -370,11 +371,12 @@ def render_markdown(
     generated_at: str,
     *,
     interval: str = "1h",
+    market: str = "spot",
     spec: FalseBreakSpec = DEFAULT_FALSE_BREAK_SPEC,
 ) -> str:
     """渲染扫描结果；fade 与对照分行展示。"""
     lines = [
-        f"# 区间边界假突破 fade（{interval}）",
+        f"# 区间边界假突破 fade（{market} {interval}）",
         "",
         f"- 生成时间：{generated_at}",
         f"- 版本：`{spec.version}`",
@@ -432,18 +434,32 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--output-dir", type=Path, default=_OUTPUT_DIR)
     parser.add_argument("--interval", default="1h", choices=sorted(_INTERVALS))
     parser.add_argument(
+        "--market",
+        default="spot",
+        choices=("spot", "usdm"),
+        help="行情市场；结果文件名会带上该值",
+    )
+    parser.add_argument(
         "--symbols",
         default=",".join(_DEFAULT_SYMBOLS),
-        help="逗号分隔的现货品种",
+        help="逗号分隔的品种",
     )
     args = parser.parse_args(argv)
 
+    market = Market(args.market)
     symbols = [item.strip() for item in args.symbols.split(",") if item.strip()]
     events: list[FalseBreakEvent] = []
     frames: dict[str, pd.DataFrame] = {}
     opportunities = 0
     for symbol in symbols:
-        path = spot_path(symbol, args.interval, data_dir=args.data_dir)
+        try:
+            path = market_path(
+                symbol, args.interval, market, data_dir=args.data_dir
+            )
+        except InstrumentParseError:
+            # 交易所目录里存在中文交易对；一个脏 symbol 不该打断整轮扫描。
+            print(f"跳过非法 symbol：{symbol}")
+            continue
         if not path.exists():
             print(f"缺少行情缓存：{path}")
             continue
@@ -473,10 +489,12 @@ def main(argv: Sequence[str] | None = None) -> None:
         len(events),
         generated_at,
         interval=args.interval,
+        market=args.market,
     )
     payload = {
         "generated_at": generated_at,
         "version": DEFAULT_FALSE_BREAK_SPEC.version,
+        "market": args.market,
         "interval": args.interval,
         "symbols": symbols,
         "opportunities": opportunities,
@@ -521,8 +539,9 @@ def main(argv: Sequence[str] | None = None) -> None:
         ],
     }
     args.output_dir.mkdir(parents=True, exist_ok=True)
-    md = args.output_dir / f"RANGE_FALSE_BREAK_{args.interval}.md"
-    js = args.output_dir / f"RANGE_FALSE_BREAK_{args.interval}.json"
+    stem = f"RANGE_FALSE_BREAK_{args.market}_{args.interval}"
+    md = args.output_dir / f"{stem}.md"
+    js = args.output_dir / f"{stem}.json"
     _atomic_write(md, markdown)
     _atomic_write(
         js,

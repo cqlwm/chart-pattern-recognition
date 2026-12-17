@@ -22,6 +22,7 @@ import time
 from collections.abc import Callable, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import asdict, dataclass, replace
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -43,7 +44,14 @@ from .analysis.convergence import (
 from .analysis.convergence_settings import DEFAULT_SCAN_INTERVALS
 from .analysis.convergence_store import ConvergenceCandidate, ConvergenceStore
 from .atr import atr_series
-from .derivatives.universe import ContractType, UniverseError, fetch_snapshot
+from .derivatives.liquidity_screen import (
+    PRODUCTION_SCREEN_SPEC,
+    ScreenedContract,
+    ScreenSpec,
+    screen_universe,
+    select_by_quota,
+)
+from .derivatives.universe import UniverseError, fetch_book_tickers, fetch_snapshot
 from .instruments import Instrument, InstrumentError, Market
 from .intervals import (
     bar_close,
@@ -74,8 +82,8 @@ __all__ = [
     "UniverseEntry",
     "UniverseFn",
     "detect_frame",
-    "fetch_top_usdm",
-    "rank_usdm",
+    "entries_from_screen",
+    "fetch_screened_usdm",
     "settled_index",
 ]
 
@@ -221,44 +229,54 @@ def detect_frame(
     return Detection(close=float(close[index]), evaluation=evaluation)
 
 
-def rank_usdm(
-    quoted: Sequence[tuple[str, float]], size: int
+def entries_from_screen(
+    selected: Sequence[ScreenedContract],
 ) -> list[UniverseEntry]:
-    """按成交额取前 N 个合法 USDT 永续，并保留成交额供候选排序。
+    """把筛选结果转成可扫描条目，非法 symbol 逐个跳过。
 
     交易所目录里存在非 ASCII 交易对（如 `牛来USDT`），`Instrument` 会拒绝；
-    这里逐个跳过而不是让一个脏 symbol 打断整轮扫描。
+    这里跳过而不是让一个脏 symbol 打断整轮扫描。
     """
-    ordered = sorted(quoted, key=lambda item: item[1], reverse=True)
-    result: list[UniverseEntry] = []
-    for symbol, volume in ordered:
+    entries: list[UniverseEntry] = []
+    for item in selected:
         try:
-            instrument = Instrument.usdm(symbol)
+            instrument = Instrument.usdm(item.contract.symbol)
         except InstrumentError:
             continue
-        result.append(
-            UniverseEntry(instrument=instrument, quote_volume=volume)
+        entries.append(
+            UniverseEntry(
+                instrument=instrument, quote_volume=item.quote_volume
+            )
         )
-        if len(result) >= size:
-            break
-    return result
+    return entries
 
 
-def fetch_top_usdm(size: int) -> list[UniverseEntry]:
-    """按 24h 报价成交额取 Top N 的 USDT 永续。"""
+def fetch_screened_usdm(
+    size: int,
+    *,
+    spec: ScreenSpec = PRODUCTION_SCREEN_SPEC,
+) -> list[UniverseEntry]:
+    """按四层漏斗取 USDT 永续；`size` 是返回条数上限。
+
+    漏斗定义见 `derivatives/liquidity_screen.py`：可交易性 → 流动性下限 →
+    容量上限（含成交额前 20）→ 竞争密度（点差带）。通过者再按成交额分档配额
+    抽样，避免“按成交额取前 N”把最贵、机构最密集的品种又捡回来。
+    """
+    client = shared_client()
     try:
-        snapshot = fetch_snapshot(shared_client())
+        snapshot = fetch_snapshot(client)
+        books = fetch_book_tickers(client)
     except UniverseError as exc:
         raise BinanceError(f"宇宙快照失败：{exc}") from exc
-    volumes = {ticker.symbol: ticker.quote_volume for ticker in snapshot.tickers}
-    quoted = [
-        (contract.symbol, volumes.get(contract.symbol, 0.0))
-        for contract in snapshot.contracts
-        if contract.is_trading
-        and contract.contract_type is ContractType.PERPETUAL
-        and contract.quote_asset == "USDT"
-    ]
-    return rank_usdm(quoted, size)
+    now_ms = int(datetime.fromisoformat(snapshot.fetched_at).timestamp() * 1000)
+    result = screen_universe(
+        snapshot.contracts,
+        snapshot.tickers,
+        books,
+        spec=replace(spec, max_results=len(snapshot.contracts)),
+        now_ms=now_ms,
+    )
+    return entries_from_screen(select_by_quota(result.passed, limit=size))
 
 
 class ConvergenceScanner:
@@ -692,7 +710,7 @@ def _default_fetch(
 
 def _universe_loader(size: int) -> UniverseFn:
     def load() -> list[UniverseEntry]:
-        return fetch_top_usdm(size)
+        return fetch_screened_usdm(size)
 
     return load
 

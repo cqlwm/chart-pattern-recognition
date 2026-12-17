@@ -110,4 +110,14 @@ uv run python -m chart_pattern_recognition.evaluation.convergence_forward \
   `intervals=("4h",)`，默认 `stop_atr=1.0`、`target_r=3.0`、`max_hold_bars=72`、
   `min_score=0.45`）。8 个 major 的现货 4h 回测与诊断逐笔一致（交易数、方向、`r_net`
   全部相同）；前端策略列表与回测接口由注册表自动提供。
+- **2026-12-16 暂停（待新池子重新预注册）**：前向台账运行 13 天仍为 0 条，
+  核算后确认这不是执行问题——8 个品种 13 天的期望事件数是 0.06 笔，该频率下
+  `n≥200` 需要上百年。同日 L0.4 标的池筛选首次执行，新池子与旧 Top 100 只重叠
+  45/100，旧样本不再是同一个标的集合。因此本预注册**暂停前向化**：规则不变、
+  参数不调，但不得在旧池子上继续推进，也不得把新旧样本合并。
+  后续在新池子上的对称三角形研究必须另立预注册，并改用
+  `evaluation/bayes_forward.py` 的三态判定（`confirm ≥0.90` / `observe` /
+  `reject ≤0.25`），阈值在预注册时冻结。详见 `.memory/05-research-log.md`
+  2026-12-16 条目。
+
 

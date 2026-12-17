@@ -24,7 +24,7 @@ import pandas as pd
 from numpy.typing import ArrayLike
 
 from ..atr import atr_series
-from ..instruments import Market
+from ..instruments import InstrumentParseError, Market
 from ..patterns import (
     DEFAULT_PATTERN_SPEC,
     PatternDirection,
@@ -91,13 +91,20 @@ def load_bars(
     market: Market,
 ) -> pd.DataFrame | None:
     """读取指定市场与周期；目标周期无缓存时从 1h 重采样。"""
-    path = market_path(symbol, interval, market, data_dir=data_dir)
+    try:
+        path = market_path(symbol, interval, market, data_dir=data_dir)
+    except InstrumentParseError:
+        # 交易所目录里有中文交易对；一个脏 symbol 不该打断整轮扫描。
+        return None
     if path.exists():
         return pd.read_parquet(path).reset_index(drop=True)
     factor = _RESAMPLE_FACTOR.get(interval)
     if factor is None:
         return None
-    source = market_path(symbol, "1h", market, data_dir=data_dir)
+    try:
+        source = market_path(symbol, "1h", market, data_dir=data_dir)
+    except InstrumentParseError:
+        return None
     if not source.exists():
         return None
     return resample_ohlcv(pd.read_parquet(source).reset_index(drop=True), factor)

@@ -35,7 +35,16 @@ from chart_pattern_recognition.convergence_jobs import (
     ScanSpec,
     UniverseEntry,
     UniverseFn,
-    rank_usdm,
+    entries_from_screen,
+)
+from chart_pattern_recognition.derivatives.liquidity_screen import (
+    ScreenedContract,
+)
+from chart_pattern_recognition.derivatives.universe import (
+    ContractInfo,
+    ContractStatus,
+    ContractType,
+    UnderlyingType,
 )
 from chart_pattern_recognition.instruments import Instrument, Market
 from chart_pattern_recognition.server.binance import (
@@ -564,33 +573,54 @@ def test_scan_spec_rejects_non_positive_rate() -> None:
         ScanSpec(requests_per_second=0.0)
 
 
-def test_rank_usdm_skips_invalid_symbols() -> None:
+def _screened(symbol: str, volume: float) -> ScreenedContract:
+    return ScreenedContract(
+        contract=ContractInfo(
+            symbol=symbol,
+            base_asset=symbol.removesuffix("USDT"),
+            quote_asset="USDT",
+            margin_asset="USDT",
+            underlying_type=UnderlyingType.COIN,
+            underlying_sub_type="",
+            contract_type=ContractType.PERPETUAL,
+            status=ContractStatus.TRADING,
+            onboard_ms=None,
+            delivery_ms=None,
+            tick_size=None,
+            step_size=None,
+            min_notional=None,
+        ),
+        quote_volume=volume,
+        spread_bp=5.0,
+    )
+
+
+def test_entries_from_screen_skips_invalid_symbols() -> None:
     """交易所目录里出现非 ASCII 交易对时，不能打断整个宇宙拉取。"""
-    ranked = rank_usdm(
-        [("BTCUSDT", 3.0), ("牛来USDT", 2.0), ("ETHUSDT", 1.0)], 5
-    )
-
-    assert [item.instrument.symbol for item in ranked] == ["BTCUSDT", "ETHUSDT"]
-
-
-def test_rank_usdm_applies_size_after_filtering() -> None:
-    ranked = rank_usdm(
+    entries = entries_from_screen(
         [
-            ("AAAUSDT", 3.0),
-            ("牛来USDT", 2.5),
-            ("BBBUSDT", 2.0),
-            ("CCCUSDT", 1.0),
-        ],
-        2,
+            _screened("BTCUSDT", 3.0),
+            _screened("牛来USDT", 2.0),
+            _screened("ETHUSDT", 1.0),
+        ]
     )
 
-    assert [item.instrument.symbol for item in ranked] == ["AAAUSDT", "BBBUSDT"]
+    assert [item.instrument.symbol for item in entries] == ["BTCUSDT", "ETHUSDT"]
 
 
-def test_rank_usdm_orders_by_quote_volume() -> None:
-    ranked = rank_usdm([("AAAUSDT", 1.0), ("BBBUSDT", 5.0)], 2)
+def test_entries_from_screen_preserves_input_order() -> None:
+    """排序由筛选层负责，转换层只做身份解析，不重排。"""
+    entries = entries_from_screen(
+        [_screened("BBBUSDT", 5.0), _screened("AAAUSDT", 1.0)]
+    )
 
-    assert [item.instrument.symbol for item in ranked] == ["BBBUSDT", "AAAUSDT"]
+    assert [item.instrument.symbol for item in entries] == ["BBBUSDT", "AAAUSDT"]
+
+
+def test_entries_from_screen_keeps_quote_volume() -> None:
+    entries = entries_from_screen([_screened("AAAUSDT", 2_500_000.0)])
+
+    assert entries[0].quote_volume == 2_500_000.0
 
 
 def test_limiter_starts_at_three_per_second() -> None:

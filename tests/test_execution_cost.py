@@ -116,7 +116,9 @@ def test_scenario_rows_differ_between_taker_and_maker_entry() -> None:
 def test_render_marks_paper_and_lists_scenarios() -> None:
     report = ec.ExecutionReport(
         quotes=(
-            ec.Quote(symbol="BTCUSDT", bid=50_000.0, ask=50_001.0, time=1),
+            ec.BookTicker(
+                symbol="BTCUSDT", bid=50_000.0, ask=50_001.0, time=1
+            ),
         ),
         gaps={
             "BTCUSDT": ec.GapStats(

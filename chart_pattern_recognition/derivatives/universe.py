@@ -20,6 +20,7 @@ from .contracts import BASE_URL
 
 __all__ = [
     "BASE_URL",
+    "BookTicker",
     "ContractInfo",
     "ContractStatus",
     "ContractType",
@@ -27,13 +28,17 @@ __all__ = [
     "UnderlyingType",
     "UniverseError",
     "UniverseSnapshot",
+    "fetch_book_tickers",
     "fetch_snapshot",
+    "parse_book_tickers",
     "parse_exchange_info",
     "parse_tickers",
+    "spread_bp",
 ]
 
 _EXCHANGE_INFO_PATH = "/fapi/v1/exchangeInfo"
 _TICKER_PATH = "/fapi/v1/ticker/24hr"
+_BOOK_TICKER_PATH = "/fapi/v1/ticker/bookTicker"
 
 
 class UniverseError(RuntimeError):
@@ -152,6 +157,38 @@ class Ticker24h:
 
 
 @dataclass(frozen=True, slots=True)
+class BookTicker:
+    """一次盘口快照；点差用于竞争密度判定，不是历史平均。"""
+
+    symbol: str
+    bid: float
+    ask: float
+    time: int
+
+    @property
+    def spread_bp(self) -> float | None:
+        """买卖价差（bp）；盘口缺失或倒挂时返回 None。"""
+        try:
+            return spread_bp(bid=self.bid, ask=self.ask)
+        except ValueError:
+            return None
+
+
+def spread_bp(*, bid: float, ask: float) -> float:
+    """买卖价差（bp，按中间价）。
+
+    盘口缺失（任一价格为 0）或倒挂时抛 `ValueError`：这类快照不能参与
+    竞争密度判定，调用方应把它当作“没有报价”。
+    """
+    if not (bid > 0.0 and ask > 0.0):
+        raise ValueError(f"bid/ask 必须为正：{bid}/{ask}")
+    if ask < bid:
+        raise ValueError(f"盘口倒挂：bid={bid} > ask={ask}")
+    mid = (bid + ask) / 2.0
+    return (ask - bid) / mid * 10_000.0
+
+
+@dataclass(frozen=True, slots=True)
 class UniverseSnapshot:
     """一次抓取的完整快照：解析结果 + 原始响应，便于审计与重放。"""
 
@@ -217,6 +254,33 @@ def parse_tickers(payload: object) -> tuple[Ticker24h, ...]:
             )
         )
     return tuple(tickers)
+
+
+def parse_book_tickers(payload: object) -> tuple[BookTicker, ...]:
+    """解析 bookTicker 数组；缺 symbol 的行跳过，价格缺失记 0。"""
+    rows = _sequence(payload, "bookTicker")
+    tickers: list[BookTicker] = []
+    for item in rows:
+        if not isinstance(item, dict):
+            continue
+        row = {str(key): value for key, value in cast(dict[object, object], item).items()}
+        symbol = row.get("symbol")
+        if not isinstance(symbol, str) or not symbol:
+            continue
+        tickers.append(
+            BookTicker(
+                symbol=symbol,
+                bid=_optional_float(row.get("bidPrice"), 0.0),
+                ask=_optional_float(row.get("askPrice"), 0.0),
+                time=_optional_int(row.get("time")) or 0,
+            )
+        )
+    return tuple(tickers)
+
+
+def fetch_book_tickers(client: httpx.Client) -> tuple[BookTicker, ...]:
+    """抓取全市场盘口快照；失败抛 `UniverseError`。"""
+    return parse_book_tickers(_get_json(client, _BOOK_TICKER_PATH))
 
 
 def fetch_snapshot(client: httpx.Client) -> UniverseSnapshot:
