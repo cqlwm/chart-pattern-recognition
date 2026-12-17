@@ -90,8 +90,6 @@ assertEqual(errorMessage("纯文本错误"), "纯文本错误", "非 Error 直�
 const timers = new FakeTimers();
 const submit = fakeElement();
 const rangeTool = fakeElement();
-const statusText = fakeElement();
-const statusWrap = fakeElement();
 const errorBox = fakeElement();
 const toast = fakeElement();
 let hasData = false;
@@ -99,8 +97,6 @@ const ui = new FeedbackUi(
   {
     submitButton: submit as unknown as HTMLButtonElement,
     rangeToolButton: rangeTool as unknown as HTMLButtonElement,
-    statusText: statusText as unknown as HTMLElement,
-    statusWrap: statusWrap as unknown as HTMLElement,
     errorBox: errorBox as unknown as HTMLElement,
     toast: toast as unknown as HTMLElement,
   },
@@ -117,9 +113,6 @@ assertEqual(ui.isLoading, true, "setLoading(true) 标记加载态");
 assertEqual(submit.disabled, true, "加载时提交按钮禁用");
 assertEqual(submit.textContent, "加载中…", "加载时按钮文案");
 assertEqual(rangeTool.disabled, true, "加载时框选按钮禁用");
-assertEqual(statusText.textContent, "加载中…", "加载时状态文案");
-assertEqual(statusWrap.classes.has("busy"), true, "加载时状态栏 busy");
-assertEqual(statusWrap.classes.has("error"), false, "加载时清除 error");
 
 ui.setLoading(false);
 assertEqual(ui.isLoading, false, "setLoading(false) 解除加载态");
@@ -129,13 +122,6 @@ assertEqual(rangeTool.disabled, true, "无数据时框选按钮仍禁用");
 hasData = true;
 ui.setLoading(false);
 assertEqual(rangeTool.disabled, false, "有数据且非加载时框选按钮可用");
-
-ui.setStatus("已就绪");
-assertEqual(statusText.textContent, "已就绪", "状态文本更新");
-assertEqual(statusWrap.classes.has("busy"), false, "设置状态清除 busy");
-assertEqual(statusWrap.classes.has("error"), false, "默认非错误态");
-ui.setStatus("加载失败", true);
-assertEqual(statusWrap.classes.has("error"), true, "错误状态添加 error");
 
 ui.showError("网络错误");
 assertEqual(errorBox.hidden, false, "showError 显示错误条");

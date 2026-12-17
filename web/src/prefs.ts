@@ -10,6 +10,10 @@ import {
   isSupportedMarket,
   type Instrument,
 } from "./instrument.ts";
+import {
+  isAutoRefreshSeconds,
+  type AutoRefreshSeconds,
+} from "./autoRefresh.ts";
 import { parseDrawing, type Drawing } from "./drawings.ts";
 import type { StoredIndicatorInstance } from "./indicatorInstances";
 import type { BacktestSegment } from "./types";
@@ -51,7 +55,7 @@ const PATTERN_STRICTNESS_KEY = "cpr.pattern-strictness.v1";
 const DRAWINGS_KEY_PREFIX = "cpr.drawings.v2:";
 const LEGACY_DRAWINGS_KEY_PREFIX = "cpr.drawings.v1:";
 const DRAWING_MAGNET_KEY = "cpr.drawing-magnet.v1";
-const AUTO_REFRESH_KEY = "cpr.auto-refresh.v1";
+const AUTO_REFRESH_KEY = "cpr.auto-refresh.v2";
 const CHART_MODE_KEY = "cpr.chart-mode.v1";
 const TREND_PARAMS_KEY = "cpr.trend-params.v1";
 const INDICATORS_KEY_V2 = "cpr.indicators.v2";
@@ -379,16 +383,16 @@ export function saveDrawingMagnet(enabled: boolean): void {
   writeJson(DRAWING_MAGNET_KEY, enabled);
 }
 
-/** 自动刷新默认开启，用户手动关闭后记住选择。 */
-export const DEFAULT_AUTO_REFRESH = true;
+/** 自动刷新默认每 30 秒一次，用户切换的间隔（0 表示不刷新）会被记住。 */
+export const DEFAULT_AUTO_REFRESH_SECONDS: AutoRefreshSeconds = 30;
 
-export function loadAutoRefresh(): boolean {
+export function loadAutoRefreshInterval(): AutoRefreshSeconds {
   const value = readJson(AUTO_REFRESH_KEY);
-  return typeof value === "boolean" ? value : DEFAULT_AUTO_REFRESH;
+  return isAutoRefreshSeconds(value) ? value : DEFAULT_AUTO_REFRESH_SECONDS;
 }
 
-export function saveAutoRefresh(enabled: boolean): void {
-  writeJson(AUTO_REFRESH_KEY, enabled);
+export function saveAutoRefreshInterval(seconds: AutoRefreshSeconds): void {
+  writeJson(AUTO_REFRESH_KEY, seconds);
 }
 
 /** 策略配置：只持久化可重放的参数，不保存回测结果（刷新后按当前行情重跑）。 */

@@ -6,6 +6,7 @@
 
 import type { ChartQuery } from "./api";
 import { ChartView } from "./chart";
+import type { ChartStatusTone } from "./chartStatus.ts";
 import type { IndicatorReadoutValue } from "./indicatorReadouts";
 import { displayAlias, marketLabel, type Instrument } from "./instrument";
 import {
@@ -46,6 +47,8 @@ export interface ChartPane {
   readonly overlayHost: HTMLElement;
   readonly headerSymbol: HTMLElement;
   readonly headerMarket: HTMLElement;
+  readonly statusEl: HTMLElement;
+  readonly statusTextEl: HTMLElement;
   readonly intervalSelect: HTMLSelectElement;
   readonly legendEl: HTMLElement;
   readonly readoutEl: HTMLElement;
@@ -53,6 +56,8 @@ export interface ChartPane {
   readonly view: ChartView;
   updateHeader(): void;
   updateLoadMore(): void;
+  /** 面板内头部状态：加载中/失败/缓存数据或当前根数·折点·形态。 */
+  setStatus(text: string, tone?: ChartStatusTone): void;
 }
 
 export interface ChartWorkspaceOptions {
@@ -404,6 +409,8 @@ class ChartPaneImpl implements ChartPane {
   readonly overlayHost: HTMLElement;
   readonly headerSymbol: HTMLElement;
   readonly headerMarket: HTMLElement;
+  readonly statusEl: HTMLElement;
+  readonly statusTextEl: HTMLElement;
   readonly intervalSelect: HTMLSelectElement;
   readonly legendEl: HTMLElement;
   readonly readoutEl: HTMLElement;
@@ -444,7 +451,20 @@ class ChartPaneImpl implements ChartPane {
     this.intervalSelect.value = this.interval;
     this.headerMarket = document.createElement("span");
     this.headerMarket.className = "chart-market";
-    title.append(this.headerSymbol, this.intervalSelect, this.headerMarket);
+    this.statusEl = document.createElement("span");
+    this.statusEl.className = "chart-status";
+    const dot = document.createElement("i");
+    dot.className = "live-dot";
+    dot.setAttribute("aria-hidden", "true");
+    this.statusTextEl = document.createElement("span");
+    this.statusTextEl.className = "chart-status-text";
+    this.statusEl.append(dot, this.statusTextEl);
+    title.append(
+      this.headerSymbol,
+      this.intervalSelect,
+      this.headerMarket,
+      this.statusEl,
+    );
     header.append(title);
 
     this.legendEl = document.createElement("div");
@@ -512,6 +532,13 @@ class ChartPaneImpl implements ChartPane {
 
     this.updateHeader();
     this.updateLoadMore();
+    this.setStatus("加载中…", "busy");
+  }
+
+  setStatus(text: string, tone: ChartStatusTone = "ok"): void {
+    this.statusTextEl.textContent = text;
+    this.statusEl.classList.toggle("busy", tone === "busy");
+    this.statusEl.classList.toggle("error", tone === "error");
   }
 
   updateHeader(): void {

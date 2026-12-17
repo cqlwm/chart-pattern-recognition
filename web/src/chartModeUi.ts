@@ -1,5 +1,9 @@
 /** 图表模式视图：标题/状态栏、趋势渲染与时间/趋势容器显隐。 */
 
+import {
+  trendChartStatus,
+  type ChartStatusTone,
+} from "./chartStatus.ts";
 import type { ChartPane } from "./chartWorkspace.ts";
 import { displayAlias, marketLabel } from "./instrument.ts";
 import type { ChartMode, TrendParams } from "./prefs.ts";
@@ -26,6 +30,8 @@ export interface ChartModeElements {
   chartInterval: HTMLElement;
   chartMarket: HTMLElement;
   chartModeBadge: HTMLElement;
+  chartStatus: HTMLElement;
+  chartStatusText: HTMLElement;
   viewSwitch: HTMLElement;
   trendControls: HTMLElement;
   trendPeriodInput: HTMLInputElement;
@@ -35,7 +41,6 @@ export interface ChartModeElements {
 }
 
 export interface ChartModeFeedbackPort {
-  setStatus(text: string, error?: boolean): void;
   showError(message: string): void;
   hideError(): void;
 }
@@ -70,20 +75,22 @@ export class ChartModeUi {
     chartSymbol.textContent = displayAlias(data);
     chartInterval.textContent = data.interval;
     chartMarket.textContent = marketLabel(data.market);
-    const completed = data.bars.filter((bar) => bar.is_complete).length;
-    if (data.bars.length === 0) {
-      this.host.feedback.setStatus(`预热中 · 前 ${data.warmup_bars} 根`);
-    } else {
-      this.host.feedback.setStatus(`${data.bars.length} 段 · ${completed} 完成`);
-    }
+    const status = trendChartStatus(data);
+    this.setStatus(status.text, status.tone);
     this.syncStaleNotice(data.stale, data.warning);
   }
 
+  /** 时间图状态已下放到每个面板头部；活动面板只负责错误条显隐。 */
   syncTimeHeader(data: ChartResponse): void {
-    this.host.feedback.setStatus(
-      `${data.bars.length} 根 · ${data.pivots.length} 折点 · ${data.patterns.length} 形态`,
-    );
     this.syncStaleNotice(data.stale, data.warning);
+  }
+
+  /** 更新趋势图头部状态点与文案（加载中、失败或段数统计）。 */
+  setStatus(text: string, tone: ChartStatusTone = "ok"): void {
+    const { chartStatus, chartStatusText } = this.elements;
+    chartStatusText.textContent = text;
+    chartStatus.classList.toggle("busy", tone === "busy");
+    chartStatus.classList.toggle("error", tone === "error");
   }
 
   renderTrend(
@@ -159,7 +166,6 @@ export class ChartModeUi {
   /** 缺失 stale 信息时仍以状态栏与错误条同时提示，避免静默展示旧 K 线。 */
   private syncStaleNotice(stale: boolean, warning: string | null): void {
     if (stale) {
-      this.host.feedback.setStatus("缓存数据", true);
       this.host.feedback.showError(warning ?? STALE_ERROR_FALLBACK);
     } else {
       this.host.feedback.hideError();

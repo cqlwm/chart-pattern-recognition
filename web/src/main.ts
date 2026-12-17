@@ -8,7 +8,11 @@ import {
 } from "./api";
 import { ActiveChartSession } from "./activeChartSession";
 import { ActiveViewSync } from "./activeViewSync";
-import { AutoRefreshController } from "./autoRefresh";
+import {
+  AutoRefreshController,
+  type AutoRefreshSeconds,
+} from "./autoRefresh";
+import { AutoRefreshMenuController } from "./autoRefreshMenu";
 import { createConvergenceSettingsDialog, createSettingsDialog } from "./dialogs";
 import { queryAppElements } from "./elements";
 import { createFeedbackUi } from "./feedback";
@@ -58,13 +62,13 @@ import {
   createChartViewStateStore,
   createDrawingStateStore,
   drawingScopeKey,
-  loadAutoRefresh,
+  loadAutoRefreshInterval,
   loadChartMode,
   loadDrawingMagnet,
   loadPrefs,
   loadTrendParams,
   loadWorkspaceState,
-  saveAutoRefresh,
+  saveAutoRefreshInterval,
   saveDrawingMagnet,
   savePrefs,
 } from "./prefs";
@@ -102,9 +106,6 @@ import type {
 // 样式表已注入，移除首屏占位，显示应用
 document.documentElement.classList.remove("app-booting");
 
-/** 自动刷新间隔：每 30 秒拉一次最新 K 线。 */
-const AUTO_REFRESH_INTERVAL_MS = 30_000;
-
 const appElements = queryAppElements();
 const {
   form,
@@ -118,6 +119,8 @@ const {
   chartInterval,
   chartMarket,
   chartModeBadge,
+  chartStatus,
+  chartStatusText,
   shareCardButton,
   shareCard,
   viewSwitch,
@@ -138,8 +141,10 @@ const {
   panelReplay,
   addIndicatorButton,
   addStrategyButton,
-  autoRefreshLabel,
   autoRefreshToggle,
+  autoRefreshMenu,
+  autoRefreshOptions,
+  autoRefreshCountdown,
   rangeToolButton,
   rangeHint,
   rangeCapture,
@@ -246,17 +251,29 @@ const feedback = createFeedbackUi({
 const trendSpeedPanel = createTrendSpeedPanel();
 
 const reviewMode = new ReviewMode();
-const autoRefresh = new AutoRefreshController(
+const autoRefreshUi = new AutoRefreshMenuController(
   {
-    canRefresh: () => canAutoRefresh(),
-    refresh: async () => {
-      await controller.refreshForTimer();
-    },
-    setTimer: (callback, delayMs) => window.setTimeout(callback, delayMs),
-    clearTimer: (handle) => window.clearTimeout(handle),
+    toggle: autoRefreshToggle,
+    menu: autoRefreshMenu,
+    options: autoRefreshOptions,
+    countdown: autoRefreshCountdown,
   },
-  AUTO_REFRESH_INTERVAL_MS,
+  {
+    isLocked: () => reviewMode.isActive,
+    onSelect: (seconds) => setAutoRefreshInterval(seconds),
+  },
 );
+autoRefreshUi.bindTriggers();
+const autoRefresh = new AutoRefreshController({
+  canRefresh: () => canAutoRefresh(),
+  refresh: async () => {
+    await controller.refreshForTimer();
+  },
+  setTimer: (callback, delayMs) => window.setTimeout(callback, delayMs),
+  clearTimer: (handle) => window.clearTimeout(handle),
+  onCountdown: (seconds) => autoRefreshUi.setCountdown(seconds),
+  onRefreshed: () => autoRefreshUi.playRefreshAnimation(),
+});
 
 const controller = new ChartController(
   {
@@ -295,6 +312,7 @@ const controller = new ChartController(
       chartModeUi.syncTrendHeader(data);
       chartModeUi.renderTrend(data, controller.params, resetView);
     },
+    setTrendStatus: (text, tone) => chartModeUi.setStatus(text, tone),
     showTimeMode: (data) => {
       chartModeUi.syncTimeHeader(data);
       requestAnimationFrame(() => {
@@ -411,7 +429,7 @@ const activeViewSync = new ActiveViewSync({
   hideResults: () => results.hide(),
   updateWorkspace: () => strategyDesk.updateWorkspace(),
   rerunStrategies: () => strategyDesk.rerunStrategies(),
-  showLoadingStatus: () => feedback.setStatus("加载中…"),
+  showLoadingStatus: () => workspace.active.setStatus("加载中…", "busy"),
 });
 
 const addMenu = new AddMenu({
@@ -830,6 +848,8 @@ const chartModeUi = new ChartModeUi(
     chartInterval,
     chartMarket,
     chartModeBadge,
+    chartStatus,
+    chartStatusText,
     viewSwitch,
     trendControls,
     trendPeriodInput,
@@ -895,11 +915,10 @@ function canAutoRefresh(): boolean {
   );
 }
 
-function setAutoRefresh(enabled: boolean): void {
-  autoRefreshToggle.checked = enabled;
-  autoRefreshLabel.classList.toggle("on", enabled);
-  saveAutoRefresh(enabled);
-  autoRefresh.setEnabled(enabled);
+function setAutoRefreshInterval(seconds: AutoRefreshSeconds): void {
+  autoRefreshUi.setSelected(seconds);
+  saveAutoRefreshInterval(seconds);
+  autoRefresh.setInterval(seconds);
 }
 
 /** 渲染单个面板与依赖它的指标；只有活动面板才刷新侧栏、策略与状态栏。 */
@@ -1185,10 +1204,6 @@ document.addEventListener("pointerdown", (event) => {
 panelRouter.bindTriggers(appElements.sideCloseButtons);
 watchlistController.bindTriggers();
 
-autoRefreshToggle.addEventListener("change", () => {
-  setAutoRefresh(autoRefreshToggle.checked);
-});
-
 const shareCardDialog = new ShareCardDialog({
   ...shareCard,
   confirm: (request) => confirmDialog.open(request),
@@ -1282,7 +1297,7 @@ layoutMenu.update();
 activatePane(workspace.active);
 panelRouter.show("none");
 chartModeUi.applyModeUi(controller.mode);
-setAutoRefresh(loadAutoRefresh());
+setAutoRefreshInterval(loadAutoRefreshInterval());
 void strategyDesk.init();
 void strategyDesk.refreshTrials();
 if (!review.openFromHash()) {

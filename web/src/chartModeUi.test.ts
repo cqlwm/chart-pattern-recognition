@@ -155,6 +155,8 @@ interface Harness {
     | "chartInterval"
     | "chartMarket"
     | "chartModeBadge"
+    | "chartStatus"
+    | "chartStatusText"
     | "viewSwitch"
     | "trendControls"
     | "trendPeriodInput"
@@ -183,6 +185,8 @@ function createHarness(options: { panes?: number } = {}): Harness {
     "chartInterval",
     "chartMarket",
     "chartModeBadge",
+    "chartStatus",
+    "chartStatusText",
     "viewSwitch",
     "trendControls",
     "trendPeriodInput",
@@ -225,9 +229,6 @@ function createHarness(options: { panes?: number } = {}): Harness {
 
   const feedbackEvents: string[] = [];
   const feedback: ChartModeFeedbackPort = {
-    setStatus(text: string, error = false): void {
-      feedbackEvents.push(`status:${text}:${String(error)}`);
-    },
     showError(message: string): void {
       feedbackEvents.push(`error:${message}`);
     },
@@ -324,17 +325,43 @@ function createHarness(options: { panes?: number } = {}): Harness {
     "U 本位永续",
     "展示市场标签",
   );
-  assert(
-    harness.feedbackEvents.includes("status:2 段 · 1 完成:false"),
-    "状态栏显示总段数与已完成段数",
+  assertEqual(
+    harness.elements.chartStatusText.textContent,
+    "2 段 · 1 完成",
+    "图表内状态显示总段数与已完成段数",
+  );
+  assertEqual(
+    harness.elements.chartStatus.classList.contains("error"),
+    false,
+    "正常趋势数据非错误态",
   );
   assert(harness.feedbackEvents.includes("hideError"), "非缓存数据隐藏错误条");
 
-  harness.feedbackEvents.length = 0;
   harness.ui.syncTrendHeader(trendResponse({ warmup_bars: 5 }));
-  assert(
-    harness.feedbackEvents.includes("status:预热中 · 前 5 根:false"),
+  assertEqual(
+    harness.elements.chartStatusText.textContent,
+    "预热中 · 前 5 根",
     "无段时显示预热进度",
+  );
+
+  harness.ui.setStatus("加载失败", "error");
+  assertEqual(
+    harness.elements.chartStatusText.textContent,
+    "加载失败",
+    "setStatus 可直接更新趋势状态",
+  );
+  assert(
+    harness.elements.chartStatus.classList.contains("error"),
+    "错误态添加 error 类",
+  );
+  harness.ui.setStatus("加载中…", "busy");
+  assert(
+    harness.elements.chartStatus.classList.contains("busy"),
+    "加载态添加 busy 类",
+  );
+  assert(
+    !harness.elements.chartStatus.classList.contains("error"),
+    "加载态清除 error 类",
   );
 }
 
@@ -343,8 +370,13 @@ function createHarness(options: { panes?: number } = {}): Harness {
   harness.ui.syncTrendHeader(
     trendResponse({ stale: true, warning: "行情源不可用" }),
   );
+  assertEqual(
+    harness.elements.chartStatusText.textContent,
+    "缓存数据",
+    "缓存数据覆盖趋势计数",
+  );
   assert(
-    harness.feedbackEvents.includes("status:缓存数据:true"),
+    harness.elements.chartStatus.classList.contains("error"),
     "缓存数据状态标红",
   );
   assert(
@@ -371,19 +403,17 @@ function createHarness(options: { panes?: number } = {}): Harness {
       patterns: [{}, {}, {}, {}] as unknown as ChartResponse["patterns"],
     }),
   );
-  assert(
-    harness.feedbackEvents.includes("status:2 根 · 3 折点 · 4 形态:false"),
-    "时间图状态栏汇总根数/折点/形态",
+  // 时间图计数由各面板头部自己维护，活动面板同步只负责错误条。
+  assertEqual(
+    harness.elements.chartStatusText.textContent,
+    "",
+    "syncTimeHeader 不改写趋势图状态",
   );
   assert(harness.feedbackEvents.includes("hideError"), "正常数据隐藏错误条");
 
   harness.feedbackEvents.length = 0;
   harness.ui.syncTimeHeader(
     chartResponse({ stale: true, warning: "上游超时" }),
-  );
-  assert(
-    harness.feedbackEvents.includes("status:缓存数据:true"),
-    "时间图缓存数据标红",
   );
   assert(harness.feedbackEvents.includes("error:上游超时"), "时间图展示警告");
 }

@@ -25,8 +25,10 @@ interface FakePane {
   readonly view: { render: (data: unknown) => void; rendered: unknown[] };
   headerUpdates: number;
   loadMoreUpdates: number;
+  statuses: Array<{ text: string; tone: string | undefined }>;
   updateHeader: () => void;
   updateLoadMore: () => void;
+  setStatus: (text: string, tone?: string) => void;
 }
 
 function fakePane(): FakePane {
@@ -46,11 +48,15 @@ function fakePane(): FakePane {
     },
     headerUpdates: 0,
     loadMoreUpdates: 0,
+    statuses: [],
     updateHeader(): void {
       this.headerUpdates += 1;
     },
     updateLoadMore(): void {
       this.loadMoreUpdates += 1;
+    },
+    setStatus(text: string, tone?: string): void {
+      this.statuses.push({ text, tone });
     },
   };
 }
@@ -59,8 +65,20 @@ function data(symbol: string, interval: string): {
   market: "spot";
   symbol: string;
   interval: string;
+  bars: unknown[];
+  pivots: unknown[];
+  patterns: unknown[];
+  stale: boolean;
 } {
-  return { market: "spot", symbol, interval };
+  return {
+    market: "spot",
+    symbol,
+    interval,
+    bars: [{}, {}, {}],
+    pivots: [{}, {}],
+    patterns: [{}],
+    stale: false,
+  };
 }
 
 function query(symbol: string, interval: string): {
@@ -105,6 +123,12 @@ assertEqual(
 );
 assertEqual(pane.headerUpdates, 1, "刷新面板 header");
 assertEqual(pane.loadMoreUpdates, 1, "刷新加载更多按钮");
+assertEqual(
+  pane.statuses.at(-1)?.text,
+  "3 根 · 2 折点 · 1 形态",
+  "按本面板数据更新面板内状态",
+);
+assertEqual(pane.statuses.at(-1)?.tone, "ok", "正常数据为普通态");
 assertEqual(pane.view.rendered.length, 1, "渲染一次数据");
 assertEqual(calls.join(","), "updated,indicators,studies", "回调顺序正确");
 
@@ -138,3 +162,12 @@ const fourth = presenter.apply(
   query("BTCUSDT", "15m") as never,
 );
 assertEqual(fourth, false, "无 studyAbort 时仍正常重置");
+
+// 缓存数据覆盖计数并标为错误态。
+presenter.apply(
+  pane as never,
+  { ...data("BTCUSDT", "15m"), stale: true } as never,
+  query("BTCUSDT", "15m") as never,
+);
+assertEqual(pane.statuses.at(-1)?.text, "缓存数据", "缓存数据状态文案");
+assertEqual(pane.statuses.at(-1)?.tone, "error", "缓存数据标为错误态");

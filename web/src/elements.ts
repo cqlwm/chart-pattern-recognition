@@ -14,6 +14,8 @@ export interface AppElements {
   chartInterval: HTMLSpanElement;
   chartMarket: HTMLSpanElement;
   chartModeBadge: HTMLElement;
+  chartStatus: HTMLElement;
+  chartStatusText: HTMLElement;
   viewSwitch: HTMLElement;
   trendControls: HTMLElement;
   trendPeriodInput: HTMLInputElement;
@@ -48,8 +50,10 @@ export interface AppElements {
   };
   addIndicatorButton: HTMLButtonElement;
   addStrategyButton: HTMLButtonElement;
-  autoRefreshLabel: HTMLElement;
-  autoRefreshToggle: HTMLInputElement;
+  autoRefreshToggle: HTMLButtonElement;
+  autoRefreshMenu: HTMLElement;
+  autoRefreshOptions: HTMLButtonElement[];
+  autoRefreshCountdown: HTMLElement;
   rangeToolButton: HTMLButtonElement;
   rangeHint: HTMLElement;
   rangeCapture: HTMLElement;
@@ -139,6 +143,8 @@ export function queryAppElements(root: Document = document): AppElements {
     chartInterval: el<HTMLSpanElement>("#chart-interval"),
     chartMarket: el<HTMLSpanElement>("#chart-market"),
     chartModeBadge: el<HTMLElement>("#chart-mode"),
+    chartStatus: el<HTMLElement>("#chart-status"),
+    chartStatusText: el<HTMLElement>("#chart-status-text"),
     viewSwitch: el<HTMLElement>("#view-switch"),
     trendControls: el<HTMLElement>("#trend-controls"),
     trendPeriodInput: el<HTMLInputElement>("#trend-period"),
@@ -173,8 +179,12 @@ export function queryAppElements(root: Document = document): AppElements {
     },
     addIndicatorButton: el<HTMLButtonElement>("#add-indicator"),
     addStrategyButton: el<HTMLButtonElement>("#add-strategy"),
-    autoRefreshLabel: el<HTMLElement>("#auto-refresh"),
-    autoRefreshToggle: el<HTMLInputElement>("#auto-refresh-toggle"),
+    autoRefreshToggle: el<HTMLButtonElement>("#auto-refresh-toggle"),
+    autoRefreshMenu: el<HTMLElement>("#auto-refresh-menu"),
+    autoRefreshOptions: Array.from(
+      root.querySelectorAll<HTMLButtonElement>("[data-auto-refresh]"),
+    ),
+    autoRefreshCountdown: el<HTMLElement>("#auto-refresh-countdown"),
     rangeToolButton: el<HTMLButtonElement>("#range-tool"),
     rangeHint: el<HTMLElement>("#range-hint"),
     rangeCapture: el<HTMLElement>("#range-capture"),

@@ -9,6 +9,7 @@ import {
   isChartIdentityEqual,
   trendScopeMatches,
 } from "./chartRequests.ts";
+import type { ChartStatusTone } from "./chartStatus.ts";
 import { earlierHistoryStart, historyExtends } from "./chartSync.ts";
 import { errorMessage } from "./feedback.ts";
 import type { ChartPane } from "./chartWorkspace.ts";
@@ -44,7 +45,6 @@ export interface ChartFeedbackPort {
   readonly isLoading: boolean;
   setLoading(loading: boolean): void;
   hideError(): void;
-  setStatus(text: string, error?: boolean): void;
   showError(message: string): void;
   showToast(message: string): void;
 }
@@ -73,6 +73,8 @@ export interface ChartControllerHost {
   applyTrendInputs(params: TrendParams): void;
   /** 展示趋势数据；syncScope 为 true 时同时同步当前标的/周期与交易面板。 */
   showTrend(data: TrendBarsResponse, resetView: boolean, syncScope: boolean): void;
+  /** 更新趋势图头部状态（加载中、失败或段数统计）。 */
+  setTrendStatus(text: string, tone: ChartStatusTone): void;
   showTimeMode(data: ChartResponse): void;
   onActiveIntervalChanged(pane: ChartPane, interval: string): void;
   setTimer(callback: () => void, delayMs: number): number;
@@ -229,10 +231,11 @@ export class ChartController {
     this.host.onLoadStart(instrument, mode);
 
     if (mode === "trend") {
+      this.host.setTrendStatus("加载中…", "busy");
       try {
         await this.loadTrend(instrument, this.host.session.interval, true);
       } catch (error) {
-        feedback.setStatus("加载失败", true);
+        this.host.setTrendStatus("加载失败", "error");
         feedback.showError(errorMessage(error));
       } finally {
         feedback.setLoading(false);
@@ -288,6 +291,7 @@ export class ChartController {
     pane.loading = true;
     pane.loadingMore = false;
     pane.historyExhausted = false;
+    pane.setStatus("加载中…", "busy");
     pane.updateLoadMore();
 
     try {
@@ -305,11 +309,9 @@ export class ChartController {
       if (seq !== pane.seq) {
         return;
       }
+      pane.setStatus("加载失败", "error");
       if (pane.id === this.host.workspace.active.id) {
-        this.host.feedback.setStatus("加载失败", true);
         this.host.feedback.showError(errorMessage(error));
-      } else {
-        pane.readoutEl.textContent = "加载失败";
       }
     } finally {
       if (seq === pane.seq) {
@@ -591,9 +593,10 @@ export class ChartController {
     const feedback = this.host.feedback;
     feedback.setLoading(true);
     feedback.hideError();
+    this.host.setTrendStatus("加载中…", "busy");
     void this.loadTrend(instrument, this.host.session.interval, resetView)
       .catch((error) => {
-        feedback.setStatus("加载失败", true);
+        this.host.setTrendStatus("加载失败", "error");
         feedback.showError(errorMessage(error));
       })
       .finally(() => {

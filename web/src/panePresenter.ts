@@ -1,6 +1,7 @@
 /** 单面板数据渲染：只更新 pane 自身状态与视图，不触碰活动面板全局状态。 */
 
 import type { ChartQuery } from "./api.ts";
+import { timeChartStatus } from "./chartStatus.ts";
 import type { ChartPane } from "./chartWorkspace.ts";
 import { chartScopeKey, createStudyWorkspace } from "./studyWorkspace.ts";
 import type { ChartResponse } from "./types.ts";
@@ -47,6 +48,8 @@ export class PanePresenter {
     pane.interval = data.interval;
     pane.updateHeader();
     pane.updateLoadMore();
+    const status = timeChartStatus(data);
+    pane.setStatus(status.text, status.tone);
     this.host.onPaneUpdated?.(pane, data);
 
     this.host.applyIndicators(pane);

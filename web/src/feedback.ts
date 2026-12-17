@@ -5,8 +5,6 @@ import { requireElement } from "./dom.ts";
 export interface FeedbackElements {
   submitButton: HTMLButtonElement;
   rangeToolButton: HTMLButtonElement;
-  statusText: HTMLElement;
-  statusWrap: HTMLElement;
   errorBox: HTMLElement;
   toast: HTMLElement;
 }
@@ -41,23 +39,10 @@ export class FeedbackUi {
 
   setLoading(next: boolean): void {
     this.loading = next;
-    const { submitButton, rangeToolButton, statusText, statusWrap } =
-      this.elements;
+    const { submitButton, rangeToolButton } = this.elements;
     submitButton.disabled = next;
     submitButton.textContent = next ? "加载中…" : "加载";
     rangeToolButton.disabled = next || !this.host.hasData();
-    if (next) {
-      statusText.textContent = "加载中…";
-      statusWrap.classList.add("busy");
-      statusWrap.classList.remove("error");
-    }
-  }
-
-  setStatus(text: string, error = false): void {
-    const { statusText, statusWrap } = this.elements;
-    statusText.textContent = text;
-    statusWrap.classList.toggle("error", error);
-    statusWrap.classList.remove("busy");
   }
 
   showError(message: string): void {
@@ -91,8 +76,6 @@ export function createFeedbackUi(host: { hasData(): boolean }): FeedbackUi {
     {
       submitButton: requireElement<HTMLButtonElement>("#load"),
       rangeToolButton: requireElement<HTMLButtonElement>("#range-tool"),
-      statusText: requireElement<HTMLSpanElement>("#status-text"),
-      statusWrap: requireElement<HTMLDivElement>("#status"),
       errorBox: requireElement<HTMLDivElement>("#error"),
       toast: requireElement<HTMLDivElement>("#toast"),
     },

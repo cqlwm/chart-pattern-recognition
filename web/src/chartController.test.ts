@@ -129,9 +129,13 @@ function makePane(options: PaneOptions = {}): ChartPane {
     historyExhausted: false,
     readoutEl: { textContent: "" },
     updateLoadMoreCount: 0,
+    statuses: [] as Array<{ text: string; tone: string | undefined }>,
     updateHeader(): void {},
     updateLoadMore(): void {
       this.updateLoadMoreCount += 1;
+    },
+    setStatus(text: string, tone?: string): void {
+      this.statuses.push({ text, tone });
     },
   };
   return pane as unknown as ChartPane;
@@ -142,9 +146,14 @@ function paneLoadMoreUpdates(pane: ChartPane): number {
   return target.updateLoadMoreCount ?? 0;
 }
 
-function readoutText(pane: ChartPane): string {
-  return (pane as unknown as { readoutEl: { textContent: string } }).readoutEl
-    .textContent;
+function paneStatus(pane: ChartPane): {
+  text: string;
+  tone: string | undefined;
+} | undefined {
+  const target = pane as unknown as {
+    statuses?: Array<{ text: string; tone: string | undefined }>;
+  };
+  return target.statuses?.at(-1);
 }
 
 interface FeedbackFake {
@@ -171,9 +180,6 @@ function makeFeedback(): FeedbackFake {
       },
       hideError(): void {
         events.push("hideError");
-      },
-      setStatus(text: string, error = false): void {
-        events.push(`status:${text}:${String(error)}`);
       },
       showError(message: string): void {
         events.push(`error:${message}`);
@@ -224,6 +230,7 @@ interface Harness {
   trendInputs: TrendParams[];
   loadStarts: Array<{ instrument: Instrument; mode: ChartMode }>;
   activeIntervalChanges: Array<{ pane: ChartPane; interval: string }>;
+  trendStatuses: Array<{ text: string; tone: string }>;
   setInstruments: Instrument[];
   timers: Map<number, { callback: () => void; delayMs: number }>;
   runTimers(): void;
@@ -247,6 +254,7 @@ function createHarness(options: HarnessOptions = {}): Harness {
   const trendInputs: TrendParams[] = [];
   const loadStarts: Harness["loadStarts"] = [];
   const activeIntervalChanges: Harness["activeIntervalChanges"] = [];
+  const trendStatuses: Harness["trendStatuses"] = [];
   const setInstruments: Instrument[] = [];
   const timers = new Map<number, { callback: () => void; delayMs: number }>();
   const sessionIntervalChanges: string[] = [];
@@ -353,6 +361,9 @@ function createHarness(options: HarnessOptions = {}): Harness {
     showTrend: (data, resetView, syncScope): void => {
       showTrend.push({ data, resetView, syncScope });
     },
+    setTrendStatus: (text, tone): void => {
+      trendStatuses.push({ text, tone });
+    },
     showTimeMode: (data): void => {
       showTimeMode.push(data);
     },
@@ -382,6 +393,7 @@ function createHarness(options: HarnessOptions = {}): Harness {
     controller,
     panes,
     feedback,
+    trendStatuses,
     session,
     sessionIntevalChanges: sessionIntervalChanges,
     chartFetches,
@@ -486,10 +498,12 @@ function createHarness(options: HarnessOptions = {}): Harness {
   });
   await harness.controller.load();
   assertDeepEqual(harness.feedback.loadingStates, [true, false], "失败也复位加载态");
-  assert(
-    harness.feedback.events.includes("status:加载失败:true"),
-    "失败写入错误状态栏",
+  assertEqual(
+    harness.trendStatuses.at(-1)?.text,
+    "加载失败",
+    "失败写入趋势图内状态",
   );
+  assertEqual(harness.trendStatuses.at(-1)?.tone, "error", "失败标为错误态");
   assert(harness.feedback.events.includes("error:boom"), "失败显示错误消息");
   assertEqual(harness.counts.schedule, 1, "失败后也重排自动刷新");
 }
@@ -557,13 +571,13 @@ function createHarness(options: HarnessOptions = {}): Harness {
   });
   const loading = harness.controller.loadPane(pane);
   assertEqual(pane.loading, true, "请求期间 loading 为 true");
+  assertEqual(paneStatus(pane)?.text, "加载中…", "请求期间面板状态为加载中");
+  assertEqual(paneStatus(pane)?.tone, "busy", "请求期间面板状态为 busy");
   rejected.reject(new Error("网络失败"));
   await loading;
   assertEqual(pane.loading, false, "失败后复位 loading");
-  assert(
-    harness.feedback.events.includes("status:加载失败:true"),
-    "活动面板失败写入错误状态",
-  );
+  assertEqual(paneStatus(pane)?.text, "加载失败", "活动面板失败写入面板内状态");
+  assertEqual(paneStatus(pane)?.tone, "error", "失败状态标为错误态");
   assert(harness.feedback.events.includes("error:网络失败"), "活动面板显示错误");
 }
 
@@ -578,7 +592,8 @@ function createHarness(options: HarnessOptions = {}): Harness {
   const loading = harness.controller.loadPane(inactive);
   rejected.reject(new Error("网络失败"));
   await loading;
-  assertEqual(readoutText(inactive), "加载失败", "非活动面板只改自身读数");
+  assertEqual(paneStatus(inactive)?.text, "加载失败", "非活动面板只改自身状态");
+  assertEqual(paneStatus(inactive)?.tone, "error", "非活动面板失败标为错误态");
   assertEqual(
     harness.feedback.events.some((event) => event.startsWith("error:")),
     false,
@@ -801,10 +816,12 @@ function createHarness(options: HarnessOptions = {}): Harness {
   rejected.reject(new Error("源不可用"));
   await flush();
   assertDeepEqual(harness.feedback.loadingStates, [true, false], "失败复位加载态");
-  assert(
-    harness.feedback.events.includes("status:加载失败:true"),
-    "切模式加载失败写入状态",
+  assertEqual(
+    harness.trendStatuses.at(-1)?.text,
+    "加载失败",
+    "切模式加载失败写入趋势状态",
   );
+  assertEqual(harness.trendStatuses.at(-1)?.tone, "error", "切模式失败标为错误态");
   assert(harness.feedback.events.includes("error:源不可用"), "切模式加载失败显示错误");
 }
 
