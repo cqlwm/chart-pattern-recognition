@@ -4227,7 +4227,7 @@ body.trend-mode #layout-toggle {
 
 .review-toolbar {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr;
   gap: 6px;
   padding: 0 10px 8px;
 }

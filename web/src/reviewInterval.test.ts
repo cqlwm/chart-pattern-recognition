@@ -1,12 +1,12 @@
 /**
- * 复盘周期清单：与主图/交易台共用 Binance 全部周期。
+ * 复盘周期策略：自动周期按持仓时长分级，显式周期从所选周期向更粗回退。
  *
  * 回归背景：复盘面板曾硬编码 5m/15m/1h/4h，选择其他周期时 `indexOf` 返回 -1，
  * 回退阶梯会从 5m 重新开始，等于忽略用户选择。
  */
 
 import {
-  parseReviewInterval,
+  autoReviewInterval,
   reviewIntervalCandidates,
 } from "./reviewIntervals.ts";
 import { INTERVALS } from "./timeframes.ts";
@@ -15,6 +15,13 @@ function assert(condition: boolean, message: string): void {
   if (!condition) {
     throw new Error(`reviewInterval: ${message}`);
   }
+}
+
+function assertEqual<T>(actual: T, expected: T, message: string): void {
+  assert(
+    actual === expected,
+    `${message}；期望 ${String(expected)}，实际 ${String(actual)}`,
+  );
 }
 
 function assertSequence(
@@ -65,21 +72,14 @@ assertSequence(
   ["1M"],
   "月线没有更粗的回退周期",
 );
-assertSequence(
-  reviewIntervalCandidates("auto"),
-  ["5m", "15m", "1h", "4h"],
-  "自动模式保留原有的持仓时长阶梯",
-);
 
-assert(
-  parseReviewInterval("1M") === "1M",
-  "自动周期之外必须接受 Binance 全部周期",
-);
-assert(
-  parseReviewInterval("auto") === "auto",
-  "自动周期应原样保留",
-);
-assert(
-  parseReviewInterval("2M") === "auto",
-  "本地存储中的非法周期应回退到自动",
-);
+assertEqual(autoReviewInterval(0), "5m", "刚开仓的短持仓应使用 5m");
+assertEqual(autoReviewInterval(1.99), "5m", "2 小时以内应使用 5m");
+assertEqual(autoReviewInterval(2), "15m", "恰好 2 小时应切到 15m");
+assertEqual(autoReviewInterval(11.9), "15m", "12 小时以内应使用 15m");
+assertEqual(autoReviewInterval(12), "1h", "恰好 12 小时应切到 1h");
+assertEqual(autoReviewInterval(71.9), "1h", "72 小时以内应使用 1h");
+assertEqual(autoReviewInterval(72), "4h", "恰好 72 小时应切到 4h");
+assertEqual(autoReviewInterval(240), "4h", "超长持仓应使用 4h");
+
+console.log("reviewInterval: 38 checks passed");

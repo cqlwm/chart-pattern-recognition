@@ -13,12 +13,13 @@ import {
   fetchReviewTrades,
   saveReviewAnnotation,
 } from "./reviewApi";
-import { INTERVALS, intervalSeconds } from "./timeframes";
+import { intervalSeconds } from "./timeframes";
+import type { Interval } from "./timeframes";
 import {
-  parseReviewInterval,
+  autoReviewInterval,
   reviewIntervalCandidates,
 } from "./reviewIntervals";
-import type { ReviewIntervalChoice } from "./reviewIntervals";
+import { sortReviewTrades } from "./reviewSort";
 import type {
   ChartResponse,
   ReviewAnnotation,
@@ -44,7 +45,6 @@ interface StoredUi {
   filter: ReviewFilter;
   sort: ReviewSort;
   tab: ReviewTab;
-  interval: ReviewIntervalChoice;
 }
 
 export interface ReviewControllerOptions {
@@ -166,17 +166,9 @@ function formatTime(seconds: number): string {
   return timeFormatter.format(new Date(seconds * 1000));
 }
 
-function autoInterval(holdHours: number): ReviewIntervalChoice {
-  if (holdHours < 2) {
-    return "5m";
-  }
-  if (holdHours < 12) {
-    return "15m";
-  }
-  if (holdHours < 72) {
-    return "1h";
-  }
-  return "4h";
+/** 指标随周期变化，缓存必须带上周期，避免切换后显示旧周期的 MAE/MFE。 */
+function metricsCacheKey(tradeId: string, interval: Interval): string {
+  return `${tradeId}:${interval}`;
 }
 
 function holdBucket(hours: number): (typeof HOLD_BUCKETS)[number] {
@@ -252,8 +244,6 @@ export class ReviewController {
   private readonly count = requireElement<HTMLElement>("#review-count");
   private readonly search = requireElement<HTMLInputElement>("#review-search");
   private readonly sort = requireElement<HTMLSelectElement>("#review-sort");
-  private readonly intervalSelect =
-    requireElement<HTMLSelectElement>("#review-interval");
   private readonly cohort = requireElement<HTMLElement>("#review-cohort");
   private readonly cohortLabel =
     requireElement<HTMLElement>("#review-cohort-label");
@@ -291,7 +281,6 @@ export class ReviewController {
   private filter: ReviewFilter = "all";
   private sortMode: ReviewSort = "index";
   private tab: ReviewTab = "queue";
-  private intervalChoice: ReviewIntervalChoice = "auto";
   private cohortFilter: CohortFilter | null = null;
   private seq = 0;
   private noteTimer: number | null = null;
@@ -301,10 +290,6 @@ export class ReviewController {
 
   constructor(options: ReviewControllerOptions) {
     this.options = options;
-    this.intervalSelect.replaceChildren(
-      new Option("自动周期", "auto"),
-      ...INTERVALS.map((interval) => new Option(interval, interval)),
-    );
     this.toggle.addEventListener("click", () => {
       void this.toggleMode();
     });
@@ -322,13 +307,6 @@ export class ReviewController {
         (this.sort.value as ReviewSort | undefined) ?? "index";
       this.saveUi();
       this.renderList();
-    });
-    this.intervalSelect.addEventListener("change", () => {
-      this.intervalChoice = parseReviewInterval(this.intervalSelect.value);
-      this.saveUi();
-      if (this.current !== null) {
-        void this.select(this.current.id);
-      }
     });
     this.rows.addEventListener("click", (event) => {
       const target = event.target;
@@ -443,7 +421,7 @@ export class ReviewController {
         tradeId ??
         stored?.tradeId ??
         this.firstPending()?.id ??
-        this.trades[0]?.id;
+        this.trades.at(-1)?.id;
       if (target !== undefined) {
         await this.select(target);
       } else {
@@ -498,8 +476,24 @@ export class ReviewController {
     if (trade === undefined) {
       return;
     }
+    await this.renderTrade(trade, autoReviewInterval(trade.hold_hours));
+  }
+
+  /** 图表周期切换：当前交易按新周期重载，下一次选中交易仍回自动周期。 */
+  setInterval(interval: Interval): void {
+    if (!this.active || this.current === null) {
+      return;
+    }
+    void this.renderTrade(this.current, interval);
+  }
+
+  private async renderTrade(
+    trade: ReviewTrade,
+    initial: Interval,
+  ): Promise<void> {
     this.current = trade;
-    this.metrics = this.metricsCache.get(trade.id) ?? null;
+    this.metrics =
+      this.metricsCache.get(metricsCacheKey(trade.id, initial)) ?? null;
     this.metricsState = this.metrics === null ? "loading" : "idle";
     this.noteDirty = false;
     this.renderList();
@@ -509,12 +503,11 @@ export class ReviewController {
     this.saveUi();
 
     const seq = ++this.seq;
-    const resolved = this.resolveInterval(trade);
     let chart: ChartResponse | null = null;
     let chartQuery: ChartQuery | null = null;
-    let usedInterval = resolved;
+    let usedInterval = initial;
     let chartError = "";
-    for (const interval of reviewIntervalCandidates(resolved)) {
+    for (const interval of reviewIntervalCandidates(initial)) {
       const [start, end] = this.windowFor(trade, interval);
       try {
         const query: ChartQuery = {
@@ -593,7 +586,7 @@ export class ReviewController {
     }
     this.metrics = metrics;
     this.metricsState = "idle";
-    this.metricsCache.set(trade.id, metrics);
+    this.metricsCache.set(metricsCacheKey(trade.id, usedInterval), metrics);
     this.renderDetail();
     this.setOverlay(trade, metrics, snapped);
     if (metrics.metrics_source === "MISSING") {
@@ -603,15 +596,9 @@ export class ReviewController {
     }
   }
 
-  private resolveInterval(trade: ReviewTrade): ReviewIntervalChoice {
-    return this.intervalChoice === "auto"
-      ? autoInterval(trade.hold_hours)
-      : this.intervalChoice;
-  }
-
   private windowFor(
     trade: ReviewTrade,
-    interval: ReviewIntervalChoice,
+    interval: Interval,
   ): [number, number] {
     const step = intervalSeconds(interval);
     const end = trade.closed + POST_EXIT_BARS * step;
@@ -728,15 +715,7 @@ export class ReviewController {
       }
       return true;
     });
-    const sorted = [...rows];
-    if (this.sortMode === "pnl_desc") {
-      sorted.sort((left, right) => right.pnl - left.pnl);
-    } else if (this.sortMode === "hold_desc") {
-      sorted.sort((left, right) => right.hold_hours - left.hold_hours);
-    } else {
-      sorted.sort((left, right) => left.index - right.index);
-    }
-    return sorted;
+    return sortReviewTrades(rows, this.sortMode);
   }
 
   private renderList(): void {
@@ -1293,7 +1272,13 @@ export class ReviewController {
   }
 
   private firstPending(): ReviewTrade | undefined {
-    return this.trades.find((trade) => trade.annotation.status === "PENDING");
+    for (let index = this.trades.length - 1; index >= 0; index -= 1) {
+      const trade = this.trades[index];
+      if (trade?.annotation.status === "PENDING") {
+        return trade;
+      }
+    }
+    return undefined;
   }
 
   private saveUi(): void {
@@ -1304,7 +1289,6 @@ export class ReviewController {
         filter: this.filter,
         sort: this.sortMode,
         tab: this.tab,
-        interval: this.intervalChoice,
       };
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(value));
     } catch {
@@ -1331,11 +1315,8 @@ export class ReviewController {
     this.filter = stored.filter;
     this.sortMode = stored.sort;
     this.tab = stored.tab;
-    const interval = parseReviewInterval(stored.interval);
-    this.intervalChoice = interval;
     this.search.value = "";
     this.sort.value = stored.sort;
-    this.intervalSelect.value = interval;
     for (const button of this.filterButtons) {
       button.classList.toggle(
         "active",

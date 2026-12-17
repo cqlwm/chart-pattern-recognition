@@ -204,8 +204,19 @@ workspace = new ChartWorkspace(
     onLoadMore: (pane) => {
       void controller.loadMoreHistory(pane);
     },
-    onIntervalChange: (pane, interval) =>
-      controller.handlePaneIntervalChange(pane, interval),
+    onIntervalChange: (pane, interval) => {
+      if (!reviewMode.isActive) {
+        return controller.handlePaneIntervalChange(pane, interval);
+      }
+      // 复盘模式只允许活动面板切周期，由复盘按新周期重载当前交易。
+      if (pane.id !== workspace.active.id) {
+        return false;
+      }
+      chartSession.setInterval(interval);
+      intervalSelect.value = interval;
+      review.setInterval(interval as Interval);
+      return true;
+    },
     onActiveChange: (pane) => activatePane(pane),
     sharedOverlays: {
       rangeSelection: rangeSelectionEl,
@@ -1086,10 +1097,6 @@ for (const interval of INTERVALS) {
 }
 
 intervalSelect.addEventListener("change", () => {
-  if (reviewMode.isActive) {
-    intervalSelect.value = workspace.active.interval;
-    return;
-  }
   const interval = intervalSelect.value;
   if (interval === workspace.active.interval) {
     return;
