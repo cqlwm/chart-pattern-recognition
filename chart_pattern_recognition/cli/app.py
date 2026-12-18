@@ -14,6 +14,7 @@ from ..intervals import SUPPORTED_INTERVALS
 from ..pull import DEFAULT_WATERMARK_PATH
 from ..server.klines_store import DEFAULT_CACHE_DIR
 from ..social.outbox import DEFAULT_OUTBOX_ROOT, SocialPostStatus
+from .arena_commands import run_arena, run_arena_worker
 from .commands import (
     make_context,
     run_analyze,
@@ -57,6 +58,8 @@ def build_parser() -> argparse.ArgumentParser:
             "  cpr trader run --db .data/trading/trading.db\n"
             "  cpr jobs run --once\n"
             "  cpr scan run --once --universe 50\n"
+            "  cpr arena run --once\n"
+            "  cpr arena worker --agent agent_01 --provider scripted --once\n"
         ),
     )
     _add_global_options(parser)
@@ -199,6 +202,89 @@ def build_parser() -> argparse.ArgumentParser:
         help="自适应限流的速率上限（默认 6；起始 3，按币安权重头动态调整）",
     )
     scan_run.set_defaults(handler=run_scan)
+
+    arena = sub.add_parser("arena", help="AI 股神竞技场（tick 引擎与 AI Worker）")
+    _add_global_options(arena, suppress=True)
+    arena_sub = arena.add_subparsers(dest="arena_command", required=True)
+
+    arena_run = arena_sub.add_parser("run", help="启动 tick 引擎（live 游戏库唯一写者）")
+    _add_global_options(arena_run, suppress=True)
+    arena_run.add_argument(
+        "--db",
+        type=Path,
+        default=Path(".data/arena/arena.db"),
+        help="游戏库路径（默认 .data/arena/arena.db）",
+    )
+    arena_run.add_argument(
+        "--poll",
+        type=float,
+        default=2.0,
+        help="轮询间隔秒数（默认 2）",
+    )
+    arena_run.add_argument(
+        "--once",
+        action="store_true",
+        help="只处理一轮后退出（用于冒烟与手动补跑）",
+    )
+    arena_run.add_argument(
+        "--reset",
+        action="store_true",
+        help="清空演示/旧数据并按当前行情重建 live 赛季",
+    )
+    arena_run.set_defaults(handler=run_arena)
+
+    arena_worker = arena_sub.add_parser("worker", help="启动单个 AI Worker")
+    _add_global_options(arena_worker, suppress=True)
+    arena_worker.add_argument("--agent", required=True, help="选手 id，如 agent_01")
+    arena_worker.add_argument(
+        "--api-base",
+        default=None,
+        help="竞技场 API 地址（默认 ARENA_API_BASE 或 http://127.0.0.1:8000）",
+    )
+    arena_worker.add_argument(
+        "--provider",
+        choices=["auto", "openai", "scripted"],
+        default="auto",
+        help="运行模式：openai 使用配置注册表中的提供商（OpenAI 兼容接口），"
+        "scripted 使用演示策略，auto 按 API Key 是否配置自动选择（默认 auto）",
+    )
+    arena_worker.add_argument(
+        "--model", default=None, help="覆盖模型调用名（默认读选手配置）"
+    )
+    arena_worker.add_argument(
+        "--base-url",
+        default=None,
+        help="覆盖 OpenAI 兼容 base_url（默认读提供商配置）",
+    )
+    arena_worker.add_argument(
+        "--api-key-env",
+        default=None,
+        help="覆盖 API Key 环境变量名（默认读提供商配置）",
+    )
+    arena_worker.add_argument(
+        "--max-steps",
+        type=int,
+        default=None,
+        help="单 tick 最多工具调用步数（默认读选手配置）",
+    )
+    arena_worker.add_argument(
+        "--poll",
+        type=float,
+        default=2.0,
+        help="轮询间隔秒数（默认 2）",
+    )
+    arena_worker.add_argument(
+        "--once",
+        action="store_true",
+        help="只运行一个 tick 后退出",
+    )
+    arena_worker.add_argument(
+        "--db",
+        type=Path,
+        default=Path(".data/arena/arena.db"),
+        help="读取选手配置的游戏库路径（默认 .data/arena/arena.db）",
+    )
+    arena_worker.set_defaults(handler=run_arena_worker)
 
     pull = sub.add_parser("pull", help="从服务器增量拉取数据到本地")
     _add_global_options(pull, suppress=True)

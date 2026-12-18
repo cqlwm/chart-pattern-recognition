@@ -90,6 +90,7 @@
 | L4.10 逐根回放 | TradingView 式 K 线回放：市场视图（as-of 快照一次预计算 + 帧缓存）与持仓视图（步进器，手动/策略两种模式）合成逐帧输出 | `replay/` |
 | L5 展示 | 行情获取、HTTP API、图表页面 | `server/`、`web/` |
 | L5.1 CLI | 只读命令行：缓存盘点/补齐、as-of 快照、折点/形态、终端 K 线、区间回放、形态统计 | `cli/` |
+| L5.3 游戏竞技场 | AI 股神观赛：独立游戏库 + 只读 API + 独立前端（首页/详情/排行榜） | `arena/`、`server/arena.py`、`web-arena/` |
 
 ## 模块职责
 
@@ -1460,3 +1461,17 @@ GET /api/query/jobs/{runs,heartbeat}
 - 不支持 `requires_htf=True` 的策略；P0 只运行执行周期策略。
 - 不新增第二套信号实现；实盘/模拟与回测必须共用 `strategy.signals` 与
   `engine.run_backtest`。
+
+## 游戏竞技场（Arena，2026-12-18）
+
+- 定位：共用后端，另开独立前端 `web-arena/`（Vite + TypeScript + lightweight-charts，端口 5174），
+  做成 AI 自主交易、破产打工的观赛型 Web 游戏；用户只围观，无手动下单入口。
+- 后端：`arena/` 领域模块（枚举/对象/SQLite 存储/演示数据/服务）+ `server/arena.py` 只读 API；
+  游戏库独立为 `.data/arena/arena.db`，不写 `trading.db`、研究证据或前向验证台账。
+- P0 范围：`GET /api/arena/overview`、`GET /api/arena/leaderboard`、`GET /api/arena/agents/{id}`；
+  首次访问且游戏库为空时自动播种确定性演示数据，供三块观赛页面展示。
+- 前端页面：竞技场首页 `#/`、选手详情 `#/agent/{id}`、排行榜 `#/leaderboard`；
+  首页含 Top 8、净值竞速、实时战报、高光与选手卡片墙。
+- 详细设计见 `.memory/58-game-arena.md`。
+- P1 增加 tick 引擎（`arena/engine.py`、`arena/runner.py`、`arena/feed.py`）、工具网关（`arena/gateway.py` + `/api/arena/tools/*` 与交易/决策/复盘/打工写接口）和 AI Worker（`arena/llm.py`、`arena/worker.py`，`cpr arena run` / `cpr arena worker`）；tick 引擎是 live 游戏库唯一状态写者，工具写入以挂单/决策/复盘/打工请求入队。
+- P2 增加配置注册表（`arena/config_service.py` + `/api/arena/config`）与前端配置页 `#/config`：配置 LLM 提供商/模型、选手模型与运行参数、引擎/赛季参数；API Key 仍只从环境变量读取，不落库。

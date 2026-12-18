@@ -2521,3 +2521,42 @@ width_start / width_end / score / bars_to_apex / known_at`。
 - 图片必须是 PNG 且 <= 8MB；前端传入 base64，后端解码后落盘。
 - 队列只负责落盘与状态流转；真正发送由 Agent 用 `binance-square-post` skill 完成。
 
+## L7 游戏竞技场（Arena，2026-12-18）
+
+独立游戏库 `.data/arena/arena.db`，与 `trading.db`、研究证据完全隔离；时间统一 UTC epoch 秒。
+
+| 对象 | 核心字段 |
+| --- | --- |
+| `Season` | `id / name / day / started_at / tick_seconds` |
+| `Agent` | `id / name / initials / color / model / persona / tagline / status / initial_balance / balance / equity / streak / created_at` |
+| `PeriodStat` | `agent_id / period / pnl / pnl_pct / max_drawdown_pct / win_rate / profit_factor / trades_count / previous_rank` |
+| `EquityPoint` | `ts / equity`（另有 BTC 基准曲线 `arena_benchmark_points`） |
+| `Position` | `id / agent_id / symbol / side / leverage / quantity / entry_price / mark_price / liquidation_price / unrealized_pnl / opened_at` |
+| `Order` | `id / agent_id / symbol / side / position_side / order_type / price / quantity / status / reduce_only / created_at / filled_at` |
+| `Trade` | `id / agent_id / symbol / side / leverage / quantity / entry_price / exit_price / pnl / pnl_pct / opened_at / closed_at / exit_reason` |
+| `Decision` | `id / agent_id / ts / action / symbol / summary / reason / snapshot_hash / tool_calls / no_trade_reason` |
+| `Review` | `id / agent_id / ts / period / title / content / tags / result_pct` |
+| `WorkState` | `agent_id / job / started_at / ends_at / wage_per_hour` |
+| `Event` | `id / ts / kind / agent_id / symbol / message`（查询联表带出选手名与代表色） |
+
+- 枚举：`AgentStatus`（`trading/holding/reviewing/working/bankrupt`）、`WorkJob`（`brick/delivery/mining/coding`）、
+  `EventKind`、`LeaderboardPeriod`（`day/week/season`）、`DecisionAction`、`ArenaOrderStatus`、`ArenaExitReason`；
+  买卖/持仓方向与订单类型复用 `trading/enums.py`。
+- 排名：`period` 内按 `pnl_pct` 降序，并列按 `equity` 降序、`id` 升序；`rank_change = previous_rank - rank`。
+- 打工进度：`elapsed = clamp(now - started_at, 0, ends_at - started_at)`，按小时结算工资；
+  详情与卡片均按查询时刻动态计算，不落库。
+- 持仓派生：`notional = entry_price * quantity`，`margin = notional / leverage`，
+  `unrealized_pct = unrealized_pnl / margin * 100`，`liquidation_distance_pct = |mark - liq| / mark * 100`。
+- 首页高光：`best/worst` 取 `day` 收益极值，`drawdown` 取 `season` 最大回撤，`comeback` 取最近 `work_end` 事件。
+- P0 演示数据只写游戏库，不进入研究结论；后续 tick 引擎写入同一套表，API 契约不变。
+- P1 新增 `ArenaState`（`data_mode/world_time/last_bar_time/benchmark_start/updated_at`）、`MarketBar`、
+  `AgentConfig`、`WorkRequest`；`Position` 增加 `entry_fee/stop_loss/take_profit`，`Order` 增加
+  `filled_price/fee/slippage_cost/stop_loss/take_profit/reason`，`Trade` 增加 `fee`，`WorkState` 增加 `last_paid_at`。
+- P2 新增配置注册表对象 `ProviderConfig`（`id/name/base_url/api_key_env/enabled/temperature/timeout_seconds/updated_at`）与
+  `LLMModel`（`provider_id/id/model_name/display_name/enabled/temperature/sort_order/updated_at`）；`AgentConfig` 改为引用
+  `provider`（提供商 id）与 `model`（提供商下模型 id），增加 `temperature` 覆盖与 `max_steps`，移除旧 `base_url/api_key_env`
+  字段（旧库列保留但不再读取）；API Key 只从环境变量读取，不落库。对应表 `arena_providers`、`arena_models`、
+  `arena_settings(key, value_json, updated_at)`；引擎配置存 `arena_settings.key='engine'`。
+- live 引擎口径：1m 已收盘 tick；市价单下一 tick 开盘 ±0.02% 滑点 + taker 0.05%；限价单 high/low 触达按 maker 0.02%；
+  逐仓、杠杆 1–5x、维持保证金率 0.5%；同根止损优先于止盈；强平/破产/资金费/打工结算见 `.memory/58-game-arena.md`。
+

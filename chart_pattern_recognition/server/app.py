@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from .arena import router as arena_router
 from .audit import router as audit_router
 from .binance import close_shared_client, start_keepalive, stop_keepalive
 from .chart_api import router as chart_router
@@ -33,6 +34,7 @@ app = FastAPI(
     version="0.1.0",
     lifespan=_lifespan,
 )
+app.include_router(arena_router)
 app.include_router(audit_router)
 app.include_router(convergence_router)
 app.include_router(review_router)
