@@ -12,6 +12,7 @@ from dataclasses import replace
 from typing import cast
 
 from ..intervals import interval_seconds
+from ..market.market_cap import MarketCapProvider
 from ..trading.enums import OrderSide, OrderType, PositionSide
 from .config import ArenaConfig
 from .enums import (
@@ -73,9 +74,12 @@ class ArenaToolGateway:
         self,
         store: ArenaStore,
         config: ArenaConfig | None = None,
+        *,
+        market_cap_provider: MarketCapProvider | None = None,
     ) -> None:
         self._store = store
         self._config = config if config is not None else ArenaConfig()
+        self._market_cap_provider = market_cap_provider
 
     # ---------- 只读工具 ----------
 
@@ -536,11 +540,24 @@ class ArenaToolGateway:
     def _symbol_snapshot(
         self, symbol: str, world_time: int
     ) -> dict[str, object]:
+        market_cap = (
+            self._market_cap_provider(symbol)
+            if self._market_cap_provider is not None
+            else None
+        )
+        market_cap_usd = (
+            None if market_cap is None else market_cap.market_cap_usd
+        )
+        circulating_supply = (
+            None if market_cap is None else market_cap.circulating_supply
+        )
         bars = self._closed_bars(symbol, world_time, limit=20)
         if not bars:
             return {
                 "symbol": symbol,
                 "mark_price": None,
+                "market_cap_usd": market_cap_usd,
+                "circulating_supply": circulating_supply,
                 "bar": None,
                 "change_pct_1m": None,
                 "recent_closes": [],
@@ -554,6 +571,8 @@ class ArenaToolGateway:
         return {
             "symbol": symbol,
             "mark_price": latest.close,
+            "market_cap_usd": market_cap_usd,
+            "circulating_supply": circulating_supply,
             "bar": {
                 "ts": latest.ts,
                 "open": latest.open,

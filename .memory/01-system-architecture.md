@@ -13,8 +13,8 @@
 | --- | --- | --- |
 | L0 输入 | OHLCV 行情（high/low/close/volume 必填，datetime 可选） | 调用方 DataFrame |
 | L0.1 数据探测 | 只读探测 Binance 衍生品端点：可用性、时间范围、字段、鉴权；不写行情库 | `data_probe.py` |
-| L0.2 行情基础设施 | Binance 公共行情客户端、K 线 parquet 缓存、TTL 缓存与连接保活；领域层唯一行情入口 | `market/`（`binance.py`、`quotes.py`、`klines_store.py`、`cache.py`、`keepalive.py`） |
-| L0.3 宇宙普查 | `exchangeInfo` + `ticker/24hr` → 合约目录/类别/上市日/状态/流动性；与本地缓存 join，只输出覆盖事实 | `derivatives/universe.py`、`evaluation/universe_census_report.py` |
+| L0.2 行情基础设施 | Binance 公共行情客户端、K 线 parquet 缓存、TTL 缓存、连接保活与市值快照；领域层唯一行情入口 | `market/`（`binance.py`、`quotes.py`、`klines_store.py`、`cache.py`、`keepalive.py`、`market_cap.py`） |
+| L0.3 宇宙普查 | `exchangeInfo` + `ticker/24hr` → 合约目录/类别/上市日/状态/流动性；与本地缓存/市值/盘口 join，按市值分层输出覆盖与成本事实 | `derivatives/universe.py`、`evaluation/universe_census_report.py`、`evaluation/market_cap_census_report.py` |
 | L0.4 标的池筛选 | 可交易性 → 流动性下限 → 容量上限 → 竞争密度（点差）四层漏斗；每个拒绝都记录原因，结果按成交额降序 | `derivatives/liquidity_screen.py` |
 | L1 指标 | 波动率自适应趋势线与方向状态 | `alpha_trend_indicator.py` |
 | L2 信号 | 单仓持仓状态机 entry/exit（含门禁与止盈止损） | `strategy/`（`SignalFrame` + 引擎持仓策略） |
@@ -767,6 +767,7 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | `keepalive.py` | 连接保活 `ConnectionKeepalive`：活跃期内每 4 秒 ping，`idle_timeout` 后自动停；时钟与 ping 可注入 |
 | `klines_store.py` | 磁盘缓存 `KlineStore`：`.data/klines/{market}/{symbol}_{interval}.parquet`，只存已收盘 K 线，按相邻间距判定缺口，记录头部核实下界 `earliest_verified`；`continuous_start` 定位最后一个空洞之后的可用起点 |
 | `quotes.py` | 行情读取编排 `load_ohlcv`：内存 → 磁盘 → 缺口补拉，缓存键为 `(instrument, interval, limit)`；尾部失败时返回 `stale/last_bar_time/age_seconds/warning`；`load_cached_ohlcv` 只读磁盘缓存（全部连续已收盘 K 线，`continuous_start` 裁头部缺口，不触网），供回测 `all_history` 使用 |
+| `market_cap.py` | USDT-M 合约对应币种市值：主源 `openInterestHist` 的 `CMCCirculatingSupply` × 隐含价格（`sumOpenInterestValue/sumOpenInterest`，`1000PEPE`/`1MBABYDOGE` 等乘数合约统一换算回基础币单价与基础币供应量）；CoinGecko Demo 兜底 `/coins/markets`（API Key 从 `COINGECKO_DEMO_API_KEY` 读取，缺失时匿名）；UTC 日快照落 `.data/market_cap/{symbol}.parquet`（同一 UTC 日覆盖、内存 5 分钟 TTL 负缓存）；`resolve_market_cap` 主源→兜底，`current_market_cap` 失败返回 `None`，`backfill_market_cap_history` 用 `market_chart/range` 回补历史日快照 |
 | `schemas.py` | API 层 Pydantic DTO（Bar / TrendBar / AlphaPoint / Pivot / Pattern / SmcDTO / TrendSpeedDTO / ChartResponse / Study 系列 / MarketOverviewResponse / 研究面 DTO） |
 | `studies.py` | 纯组装层：给定同一窗口的 DataFrame 与 `{kind, period, atr_multiple}` 列表，按参数去重计算 AlphaTrend/Zigzag/趋势通道/缠论结构，输出带标签折点、最近 N 条通道线与缠论结构数据集；不 import FastAPI |
 | `convergence.py` | 收敛监控 API：`GET /api/convergence/{candidates,events,status,stream}`、`POST /candidates/{id}/disposition`、`PUT /candidates/{id}/favorite`、`GET/PUT /settings`、`POST /cleanup`；SSE 以 0.5s 轮询 SQLite 实现，边界价按请求时刻重算；只读写候选库，不触发扫描 |

@@ -25,6 +25,7 @@ from chart_pattern_recognition.arena.errors import (
 from chart_pattern_recognition.arena.gateway import ArenaToolGateway
 from chart_pattern_recognition.arena.models import MarketBar
 from chart_pattern_recognition.arena.store import ArenaStore
+from chart_pattern_recognition.market.market_cap import MarketCap, MarketCapSource
 
 _T0 = 1_800_000_000
 
@@ -129,8 +130,74 @@ def test_snapshot_returns_world_time_account_market_and_state(
     assert btc["mark_price"] == pytest.approx(109.5)
     assert eth["mark_price"] == pytest.approx(10.2)
     assert _dict(btc["bar"])["close"] == pytest.approx(109.5)
+    assert btc["market_cap_usd"] is None
+    assert btc["circulating_supply"] is None
+    assert eth["market_cap_usd"] is None
     assert isinstance(snapshot["snapshot_hash"], str)
     assert len(snapshot["snapshot_hash"]) == 16
+
+
+def test_snapshot_includes_market_cap_context(
+    setup: tuple[ArenaStore, ArenaConfig, ArenaToolGateway],
+) -> None:
+    store, config, _ = setup
+    cap = MarketCap(
+        symbol="BTCUSDT",
+        market_cap_usd=2_100_000_000_000.0,
+        price_usd=105_000.0,
+        circulating_supply=20_000_000.0,
+        source=MarketCapSource.BINANCE,
+        as_of=_T0,
+    )
+    gateway = ArenaToolGateway(
+        store,
+        config,
+        market_cap_provider=lambda symbol: cap if symbol == "BTCUSDT" else None,
+    )
+
+    snapshot = gateway.snapshot("agent_01")
+
+    by_symbol = {
+        str(_dict(item)["symbol"]): _dict(item)
+        for item in _list(snapshot["symbols"])
+    }
+    btc = by_symbol["BTCUSDT"]
+    eth = by_symbol["ETHUSDT"]
+    assert btc["market_cap_usd"] == pytest.approx(2_100_000_000_000.0)
+    assert btc["circulating_supply"] == pytest.approx(20_000_000.0)
+    assert eth["market_cap_usd"] is None
+    assert eth["circulating_supply"] is None
+
+
+def test_snapshot_market_cap_present_when_symbol_has_no_bars(
+    setup: tuple[ArenaStore, ArenaConfig, ArenaToolGateway],
+) -> None:
+    store, config, _ = setup
+    extended = replace(config, symbols=("BTCUSDT", "ETHUSDT", "SOLUSDT"))
+    cap = MarketCap(
+        symbol="SOLUSDT",
+        market_cap_usd=100_000_000_000.0,
+        price_usd=200.0,
+        circulating_supply=500_000_000.0,
+        source=MarketCapSource.BINANCE,
+        as_of=_T0,
+    )
+    gateway = ArenaToolGateway(
+        store,
+        extended,
+        market_cap_provider=lambda symbol: cap if symbol == "SOLUSDT" else None,
+    )
+
+    snapshot = gateway.snapshot("agent_01")
+
+    by_symbol = {
+        str(_dict(item)["symbol"]): _dict(item)
+        for item in _list(snapshot["symbols"])
+    }
+    sol = by_symbol["SOLUSDT"]
+    assert sol["mark_price"] is None
+    assert sol["market_cap_usd"] == pytest.approx(100_000_000_000.0)
+    assert sol["circulating_supply"] == pytest.approx(500_000_000.0)
 
 
 def test_klines_aggregates_closed_bars_only(

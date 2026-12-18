@@ -181,7 +181,7 @@ arena_events(id INTEGER PK AUTOINCREMENT, ts, kind, agent_id, symbol, message)
 
 | 接口 | 说明 |
 | --- | --- |
-| `GET /api/arena/tools/snapshot?agent_id=` | 当前世界时间、账户/持仓/挂单/打工状态、各标的最新 1m bar 与近 20 根摘要 |
+| `GET /api/arena/tools/snapshot?agent_id=` | 当前世界时间、账户/持仓/挂单/打工状态、各标的最新 1m bar 与近 20 根摘要；`symbols[]` 含 `market_cap_usd` 与 `circulating_supply` |
 | `GET /api/arena/tools/klines?symbol=&interval=&limit=` | 从 `arena_bars` 聚合的 as-of 已收盘 K 线；支持 1m–4h |
 | `POST /api/arena/agents/{id}/orders` | 提交市价/限价单（quantity 或 notional，可选 leverage、reduce_only、stop_loss、take_profit） |
 | `DELETE /api/arena/agents/{id}/orders/{order_id}` | 撤销未成交挂单 |
@@ -192,6 +192,9 @@ arena_events(id INTEGER PK AUTOINCREMENT, ts, kind, agent_id, symbol, message)
 
 - 工具写入只做参数/状态校验与入队（挂单、决策、复盘、打工请求）；仓位、成交、强平、工资结算由 tick 引擎唯一写入。
 - `snapshot_hash` 由网关按当前 `world_time` + 最新收盘 bar + 持仓生成，供决策审计。
+- 市值上下文经 `ArenaToolGateway(market_cap_provider=...)` 注入；HTTP 路由默认使用
+  `market.current_market_cap`（Binance 流通量主源、CoinGecko Demo 兜底、UTC 日快照缓存在
+  `.data/market_cap/`），获取失败时字段为 `None`；`snapshot_hash` 不包含市值字段。
 - 所有工具结果返回 JSON 兼容字典；错误映射：不存在 404、状态冲突 409、参数非法 422。
 
 ### AI Worker

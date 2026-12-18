@@ -15,6 +15,7 @@ from chart_pattern_recognition.arena.config import ArenaConfig
 from chart_pattern_recognition.arena.enums import AgentStatus
 from chart_pattern_recognition.arena.models import MarketBar
 from chart_pattern_recognition.arena.store import ArenaStore
+from chart_pattern_recognition.market.market_cap import MarketCap, MarketCapSource
 from chart_pattern_recognition.server import arena as arena_api
 from chart_pattern_recognition.server.app import app
 
@@ -50,6 +51,24 @@ def _dict(value: object) -> dict[str, object]:
     return cast(dict[str, object], value)
 
 
+def _list(value: object) -> list[object]:
+    assert isinstance(value, list)
+    return cast(list[object], value)
+
+
+def _fake_market_cap(symbol: str) -> MarketCap | None:
+    if symbol != "BTCUSDT":
+        return None
+    return MarketCap(
+        symbol=symbol,
+        market_cap_usd=1_800_000_000_000.0,
+        price_usd=94_000.0,
+        circulating_supply=19_148_936.0,
+        source=MarketCapSource.BINANCE,
+        as_of=_T0,
+    )
+
+
 @pytest.fixture()
 def live_client(tmp_path: Path) -> Iterator[tuple[TestClient, Path]]:
     db_path = tmp_path / "arena.db"
@@ -57,7 +76,11 @@ def live_client(tmp_path: Path) -> Iterator[tuple[TestClient, Path]]:
     store = ArenaStore(db_path)
     initialize_live(store, config, now=_T0, history=_history(config))
     store.close()
-    arena_api.configure(db_path=db_path, now_fn=lambda: _T0)
+    arena_api.configure(
+        db_path=db_path,
+        now_fn=lambda: _T0,
+        market_cap_provider=_fake_market_cap,
+    )
     try:
         with TestClient(app) as client:
             yield client, db_path
@@ -74,6 +97,17 @@ def test_tool_snapshot_and_klines(live_client: tuple[TestClient, Path]) -> None:
     assert body["world_time"] == _T0
     assert _dict(body["agent"])["id"] == "agent_01"
     assert len(body["symbols"]) == 5
+    by_symbol = {
+        str(_dict(item)["symbol"]): _dict(item)
+        for item in _list(body["symbols"])
+    }
+    assert by_symbol["BTCUSDT"]["market_cap_usd"] == pytest.approx(
+        1_800_000_000_000.0
+    )
+    assert by_symbol["BTCUSDT"]["circulating_supply"] == pytest.approx(
+        19_148_936.0
+    )
+    assert by_symbol["ETHUSDT"]["market_cap_usd"] is None
     assert body["snapshot_hash"]
 
     klines = client.get(

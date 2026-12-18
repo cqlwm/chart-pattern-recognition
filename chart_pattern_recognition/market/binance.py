@@ -84,7 +84,8 @@ def has_rate_limit_observer() -> bool:
         return _rate_limit_observer is not None
 
 
-def _notify_rate_limit(response: httpx.Response) -> None:
+def notify_rate_limit(response: httpx.Response) -> None:
+    """向已注册的限流观察者上报一次响应；供 `market/` 其他端点复用。"""
     with _observer_lock:
         observer = _rate_limit_observer
     if observer is None:
@@ -204,7 +205,7 @@ def fetch_ticker_24hr(
     try:
         response = http.get(_TICKER_URLS[market])
         # 先通知再抛错：429/418 的 retry-after 只在错误响应里。
-        _notify_rate_limit(response)
+        notify_rate_limit(response)
         response.raise_for_status()
         return response.json()
     except httpx.HTTPStatusError as exc:
@@ -346,7 +347,7 @@ def _request_klines(
     try:
         response = client.get(_KLINES_URLS[instrument.market], params=params)
         # 先通知再抛错：429/418 的 retry-after 只在错误响应里。
-        _notify_rate_limit(response)
+        notify_rate_limit(response)
         response.raise_for_status()
         payload: object = response.json()
     except httpx.HTTPStatusError as exc:

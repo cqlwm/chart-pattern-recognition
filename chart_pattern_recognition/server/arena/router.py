@@ -26,6 +26,7 @@ from ...arena.errors import (
 from ...arena.gateway import ArenaToolGateway
 from ...arena.service import ArenaService
 from ...arena.store import ArenaStore
+from ...market.market_cap import MarketCapProvider, current_market_cap
 from .presenters import (
     agent_detail_dto,
     agent_llm_config_dto,
@@ -63,6 +64,7 @@ router = APIRouter(prefix="/api/arena", tags=["arena"])
 _DEFAULT_DB = Path(os.environ.get("ARENA_DB_PATH", ".data/arena/arena.db"))
 _db_path = _DEFAULT_DB
 _now_fn: Callable[[], int] = lambda: int(time.time())
+_market_cap_provider: MarketCapProvider = current_market_cap
 _lock = threading.Lock()
 
 
@@ -70,22 +72,26 @@ def configure(
     *,
     db_path: str | Path | None = None,
     now_fn: Callable[[], int] | None = None,
+    market_cap_provider: MarketCapProvider | None = None,
 ) -> None:
-    """测试/部署注入游戏库路径与时钟。"""
-    global _db_path, _now_fn
+    """测试/部署注入游戏库路径、时钟与市值提供者。"""
+    global _db_path, _now_fn, _market_cap_provider
     with _lock:
         if db_path is not None:
             _db_path = Path(db_path)
         if now_fn is not None:
             _now_fn = now_fn
+        if market_cap_provider is not None:
+            _market_cap_provider = market_cap_provider
 
 
 def reset() -> None:
-    """恢复默认路径与系统时钟（测试清理用）。"""
-    global _db_path, _now_fn
+    """恢复默认路径、系统时钟与实时市值源（测试清理用）。"""
+    global _db_path, _now_fn, _market_cap_provider
     with _lock:
         _db_path = _DEFAULT_DB
         _now_fn = lambda: int(time.time())
+        _market_cap_provider = current_market_cap
 
 
 def _open_store() -> ArenaStore:
@@ -140,9 +146,17 @@ def _http_error(exc: ArenaError) -> HTTPException:
 
 
 def _call_gateway[T](fn: Callable[[ArenaToolGateway], T]) -> T:
+    with _lock:
+        provider = _market_cap_provider
     store = _open_store()
     try:
-        return fn(ArenaToolGateway(store, store.load_engine_config()))
+        return fn(
+            ArenaToolGateway(
+                store,
+                store.load_engine_config(),
+                market_cap_provider=provider,
+            )
+        )
     except ArenaError as exc:
         raise _http_error(exc) from exc
     finally:
