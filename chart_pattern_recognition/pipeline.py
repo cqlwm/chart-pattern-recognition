@@ -17,7 +17,7 @@ from numpy.typing import NDArray
 from pandas import DataFrame
 
 from .atr import atr_series, ema_series
-from .evaluation.episodes import (
+from .research.episodes import (
     DEFAULT_EPISODE_CONFIG,
     Episode,
     EpisodeConfig,

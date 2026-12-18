@@ -15,8 +15,8 @@ from chart_pattern_recognition.analysis.range import (
 )
 from chart_pattern_recognition.analysis.setups import SetupId
 from chart_pattern_recognition.analysis.snapshot import StructureState, TrendSide
-from chart_pattern_recognition.evaluation.episodes import Episode, Outcome
-from chart_pattern_recognition.evaluation.samples import (
+from chart_pattern_recognition.research.episodes import Episode, Outcome
+from chart_pattern_recognition.research.samples import (
     SampleOutcome,
     SampleRecord,
     count_adjacent,
@@ -26,7 +26,7 @@ from chart_pattern_recognition.evaluation.samples import (
     sample_path,
     write_samples,
 )
-from chart_pattern_recognition.evaluation.setup_samples import SetupSample
+from chart_pattern_recognition.research.setup_samples import SetupSample
 from chart_pattern_recognition.zigzag import PivotKind
 
 

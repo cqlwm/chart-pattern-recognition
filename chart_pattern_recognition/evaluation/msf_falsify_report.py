@@ -33,6 +33,8 @@ from ..analysis.structure_breakout import (
 from ..atr import atr_series
 from ..evidence_tier import EvidenceTier
 from ..instruments import Market
+from ..research.ledger import TrialLedger, TrialRecord
+from ..research.stats import block_bootstrap_ci
 from ..zigzag import ZigzagPivot, zigzag_indicator
 from .corpus import spot_path
 from .excess_r import (
@@ -43,7 +45,6 @@ from .excess_r import (
     horizon_bars,
     simulate_plan,
 )
-from .ledger import TrialLedger, TrialRecord
 from .msf_atlas import (
     ALPHA,
     CELLS,
@@ -71,7 +72,6 @@ from .msf_atlas import (
     verdict_for,
 )
 from .setup_registry import bh_adjust
-from .stats import block_bootstrap_ci
 
 __all__ = [
     "FAMILY",

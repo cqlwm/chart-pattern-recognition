@@ -18,13 +18,13 @@ from chart_pattern_recognition.analysis.order_block import (
     OrderBlockSide,
 )
 from chart_pattern_recognition.analysis.pools import TargetRule
-from chart_pattern_recognition.evaluation.evidence import load_evidence, save_evidence
 from chart_pattern_recognition.evaluation.order_block_report import (
     OrderBlockRecord,
     build_evidence,
     evaluate_frame,
     record_trials,
 )
+from chart_pattern_recognition.research.evidence import load_evidence, save_evidence
 
 
 def _frame() -> pd.DataFrame:

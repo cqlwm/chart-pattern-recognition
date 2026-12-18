@@ -17,7 +17,7 @@ from chart_pattern_recognition.evaluation.convergent_spring_report import (
     net_breakeven_win_rate,
     summarize_trades,
 )
-from chart_pattern_recognition.evaluation.stats import wilson_interval
+from chart_pattern_recognition.research.stats import wilson_interval
 from chart_pattern_recognition.zigzag import PivotKind, ZigzagPivot
 
 

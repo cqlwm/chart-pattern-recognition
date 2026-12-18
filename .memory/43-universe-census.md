@@ -203,7 +203,7 @@
 - **选择**：`underlyingType=COIN`、`status=TRADING`、24h `quoteVolume ≥ $1M`，
   按成交额降序取前 N（默认 100）。
 - **周期**：4h（24h 回看 = 6 根），起点 `max(onboardDate, 2020-01-01)`。
-- **下载**：复用 `server.quotes.load_ohlcv_range` → `.data/klines/usdm/`；
+- **下载**：复用 `market.quotes.load_ohlcv_range` → `.data/klines/usdm/`；
   单品种失败只记录，不中断批次。
 - **面板**：宽表（time × symbol）的 close 与 4h quoteVolume；
   `.data/panels/coin_4h_close.parquet`、`coin_4h_quote_volume.parquet`。

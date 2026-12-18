@@ -10,11 +10,11 @@ import pandas as pd
 import pytest
 
 from chart_pattern_recognition.atr import atr_series, ema_series
-from chart_pattern_recognition.evaluation.episodes import (
+from chart_pattern_recognition.pipeline import build_dataset
+from chart_pattern_recognition.research.episodes import (
     EpisodeConfig,
     Outcome,
 )
-from chart_pattern_recognition.pipeline import build_dataset
 
 
 def _trend_frame(n: int = 1200) -> pd.DataFrame:

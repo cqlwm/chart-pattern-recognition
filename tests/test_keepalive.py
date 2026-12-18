@@ -6,7 +6,7 @@ import threading
 
 import pytest
 
-from chart_pattern_recognition.server.keepalive import ConnectionKeepalive
+from chart_pattern_recognition.market.keepalive import ConnectionKeepalive
 
 
 class _Clock:

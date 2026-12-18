@@ -9,9 +9,9 @@ from fastapi.testclient import TestClient
 
 from chart_pattern_recognition.derivatives.universe import Ticker24h
 from chart_pattern_recognition.instruments import Market
+from chart_pattern_recognition.market.binance import BinanceError
 from chart_pattern_recognition.server import tickers
 from chart_pattern_recognition.server.app import app
-from chart_pattern_recognition.server.binance import BinanceError
 from chart_pattern_recognition.server.tickers import TickerService
 
 

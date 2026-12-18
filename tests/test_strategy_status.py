@@ -2,10 +2,10 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from chart_pattern_recognition.evaluation.evidence import EvidenceRecord
-from chart_pattern_recognition.evaluation.ledger import TrialRecord
 from chart_pattern_recognition.evidence_tier import EvidenceTier
 from chart_pattern_recognition.instruments import Market
+from chart_pattern_recognition.research.evidence import EvidenceRecord
+from chart_pattern_recognition.research.ledger import TrialRecord
 from chart_pattern_recognition.strategy.builtins.alpha_flip import AlphaBreakoutFlip
 from chart_pattern_recognition.strategy.contracts import Lifecycle
 from chart_pattern_recognition.strategy.registry import get_strategy

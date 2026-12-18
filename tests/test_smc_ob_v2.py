@@ -10,7 +10,7 @@ from chart_pattern_recognition.evaluation.smc_ob_v2 import (
     FundingSeries,
     walk_forward,
 )
-from chart_pattern_recognition.evaluation.stats import block_bootstrap_ci
+from chart_pattern_recognition.research.stats import block_bootstrap_ci
 
 
 def _series(times: list[int], rates: list[float]) -> FundingSeries:

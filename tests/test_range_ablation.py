@@ -22,7 +22,7 @@ from chart_pattern_recognition.evaluation.range_ablation import (
     registry_to_dict,
     save_registry,
 )
-from chart_pattern_recognition.evaluation.setup_samples import (
+from chart_pattern_recognition.research.setup_samples import (
     SetupDataset,
     build_setup_dataset,
 )

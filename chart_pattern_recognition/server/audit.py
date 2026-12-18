@@ -12,7 +12,7 @@ from typing import Literal
 
 from fastapi import APIRouter, HTTPException
 
-from ..evaluation.manifest import (
+from ..research.manifest import (
     ArtifactManifest,
     BlockedCaseError,
     CaseSpec,
@@ -26,7 +26,7 @@ from ..evaluation.manifest import (
     save_manifest,
     verify_manifest,
 )
-from ..evaluation.reviews import (
+from ..research.reviews import (
     AuditFinding,
     AuditReview,
     FindingSeverity,

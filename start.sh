@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# 启动入口：本地默认「API + 前端」，Docker 默认「只启动 API」。
+# 启动入口：本地默认「API + 两个前端」，Docker 默认「只启动 API」。
 #
 # 参数：
 #   --docker              使用 Docker Compose 构建并启动
 #   --service backend|web|both
-#                         启动哪些 Web 服务（默认：Docker=backend，本地=both）
+#                         启动哪些 Web 服务（默认：Docker=backend，本地=both；
+#                         web/both 同时包含研究前端与竞技场前端）
 #   --role local|server   local 不启动 trader/jobs；server 启动全部常驻任务
 #   --server              --role server 的简写
 #   --trader              显式启动交易运行时（本地调试用）
@@ -27,6 +28,8 @@ BACKEND_HOST="${BACKEND_HOST:-127.0.0.1}"
 BACKEND_PORT="${BACKEND_PORT:-8000}"
 FRONTEND_HOST="${FRONTEND_HOST:-127.0.0.1}"
 FRONTEND_PORT="${FRONTEND_PORT:-5173}"
+ARENA_FRONTEND_HOST="${ARENA_FRONTEND_HOST:-127.0.0.1}"
+ARENA_FRONTEND_PORT="${ARENA_FRONTEND_PORT:-5174}"
 
 MODE="local"
 SERVICE=""
@@ -42,7 +45,7 @@ usage() {
                  [--server] [--trader] [--no-scan] [--foreground] [--dry-run]
 
   --docker       使用 Docker Compose 构建并启动
-  --service      backend（只 API，Docker 默认）/ web / both（本地默认）
+  --service      backend（只 API，Docker 默认）/ web / both（本地默认；web 含两个前端）
   --role         local（默认，不启动 trader/jobs）/ server（启动全部）
   --server       --role server 的简写
   --trader       显式启动交易运行时（本地调试用）
@@ -111,11 +114,15 @@ esac
 
 START_API=1
 START_WEB=0
+START_ARENA_WEB=0
 START_TRADER=0
 START_JOBS=0
 START_SCAN=1
 [ "$SCAN_DISABLED" -eq 1 ] && START_SCAN=0
-[ "$SERVICE" != "backend" ] && START_WEB=1
+if [ "$SERVICE" != "backend" ]; then
+  START_WEB=1
+  START_ARENA_WEB=1
+fi
 if [ "$ROLE" = "server" ]; then
   START_TRADER=1
   START_JOBS=1
@@ -126,12 +133,13 @@ yn() { [ "$1" -eq 1 ] && echo yes || echo no; }
 
 if [ "$DRY_RUN" -eq 1 ]; then
   echo "mode=$MODE service=$SERVICE role=$ROLE" \
-    "api=$(yn "$START_API") web=$(yn "$START_WEB")" \
+    "api=$(yn "$START_API") web=$(yn "$START_WEB") arena-web=$(yn "$START_ARENA_WEB")" \
     "trader=$(yn "$START_TRADER") jobs=$(yn "$START_JOBS")" \
     "scan=$(yn "$START_SCAN") foreground=$(yn "$FOREGROUND")"
   if [ "$MODE" = "docker" ]; then
     services="api"
     [ "$START_WEB" -eq 1 ] && services="$services web"
+    [ "$START_ARENA_WEB" -eq 1 ] && services="$services web-arena"
     [ "$START_TRADER" -eq 1 ] && services="$services trader"
     [ "$START_JOBS" -eq 1 ] && services="$services jobs"
     [ "$START_SCAN" -eq 1 ] && services="$services scan"
@@ -143,6 +151,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
   else
     parts="uvicorn"
     [ "$START_WEB" -eq 1 ] && parts="$parts vite"
+    [ "$START_ARENA_WEB" -eq 1 ] && parts="$parts vite-arena"
     [ "$START_TRADER" -eq 1 ] && parts="$parts cpr-trader"
     [ "$START_JOBS" -eq 1 ] && parts="$parts cpr-jobs"
     [ "$START_SCAN" -eq 1 ] && parts="$parts cpr-scan"
@@ -223,7 +232,7 @@ ensure_port_free() {
   fi
 }
 
-# ---------- Docker 模式：api / web / trader / jobs 四服务，数据卷见 docker-compose.yml ----------
+# ---------- Docker 模式：api / web / web-arena / trader / jobs，数据卷见 docker-compose.yml ----------
 if [ "$MODE" = "docker" ]; then
   command -v docker >/dev/null 2>&1 || {
     echo "未找到 docker，请先安装 Docker Desktop 或 colima。" >&2
@@ -240,12 +249,14 @@ if [ "$MODE" = "docker" ]; then
 
   DOCKER_SERVICES=(api)
   [ "$START_WEB" -eq 1 ] && DOCKER_SERVICES+=(web)
+  [ "$START_ARENA_WEB" -eq 1 ] && DOCKER_SERVICES+=(web-arena)
   [ "$START_TRADER" -eq 1 ] && DOCKER_SERVICES+=(trader)
   [ "$START_JOBS" -eq 1 ] && DOCKER_SERVICES+=(jobs)
   [ "$START_SCAN" -eq 1 ] && DOCKER_SERVICES+=(scan)
 
   ensure_port_free "$BACKEND_HOST" "$BACKEND_PORT"
   [ "$START_WEB" -eq 1 ] && ensure_port_free "$FRONTEND_HOST" "$FRONTEND_PORT"
+  [ "$START_ARENA_WEB" -eq 1 ] && ensure_port_free "$ARENA_FRONTEND_HOST" "$ARENA_FRONTEND_PORT"
 
   cd "$ROOT_DIR"
   if [ "$FOREGROUND" -eq 1 ]; then
@@ -256,9 +267,10 @@ if [ "$MODE" = "docker" ]; then
   echo "Docker 后台启动：${DOCKER_SERVICES[*]}"
   "${COMPOSE_COMMAND[@]}" up -d --build "${DOCKER_SERVICES[@]}"
   echo "就绪："
-  echo "  后端 API  http://$BACKEND_HOST:$BACKEND_PORT"
-  [ "$START_WEB" -eq 1 ] && echo "  前端      http://$FRONTEND_HOST:$FRONTEND_PORT"
-  [ "$START_JOBS" -eq 1 ] && echo "  常驻任务  衍生品 1h 采集 + 前向 paper 4h 更新"
+  echo "  后端 API      http://$BACKEND_HOST:$BACKEND_PORT"
+  [ "$START_WEB" -eq 1 ] && echo "  研究前端      http://$FRONTEND_HOST:$FRONTEND_PORT"
+  [ "$START_ARENA_WEB" -eq 1 ] && echo "  竞技场前端    http://$ARENA_FRONTEND_HOST:$ARENA_FRONTEND_PORT"
+  [ "$START_JOBS" -eq 1 ] && echo "  常驻任务      衍生品 1h 采集 + 前向 paper 4h 更新"
   [ "$START_SCAN" -eq 1 ] && echo "  收敛扫描  全市场结构扫描 → .data/convergence/"
   echo "查看日志：${COMPOSE_COMMAND[*]} logs -f"
   echo "停止：${COMPOSE_COMMAND[*]} down"
@@ -276,14 +288,17 @@ if [ "$START_WEB" -eq 1 ]; then
     exit 1
   }
   # uv run 会自动同步 Python 依赖，前端依赖缺失时补装一次
-  if [ ! -d "$ROOT_DIR/web/node_modules" ]; then
-    echo "安装前端依赖..."
-    (cd "$ROOT_DIR/web" && npm install)
-  fi
+  for web_dir in web web-arena; do
+    if [ ! -d "$ROOT_DIR/$web_dir/node_modules" ]; then
+      echo "安装前端依赖（$web_dir）..."
+      (cd "$ROOT_DIR/$web_dir" && npm install)
+    fi
+  done
 fi
 
 ensure_port_free "$BACKEND_HOST" "$BACKEND_PORT"
 [ "$START_WEB" -eq 1 ] && ensure_port_free "$FRONTEND_HOST" "$FRONTEND_PORT"
+[ "$START_ARENA_WEB" -eq 1 ] && ensure_port_free "$ARENA_FRONTEND_HOST" "$ARENA_FRONTEND_PORT"
 
 trap cleanup EXIT
 trap on_signal INT TERM
@@ -306,11 +321,17 @@ fi
 if [ "$START_WEB" -eq 1 ]; then
   start_service web "$ROOT_DIR/web" npm run dev -- \
     --host "$FRONTEND_HOST" --port "$FRONTEND_PORT" --strictPort
-  wait_port "前端" "$FRONTEND_HOST" "$FRONTEND_PORT" "$STARTED_PID"
+  wait_port "研究前端" "$FRONTEND_HOST" "$FRONTEND_PORT" "$STARTED_PID"
+fi
+if [ "$START_ARENA_WEB" -eq 1 ]; then
+  start_service arena-web "$ROOT_DIR/web-arena" npm run dev -- \
+    --host "$ARENA_FRONTEND_HOST" --port "$ARENA_FRONTEND_PORT" --strictPort
+  wait_port "竞技场前端" "$ARENA_FRONTEND_HOST" "$ARENA_FRONTEND_PORT" "$STARTED_PID"
 fi
 
 echo "就绪："
 [ "$START_WEB" -eq 1 ] && echo "  图表/研究   http://$FRONTEND_HOST:$FRONTEND_PORT"
+[ "$START_ARENA_WEB" -eq 1 ] && echo "  竞技场前端  http://$ARENA_FRONTEND_HOST:$ARENA_FRONTEND_PORT"
 echo "  后端 API    http://$BACKEND_HOST:$BACKEND_PORT"
 [ "$START_TRADER" -eq 1 ] && echo "  交易运行时  .data/trading/trading.db（账本唯一写者）"
 [ "$START_JOBS" -eq 1 ] && echo "  常驻任务    衍生品 1h 采集 + 前向 paper 4h 更新"

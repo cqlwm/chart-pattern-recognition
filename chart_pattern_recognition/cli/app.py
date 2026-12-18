@@ -11,8 +11,8 @@ from ..derivatives.contracts import Metric
 from ..evaluation.perp_bos_forward import LEDGER_PATH
 from ..instruments import Market
 from ..intervals import SUPPORTED_INTERVALS
+from ..market.klines_store import DEFAULT_CACHE_DIR
 from ..pull import DEFAULT_WATERMARK_PATH
-from ..server.klines_store import DEFAULT_CACHE_DIR
 from ..social.outbox import DEFAULT_OUTBOX_ROOT, SocialPostStatus
 from .arena_commands import run_arena, run_arena_worker
 from .commands import (

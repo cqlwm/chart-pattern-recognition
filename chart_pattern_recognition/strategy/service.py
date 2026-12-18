@@ -13,10 +13,10 @@ from typing import Literal
 
 from pandas import DataFrame
 
-from ..evaluation.evidence import spec_hash_of
-from ..evaluation.ledger import DEFAULT_FAMILY_BUDGET, TrialLedger, TrialRecord
 from ..evidence_tier import EvidenceTier
 from ..instruments import Instrument
+from ..research.evidence import spec_hash_of
+from ..research.ledger import DEFAULT_FAMILY_BUDGET, TrialLedger, TrialRecord
 from .account import (
     DEFAULT_ACCOUNT,
     AccountConfig,

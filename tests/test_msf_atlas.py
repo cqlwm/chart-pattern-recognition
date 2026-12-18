@@ -28,7 +28,7 @@ from chart_pattern_recognition.evaluation.msf_atlas import (
     since_code,
     verdict_for,
 )
-from chart_pattern_recognition.evaluation.stats import block_bootstrap_ci
+from chart_pattern_recognition.research.stats import block_bootstrap_ci
 
 
 def test_cell_contains_uses_half_open_bounds() -> None:

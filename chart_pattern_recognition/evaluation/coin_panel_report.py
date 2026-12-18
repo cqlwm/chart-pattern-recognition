@@ -26,8 +26,8 @@ from ..derivatives.universe import (
     UnderlyingType,
 )
 from ..instruments import Instrument, InstrumentError
-from ..server.binance import BinanceError
-from ..server.quotes import load_ohlcv_range
+from ..market.binance import BinanceError
+from ..market.quotes import load_ohlcv_range
 from .universe_census_report import load_latest_snapshot
 
 __all__ = [

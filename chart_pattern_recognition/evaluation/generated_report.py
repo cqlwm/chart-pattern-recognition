@@ -21,13 +21,18 @@ import pandas as pd
 
 from ..analysis.zone_entry import ZoneEntrySpec
 from ..instruments import Market
+from ..research.evidence import (
+    EvidenceFile,
+    EvidenceRecord,
+    EvidenceTier,
+    save_evidence,
+)
+from ..research.ledger import DEFAULT_FAMILY_BUDGET, TrialLedger, TrialRecord
+from ..research.samples import SampleRecord, write_samples
+from ..research.stats import DEFAULT_STATS_CONFIG, StatsConfig, summarize
 from .corpus import spot_files, spot_path
-from .evidence import EvidenceFile, EvidenceRecord, EvidenceTier, save_evidence
 from .generator import apply_priors, enumerate_specs, plan_batch
-from .ledger import DEFAULT_FAMILY_BUDGET, TrialLedger, TrialRecord
-from .samples import SampleRecord, write_samples
 from .spec import HypothesisSpec
-from .stats import DEFAULT_STATS_CONFIG, StatsConfig, summarize
 from .zone_entry_report import evaluate_symbol, sample_from_zone
 
 _DATA_DIR = Path(".data")

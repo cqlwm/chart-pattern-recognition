@@ -21,7 +21,6 @@ from chart_pattern_recognition.analysis.price_zigzag import (
     PriceZigzagSpec,
     detect_price_zigzag,
 )
-from chart_pattern_recognition.evaluation.evidence import EvidenceTier
 from chart_pattern_recognition.evaluation.smc_lth_report import (
     DEFAULT_SMC_LTH_SPEC,
     SmcLthRecord,
@@ -30,7 +29,8 @@ from chart_pattern_recognition.evaluation.smc_lth_report import (
     evaluate_frame,
     spec_hash,
 )
-from chart_pattern_recognition.evaluation.stats import DEFAULT_STATS_CONFIG
+from chart_pattern_recognition.research.evidence import EvidenceTier
+from chart_pattern_recognition.research.stats import DEFAULT_STATS_CONFIG
 
 _LTH_SPEC = DEFAULT_SMC_LTH_SPEC.sweep
 

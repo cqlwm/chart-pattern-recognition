@@ -41,8 +41,8 @@ from ..analysis.trendline import (
 )
 from ..atr import atr_series
 from ..instruments import Instrument, Market, kline_cache_path
+from ..research.stats import block_bootstrap_ci
 from ..zigzag import zigzag_indicator
-from .stats import block_bootstrap_ci
 
 VERSION = "trendline-v1"
 

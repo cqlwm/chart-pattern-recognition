@@ -28,7 +28,7 @@ from chart_pattern_recognition.evaluation.coin_panel_report import (
     write_panel,
     write_report,
 )
-from chart_pattern_recognition.server.binance import BinanceError
+from chart_pattern_recognition.market.binance import BinanceError
 
 _DAY = 86_400
 _HOUR = 3_600

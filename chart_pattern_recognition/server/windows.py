@@ -11,9 +11,9 @@ from pandas import DataFrame
 
 from ..instruments import Instrument
 from ..intervals import bars_between, interval_approx_seconds
+from ..market import quotes
+from ..market.binance import OhlcvResult
 from ..strategy import CorpusNotFoundError, Strategy, resolve_params
-from . import quotes
-from .binance import OhlcvResult
 from .replay_schemas import ReplaySessionRequest
 from .strategy_schemas import BacktestRequest
 

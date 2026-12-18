@@ -34,7 +34,7 @@ from chart_pattern_recognition.analysis.zone_entry import (
     htf_trend_mask,
 )
 from chart_pattern_recognition.atr import atr_series, ema_series
-from chart_pattern_recognition.evaluation.setup_samples import (
+from chart_pattern_recognition.research.setup_samples import (
     facts_until,
     precompute_facts,
 )

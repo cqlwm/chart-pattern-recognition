@@ -18,16 +18,16 @@ import pandas as pd
 
 from ..analysis.range import RangeLocation, RangeShape
 from ..analysis.setups import SetupId
-from .episodes import DEFAULT_EPISODE_CONFIG, EpisodeConfig
-from .setup_registry import bh_adjust
-from .setup_report import load_setup_datasets
-from .setup_samples import SetupDataset, SetupSample
-from .stats import (
+from ..research.episodes import DEFAULT_EPISODE_CONFIG, EpisodeConfig
+from ..research.setup_samples import SetupDataset, SetupSample
+from ..research.stats import (
     DEFAULT_STATS_CONFIG,
     StatsConfig,
     compare,
     summarize,
 )
+from .setup_registry import bh_adjust
+from .setup_report import load_setup_datasets
 
 _EVIDENCE_PATH = Path("evidence/range_ablation.json")
 _MIN_SAMPLES = 30

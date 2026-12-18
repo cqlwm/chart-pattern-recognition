@@ -25,8 +25,8 @@ import numpy as np
 import pandas as pd
 
 from ..analysis.range import DEFAULT_RANGE_SPEC
-from .episodes import DEFAULT_EPISODE_CONFIG, EpisodeConfig
-from .samples import SampleRecord, load_samples, sample_path
+from ..research.episodes import DEFAULT_EPISODE_CONFIG, EpisodeConfig
+from ..research.samples import SampleRecord, load_samples, sample_path
 from .trade_review import (
     ReviewFrame,
     index_at_time,

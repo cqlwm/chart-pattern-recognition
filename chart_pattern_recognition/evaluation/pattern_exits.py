@@ -24,13 +24,13 @@ from ..exits import (
     simulate_exit,
 )
 from ..patterns import PatternKind, PatternMatch
-from ..zigzag import ZigzagPivot
-from .stats import (
+from ..research.stats import (
     DEFAULT_STATS_CONFIG,
     Distribution,
     StatsConfig,
     summarize,
 )
+from ..zigzag import ZigzagPivot
 
 _EVALUATED_KINDS = frozenset(
     {PatternKind.DOUBLE_TOP, PatternKind.DOUBLE_BOTTOM}

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Hashable, Mapping
 
-from .evidence import EvidenceTier
+from ..research.evidence import EvidenceTier
 
 _MIN_SAMPLES = 30
 

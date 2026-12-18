@@ -34,13 +34,13 @@ from numpy.typing import NDArray
 from pandas import DataFrame
 
 from ..instruments import Instrument, Market
+from ..research.stats import StatsConfig, summarize
 from ..strategy.builtins.alpha_ema200_pyramid import AlphaEma200Pyramid
 from ..strategy.contracts import CostModel, StrategyTrade
 from ..strategy.data import load_corpus, split_index
 from ..strategy.engine import run_backtest
 from ..strategy.errors import CorpusNotFoundError
 from ..strategy.registry import resolve_params
-from .stats import StatsConfig, summarize
 
 _INTERVAL = "5m"
 _START = "2024-11-01"

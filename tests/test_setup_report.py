@@ -9,13 +9,6 @@ import pandas as pd
 import pytest
 
 from chart_pattern_recognition.analysis.setups import SetupId
-from chart_pattern_recognition.evaluation.evidence import (
-    EvidenceFile,
-    EvidenceRecord,
-    EvidenceTier,
-    load_evidence,
-    save_evidence,
-)
 from chart_pattern_recognition.evaluation.setup_registry import (
     bh_adjust,
     classify_tier,
@@ -23,11 +16,18 @@ from chart_pattern_recognition.evaluation.setup_registry import (
 from chart_pattern_recognition.evaluation.setup_report import (
     build_setup_evidence,
 )
-from chart_pattern_recognition.evaluation.setup_samples import (
+from chart_pattern_recognition.instruments import Market
+from chart_pattern_recognition.research.evidence import (
+    EvidenceFile,
+    EvidenceRecord,
+    EvidenceTier,
+    load_evidence,
+    save_evidence,
+)
+from chart_pattern_recognition.research.setup_samples import (
     SetupDataset,
     build_setup_dataset,
 )
-from chart_pattern_recognition.instruments import Market
 from chart_pattern_recognition.zigzag import PivotKind, ZigzagPivot
 
 

@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from chart_pattern_recognition.evaluation.episodes import (
+from chart_pattern_recognition.research.episodes import (
     DEFAULT_EPISODE_CONFIG,
     EpisodeConfig,
     Outcome,

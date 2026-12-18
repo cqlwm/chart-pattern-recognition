@@ -46,8 +46,8 @@ from ..analysis.order_block import (
 )
 from ..analysis.pools import TargetRule
 from ..atr import atr_series
+from ..research.stats import block_bootstrap_ci, block_bootstrap_p
 from .corpus import spot_path
-from .stats import block_bootstrap_ci, block_bootstrap_p
 from .trailing_exits import Entry, simulate_trailing
 
 _DATA_DIR = Path(".data")

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from chart_pattern_recognition.evaluation.stats import (
+from chart_pattern_recognition.research.stats import (
     DEFAULT_STATS_CONFIG,
     StatsConfig,
     block_bootstrap_ci,

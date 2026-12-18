@@ -10,7 +10,7 @@ import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
-from chart_pattern_recognition.evaluation.manifest import (
+from chart_pattern_recognition.research.manifest import (
     EnvironmentState,
     GitState,
 )

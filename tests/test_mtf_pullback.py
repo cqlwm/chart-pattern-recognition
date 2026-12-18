@@ -6,7 +6,6 @@ import numpy as np
 import pandas as pd
 
 from chart_pattern_recognition.analysis.setups import DEFAULT_SETUP_SPEC
-from chart_pattern_recognition.evaluation.episodes import DEFAULT_EPISODE_CONFIG
 from chart_pattern_recognition.evaluation.mtf_pullback import (
     EntryMode,
     ExitMode,
@@ -17,9 +16,10 @@ from chart_pattern_recognition.evaluation.mtf_pullback import (
     simulate,
     summarize,
 )
-from chart_pattern_recognition.evaluation.setup_samples import precompute_facts
 from chart_pattern_recognition.evaluation.trade_review import ReviewFrame
 from chart_pattern_recognition.evaluation.zone_entry_report import ZoneRecord
+from chart_pattern_recognition.research.episodes import DEFAULT_EPISODE_CONFIG
+from chart_pattern_recognition.research.setup_samples import precompute_facts
 from chart_pattern_recognition.zigzag import PivotKind, ZigzagPivot
 
 _ENTRY_INDEX = 60

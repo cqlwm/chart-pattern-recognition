@@ -17,15 +17,15 @@ from chart_pattern_recognition.evaluation.pattern_confluence import (
     summarize,
     write_report,
 )
-from chart_pattern_recognition.evaluation.samples import (
-    SampleOutcome,
-    SampleRecord,
-)
 from chart_pattern_recognition.patterns import (
     PatternDirection,
     PatternKind,
     PatternMatch,
     PatternStatus,
+)
+from chart_pattern_recognition.research.samples import (
+    SampleOutcome,
+    SampleRecord,
 )
 
 

@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from itertools import product
 
-from .ledger import TrialLedger
+from ..research.ledger import TrialLedger
 from .spec import HypothesisSpec, SpecRule
 
 # 1h 上的结构常数：ATR/价格约 0.66%，往返成本 0.14%，因此 1R ≈ 0.66% 时成本 0.21R。

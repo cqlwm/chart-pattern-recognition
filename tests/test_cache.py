@@ -9,7 +9,7 @@ import threading
 
 import pytest
 
-from chart_pattern_recognition.server.cache import TtlCache
+from chart_pattern_recognition.market.cache import TtlCache
 
 
 class _Clock:

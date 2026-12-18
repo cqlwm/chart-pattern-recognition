@@ -11,7 +11,7 @@ from __future__ import annotations
 from .analysis.cases import ETH_CASE_INTENT, eth_case_card
 from .analysis.paper_monitor import PaperOutcome, monitor_trade
 from .instruments import Instrument, Market
-from .server.binance import fetch_ohlcv
+from .market.binance import fetch_ohlcv
 
 
 def main() -> None:

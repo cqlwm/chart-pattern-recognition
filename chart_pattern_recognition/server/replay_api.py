@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException
 
+from ..market.binance import BinanceError
 from ..replay import ReplayMode
 from ..strategy import (
     CorpusNotFoundError,
@@ -12,7 +13,6 @@ from ..strategy import (
     get_strategy,
 )
 from . import request_params, windows
-from .binance import BinanceError
 from .replay import (
     ReplaySessionEntry,
     ReplaySessionNotFound,

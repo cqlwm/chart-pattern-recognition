@@ -38,12 +38,12 @@ from numpy.typing import NDArray
 from ..alpha_trend_indicator import alpha_trend_indicator
 from ..instruments import Instrument, Market, kline_cache_path
 from ..intervals import interval_seconds
-from ..server.binance import (
+from ..market.binance import (
     BinanceError,
     fetch_klines_range,
     klines_to_frame,
 )
-from .stats import StatsConfig, summarize
+from ..research.stats import StatsConfig, summarize
 
 _INTERVAL = "5m"
 _START = "2024-11-01"

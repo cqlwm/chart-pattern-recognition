@@ -41,9 +41,9 @@ from numpy.typing import NDArray
 
 from ..analysis.swings import Swing, detect_swings
 from ..atr import atr_series
+from ..research.stats import StatsConfig
 from ..zigzag import PivotKind
 from .alpha_breakout_5m import SYMBOLS, Trade, build_trades, load_5m
-from .stats import StatsConfig
 
 _START = "2024-11-01"
 _HOLDOUT_START = "2025-11-01"

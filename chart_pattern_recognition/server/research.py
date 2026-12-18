@@ -11,8 +11,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..evaluation.evidence import EvidenceRecord, load_evidence
-from ..evaluation.ledger import (
+from ..research.evidence import EvidenceRecord, load_evidence
+from ..research.ledger import (
     DEFAULT_FAMILY_BUDGET,
     TrialLedger,
     TrialRecord,

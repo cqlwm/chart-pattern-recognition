@@ -26,9 +26,9 @@ import numpy as np
 import pandas as pd
 from pandas import DataFrame
 
-from ..evaluation.evidence import spec_hash_of
-from ..evaluation.stats import StatsConfig, compare, summarize
 from ..instruments import Instrument, Market
+from ..research.evidence import spec_hash_of
+from ..research.stats import StatsConfig, compare, summarize
 from .builtins.alpha_double_break_fvg import AlphaDoubleBreakFvg
 from .contracts import CostModel, ExitKind, StrategyTrade
 from .data import load_corpus

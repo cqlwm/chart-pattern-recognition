@@ -28,9 +28,9 @@ from ..patterns import (
     PatternStatus,
     detect_patterns,
 )
+from ..research.episodes import DEFAULT_EPISODE_CONFIG
 from ..zigzag import zigzag_indicator
 from .convergence_base_rate import load_bars
-from .episodes import DEFAULT_EPISODE_CONFIG
 
 _DATA_DIR = Path(".data")
 _LEDGER = _DATA_DIR / "trade-review" / "CONVERGENCE_FORWARD_LEDGER.jsonl"

@@ -26,8 +26,8 @@ import pandas as pd
 
 from ..analysis.zone_entry import htf_trend_mask
 from ..atr import atr_series, ema_series
+from ..research.episodes import DEFAULT_EPISODE_CONFIG
 from .corpus import spot_path
-from .episodes import DEFAULT_EPISODE_CONFIG
 
 _DATA_DIR = Path(".data")
 _OUTPUT_DIR = Path(".data/trade-review")

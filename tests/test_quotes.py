@@ -12,14 +12,14 @@ import pandas as pd
 import pytest
 
 from chart_pattern_recognition.instruments import Instrument, Market
-from chart_pattern_recognition.server import quotes
-from chart_pattern_recognition.server.binance import (
+from chart_pattern_recognition.market import quotes
+from chart_pattern_recognition.market.binance import (
     BinanceError,
     KlineRow,
     OhlcvResult,
 )
-from chart_pattern_recognition.server.cache import TtlCache
-from chart_pattern_recognition.server.klines_store import KlineKey, KlineStore
+from chart_pattern_recognition.market.cache import TtlCache
+from chart_pattern_recognition.market.klines_store import KlineKey, KlineStore
 
 _NOW = 10_800
 _STEP = 3600

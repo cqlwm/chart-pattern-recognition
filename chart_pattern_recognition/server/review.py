@@ -1,6 +1,6 @@
 """复盘台 API：数据集、交易队列、单笔指标与人工标注。
 
-行情读取复用 `server.quotes.load_ohlcv_range`；指标计算落在 `review.metrics`。
+行情读取复用 `market.quotes.load_ohlcv_range`；指标计算落在 `review.metrics`。
 服务通过模块级 `_SERVICE` 注入，测试直接替换即可，不触网。
 """
 
@@ -19,6 +19,8 @@ from pydantic import ValidationError
 
 from ..instruments import Instrument, Market
 from ..intervals import SUPPORTED_INTERVALS, bars_between
+from ..market.binance import BinanceError
+from ..market.quotes import load_ohlcv_range
 from ..review.annotations import AnnotationStore
 from ..review.dataset import (
     ReviewDatasetError,
@@ -35,8 +37,6 @@ from ..review.models import (
     ReviewTrade,
     empty_annotation,
 )
-from .binance import BinanceError
-from .quotes import load_ohlcv_range
 from .review_schemas import (
     ReviewAnnotationDTO,
     ReviewAnnotationRequest,

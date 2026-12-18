@@ -28,23 +28,23 @@ def test_local_default_runs_api_and_web_only() -> None:
     result = _run()
     assert result.returncode == 0, result.stderr
     assert "mode=local service=both role=local" in result.stdout
-    assert "api=yes web=yes trader=no jobs=no" in result.stdout
-    assert "local: uvicorn vite" in result.stdout
+    assert "api=yes web=yes arena-web=yes trader=no jobs=no" in result.stdout
+    assert "local: uvicorn vite vite-arena" in result.stdout
 
 
 def test_docker_default_starts_only_api() -> None:
     result = _run("--docker")
     assert result.returncode == 0, result.stderr
     assert "mode=docker service=backend role=local" in result.stdout
-    assert "api=yes web=no trader=no jobs=no" in result.stdout
+    assert "api=yes web=no arena-web=no trader=no jobs=no" in result.stdout
     assert "docker compose up -d --build api" in result.stdout
 
 
 def test_docker_web_adds_frontend() -> None:
     result = _run("--docker", "--service", "web")
     assert result.returncode == 0, result.stderr
-    assert "api=yes web=yes" in result.stdout
-    assert "docker compose up -d --build api web" in result.stdout
+    assert "api=yes web=yes arena-web=yes" in result.stdout
+    assert "docker compose up -d --build api web web-arena" in result.stdout
 
 
 def test_docker_server_adds_trader_and_jobs() -> None:
@@ -58,8 +58,8 @@ def test_docker_server_adds_trader_and_jobs() -> None:
 def test_docker_server_both_starts_everything() -> None:
     result = _run("--docker", "--server", "--service", "both")
     assert result.returncode == 0, result.stderr
-    assert "api=yes web=yes trader=yes jobs=yes" in result.stdout
-    assert "docker compose up -d --build api web trader jobs" in result.stdout
+    assert "api=yes web=yes arena-web=yes trader=yes jobs=yes" in result.stdout
+    assert "docker compose up -d --build api web web-arena trader jobs" in result.stdout
 
 
 def test_local_trader_flag_overrides_local_role() -> None:
@@ -67,7 +67,17 @@ def test_local_trader_flag_overrides_local_role() -> None:
     assert result.returncode == 0, result.stderr
     assert "role=local" in result.stdout
     assert "trader=yes jobs=no" in result.stdout
-    assert "local: uvicorn vite cpr-trader" in result.stdout
+    assert "local: uvicorn vite vite-arena cpr-trader" in result.stdout
+
+
+def test_docker_assets_include_arena_frontend() -> None:
+    root = SCRIPT.parent
+    dockerfile = (root / "Dockerfile").read_text(encoding="utf-8")
+    compose = (root / "docker-compose.yml").read_text(encoding="utf-8")
+    assert "arena-web-build" in dockerfile
+    assert "AS arena_web" in dockerfile
+    assert "web-arena:" in compose
+    assert "ARENA_FRONTEND_PORT" in compose
 
 
 def test_docker_foreground_drops_detach_flag() -> None:

@@ -20,7 +20,7 @@
 | 存储 | `chart_pattern_recognition/arena/store.py` | 独立 SQLite `.data/arena/arena.db`；整包替换写入 + 只读查询；事件查询联表带出选手名与代表色 |
 | 演示数据 | `chart_pattern_recognition/arena/demo.py` | `build_demo_dataset(now)` 生成确定性演示数据集（净值曲线、持仓、挂单、成交、决策、复盘、事件、打工状态） |
 | 服务 | `chart_pattern_recognition/arena/service.py` | 排名、排名变化、净值竞速、高光、打工进度、强平距离、详情聚合；不依赖 FastAPI |
-| HTTP | `chart_pattern_recognition/server/arena.py` + `arena_schemas.py` | `/api/arena/*` 只读接口与 Pydantic DTO |
+| HTTP | `chart_pattern_recognition/server/arena/`（`router.py` / `schemas.py` / `presenters.py`） | `/api/arena/*` 路由、Pydantic DTO 与 View→DTO 映射 |
 | 前端 | `web-arena/` | 独立 Vite + TypeScript + lightweight-charts 应用，默认端口 5174，代理 `/api` 到 8000 |
 
 ## 领域口径
@@ -101,12 +101,14 @@ arena_events(id INTEGER PK AUTOINCREMENT, ts, kind, agent_id, symbol, message)
 | `GET /leaderboard?period=day|week|season` | 排行榜；默认 `season`，非法周期 422 |
 | `GET /agents/{agent_id}` | 选手详情；不存在返回 404 |
 
-- `server/arena.py` 提供 `configure(db_path, now_fn)` 供测试注入；首次访问且库为空时自动播种演示数据。
+- `server/arena/` 提供 `configure(db_path, now_fn)` 供测试注入；首次访问且库为空时自动播种演示数据。
 - API 只读，不提供下单、重置、干预入口。
 
 ## 前端 `web-arena/`
 
 - 技术栈：Vite + 原生 TypeScript + `lightweight-charts`，与现有 `web/` 同源但完全独立，端口 5174。
+- 部署：保持两个独立前端 app；`Dockerfile`（`arena-web-build` → `arena_web`）、`docker-compose.yml`
+  （`web-arena` 服务，`ARENA_FRONTEND_PORT` 默认 5174）与 `start.sh`（`web`/`both` 同时启动 5173 与 5174）均已纳入。
 - 路由：hash 路由；`#/` 竞技场首页、`#/agent/{id}` 选手详情、`#/leaderboard` 排行榜。
 - 视觉：暗色电竞转播台风格，选手固定代表色与首字母头像；状态徽章区分交易/持仓/复盘/打工/破产；
   涨绿跌红（币安习惯）；用户无手动交易入口。
@@ -127,13 +129,13 @@ arena_events(id INTEGER PK AUTOINCREMENT, ts, kind, agent_id, symbol, message)
 | `arena/roster.py` | 10 位 AI 选手身份（id/名称/首字母/颜色/模型/人设/口头禅）；演示数据与实盘初始化共用 |
 | `arena/bootstrap.py` | `initialize_live`：清空演示数据，建立 live 赛季、账户、初始统计、配置与历史 1m K 线 |
 | `arena/engine.py` | `ArenaEngine.process_tick`：撮合、风控、资金费、强平、破产、打工、统计与净值快照 |
-| `arena/feed.py` | `MarketBar`、`TickFeed` 协议与 `BinanceTickFeed`（复用 `server.quotes` 已收盘 1m K 线；资金费失败回退配置默认值） |
+| `arena/feed.py` | `MarketBar`、`TickFeed` 协议与 `BinanceTickFeed`（复用 `market.quotes` 已收盘 1m K 线；资金费失败回退配置默认值） |
 | `arena/runner.py` | `ArenaRunner`：轮询行情、补跑缺失 1m tick、调用引擎；`cpr arena run` 使用 |
 | `arena/gateway.py` | `ArenaToolGateway`：AI 工具的业务实现（快照、K 线聚合、下单、撤单、平仓、决策、复盘、打工） |
 | `arena/llm.py` | `LLMClient` 协议、OpenAI 兼容 `/chat/completions` 客户端、工具 schema 与消息类型 |
 | `arena/worker.py` | `ArenaAgentWorker`（LLM 工具循环）、`HttpToolGatewayClient`、`ScriptedTrader` 演示策略 |
 | `arena/serialize.py` | 领域对象 → JSON 兼容结构（供工具结果与 HTTP 响应使用） |
-| `server/arena.py` 扩展 | 工具端点与请求 schema；与读接口共用游戏库配置 |
+| `server/arena/` 扩展 | 工具端点与请求 schema；与读接口共用游戏库配置 |
 
 ### 交易与账本口径
 

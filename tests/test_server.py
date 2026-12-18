@@ -24,6 +24,18 @@ from chart_pattern_recognition.analysis.structure_events import (
 from chart_pattern_recognition.analysis.trend_speed import TrendShape
 from chart_pattern_recognition.instruments import Instrument, Market
 from chart_pattern_recognition.intervals import next_open, shift_open
+from chart_pattern_recognition.market import binance, quotes
+from chart_pattern_recognition.market.binance import (
+    BinanceError,
+    KlineRow,
+    OhlcvResult,
+    UnknownSymbolError,
+    fetch_klines,
+    fetch_klines_range,
+    fetch_ohlcv,
+    klines_to_frame,
+)
+from chart_pattern_recognition.market.klines_store import KlineKey, KlineStore
 from chart_pattern_recognition.patterns import (
     GuideRole,
     PatternDirection,
@@ -34,24 +46,8 @@ from chart_pattern_recognition.patterns import (
     PatternVertex,
     VertexRole,
 )
-from chart_pattern_recognition.server import (
-    binance,
-    chart_payloads,
-    quotes,
-    windows,
-)
-from chart_pattern_recognition.server.binance import (
-    BinanceError,
-    KlineRow,
-    OhlcvResult,
-    UnknownSymbolError,
-    fetch_klines,
-    fetch_klines_range,
-    fetch_ohlcv,
-    klines_to_frame,
-)
+from chart_pattern_recognition.server import chart_payloads, windows
 from chart_pattern_recognition.server.chart_schemas import ChartResponse
-from chart_pattern_recognition.server.klines_store import KlineKey, KlineStore
 from chart_pattern_recognition.zigzag import PivotKind, zigzag_indicator
 
 _SPOT = Instrument(Market.SPOT, "BTCUSDT")

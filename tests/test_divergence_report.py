@@ -28,10 +28,10 @@ from chart_pattern_recognition.evaluation.divergence_report import (
     record_trials,
     summarize_kind,
 )
-from chart_pattern_recognition.evaluation.evidence import EvidenceFile, EvidenceRecord
-from chart_pattern_recognition.evaluation.ledger import TrialLedger
 from chart_pattern_recognition.evidence_tier import EvidenceTier
 from chart_pattern_recognition.instruments import Market
+from chart_pattern_recognition.research.evidence import EvidenceFile, EvidenceRecord
+from chart_pattern_recognition.research.ledger import TrialLedger
 
 
 def _frame(n: int, *, seed: int = 3) -> pd.DataFrame:

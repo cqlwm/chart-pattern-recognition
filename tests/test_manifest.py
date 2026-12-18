@@ -8,7 +8,8 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from chart_pattern_recognition.evaluation.manifest import (
+from chart_pattern_recognition.instruments import Market
+from chart_pattern_recognition.research.manifest import (
     ArtifactManifest,
     BlockedCaseError,
     CaseSpec,
@@ -29,7 +30,6 @@ from chart_pattern_recognition.evaluation.manifest import (
     semantic_json_hash,
     verify_manifest,
 )
-from chart_pattern_recognition.instruments import Market
 
 _BASE = 1_577_836_800  # 2020-01-01T00:00:00+00:00
 _CREATED = "2026-01-01T00:00:00+00:00"

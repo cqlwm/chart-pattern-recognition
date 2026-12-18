@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from chart_pattern_recognition.evaluation.reviews import (
+from chart_pattern_recognition.research.reviews import (
     AuditFinding,
     AuditReview,
     FindingSeverity,

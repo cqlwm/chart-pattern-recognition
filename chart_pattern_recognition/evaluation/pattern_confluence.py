@@ -34,7 +34,7 @@ from ..patterns import (
     PatternStatus,
     detect_patterns,
 )
-from .samples import SampleRecord, load_samples, sample_path
+from ..research.samples import SampleRecord, load_samples, sample_path
 from .trade_review import (
     ReviewFrame,
     index_at_time,

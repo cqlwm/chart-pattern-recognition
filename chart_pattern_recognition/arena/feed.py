@@ -10,8 +10,8 @@ from typing import Protocol, cast
 from pandas import DataFrame
 
 from ..instruments import Instrument
-from ..server import quotes
-from ..server.binance import shared_client
+from ..market import quotes
+from ..market.binance import shared_client
 from .models import MarketBar
 
 __all__ = ["BinanceTickFeed", "TickFeed", "bars_from_frame"]

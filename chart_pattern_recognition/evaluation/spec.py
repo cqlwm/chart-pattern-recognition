@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import cast
 
-from .evidence import spec_hash_of
+from ..research.evidence import spec_hash_of
 
 
 class SpecRule(StrEnum):

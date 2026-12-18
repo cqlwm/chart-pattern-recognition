@@ -129,8 +129,8 @@ K 线
 ## 设计边界
 
 - 只读：不写 `evidence/`、不追加台账、不改策略状态。
-- 唯一允许的写操作是 `data fetch` 通过 `server.quotes.load_ohlcv_range` 补缓存。
-- 在线补数据只走 `server.quotes`；CLI 不自己拼 Binance URL。
+- 唯一允许的写操作是 `data fetch` 通过 `market.quotes.load_ohlcv_range` 补缓存。
+- 在线补数据只走 `market.quotes`；CLI 不自己拼 Binance URL。
 - `cli/render.py` 是纯函数；`cli/commands.py` 只做编排；统计规则在 `cli/triangle.py`。
 - `plotext` 只在 `cli/plotext_chart.py` 内惰性导入；默认路径不依赖它。
 - 终端图默认无色：`█` 上涨、`▒` 下跌、`│` 影线、`H/L` 折点、`~` 形态轨道、`─` 价位、`▲` as-of。

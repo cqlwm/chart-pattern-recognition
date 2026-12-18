@@ -14,8 +14,8 @@ from math import isfinite
 import numpy as np
 from numpy.typing import NDArray
 
-from ..evaluation.stats import StatsConfig, summarize
 from ..evidence_tier import EvidenceTier
+from ..research.stats import StatsConfig, summarize
 from .contracts import (
     DEFAULT_COST,
     CostModel,

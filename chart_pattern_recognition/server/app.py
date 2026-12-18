@@ -7,9 +7,9 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from ..market.binance import close_shared_client, start_keepalive, stop_keepalive
 from .arena import router as arena_router
 from .audit import router as audit_router
-from .binance import close_shared_client, start_keepalive, stop_keepalive
 from .chart_api import router as chart_router
 from .convergence import router as convergence_router
 from .query_api import health_router as query_health_router

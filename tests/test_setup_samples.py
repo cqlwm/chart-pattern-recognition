@@ -12,7 +12,7 @@ from chart_pattern_recognition.analysis.setups import (
     SetupId,
 )
 from chart_pattern_recognition.analysis.snapshot import pivot_facts_at
-from chart_pattern_recognition.evaluation.setup_samples import (
+from chart_pattern_recognition.research.setup_samples import (
     build_setup_dataset,
     facts_until,
     precompute_facts,

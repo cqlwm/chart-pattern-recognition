@@ -8,15 +8,15 @@ import sys
 from pathlib import Path
 from typing import cast
 
-from chart_pattern_recognition.evaluation.evidence import (
-    EvidenceTier,
-    load_evidence,
-    save_evidence,
-)
 from chart_pattern_recognition.evaluation.zone_entry_report import (
     ZoneRecord,
     build_evidence,
     classify_zone_status,
+)
+from chart_pattern_recognition.research.evidence import (
+    EvidenceTier,
+    load_evidence,
+    save_evidence,
 )
 
 

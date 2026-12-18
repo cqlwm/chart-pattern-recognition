@@ -37,6 +37,7 @@ from ..analysis.structure_breakout import (
 )
 from ..analysis.structure_events import StructureEventKind
 from ..atr import atr_series
+from ..research.stats import block_bootstrap_ci
 from ..zigzag import PivotKind, ZigzagPivot, zigzag_indicator
 from .corpus import spot_path
 from .excess_r import (
@@ -47,7 +48,6 @@ from .excess_r import (
     horizon_bars,
     simulate_plan,
 )
-from .stats import block_bootstrap_ci
 
 _SYMBOLS = ("ETHUSDT", "BTCUSDT")
 _INTERVALS = ("1h", "4h")

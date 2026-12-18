@@ -21,8 +21,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .episodes import DEFAULT_EPISODE_CONFIG
-from .samples import SampleRecord, load_samples
+from ..research.episodes import DEFAULT_EPISODE_CONFIG
+from ..research.samples import SampleRecord, load_samples
 from .trade_review import ReviewFrame, index_at_time, prepare_frame
 
 _DATA_DIR = Path(".data")

@@ -16,8 +16,8 @@ from chart_pattern_recognition.convergence_jobs import (
     UniverseEntry,
 )
 from chart_pattern_recognition.instruments import Instrument
-from chart_pattern_recognition.server import binance
-from chart_pattern_recognition.server.binance import (
+from chart_pattern_recognition.market import binance
+from chart_pattern_recognition.market.binance import (
     BinanceError,
     RateLimitSnapshot,
 )

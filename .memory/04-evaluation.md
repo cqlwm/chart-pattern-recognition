@@ -237,7 +237,7 @@ evaluation/
 
 `episodes.py` / `stats.py` 与 IO 解耦，测试用手工构造的 DataFrame 与浮点序列。
 `stats.py` 只接受**已过滤**的 `r_net` 序列（已判定段），不感知 Episode 类型。
-`history.py` 允许 import `server.binance`（行情客户端），但评估层不得 import `server.app`。
+`history.py` 允许 import `market.binance`（行情客户端），但评估层不得 import `server.app`。
 
 ### 语料库（`history.py`）
 
@@ -449,7 +449,7 @@ P0 不产生信号、不计算 R、不判断 setup 是否可交易；它只建�
   未来 K 线改写，不能作为 as-of 事实。`forming` 字段保留，但 P0 恒为 None。
 - 它不能作为证据行，也不能直接授权交易；证据仍只能由 `evaluation/` 的 Episode + 基线
   + CI 产生。
-- 快照里的 `regime` 与 `evaluation/episodes.py` 的 `regime` 必须同口径：
+- 快照里的 `regime` 与 `research/episodes.py` 的 `regime` 必须同口径：
   `atr/close` 在**过去 500 根**中的分位（不含当前根）+ EMA200 上下方。
   P0 允许实现落在 `analysis/snapshot.py`，但口径变更必须同步两处，并由测试锁住。
 

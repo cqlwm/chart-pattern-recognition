@@ -14,8 +14,9 @@ from httpx2 import Response
 
 import chart_pattern_recognition.server.app as api_module
 from chart_pattern_recognition.instruments import Instrument, Market
-from chart_pattern_recognition.server import quotes, research_api, windows
-from chart_pattern_recognition.server.klines_store import empty_frame
+from chart_pattern_recognition.market import quotes
+from chart_pattern_recognition.market.klines_store import empty_frame
+from chart_pattern_recognition.server import research_api, windows
 from chart_pattern_recognition.server.strategy_schemas import BacktestRequest
 from chart_pattern_recognition.strategy import BacktestQuery
 from chart_pattern_recognition.strategy.contracts import (

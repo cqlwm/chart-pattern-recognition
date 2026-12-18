@@ -66,8 +66,8 @@ from ..alpha_trend_indicator import alpha_trend_indicator
 from ..atr import atr_series
 from ..instruments import Instrument, Market
 from ..oscillators import mfi_series
+from ..research.stats import Distribution, StatsConfig, compare, summarize
 from .history import load_cached_frame
-from .stats import Distribution, StatsConfig, compare, summarize
 
 _MARKET = Market.USDM
 _INTERVAL = "4h"

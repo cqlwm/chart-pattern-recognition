@@ -7,7 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from chart_pattern_recognition.evaluation.evidence import (
+from chart_pattern_recognition.instruments import Market
+from chart_pattern_recognition.research.evidence import (
     SCHEMA_VERSION,
     EvidenceFile,
     EvidenceRecord,
@@ -18,7 +19,6 @@ from chart_pattern_recognition.evaluation.evidence import (
     save_evidence,
     spec_hash_of,
 )
-from chart_pattern_recognition.instruments import Market
 
 
 def _record(**overrides: object) -> EvidenceRecord:

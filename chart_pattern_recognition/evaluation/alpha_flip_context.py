@@ -54,6 +54,7 @@ from ..atr import atr_series, ema_series
 from ..indicators import macd
 from ..instruments import Instrument, Market
 from ..oscillators import mfi_series
+from ..research.stats import StatsConfig, summarize
 from ..zigzag import PivotKind
 from .alpha_breakout_structure import (
     DEFAULT_STRUCTURE_SPEC,
@@ -64,7 +65,6 @@ from .alpha_breakout_structure import (
     extract_features as extract_structure_features,
 )
 from .history import load_cached_frame
-from .stats import StatsConfig, summarize
 
 _INTERVAL = "4h"
 _CACHE_DIR = Path(".data/klines")

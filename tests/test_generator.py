@@ -6,7 +6,6 @@ from pathlib import Path
 
 import pytest
 
-from chart_pattern_recognition.evaluation.evidence import EvidenceTier
 from chart_pattern_recognition.evaluation.generator import (
     Candidate,
     PriorConfig,
@@ -17,9 +16,10 @@ from chart_pattern_recognition.evaluation.generator import (
     parameter_sanity,
     plan_batch,
 )
-from chart_pattern_recognition.evaluation.ledger import TrialLedger, TrialRecord
 from chart_pattern_recognition.evaluation.spec import HypothesisSpec, SpecRule
 from chart_pattern_recognition.instruments import Market
+from chart_pattern_recognition.research.evidence import EvidenceTier
+from chart_pattern_recognition.research.ledger import TrialLedger, TrialRecord
 
 _GRID = {
     "depth_min": [0.382, 0.5],

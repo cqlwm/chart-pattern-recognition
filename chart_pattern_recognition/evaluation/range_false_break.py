@@ -24,8 +24,8 @@ import pandas as pd
 
 from ..atr import atr_series
 from ..instruments import InstrumentParseError, Market
+from ..research.episodes import DEFAULT_EPISODE_CONFIG
 from .corpus import market_path
-from .episodes import DEFAULT_EPISODE_CONFIG
 
 _DATA_DIR = Path(".data")
 _OUTPUT_DIR = Path(".data/trade-review")

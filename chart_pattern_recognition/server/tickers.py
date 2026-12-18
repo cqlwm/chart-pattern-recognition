@@ -12,8 +12,8 @@ from dataclasses import dataclass
 
 from ..derivatives.universe import Ticker24h, UniverseError, parse_tickers
 from ..instruments import Market
-from .binance import BinanceError, fetch_ticker_24hr
-from .cache import TtlCache
+from ..market.binance import BinanceError, fetch_ticker_24hr
+from ..market.cache import TtlCache
 
 _TICKER_TTL_SECONDS = 5.0
 

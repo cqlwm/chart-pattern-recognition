@@ -30,11 +30,11 @@ from ..analysis.barriers import BarrierKind, BarrierSpec, simulate_barrier_array
 from ..analysis.structure_breakout import detect_structure_breaks
 from ..analysis.structure_events import StructureEventKind
 from ..atr import atr_series
+from ..research.stats import block_bootstrap_mean_draws
 from ..zigzag import zigzag_indicator
 from .excess_r import Frame, Plan, bar_seconds, horizon_bars
 from .msf_break_report import Criterion
 from .smc_ob_v2 import FundingSeries, load_funding
-from .stats import block_bootstrap_mean_draws
 
 __all__ = [
     "DirectionReport",

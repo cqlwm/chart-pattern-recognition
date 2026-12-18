@@ -17,9 +17,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 
-from ..evaluation.evidence import EvidenceRecord
-from ..evaluation.ledger import TrialRecord
 from ..evidence_tier import EvidenceTier
+from ..research.evidence import EvidenceRecord
+from ..research.ledger import TrialRecord
 from .contracts import Lifecycle, Strategy
 
 _MIN_SAMPLES = 30

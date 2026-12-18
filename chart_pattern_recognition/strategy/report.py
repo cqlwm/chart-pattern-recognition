@@ -17,9 +17,9 @@ from pathlib import Path
 
 from pandas import DataFrame
 
-from ..evaluation.evidence import EvidenceFile, EvidenceRecord, save_evidence
-from ..evaluation.stats import StatsConfig
 from ..instruments import Instrument, Market
+from ..research.evidence import EvidenceFile, EvidenceRecord, save_evidence
+from ..research.stats import StatsConfig
 from .contracts import Strategy, StrategyTrade
 from .engine import run_backtest
 from .registry import resolve_params

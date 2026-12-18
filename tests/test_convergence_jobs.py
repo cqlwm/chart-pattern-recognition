@@ -47,7 +47,7 @@ from chart_pattern_recognition.derivatives.universe import (
     UnderlyingType,
 )
 from chart_pattern_recognition.instruments import Instrument, Market
-from chart_pattern_recognition.server.binance import (
+from chart_pattern_recognition.market.binance import (
     BinanceError,
     OhlcvResult,
     RateLimitSnapshot,

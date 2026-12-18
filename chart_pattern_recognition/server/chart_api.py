@@ -8,9 +8,10 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Query
 
 from ..instruments import Market
+from ..market import quotes
+from ..market.binance import BinanceError
 from ..patterns import DEFAULT_PATTERN_SPEC
-from . import chart_payloads, market_overview, quotes, request_params, windows
-from .binance import BinanceError
+from . import chart_payloads, market_overview, request_params, windows
 from .chart_schemas import (
     ChartResponse,
     StudiesRequest,

@@ -1,8 +1,8 @@
 name: chart-pattern-recognition
 
-# 五个服务共用同一个后端镜像；start.sh 只启动需要的服务：
+# 服务共用同一个后端镜像；start.sh 只启动需要的服务：
 #   backend（默认）→ api + scan
-#   web / both      → api + web + scan
+#   web / both      → api + web + web-arena + scan
 #   --server        → 追加 trader + jobs
 #   --no-scan       → 去掉 scan
 x-app: &app
@@ -99,4 +99,16 @@ services:
         condition: service_healthy
     ports:
       - "${FRONTEND_PORT:-5173}:80"
+    restart: unless-stopped
+
+  web-arena:
+    build:
+      context: .
+      target: arena_web
+    image: chart-pattern-recognition-arena-web:local
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${ARENA_FRONTEND_PORT:-5174}:80"
     restart: unless-stopped

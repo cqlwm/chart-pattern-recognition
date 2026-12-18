@@ -34,16 +34,16 @@ from ..atr import atr_series
 from ..evidence_tier import EvidenceTier
 from ..instruments import Market
 from ..oscillators import mfi_series
-from .corpus import market_path
-from .evidence import (
+from ..research.evidence import (
     EvidenceFile,
     EvidenceRecord,
     save_evidence,
 )
-from .ledger import TrialLedger, TrialRecord
+from ..research.ledger import TrialLedger, TrialRecord
+from ..research.stats import DEFAULT_STATS_CONFIG, StatsConfig
+from .corpus import market_path
 from .rule_stats import RuleStats, classify_rule, summarize_rule
 from .setup_registry import bh_adjust
-from .stats import DEFAULT_STATS_CONFIG, StatsConfig
 
 _DATA_DIR = Path(".data")
 _OUTPUT_DIR = Path(".data/trade-review")

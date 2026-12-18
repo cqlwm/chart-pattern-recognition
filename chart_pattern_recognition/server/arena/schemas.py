@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
-from ..arena.enums import (
+from ...arena.enums import (
     AgentStatus,
     ArenaExitReason,
     ArenaOrderStatus,
@@ -14,7 +14,7 @@ from ..arena.enums import (
     ReviewPeriod,
     WorkJob,
 )
-from ..trading.enums import OrderSide, OrderType, PositionSide
+from ...trading.enums import OrderSide, OrderType, PositionSide
 
 
 class SeasonDTO(BaseModel):

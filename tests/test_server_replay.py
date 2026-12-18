@@ -11,8 +11,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 import chart_pattern_recognition.server.app as api_module
-from chart_pattern_recognition.server import quotes, replay_api, request_params
-from chart_pattern_recognition.server.binance import OhlcvResult
+from chart_pattern_recognition.market import quotes
+from chart_pattern_recognition.market.binance import OhlcvResult
+from chart_pattern_recognition.server import replay_api, request_params
 from chart_pattern_recognition.server.replay import ReplaySessionStore
 
 _EPOCH = 1_700_000_000

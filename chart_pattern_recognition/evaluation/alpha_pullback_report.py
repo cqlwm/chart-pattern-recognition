@@ -47,8 +47,8 @@ from pandas import DataFrame
 from ..alpha_trend_indicator import alpha_trend_indicator
 from ..atr import atr_series
 from ..instruments import Instrument, Market
+from ..research.stats import StatsConfig, summarize
 from .history import load_cached_frame
-from .stats import StatsConfig, summarize
 
 _INTERVAL = "4h"
 _MARKET = Market.USDM

@@ -35,6 +35,7 @@ from ..analysis.market_structure import (
     detect_structure_breakouts,
 )
 from ..atr import atr_series
+from ..research.stats import block_bootstrap_ci
 from ..zigzag import ZigzagPivot, zigzag_indicator
 from .corpus import spot_path
 from .excess_r import (
@@ -45,7 +46,6 @@ from .excess_r import (
     horizon_bars,
     simulate_plan,
 )
-from .stats import block_bootstrap_ci
 from .structure_breakout_report import excess, flip_entries, summarize
 
 __all__ = [

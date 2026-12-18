@@ -23,8 +23,8 @@ import numpy as np
 import pandas as pd
 from numpy.typing import NDArray
 
+from ..research.stats import block_bootstrap_ci
 from .coin_panel_report import Panel, eligibility
-from .stats import block_bootstrap_ci
 
 __all__ = [
     "PeriodResult",

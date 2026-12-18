@@ -1,6 +1,6 @@
 """缓存优先的行情加载与只读缓存盘点。
 
-在线路径完全复用 `server.quotes.load_ohlcv_range`；离线路径只读
+在线路径完全复用 `market.quotes.load_ohlcv_range`；离线路径只读
 `.data/klines/{market}/{symbol}_{interval}.parquet`。
 """
 
@@ -21,11 +21,11 @@ from ..instruments import (
     parse_alias,
 )
 from ..intervals import SUPPORTED_INTERVALS, bars_between
-from ..server.binance import (
+from ..market.binance import (
     BinanceError,
     OhlcvResult,
 )
-from ..server.klines_store import (
+from ..market.klines_store import (
     DEFAULT_CACHE_DIR,
     KlineKey,
     KlineStore,
@@ -178,7 +178,7 @@ def _load_online(
     window: TimeRange,
     cache_dir: Path,
 ) -> OhlcvResult:
-    from ..server.quotes import load_ohlcv_range
+    from ..market.quotes import load_ohlcv_range
 
     return load_ohlcv_range(
         instrument,

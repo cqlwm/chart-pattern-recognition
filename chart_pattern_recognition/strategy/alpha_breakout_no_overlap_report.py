@@ -30,8 +30,8 @@ import numpy as np
 from numpy.typing import NDArray
 from pandas import DataFrame
 
-from ..evaluation.evidence import spec_hash_of
 from ..instruments import Instrument, Market
+from ..research.evidence import spec_hash_of
 from .builtins.alpha_breakout_no_overlap import AlphaBreakoutNoOverlap
 from .contracts import CostModel, ExitKind, Strategy, StrategyTrade
 from .data import load_corpus

@@ -732,13 +732,13 @@ def detect_setups(
     spec: SetupSpec = DEFAULT_SETUP_SPEC,
 ) -> list[SetupTrigger]: ...
 
-# evaluation/episodes.py
+# research/episodes.py
 def build_episode(
     df, *, pivot, confirm_index, boundary, direction,
     atr, symbol, interval, config=..., ema=None,
 ) -> Episode: ...
 
-# evaluation/setup_samples.py（纯函数）
+# research/setup_samples.py（纯函数）
 def build_setup_dataset(
     df, pivots, atr, ema, symbol, interval,
     config=..., setup_spec=...,
@@ -1300,7 +1300,7 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
      `strategyModel.resolveBacktestWindow` 以最新 K 线为锚换算 `start/end`（UTC 日期），
      缺锚点或自定义非法回退默认根数；`accountRequest` 映射为请求 `account`；`prefs.ts`
      持久化新字段并对旧缓存缺失字段回默认；`strategyDesk.applySettings` 更新配置后立即重跑。
-6. **行情来源统一**：`POST /api/backtest` 用 `server/quotes` 的
+6. **行情来源统一**：`POST /api/backtest` 用 `market/quotes` 的
    `.data/klines/{market}/{symbol}_{interval}.parquet`，与图表同一份缓存、同一套缺口补齐，
    不再是另一份离线语料。窗口由 `bars`（默认 5000 根）或 `start/end` 决定；
    `all_history=true` 走 `quotes.load_cached_ohlcv` 只读本地缓存连续语料（不触网，
@@ -1312,7 +1312,7 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
    `stale`（最后一根已收盘 K 线滞后 > 2 个周期），并把
    `last_bar_time / age_seconds / warning` 带进 `ChartResponse`；前端状态栏显示
    「缓存数据」并给出滞后告警，禁止把旧 K 线伪装成最新行情。
-7. **统计复用 `evaluation/stats.py`**：均值/中位数/胜率/自助 CI 直接调用 `summarize`；
+7. **统计复用 `research/stats.py`**：均值/中位数/胜率/自助 CI 直接调用 `summarize`；
    只有回撤与权益曲线是新增（现有 `trend_baseline._streaks` 是私有 R 口径，不复用）。
 7b. **状态与证据**：`status.py` 只读证据+台账推导 `draft/pending/failed/passed/retired`；
    `report.py` 把一个 suite 汇总成 `EvidenceRecord`（每策略一行，R 口径，`baseline/lift/p` 留 `None`）。
@@ -1871,7 +1871,7 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
 
 - `evidence_tier.py` 是叶子模块，只放 `EvidenceTier`；`analysis/` 与 `evaluation/`
   都 import 它，避免把枚举绑在某一层造成循环依赖。
-- `evaluation/evidence.py` 只做数据契约与稳定序列化，不 import 行情/指标/server。
+- `research/evidence.py` 只做数据契约与稳定序列化，不 import 行情/指标/server。
 - 无基线时 `baseline_n / baseline_mean / lift / p_value / p_adjusted` 一律 None；
   `classify_tier` 遇到 `baseline_n is None` 直接 `INSUFFICIENT`，不得把“不可识别”
   降级成 `REJECTED`，也不得写 0。
@@ -1983,7 +1983,7 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
   超过 180 根自动用 `ohlc`，避免蜡烛过密；折点只显示最近 6 个已确认、价位最多 3 条。
 - 时间输入默认 UTC：无时区后缀按 UTC 解释；`--tz` 只影响展示。所有窗口先对齐到
   `interval_seconds`，再交给 loader；`as_of_index` 是 `<= --at` 的最后一根已收盘 K 线。
-- `--offline` 只读 `KlineStore`；在线补数据只通过 `server.quotes.load_ohlcv_range`，
+- `--offline` 只读 `KlineStore`；在线补数据只通过 `market.quotes.load_ohlcv_range`，
   禁止 CLI 自己拼 Binance URL。`data fetch` 是唯一允许写缓存的命令。
 - JSON 契约由 `cli/view.py` 的 `to_dict` 统一生成：顶层
   `{"command","ok","data","warnings"}`；所有时间同时给 `time`（epoch 秒）与
@@ -1992,7 +1992,7 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
   参数错误 2、数据不可用 3、warmup 不足 4、未预期异常 1；空结果不算错误。
 - `cli/triangle.py` 只做样本提取与屏障模拟：规则参数全部显式传入，默认值集中在
   `TriangleSpec`；不得读取全局缓存、不得写证据、不得调参。统计口径与
-  `evaluation/stats.py` 的均值/CI 口径保持一致。
+  `research/stats.py` 的均值/CI 口径保持一致。
 
 ## 测试策略
 

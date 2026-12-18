@@ -15,8 +15,8 @@ from chart_pattern_recognition.cli.loader import (
 )
 from chart_pattern_recognition.cli.timeparse import TimeRange
 from chart_pattern_recognition.instruments import Instrument, Market
-from chart_pattern_recognition.server.binance import OhlcvResult
-from chart_pattern_recognition.server.klines_store import KlineKey, KlineStore
+from chart_pattern_recognition.market.binance import OhlcvResult
+from chart_pattern_recognition.market.klines_store import KlineKey, KlineStore
 
 
 def _frame() -> pd.DataFrame:
@@ -178,7 +178,7 @@ def test_online_load_window_calls_range_loader(
         return OhlcvResult(instrument, _frame())
 
     monkeypatch.setattr(
-        "chart_pattern_recognition.server.quotes.load_ohlcv_range",
+        "chart_pattern_recognition.market.quotes.load_ohlcv_range",
         fake_range,
     )
     result = load_window(

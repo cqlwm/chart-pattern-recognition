@@ -31,9 +31,9 @@ from numpy.typing import NDArray
 
 from ..analysis.setups import SetupId, detect_setups
 from ..atr import atr_series, ema_series
+from ..research.stats import block_bootstrap_ci
 from ..zigzag import zigzag_indicator
 from .corpus import spot_path
-from .stats import block_bootstrap_ci
 
 _DATA_DIR = Path(".data")
 _OUTPUT_DIR = _DATA_DIR / "trade-review"

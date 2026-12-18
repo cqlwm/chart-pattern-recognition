@@ -20,6 +20,8 @@ tests
 evidence
 web/dist
 web/node_modules
+web-arena/dist
+web-arena/node_modules
 npm-debug.log*
 .env
 .env.*

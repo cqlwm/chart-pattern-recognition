@@ -1,7 +1,7 @@
 """L4.7 离线语料读取：只读 parquet，不触网。
 
 用途：CLI 与验收测试（`run_query` 不传 `frame` 时）走这里。
-**API 不走这里**：`POST /api/backtest` 用 `server/quotes` 的 `.data/klines/`
+**API 不走这里**：`POST /api/backtest` 用 `market/quotes` 的 `.data/klines/`
 缓存，和图表同一份数据，见 `.memory/03-coding-design.md`。
 
 路径约定：`.data/klines/{market}/{symbol}_{interval}.parquet`。
@@ -17,7 +17,7 @@ import pandas as pd
 from pandas import DataFrame
 
 from ..instruments import Instrument, kline_cache_path
-from ..server.klines_store import continuous_start
+from ..market.klines_store import continuous_start
 from .errors import CorpusNotFoundError
 
 _CACHE_DIR = Path(".data/klines")
@@ -46,7 +46,7 @@ def load_corpus(
     """读取语料并按 `[start, end]` 裁剪，返回升序去重的 OHLCV。
 
     窗口内存在无法补齐的空洞时，起点自动后移到最后一个空洞之后，更早的
-    K 线不再返回；与 `server.quotes` 的行情读取规则一致。
+    K 线不再返回；与 `market.quotes` 的行情读取规则一致。
 
     Raises
     ------

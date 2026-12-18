@@ -33,10 +33,10 @@ from ..patterns import (
     PatternStatus,
     detect_patterns,
 )
+from ..research.episodes import DEFAULT_EPISODE_CONFIG
 from ..zigzag import zigzag_indicator
 from .alpha_htf_pyramid_oos import resample_ohlcv
 from .corpus import market_path
-from .episodes import DEFAULT_EPISODE_CONFIG
 
 _DATA_DIR = Path(".data")
 _OUTPUT_DIR = Path(".data/trade-review")

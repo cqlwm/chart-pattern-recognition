@@ -30,15 +30,15 @@ from ..exits import (
     simulate_exit,
 )
 from ..patterns import PatternKind, PatternMatch
-from ..zigzag import ZigzagPivot
-from .episodes import DEFAULT_EPISODE_CONFIG, EpisodeConfig, regime_at
-from .pattern_exits import ExitVariant
-from .stats import (
+from ..research.episodes import DEFAULT_EPISODE_CONFIG, EpisodeConfig, regime_at
+from ..research.stats import (
     DEFAULT_STATS_CONFIG,
     Distribution,
     StatsConfig,
     summarize,
 )
+from ..zigzag import ZigzagPivot
+from .pattern_exits import ExitVariant
 
 _EVALUATED_KINDS = frozenset(
     {PatternKind.DOUBLE_TOP, PatternKind.DOUBLE_BOTTOM}

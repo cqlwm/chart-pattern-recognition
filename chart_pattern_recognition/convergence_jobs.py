@@ -60,7 +60,7 @@ from .intervals import (
     shift_open,
     validate_interval,
 )
-from .server.binance import (
+from .market.binance import (
     BinanceError,
     OhlcvResult,
     RateLimitSnapshot,
@@ -703,7 +703,7 @@ def _report(
 def _default_fetch(
     instrument: Instrument, interval: str, limit: int
 ) -> OhlcvResult:
-    from .server.quotes import load_ohlcv
+    from .market.quotes import load_ohlcv
 
     return load_ohlcv(instrument, interval, limit)
 

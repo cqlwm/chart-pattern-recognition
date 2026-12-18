@@ -43,8 +43,8 @@ from ..analysis.time_patterns import (
     settle_candidates,
 )
 from ..instruments import Market
+from ..research.stats import StatsConfig, summarize, wilson_interval
 from .corpus import market_path
-from .stats import StatsConfig, summarize, wilson_interval
 
 _DATA_DIR = Path(".data")
 _OUTPUT_DIR = Path(".data/transient-patterns")

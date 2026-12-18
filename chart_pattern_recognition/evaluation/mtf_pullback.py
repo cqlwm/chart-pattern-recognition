@@ -29,10 +29,10 @@ from ..analysis.labels import PivotLabel
 from ..analysis.setups import DEFAULT_SETUP_SPEC
 from ..analysis.snapshot import PivotFact
 from ..atr import atr_series
-from ..evaluation.setup_samples import facts_until, precompute_facts
+from ..research.episodes import DEFAULT_EPISODE_CONFIG
+from ..research.setup_samples import facts_until, precompute_facts
 from ..zigzag import PivotKind, zigzag_indicator
 from .corpus import spot_path
-from .episodes import DEFAULT_EPISODE_CONFIG
 from .trade_review import ReviewFrame
 from .zone_entry_report import ZoneRecord, evaluate_symbol
 

@@ -20,6 +20,7 @@ from ..analysis.fib_retrace_stats import FibRetraceEvent, scan_fib_retraces
 from ..atr import atr_series
 from ..evidence_tier import EvidenceTier
 from ..instruments import Market
+from ..research.ledger import TrialLedger, TrialRecord
 from ..zigzag import zigzag_indicator
 from .fib_continuation import (
     FAMILY,
@@ -36,7 +37,6 @@ from .fib_continuation import (
     treatment_events,
     verdict,
 )
-from .ledger import TrialLedger, TrialRecord
 
 _SYMBOLS = (
     "BTCUSDT",

@@ -11,9 +11,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from chart_pattern_recognition.instruments import Instrument
+from chart_pattern_recognition.market.binance import BinanceError
 from chart_pattern_recognition.server import review as review_api
 from chart_pattern_recognition.server.app import app
-from chart_pattern_recognition.server.binance import BinanceError
 from chart_pattern_recognition.server.review import ReviewService
 
 BarLoader = Callable[[Instrument, str, int, int], pd.DataFrame]

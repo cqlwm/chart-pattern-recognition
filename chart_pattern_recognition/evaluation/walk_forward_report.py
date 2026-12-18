@@ -11,10 +11,10 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from pathlib import Path
 
+from ..research.stats import Distribution, summarize
 from .corpus import spot_files
 from .entry_exit_matrix import EntryExitSample
 from .entry_exit_report import load_matrix
-from .stats import Distribution, summarize
 from .walk_forward import (
     DEFAULT_WALK_FORWARD_CONFIG,
     WalkForwardResult,

@@ -17,11 +17,11 @@ from chart_pattern_recognition.evaluation.exit_variants import (
     run_study,
     simulate,
 )
-from chart_pattern_recognition.evaluation.samples import (
+from chart_pattern_recognition.evaluation.trade_review import ReviewFrame
+from chart_pattern_recognition.research.samples import (
     SampleOutcome,
     SampleRecord,
 )
-from chart_pattern_recognition.evaluation.trade_review import ReviewFrame
 
 _ENTRY_TIME = 50 * 3600
 

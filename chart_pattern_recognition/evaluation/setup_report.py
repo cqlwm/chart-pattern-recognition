@@ -18,26 +18,26 @@ import pandas as pd
 from ..analysis.setups import SetupId
 from ..atr import atr_series, ema_series
 from ..instruments import Market
-from ..zigzag import zigzag_indicator
-from .corpus import spot_files
-from .episodes import DEFAULT_EPISODE_CONFIG, EpisodeConfig
-from .evidence import (
+from ..research.episodes import DEFAULT_EPISODE_CONFIG, EpisodeConfig
+from ..research.evidence import (
     EvidenceFile,
     EvidenceRecord,
     EvidenceTier,
     save_evidence,
     spec_hash_of,
 )
-from .ledger import TrialLedger, TrialRecord
-from .samples import SampleRecord, sample_from_setup, write_samples
-from .setup_registry import bh_adjust, classify_tier
-from .setup_samples import SetupDataset, SetupSample, build_setup_dataset
-from .stats import (
+from ..research.ledger import TrialLedger, TrialRecord
+from ..research.samples import SampleRecord, sample_from_setup, write_samples
+from ..research.setup_samples import SetupDataset, SetupSample, build_setup_dataset
+from ..research.stats import (
     DEFAULT_STATS_CONFIG,
     StatsConfig,
     compare,
     summarize,
 )
+from ..zigzag import zigzag_indicator
+from .corpus import spot_files
+from .setup_registry import bh_adjust, classify_tier
 
 _DATA_DIR = Path(".data")
 _EVIDENCE_PATH = Path("evidence/setup_evidence.json")

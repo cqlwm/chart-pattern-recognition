@@ -14,7 +14,7 @@ from pandas import DataFrame
 
 from ...analysis.setups import DEFAULT_SETUP_SPEC, SetupId, detect_setups
 from ...atr import atr_series, ema_series
-from ...evaluation.setup_samples import facts_until, precompute_facts
+from ...research.setup_samples import facts_until, precompute_facts
 from ...zigzag import zigzag_indicator
 from ..contracts import (
     Barriers,

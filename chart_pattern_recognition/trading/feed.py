@@ -8,12 +8,12 @@ from collections.abc import Callable
 from pandas import DataFrame
 
 from ..instruments import Instrument
-from ..server.klines_store import drop_forming
-from ..server.quotes import load_ohlcv
+from ..market.klines_store import drop_forming
+from ..market.quotes import load_ohlcv
 
 
 class QuotesFeed:
-    """从 `server.quotes` 读取最近 N 根，并裁掉当前未收盘 bar。"""
+    """从 `market.quotes` 读取最近 N 根，并裁掉当前未收盘 bar。"""
 
     def __init__(self, *, clock: Callable[[], int] | None = None) -> None:
         self._clock = clock if clock is not None else (lambda: int(time.time()))

@@ -13,7 +13,7 @@ import pandas as pd
 import pytest
 
 from chart_pattern_recognition.instruments import Market
-from chart_pattern_recognition.server.klines_store import (
+from chart_pattern_recognition.market.klines_store import (
     KlineKey,
     KlineStore,
     StoredKlines,

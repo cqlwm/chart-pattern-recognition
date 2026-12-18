@@ -11,10 +11,6 @@ import pandas as pd
 import pytest
 
 from chart_pattern_recognition.analysis.snapshot import StructureState
-from chart_pattern_recognition.evaluation.samples import (
-    SampleOutcome,
-    SampleRecord,
-)
 from chart_pattern_recognition.evaluation.trade_review import (
     DEFAULT_REVIEW_SPEC,
     ReasonKind,
@@ -28,6 +24,10 @@ from chart_pattern_recognition.evaluation.trade_review import (
     review_to_dict,
     summarize,
     write_reports,
+)
+from chart_pattern_recognition.research.samples import (
+    SampleOutcome,
+    SampleRecord,
 )
 from chart_pattern_recognition.zigzag import PivotKind, ZigzagPivot
 

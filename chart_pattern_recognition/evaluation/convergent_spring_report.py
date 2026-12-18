@@ -45,9 +45,9 @@ from ..analysis.convergent_spring import (
 )
 from ..atr import atr_series
 from ..instruments import Market
+from ..research.stats import wilson_interval
 from ..zigzag import ZigzagPivot, zigzag_indicator
 from .corpus import market_path
-from .stats import wilson_interval
 
 _DATA_DIR = Path(".data")
 _OUTPUT_DIR = Path(".data/trade-review")

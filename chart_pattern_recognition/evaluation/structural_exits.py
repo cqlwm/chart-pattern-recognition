@@ -27,8 +27,8 @@ import numpy as np
 import pandas as pd
 
 from ..atr import atr_series
+from ..research.episodes import DEFAULT_EPISODE_CONFIG
 from ..zigzag import PivotKind, ZigzagPivot, zigzag_indicator
-from .episodes import DEFAULT_EPISODE_CONFIG
 from .trend_breakout_retest import (
     BreakoutEvent,
     load_trend_bars,

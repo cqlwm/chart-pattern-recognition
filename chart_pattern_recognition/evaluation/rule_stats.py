@@ -13,9 +13,8 @@ from typing import Protocol, cast
 import numpy as np
 
 from ..analysis.event import EventRole
-from .evidence import EvidenceTier
-from .setup_registry import classify_tier
-from .stats import (
+from ..research.evidence import EvidenceTier
+from ..research.stats import (
     DEFAULT_STATS_CONFIG,
     Distribution,
     LiftReport,
@@ -23,6 +22,7 @@ from .stats import (
     compare,
     summarize,
 )
+from .setup_registry import classify_tier
 
 __all__ = ["RuleRecord", "RuleStats", "classify_rule", "summarize_rule"]
 

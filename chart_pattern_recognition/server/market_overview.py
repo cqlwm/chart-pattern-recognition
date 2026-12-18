@@ -10,8 +10,8 @@ from ..analysis.overview import (
     build_timeframe_overview,
 )
 from ..instruments import Instrument
-from . import quotes
-from .binance import BinanceError
+from ..market import quotes
+from ..market.binance import BinanceError
 from .overview_schemas import (
     MarketOverviewResponse,
     TimeframeOverviewDTO,

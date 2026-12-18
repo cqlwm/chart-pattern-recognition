@@ -5,7 +5,6 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from chart_pattern_recognition.evaluation.samples import SampleRecord
 from chart_pattern_recognition.evaluation.structure_scan import (
     BracketResult,
     StructureSample,
@@ -14,6 +13,7 @@ from chart_pattern_recognition.evaluation.structure_scan import (
     summarize,
 )
 from chart_pattern_recognition.evaluation.trade_review import ReviewFrame
+from chart_pattern_recognition.research.samples import SampleRecord
 
 
 def _record(**overrides: object) -> SampleRecord:

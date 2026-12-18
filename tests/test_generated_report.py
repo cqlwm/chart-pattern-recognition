@@ -10,7 +10,6 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from chart_pattern_recognition.evaluation.evidence import EvidenceTier
 from chart_pattern_recognition.evaluation.generated_report import (
     SymbolFrames,
     discovery_cutoff,
@@ -22,6 +21,7 @@ from chart_pattern_recognition.evaluation.generated_report import (
 )
 from chart_pattern_recognition.evaluation.generator import enumerate_specs
 from chart_pattern_recognition.evaluation.spec import SpecRule
+from chart_pattern_recognition.research.evidence import EvidenceTier
 
 
 def _frame(count: int, step: int = 3600) -> pd.DataFrame:

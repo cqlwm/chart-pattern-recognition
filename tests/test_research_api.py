@@ -7,14 +7,14 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from chart_pattern_recognition.evaluation.evidence import (
+from chart_pattern_recognition.instruments import Market
+from chart_pattern_recognition.research.evidence import (
     EvidenceFile,
     EvidenceRecord,
     EvidenceTier,
     save_evidence,
 )
-from chart_pattern_recognition.evaluation.ledger import TrialLedger, TrialRecord
-from chart_pattern_recognition.instruments import Market
+from chart_pattern_recognition.research.ledger import TrialLedger, TrialRecord
 from chart_pattern_recognition.server import research
 from chart_pattern_recognition.server.app import app
 

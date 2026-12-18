@@ -25,7 +25,7 @@ from numpy.typing import NDArray
 
 from ..analysis.barriers import BarrierKind, BarrierSpec, simulate_barrier_arrays
 from ..analysis.fib_retrace_stats import FibRetraceEvent
-from .stats import block_bootstrap_mean_draws
+from ..research.stats import block_bootstrap_mean_draws
 
 FAMILY = "fib_retrace"
 VERSION = "fib-continuation-v1"

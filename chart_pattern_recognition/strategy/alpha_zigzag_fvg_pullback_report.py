@@ -25,9 +25,9 @@ from pathlib import Path
 import numpy as np
 from pandas import DataFrame
 
-from ..evaluation.evidence import spec_hash_of
-from ..evaluation.stats import StatsConfig, compare
 from ..instruments import Instrument, Market
+from ..research.evidence import spec_hash_of
+from ..research.stats import StatsConfig, compare
 from .builtins.alpha_zigzag_fvg_pullback import (
     PreparedSignals,
     plan_signals,

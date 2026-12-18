@@ -8,8 +8,8 @@ import httpx
 import pytest
 
 from chart_pattern_recognition.instruments import Market
-from chart_pattern_recognition.server import binance
-from chart_pattern_recognition.server.binance import BinanceError, RateLimitSnapshot
+from chart_pattern_recognition.market import binance
+from chart_pattern_recognition.market.binance import BinanceError, RateLimitSnapshot
 
 _HANDLER = Callable[[httpx.Request], httpx.Response]
 
