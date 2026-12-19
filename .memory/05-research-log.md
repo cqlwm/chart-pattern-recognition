@@ -4386,6 +4386,53 @@ uv run python -m chart_pattern_recognition.evaluation.convergence_base_rate \
   --market usdm --interval 4h --symbols <239 个> --output-dir .data/trade-review/lowcap
 ```
 
+## 2026-12-19 · R-ALPHA-FVG-BREAK-5M1D-001 5m + 1d HTF 探索性回测（NO EDGE）
+
+**目的**：按用户指定周期组合，对 `alpha_fvg_break` v2.0.0 做 5m 执行 + 1d HTF
+回测，分别检验 8 个主流币与 8 个低市值币。探索性诊断，不预注册、不写 evidence、
+不进台账；不改冻结规则与参数。
+
+**样本**：
+
+- 主流（8）：BTC / ETH / SOL / BNB / XRP / DOGE / ADA / LINK，USDM 永续 5m，
+  连续 200,000 根（2025-01-23 → 2026-12-19）。
+- 低市值（8）：BIGTIME（$12.6M）、SQD（$11.3M）、INIT（$58.6M）、AGT（$103.8M）、
+  FIGHT（$117M）、1000LUNC（$205.6M）、MEME（$22.7M）、DODOX（$42M）；
+  按 `.data/market_cap` 快照挑选、上市满 1 年，5m 根数 95,010–200,000。
+- HTF：1d，从 2024-01-01 起预热；`htf_minutes=1440`；成本 14bp 往返；
+  `atr_period=8`、`atr_multiple=1.0`、`min_gap_atr=0.25`。
+
+**结果**：
+
+| 组 | 品种 | n | 净R均值 | 中位R | 胜率 | 95% CI(1d块) | 正品种 | train / holdout |
+| --- | ---: | ---: | ---: | ---: | ---: | --- | ---: | --- |
+| 主流 | 8 | 23,333 | −0.277 | −0.760 | 26.7% | [−0.318, −0.231] | 0/8 | −0.275 / −0.281 |
+| 低市值 | 8 | 19,909 | −0.171 | −0.665 | 28.9% | [−0.204, −0.140] | 0/8 | −0.152 / −0.215 |
+
+- 16/16 品种净 R 均值为负，95% CI 全部位于 0 下方；train/holdout 同负。
+- 主流最差 BTC −0.500R（n=3,289），最好 ETH −0.158R；低市值最好 MEME −0.098R
+  （CI [−0.174, −0.015] 仍全负），最差 1000LUNC −0.266R。
+- 单品种 1,170–3,374 笔（约 600–1,700 笔/年），中位 R 约 −0.6 至 −0.9；
+  止损/翻转离场约 4:6。
+
+**判读**：
+
+1. 5m 下 AlphaTrend 翻转极频繁，而止损放在“当前段极值”，单笔风险距离远大于
+   下一次反向翻转的典型收益；胜率约 27% 且赢家多为小幅盈利，形成负期望。
+2. HTF 1d 过滤只筛方向、不改变离场，无法扭转 LTF 频繁翻转导致的几何劣势；
+   低市值组略好（−0.171 vs −0.277），但同样全负。
+3. 样本量、块 bootstrap CI、跨品种广度、train/holdout 四个维度一致指向 NO EDGE。
+   预注册主检验（1h/4h）仍未运行，本结论不替代主检验，也不改变冻结规则。
+
+**决策**：NO EDGE（5m + 1d 组合）。报告
+`.data/trade-review/ALPHA_FVG_BREAK_5M_1D.md/.json`。
+
+**复现**：
+
+```bash
+uv run python -m chart_pattern_recognition.strategy.alpha_fvg_break_report
+```
+
 
 
 

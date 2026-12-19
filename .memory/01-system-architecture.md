@@ -667,6 +667,7 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | `alpha_zigzag_fvg_pullback_report.py` | 2×2 预注册回测：AlphaTrend 段确认后回撤到段内首个 FVG 的限价入场 × 回调段首个 FVG 止盈；四臂、净百分比口径；写 `.data/trade-review/ALPHA_ZIGZAG_FVG_PULLBACK.md/.json`，不写 evidence |
 | `alpha_breakout_no_overlap_report.py` | 2×2 诊断：正向/反向 × 三线无重叠过滤开/关；v2 出场为折点极值止损 + 固定 3R 止盈；1h/14bp 主检验 + 2021–2024 确认窗口 + 1m 零成本诊断；写 `.data/trade-review/ALPHA_BREAKOUT_NO_OVERLAP_V2*.md/.json`，不写 evidence |
 | `alpha_breakout_no_overlap_levels_report.py` | 描述性水平位研究：无重叠确认后中间腿 `P1` 的触及/收盘突破生存率、趋势时长与 MFE/MAE，按距离分层对比 f1/f0；写 `.data/trade-review/ALPHA_BREAKOUT_NO_OVERLAP_LEVELS*.md/.json`，不写 evidence |
+| `alpha_fvg_break_report.py` | `alpha_fvg_break` v2 的 5m + 1d HTF 探索性回测：8 主流 + 8 低市值 USDM 永续，14bp、1 天块 bootstrap、70/30 切分；写 `.data/trade-review/ALPHA_FVG_BREAK_5M_1D.md/.json`，不写 evidence |
 | `builtins/alpha_flip.py` | `alpha_breakout_flip`（`is_breakout` 翻转，单仓） |
 | `builtins/alpha_accel_rebound.py` | `alpha_accel_rebound`：前一段 `|trend| >= min_prior_trend`（默认 8）的 AlphaTrend 翻转根收盘做反弹；止损取翻转确认的前段折点（多前低/空前高），止盈 `reward_multiple` R（默认 1:1）；反向翻转平旧仓，单仓 |
 | `builtins/alpha_trend_pyramid.py` | `alpha_trend_pyramid` v1.1.0（AlphaTrend 同向突破逐层加仓；首层 10U、后续每层 100U；同时最多 10 层，层离场释放名额；每层 1% 止损 / 10% 止盈，同根止损优先；只在更有利价格加仓；反向信号忽略；本轮扣成本净盈亏收盘 ≥10U 全平；层状态由引擎 `PyramidPlan` 维护） |
@@ -674,7 +675,7 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | `builtins/alpha_fade.py` | `alpha_fade_flip`（S1 结构趋势下逆翻转信号；止损取最近已确认前高/前低，无效跳过；反向翻转根平仓，单仓） |
 | `builtins/alpha_double_break.py` | `alpha_double_break`（段内 alpha 棘轮二次跌破/升破；alpha 须严格同向推进；止损取段极值，反向突破平仓，单仓）；`alpha_double_break_v2`（同一状态机 + 事件须仍处于段起点有利一侧：多头段 `close > 起点收盘`、空头段 `close <`，不合格事件不计数）；`alpha_double_break_v3`（V2 + `risk_reward=3.0`，按入场到段极值止损的距离定义 1R，止盈放 3R；`exit_on_reversal=False` 关闭 V2 的反向突破出场）；`alpha_double_break_v4`（V2 入场/止损 + 无止盈 + 1R 保本移动止损，关闭反向突破出场） |
 | `builtins/alpha_double_break_fvg.py` | `alpha_double_break_fvg`（V3 + 同向 4h FVG 过滤；`fvg_enabled`/`target_rr` 覆盖 2×2；段极值止损，单仓；`requires_htf=True`，默认 `htf_minutes=240`） |
-| `builtins/alpha_fvg_break.py` | `alpha_fvg_break`：看多段内看跌 FVG 与收盘跌破 `alpha_value` 在 ±1 根缓冲内同时成立时做空（看空段镜像做多）；止损 = 当前趋势段极值（做空段内最高 high / 做多段内最低 low，含入场根，无缓冲）；无固定止盈，下一次反向翻转根收盘离场；`INDEPENDENT`，`max_concurrent=2`、`max_per_direction=1`（1 多 + 1 空）；同根多空冲突整根放弃；口径见 `.memory/59-preregistration-alpha-fvg-break.md` |
+| `builtins/alpha_fvg_break.py` | `alpha_fvg_break` v2.0.0：看多段内看跌 FVG 与收盘跌破 `alpha_value` 在 ±1 根缓冲内同时成立时做空（看空段镜像做多）；**HTF AlphaTrend 趋势过滤**（`requires_htf=True`，`htf_minutes` 默认 0=自动上一级）：信号根收盘时取最后一根已收盘 HTF bar 的 `trend`，`>0` 只做多、`<0` 只做空、`==0` 多空都不做；只过滤入场，不改止损/离场/持仓；止损 = 当前趋势段极值（做空段内最高 high / 做多段内最低 low，含入场根，无缓冲）；无固定止盈，下一次反向翻转根收盘离场；`INDEPENDENT`，`max_concurrent=2`、`max_per_direction=1`（1 多 + 1 空）；口径见 `.memory/60-preregistration-alpha-fvg-break-htf-v2.md` |
 | `builtins/htf_pullback.py` | `htf_pullback`（上位周期 HH/LL 锚点 + 执行周期回调衰竭 HL/LH；锚点极值止损、结构出场，单仓）；`htf_pullback_v2`（V1 + 上位周期状态翻转为 HH+HL/LH+LL 时锚点立即失效 + 入场到最近对侧折点距离 ≥ `min_reward_risk` × 止损距离）；`htf_pullback_v3`（V1 入场 + 执行周期回调极值与 HTF 最近确认摆动点取更宽者为止损 + 结构出场仅在浮盈时生效；`risk_pct` 仅用于回测响应的单标的账户模拟，初始 10,000U、按当前权益百分比下注） |
 | `builtins/setups.py` | S1/S2/S3：复用 `analysis/setups`，1/2 ATR 屏障，下个折点到期 |
 | `builtins/zone.py` | H3：4h 趋势掩码 + 1h 回撤区间，无期限、帧末按收盘计入 |
@@ -1165,8 +1166,9 @@ strategy/builtins/alpha_flip.py ──→ alpha_trend_indicator.py + strategy/co
 strategy/builtins/alpha_fade.py ──→ zigzag.py（指标+折点）+ analysis/snapshot.py（structure_state_series）+ atr.py + strategy/contracts.py
 strategy/builtins/alpha_double_break.py ──→ alpha_trend_indicator.py + strategy/contracts.py
 strategy/builtins/alpha_double_break_fvg.py ──→ analysis/fvg.py + alpha_trend_indicator.py + strategy/contracts.py
-strategy/builtins/alpha_fvg_break.py ──→ alpha_trend_indicator.py + analysis/fvg.py + atr.py + intervals.py + strategy/contracts.py
+strategy/builtins/alpha_fvg_break.py ──→ alpha_trend_indicator.py + analysis/fvg.py + atr.py + intervals.py + strategy/contracts.py（HTF 对齐：按 frame/htf 时间列自行推导收盘时刻，不依赖 server）
 strategy/alpha_double_break_fvg_report.py ──→ strategy/{data,engine,stats,registry,builtins/alpha_double_break_fvg}.py + research/{evidence,stats}.py
+strategy/alpha_fvg_break_report.py ──→ strategy/{data,engine,registry,builtins/alpha_fvg_break}.py + research/{evidence,stats}.py
 strategy/builtins/alpha_zigzag_fvg_pullback.py ──→ zigzag.py + analysis/fvg.py + atr.py + strategy/contracts.py
 strategy/builtins/daily_bias_structure.py ──→ alpha_trend_indicator.py + zigzag.py + analysis/snapshot.py + atr.py + strategy/{htf,levels,contracts}.py
 strategy/alpha_zigzag_fvg_pullback_report.py ──→ strategy/{data,engine,stats,registry,builtins/alpha_zigzag_fvg_pullback}.py + research/{evidence,stats}.py

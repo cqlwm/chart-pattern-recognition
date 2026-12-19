@@ -85,6 +85,7 @@ def _plan(
     close: Sequence[float],
     trend: Sequence[int],
     breakout: Sequence[bool],
+    htf_sign: Sequence[int],
     fvgs: Sequence[Fvg] = (),
 ) -> SignalFrame:
     return plan_signals(
@@ -94,7 +95,27 @@ def _plan(
         close=_f(close),
         trend=_i(trend),
         breakout=_b(breakout),
+        htf_sign=_i(htf_sign),
         fvgs=tuple(fvgs),
+    )
+
+
+def _htf_frame(
+    closes: Sequence[float],
+    *,
+    start_time: int,
+    step: int = 14_400,
+) -> pd.DataFrame:
+    close = _f(closes)
+    return pd.DataFrame(
+        {
+            "time": start_time + np.arange(len(close), dtype=np.int64) * step,
+            "open": close,
+            "high": close + 0.5,
+            "low": close - 0.5,
+            "close": close,
+            "volume": np.full(len(close), 10.0),
+        }
     )
 
 
@@ -111,6 +132,7 @@ def test_short_enters_on_fvg_bar_when_close_breaks_below_alpha() -> None:
         close=[105.0, 106.0, 107.0, 108.0, 99.0, 98.0, 97.0],
         trend=[1, 2, 3, 4, 5, 6, 7],
         breakout=[True, False, False, False, False, False, False],
+        htf_sign=[-1] * 7,
         fvgs=(
             _fvg(
                 FvgSide.BEARISH,
@@ -138,6 +160,7 @@ def test_short_waits_one_bar_when_fvg_forms_after_break() -> None:
         close=[105.0, 106.0, 107.0, 108.0, 99.0, 98.0, 97.0],
         trend=[1, 2, 3, 4, 5, 6, 7],
         breakout=[True, False, False, False, False, False, False],
+        htf_sign=[-1] * 7,
         fvgs=(
             _fvg(
                 FvgSide.BEARISH,
@@ -163,6 +186,7 @@ def test_short_enters_on_break_bar_when_fvg_formed_previous_bar() -> None:
         close=[104.0, 115.0, 112.0, 108.0, 99.0, 98.0, 97.0],
         trend=[1, 2, 3, 4, 5, 6, 7],
         breakout=[True, False, False, False, False, False, False],
+        htf_sign=[-1] * 7,
         fvgs=(
             _fvg(
                 FvgSide.BEARISH,
@@ -187,6 +211,7 @@ def test_fvg_outside_one_bar_buffer_is_ignored() -> None:
         close=[105.0, 106.0, 107.0, 108.0, 99.0, 98.0, 97.0],
         trend=[1, 2, 3, 4, 5, 6, 7],
         breakout=[True, False, False, False, False, False, False],
+        htf_sign=[-1] * 7,
         fvgs=(_fvg(FvgSide.BEARISH, 6, expires_index=8),),
     )
     early = _plan(
@@ -196,6 +221,7 @@ def test_fvg_outside_one_bar_buffer_is_ignored() -> None:
         close=[105.0, 106.0, 107.0, 108.0, 99.0, 98.0, 97.0],
         trend=[1, 2, 3, 4, 5, 6, 7],
         breakout=[True, False, False, False, False, False, False],
+        htf_sign=[-1] * 7,
         fvgs=(_fvg(FvgSide.BEARISH, 2, expires_index=10),),
     )
 
@@ -211,6 +237,7 @@ def test_wrong_side_fvg_is_ignored() -> None:
         close=[105.0, 106.0, 107.0, 108.0, 99.0, 98.0, 97.0],
         trend=[1, 2, 3, 4, 5, 6, 7],
         breakout=[True, False, False, False, False, False, False],
+        htf_sign=[-1] * 7,
         fvgs=(_fvg(FvgSide.BULLISH, 4, expires_index=6),),
     )
 
@@ -226,6 +253,7 @@ def test_invalidated_fvg_is_ignored() -> None:
         close=[104.0, 115.0, 112.0, 108.0, 99.0, 98.0, 97.0],
         trend=[1, 2, 3, 4, 5, 6, 7],
         breakout=[True, False, False, False, False, False, False],
+        htf_sign=[-1] * 7,
         fvgs=(
             _fvg(
                 FvgSide.BEARISH,
@@ -248,6 +276,7 @@ def test_close_already_below_alpha_is_not_a_new_break() -> None:
         close=[105.0, 99.0, 98.0, 97.0, 96.0, 95.0, 94.0],
         trend=[1, 2, 3, 4, 5, 6, 7],
         breakout=[True, False, False, False, False, False, False],
+        htf_sign=[-1] * 7,
         fvgs=(_fvg(FvgSide.BEARISH, 3, expires_index=5),),
     )
 
@@ -264,6 +293,7 @@ def test_duplicate_fvgs_on_same_signal_bar_dedupe() -> None:
         close=[105.0, 106.0, 107.0, 108.0, 99.0, 98.0, 97.0],
         trend=[1, 2, 3, 4, 5, 6, 7],
         breakout=[True, False, False, False, False, False, False],
+        htf_sign=[-1] * 7,
         fvgs=(
             _fvg(FvgSide.BEARISH, 4, expires_index=6),
             _fvg(FvgSide.BEARISH, 4, expires_index=6),
@@ -287,6 +317,7 @@ def test_stop_uses_max_high_since_latest_bull_flip() -> None:
         close=[150.0, 140.0, 130.0, 120.0, 110.0, 105.0, 94.0, 93.0, 92.0, 91.0],
         trend=[-1, -2, -3, 1, 2, 3, 4, 5, 6, 7],
         breakout=[True, False, False, True, False, False, False, False, False, False],
+        htf_sign=[-1] * 10,
         fvgs=(
             _fvg(
                 FvgSide.BEARISH,
@@ -313,6 +344,7 @@ def test_stop_includes_entry_bar_high() -> None:
         close=[145.0, 135.0, 125.0, 115.0, 95.0, 94.0, 93.0],
         trend=[1, 2, 3, 4, 5, 6, 7],
         breakout=[True, False, False, False, False, False, False],
+        htf_sign=[-1] * 7,
         fvgs=(_fvg(FvgSide.BEARISH, 5, expires_index=7),),
     )
 
@@ -331,6 +363,7 @@ def test_short_skipped_when_stop_not_above_entry_close() -> None:
         close=[110.0, 108.0, 106.0, 99.0, 99.0, 98.0],
         trend=[-1, -2, -3, 1, 2, 3],
         breakout=[True, False, False, True, False, False],
+        htf_sign=[-1] * 6,
         fvgs=(_fvg(FvgSide.BEARISH, 4, expires_index=6),),
     )
 
@@ -347,6 +380,7 @@ def test_long_is_mirror_of_short() -> None:
         close=[95.0, 94.0, 93.0, 92.0, 101.0, 102.0, 103.0],
         trend=[-1, -2, -3, -4, -5, -6, -7],
         breakout=[True, False, False, False, False, False, False],
+        htf_sign=[1] * 7,
         fvgs=(
             _fvg(
                 FvgSide.BULLISH,
@@ -366,24 +400,38 @@ def test_long_is_mirror_of_short() -> None:
     assert not signals.exit_short.any()
 
 
-def test_conflicting_long_and_short_on_same_bar_are_dropped() -> None:
-    signals = _plan(
-        alpha=[100.0] * 6,
-        high=[106.0, 107.0, 108.0, 100.0, 102.0, 103.0],
-        low=[104.0, 105.0, 106.0, 98.0, 100.0, 101.0],
-        close=[105.0, 106.0, 107.0, 99.0, 101.0, 102.0],
-        trend=[1, 2, 3, 4, -1, -2],
-        breakout=[True, False, False, False, True, False],
-        fvgs=(
-            _fvg(FvgSide.BEARISH, 4, expires_index=6),
-            _fvg(FvgSide.BULLISH, 4, expires_index=6),
-        ),
-    )
+def test_same_bar_dual_candidates_resolved_by_htf_sign() -> None:
+    def _dual(sign: int) -> SignalFrame:
+        return _plan(
+            alpha=[100.0] * 6,
+            high=[106.0, 107.0, 108.0, 100.0, 102.0, 103.0],
+            low=[104.0, 105.0, 106.0, 98.0, 100.0, 101.0],
+            close=[105.0, 106.0, 107.0, 99.0, 101.0, 102.0],
+            trend=[1, 2, 3, 4, -1, -2],
+            breakout=[True, False, False, False, True, False],
+            htf_sign=[sign] * 6,
+            fvgs=(
+                _fvg(FvgSide.BEARISH, 4, expires_index=6),
+                _fvg(FvgSide.BULLISH, 4, expires_index=6),
+            ),
+        )
 
-    assert not signals.entry_long.any()
-    assert not signals.entry_short.any(), "同根多空冲突整根放弃，不交给引擎抛错"
-    assert signals.barriers is not None
-    assert np.isnan(signals.barriers.stop).all()
+    bull = _dual(1)
+    bear = _dual(-1)
+    flat = _dual(0)
+
+    assert bull.entry_long[4], "HTF 看多时同根原始多空候选只保留多单"
+    assert not bull.entry_short.any()
+    assert bull.barriers is not None
+    assert bull.barriers.stop[4] == pytest.approx(100.0)
+    assert bear.entry_short[4], "HTF 看空时同根原始多空候选只保留空单"
+    assert not bear.entry_long.any()
+    assert bear.barriers is not None
+    assert bear.barriers.stop[4] == pytest.approx(108.0)
+    assert not flat.entry_long.any()
+    assert not flat.entry_short.any(), "HTF trend==0 时多空都不允许"
+    assert flat.barriers is not None
+    assert np.isnan(flat.barriers.stop).all()
 
 
 # ---------------------------------------------------------------------------
@@ -399,6 +447,7 @@ def test_contract_metadata_and_exit_masks() -> None:
         close=[100.0] * 5,
         trend=[1, 2, -1, -2, 1],
         breakout=[True, False, True, False, True],
+        htf_sign=[1] * 5,
     )
 
     assert signals.position is PositionPolicy.INDEPENDENT
@@ -425,14 +474,15 @@ def test_strategy_is_registered_with_frozen_metadata() -> None:
     assert strategy.id == "alpha_fvg_break"
     assert strategy.family == "strategy-alpha-fvg-break"
     assert strategy.hypothesis_id == "ALPHA_FVG_BREAK"
-    assert strategy.version == "1.0.0"
+    assert strategy.version == "2.0.0"
     assert strategy.exit_mode is ExitMode.HYBRID
     assert strategy.intervals == SUPPORTED_INTERVALS
-    assert strategy.requires_htf is False
+    assert strategy.requires_htf is True
     assert param_defaults(strategy) == {
         "atr_period": 8.0,
         "atr_multiple": 1.0,
         "min_gap_atr": 0.25,
+        "htf_minutes": 0.0,
     }
 
 
@@ -444,6 +494,7 @@ def test_empty_and_warmup_inputs_produce_no_signals() -> None:
         close=_f(()),
         trend=_i(()),
         breakout=_b(()),
+        htf_sign=_i(()),
         fvgs=(),
     )
     assert empty.length == 0
@@ -457,6 +508,7 @@ def test_empty_and_warmup_inputs_produce_no_signals() -> None:
         close=[100.0] * 5,
         trend=[0] * 5,
         breakout=[False] * 5,
+        htf_sign=[-1] * 5,
         fvgs=(_fvg(FvgSide.BEARISH, 2),),
     )
 
@@ -496,8 +548,9 @@ def _down_break_frame() -> pd.DataFrame:
 def test_signals_end_to_end_detects_break_and_next_bar_fvg() -> None:
     strategy = get_strategy("alpha_fvg_break")
     frame = _down_break_frame()
+    htf = _htf_frame([120.0 - index for index in range(16)], start_time=-144_000)
 
-    signals = strategy.signals(frame, param_defaults(strategy))
+    signals = strategy.signals(frame, param_defaults(strategy), htf=htf)
 
     assert signals.entry_short[11], "第 10 根破线、第 11 根形成看跌 FVG，应在第 11 根做空"
     assert not signals.entry_long.any()
@@ -513,12 +566,15 @@ def test_signals_are_idempotent_and_do_not_mutate_frame() -> None:
     strategy = get_strategy("alpha_fvg_break")
     params = param_defaults(strategy)
     frame = _down_break_frame()
-    snapshot = frame.copy(deep=True)
+    htf = _htf_frame([120.0 - index for index in range(16)], start_time=-144_000)
+    frame_snapshot = frame.copy(deep=True)
+    htf_snapshot = htf.copy(deep=True)
 
-    first = strategy.signals(frame, params)
-    second = strategy.signals(frame, params)
+    first = strategy.signals(frame, params, htf=htf)
+    second = strategy.signals(frame, params, htf=htf)
 
-    pd.testing.assert_frame_equal(frame, snapshot)
+    pd.testing.assert_frame_equal(frame, frame_snapshot)
+    pd.testing.assert_frame_equal(htf, htf_snapshot)
     assert np.array_equal(first.entry_long, second.entry_long)
     assert np.array_equal(first.entry_short, second.entry_short)
     assert np.array_equal(first.exit_long, second.exit_long)
@@ -528,15 +584,15 @@ def test_signals_are_idempotent_and_do_not_mutate_frame() -> None:
     np.testing.assert_allclose(first.barriers.stop, second.barriers.stop, equal_nan=True)
 
 
-def _swing_frame(length: int = 420) -> pd.DataFrame:
-    rng = np.random.default_rng(11)
+def _swing_frame(length: int = 420, *, step: int = 3600, seed: int = 11) -> pd.DataFrame:
+    rng = np.random.default_rng(seed)
     index = np.arange(length, dtype=np.float64)
     drift = 0.0012 * np.sign(np.sin(index / 35.0))
     close = 100.0 * np.exp(np.cumsum(drift + 0.005 * rng.standard_normal(length)))
     span = np.abs(np.diff(close, prepend=close[0])) * 0.5 + 0.2
     return pd.DataFrame(
         {
-            "time": 1_700_000_000 + index.astype(np.int64) * 3600,
+            "time": 1_700_000_000 + index.astype(np.int64) * step,
             "open": close,
             "high": close + span,
             "low": close - span,
@@ -550,9 +606,14 @@ def test_signals_have_no_lookahead_on_prefix() -> None:
     strategy = get_strategy("alpha_fvg_break")
     params = param_defaults(strategy)
     frame = _swing_frame()
-    full = strategy.signals(frame, params)
+    htf = _swing_frame(length=120, step=14_400, seed=5)
+    full = strategy.signals(frame, params, htf=htf)
     cut = 380
-    prefix = strategy.signals(frame.iloc[:cut].reset_index(drop=True), params)
+    prefix = strategy.signals(
+        frame.iloc[:cut].reset_index(drop=True),
+        params,
+        htf=htf,
+    )
 
     assert int(full.entry_long.sum() + full.entry_short.sum()) > 0, (
         "合成行情应至少产生一笔入场，否则无前视测试没有意义"
@@ -606,6 +667,7 @@ def test_engine_holds_long_and_short_then_exits_short_on_bull_flip() -> None:
         close=frame["close"].tolist(),
         trend=[1, 2, 3, 4, -1, -2, 1, 2],
         breakout=[True, False, False, False, True, False, True, False],
+        htf_sign=[-1, -1, -1, -1, 1, 1, 1, 1],
         fvgs=(
             _fvg(
                 FvgSide.BEARISH,
@@ -653,6 +715,7 @@ def test_engine_caps_short_at_one_while_signal_still_fires() -> None:
         close=frame["close"].tolist(),
         trend=[1, 2, 3, 4, 5, -1, 1],
         breakout=[True, False, False, False, False, True, True],
+        htf_sign=[-1] * 7,
         fvgs=(
             _fvg(
                 FvgSide.BEARISH,
@@ -695,6 +758,7 @@ def test_engine_stops_short_at_segment_high() -> None:
         close=frame["close"].tolist(),
         trend=[1, 2, 3, 4, 5],
         breakout=[True, False, False, False, False],
+        htf_sign=[-1] * 5,
         fvgs=(
             _fvg(
                 FvgSide.BEARISH,
@@ -728,6 +792,7 @@ def test_engine_stop_takes_priority_over_flip_exit() -> None:
         close=frame["close"].tolist(),
         trend=[1, 2, 3, -1, 1],
         breakout=[True, False, False, True, True],
+        htf_sign=[-1] * 5,
         fvgs=(
             _fvg(
                 FvgSide.BEARISH,

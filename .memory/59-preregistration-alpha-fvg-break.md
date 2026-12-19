@@ -4,7 +4,7 @@
 **规则指纹**：`2948f9ddd61828f9`（冻结规则与参数集合的 SHA-256 前 16 位；任何规则或参数改动都会改变指纹，旧指纹作废）
 **假设编号**：`H-ALPHA-FVG-BREAK-001`
 **对应模块**：`strategy/contracts.py`（`SignalFrame.max_per_direction`）、`strategy/engine.py`（同方向并发上限）、`strategy/builtins/alpha_fvg_break.py`（新增）、`strategy/registry.py`（注册）
-**状态**：已实现，未运行回测
+**状态**：v1.0.0 已被 v2.0.0 取代（新增 HTF 趋势过滤，见 `.memory/60-preregistration-alpha-fvg-break-htf-v2.md`）；本文件保留 v1 冻结规则历史，不再作为当前策略口径
 
 ---
 

@@ -1449,16 +1449,28 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
    已确认对侧折点中满足 `min_rr` 的最近位，找不到直接跳过。出场 = 屏障或
    日偏向不再等于持仓方向；`SINGLE` + `MARK_OPEN`。预注册见
    `.memory/28-preregistration-daily-bias-structure.md`。
-22. **AlphaTrend FVG 破线反转**：`builtins/alpha_fvg_break.py` —— 看多段内出现看跌
-   FVG 且收盘跌破 `alpha_value` 做空（看空段内看涨 FVG + 收盘升破做多）；破线与 FVG
-   形成允许 ±1 根缓冲（`f ∈ {b-1, b, b+1}`），在 `s = max(b, f)` 收盘入场；FVG 沿用
-   `analysis/fvg.py` 三根定义、`min_gap_atr=0.25`、收盘越过远边失效；止损精确放在当前
-   趋势段极值（做空 = 最近看多翻转根到入场根的最高 high，做多镜像最低 low，无缓冲）；
-   无固定止盈/时间屏障/移动止损，`exit_short = is_breakout & trend > 0`、
-   `exit_long = is_breakout & trend < 0`；`INDEPENDENT` + `DROP`，
-   `max_concurrent=2` + `max_per_direction=1`（最多 1 多 + 1 空）；同根多空冲突整根
-   放弃；`exit_mode=HYBRID`；支持全部官方周期；预注册
-   `.memory/59-preregistration-alpha-fvg-break.md`。
+22. **AlphaTrend FVG 破线反转（v2.0.0，HTF 趋势过滤）**：`builtins/alpha_fvg_break.py`
+   —— 看多段内出现看跌 FVG 且收盘跌破 `alpha_value` 做空（看空段内看涨 FVG + 收盘
+   升破做多）；破线与 FVG 形成允许 ±1 根缓冲（`f ∈ {b-1, b, b+1}`），在 `s = max(b, f)`
+   收盘入场；FVG 沿用 `analysis/fvg.py` 三根定义、`min_gap_atr=0.25`、收盘越过远边
+   失效；止损精确放在当前趋势段极值（做空 = 最近看多翻转根到入场根的最高 high，做多
+   镜像最低 low，无缓冲）；无固定止盈/时间屏障/移动止损，`exit_short = is_breakout &
+   trend > 0`、`exit_long = is_breakout & trend < 0`；`INDEPENDENT` + `DROP`，
+   `max_concurrent=2` + `max_per_direction=1`（最多 1 多 + 1 空）；`exit_mode=HYBRID`；
+   支持全部官方周期。
+   **HTF 过滤（v2 新增）**：`requires_htf=True`，`htf_minutes` 默认 0（自动上一级，
+   手动可配 5–1440，须大于执行周期；自动映射沿用 `server/windows.py` 的
+   1m→5m / 5m→15m / 15m→1h / 1h→4h）；`align_htf_trend` 按「下一根开盘 = 当根收盘」
+   推导时间列收盘时刻，只用收盘严格早于 LTF 信号根收盘的最后一根 HTF bar 的
+   `trend` 符号：`>0` 只允许做多、`<0` 只允许做空、`==0` 多空都禁止；被屏蔽的入场
+   同时清空 stop；只过滤入场，不改止损/离场/持仓（HTF 翻转不提前平仓）；同根原始
+   多空候选由 HTF 单值方向决定保留方向（取代 v1 的无过滤整根放弃）。预注册
+   `.memory/60-preregistration-alpha-fvg-break-htf-v2.md`（v1 见 `59-...`）。
+   探索性报告 `alpha_fvg_break_report.py`（5m + 1d HTF，8 主流 + 8 低市值、14bp、
+   1 天块 bootstrap）：主流 −0.277R（n=23,333，CI [−0.318, −0.231]）、低市值
+   −0.171R（n=19,909，CI [−0.204, −0.140]），16/16 品种全负 → **NO EDGE**；
+   报告 `.data/trade-review/ALPHA_FVG_BREAK_5M_1D.md/.json`，研究日志
+   `R-ALPHA-FVG-BREAK-5M1D-001`。预注册主检验（1h/4h）仍未运行。
 
 ### 策略层测试清单
 
