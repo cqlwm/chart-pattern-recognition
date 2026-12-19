@@ -30,6 +30,14 @@ from pandas import DataFrame
 from ..intervals import SUPPORTED_INTERVALS
 from ..patterns import DEFAULT_PATTERN_SPEC
 from ..zigzag import PivotKind, ZigzagPivot
+from .key_levels import (
+    REFERENCE_INTERVAL,
+    KeyLevelFact,
+    KeyLevelFrame,
+    KeyLevelTable,
+    aggregate_key_levels,
+    build_key_level_facts,
+)
 from .labels import PivotLabel
 from .range import RangeLocation, RangeShape, range_context, shape_from_labels
 from .snapshot import (
@@ -49,7 +57,7 @@ from .snapshot import (
     prepare_inputs,
 )
 
-OVERVIEW_VERSION = "overview-v1"
+OVERVIEW_VERSION = "overview-v2"
 
 _ZERO_EPS = 1e-12
 _HIGH = "high"
@@ -254,6 +262,7 @@ class TimeframeOverview:
     zigzag: ZigzagFact
     patterns: tuple[PatternFact, ...]
     levels: tuple[OverviewLevel, ...]
+    key_levels: tuple[KeyLevelFact, ...]
     quality: DataQuality
 
 
@@ -384,6 +393,7 @@ def build_overview_from_inputs(
         atr_at=atr_at if atr_at is not None else 0.0,
         atr_ready=snapshot.quality.atr_ready,
     )
+    key_levels = build_key_level_facts(inputs, as_of_index=as_of_index)
 
     return TimeframeOverview(
         interval=interval,
@@ -396,8 +406,27 @@ def build_overview_from_inputs(
         zigzag=zigzag,
         patterns=snapshot.patterns,
         levels=levels,
+        key_levels=key_levels,
         quality=snapshot.quality,
     )
+
+
+def aggregate_overview_key_levels(
+    overviews: Sequence[TimeframeOverview],
+    *,
+    reference_interval: str = REFERENCE_INTERVAL,
+) -> KeyLevelTable:
+    """把已成功组装的周期行汇总成跨周期平铺关键位表。"""
+    frames = tuple(
+        KeyLevelFrame(
+            interval=overview.interval,
+            last_price=overview.last_price,
+            atr=overview.bar.atr,
+            facts=overview.key_levels,
+        )
+        for overview in overviews
+    )
+    return aggregate_key_levels(frames, reference_interval=reference_interval)
 
 
 def ema_zigzag_intersection(

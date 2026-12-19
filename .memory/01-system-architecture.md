@@ -77,7 +77,7 @@
 | L4.5c FVG 触及概率 | 趋势向 FVG 首次触及后 ±1 ATR 对称竞速；同深度非 FVG 回抽作对照 | `evaluation/fvg_hold.py` |
 | L4.5c 收敛内破统计 | 8 品种 5m × 终低点确认入场 × 可配置盈亏比（默认 1:1）无时间屏障；胜率/Wilson/成本 R/年份与品种广度；只写 `.data/trade-review/` | `evaluation/convergent_spring_report.py` |
 | L4.5c ORB-NY 诊断 | 8 品种 5m × NY 09:30 + 3 个安慰剂时段；季度 block bootstrap、广度、2025/2026 分层与安慰剂 lift；仅诊断 | `evaluation/orb_report.py` |
-| L4.5 行情概览 | 快照 + AlphaTrend/EMA200 → symbol 级固定五周期的事实矩阵；含 forming 折点的保证标签与 provisional 区间形状；不产生交易动作 | `analysis/overview.py` |
+| L4.5 行情概览 | 快照 + AlphaTrend/EMA200 → symbol 级固定五周期的事实矩阵 + 跨周期平铺关键位表（含被收盘突破折点的支撑/阻力翻转）；含 forming 折点的保证标签与 provisional 区间形状；不产生交易动作 | `analysis/overview.py`、`analysis/key_levels.py` |
 | L4.5d 假设注册 | 注册多周期反转假设（H1），记录状态与证据引用 | `analysis/hypotheses.py` |
 | L4.5d P3-paper | 把假设意图翻译成纸面交易卡；live 只允许 Tier A/B | `analysis/trade_card.py` |
 | L4.6 P4 监控 | 对纸面交易逐根计算 target/stop/timeout 与 MFE/MAE | `analysis/paper_monitor.py` |
@@ -204,7 +204,8 @@ P0 只做**事实层**与**审计层**，不产生交易信号、不计算收益
 | `analysis/snapshot.py` | `prepare_inputs` 组装指标/折点/形态与时间轴（`SnapshotInputs.times`，int64 秒，一次向量化）；`build_snapshot` 纯函数，只读 `<= as_of_index`，折点时间直接按下标取时间轴而不是逐个 `iloc`；`snapshot_from_frame` 为线上/回放包装器；`snapshot_to_dict` / `snapshot_hash` 为稳定序列化 |
 | `analysis/range.py` | `RangeSpec` / `RangeContext` / `range_context`：区间形状、位置、宽度、边界触碰；snapshot 与 setups 共用 |
 | `analysis/setups.py` | `detect_setups`：在单个 as-of 折点上判定 S1/S2/S3，只返回触发；复用 `range_context`；可选传入可见 facts 供批量扫描避免 O(P²) |
-| `analysis/overview.py` | `OverviewSpec` / `build_timeframe_overview`：symbol 级固定 1d/4h/1h/15m/5m 的事实行；复用 snapshot，补 bar 涨跌/振幅、AlphaTrend 段状态与触及、EMA200×zigzag 交叉、关键位；`forming_label` 在 running extreme 越过前一个同类 confirmed 折点时提前给出 LL/HH，`RangeFact` 用 confirmed labels + 该 provisional 标签算区间形状，但不改 snapshot/形态/证据；不产出动作/理由/情景 |
+| `analysis/overview.py` | `OverviewSpec` / `build_timeframe_overview`：symbol 级固定 1d/4h/1h/15m/5m 的事实行；复用 snapshot，补 bar 涨跌/振幅、AlphaTrend 段状态与触及、EMA200×zigzag 交叉、关键位；`forming_label` 在 running extreme 越过前一个同类 confirmed 折点时提前给出 LL/HH，`RangeFact` 用 confirmed labels + 该 provisional 标签算区间形状，但不改 snapshot/形态/证据；`aggregate_key_levels` 跨周期平铺关键位表（5m as-of 收盘价为参考价）；不产出动作/理由/情景 |
+| `analysis/key_levels.py` | `KeyLevelFact` / `KeyLevelRow` / `build_key_level_facts` / `aggregate_key_levels`：单周期关键位（confirmed Zigzag 折点含被收盘突破翻转 + AlphaValue + EMA200），600 根内全量、收盘突破不加 buffer、`break_time` 取确认时点起首次越过；跨周期按 5m as-of 收盘价算距离并平铺排序；只做事实，不参与策略/证据 |
 | `analysis/hypotheses.py` | H1/H3 注册表：假设、版本、状态、证据引用；不做触发 |
 | `analysis/zone_entry.py` | `ZoneEntrySpec` / `detect_zone_setups` / `simulate_zone_trade`：4h 多头下的 1h 回调区间入场，纯函数、只看已收盘 |
 | `analysis/swings.py` | `SwingSpec` / `detect_swings` / `swings_visible_at`：5 根分形摆动点，`confirm_index = index + right_bars`，不重绘、不删除已确认点 |
@@ -241,6 +242,9 @@ P0 只做**事实层**与**审计层**，不产生交易信号、不计算收益
   限制；forming 不进入 P0。
 - 行情概览只描述事实：每周期独立 as-of（最后一根已收盘 K 线），固定
   1d/4h/1h/15m/5m，与图表当前周期解耦；不输出 action / entry / stop / target / size / 建议。
+- 行情概览顶层返回跨周期平铺关键位表 `key_levels`（价格 / 周期 / 类型 / 来源 / 距现价 /
+  形成时间 / 突破时间）：折点关键位包含被收盘突破的高/低点翻转（前高破→潜在支撑、
+  前低破→潜在阻力），距离统一以 5m as-of 收盘价为参考价；5m 行失败时参考价为 None。
 - `build_timeframe_overview` 必须先截断到 `as_of_index` 再 `prepare_inputs`；forming 折点只能
   作为“未确认、可能变化”的事实展示，不能进入 confirmed 结构/关键位。
 - 周期行失败只影响该行：`BinanceError` / `ValueError` 转成 per-row error，不拖垮整个概览。
@@ -984,6 +988,10 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
   `/api/audit/*` 保留为只读 API，但前端不再提供独立审计入口
 - 数据：`/api/chart` 与 `/api/overview` 相互独立；概览按 symbol 级固定五周期请求，
   打开面板或切换 symbol/market 时刷新，切换图表周期不请求；单周期失败只把该行置为错误态
+- 行情概览面板顶部渲染跨周期关键位表（平铺行，列：价格 / 周期 / 类型 / 来源 / 距现价 /
+  形成时间 / 突破时间），表格由 `web/src/overviewModel.ts` 的 `buildKeyLevelTable` /
+  `sortKeyLevelRows` / `toggleKeyLevelSort` 纯函数格式化与排序，`overviewPanel.ts` 只负责
+  DOM 与排序状态；表头点击切升/降序、默认保持后端顺序、空值置后；空表显示「无」
 - 自动刷新：顶部下拉控制每 30 秒 / 60 秒拉一次 `/api/chart` 或关闭（默认 30 秒，选择存
   `cpr.auto-refresh.v2`）；按钮上的数字逐秒倒计时，每轮刷新结束后播放旋转 + 闪亮动画
   （`autoRefreshMenu.ts`）。以当前窗口首根 K 线为固定起点向右延伸到最新（固定起点避免

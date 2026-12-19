@@ -1294,9 +1294,10 @@ stop_pct, take_profit_pct, target_net, max_loss_net)` 是逐层加仓的组合�
 | Pattern | id, kind, name, direction, status, forming_reason, score, start_time, end_time, confirmed_at_time, points, lines | 一次形态命中 |
 | TrendSpeedLine | role, start_time, start_value, end_time, end_value | 高点/低点的拟合轨道线；role 为 `"high"` / `"low"` |
 | TrendSpeedDTO | version, shape, high_speed_pct, low_speed_pct, high_change_pct, low_change_pct, width_speed_pct, width_change_pct, high_r2, low_r2, high_count, low_count, span_bars, start_time, end_time, lines | 最近一段高低点速度；百分比字段以 100 表示 100% |
-| MarketOverviewResponse | version, symbol, market, generated_at, timeframes | `/api/overview`；symbol 级固定 1d/4h/1h/15m/5m，无 interval 参数 |
-| TimeframeOverview | interval, status, error, as_of_index, as_of_time, last_price, bar, alpha_trend, ema200, zigzag, patterns, levels, quality, stale, data_age_seconds, warning | 一行=一个周期；`status="error"` 时 `error` 非空、其余事实字段为空 |
-| BarFact / AlphaTrendFact / EmaFact / ZigzagFact / OverviewLevel | 见「MarketOverview」章节 | 概览事实子对象；百分比字段为小数 |
+| MarketOverviewResponse | version, symbol, market, generated_at, reference_price, key_levels, timeframes | `/api/overview`；symbol 级固定 1d/4h/1h/15m/5m，无 interval 参数；`key_levels` 为跨周期平铺关键位表 |
+| TimeframeOverview | interval, status, error, as_of_index, as_of_time, last_price, bar, alpha_trend, ema200, zigzag, patterns, levels, key_levels, quality, stale, data_age_seconds, warning | 一行=一个周期；`status="error"` 时 `error` 非空、其余事实字段为空 |
+| KeyLevelRowDTO | price, interval, kind, source, distance_atr, distance_pct, formed_time, break_time | 关键位表行；`kind` 为 `support / resistance / potential_support / potential_resistance`，`source` 为 `pivot / alpha / ema` |
+| BarFact / AlphaTrendFact / EmaFact / ZigzagFact / OverviewLevel / KeyLevelFact | 见「MarketOverview」章节 | 概览事实子对象；百分比字段为小数 |
 | ChartResponse | symbol, interval, market, bars, pivots, patterns, smc, trend_speed, stale, last_bar_time, data_age_seconds, warning | 图表一次请求拿全量；`market` 为 `spot` / `usdm`；`trend_speed` 可为 null；`alpha_trend` / `trend_channel` 已移出，改由 `POST /api/studies` 按指标实例返回；尾部行情拉取失败且缓存滞后 >2 个周期时 `stale=true`，`warning` 给出最后一根已收盘 K 线与滞后时长 |
 | StudyComputeSpec | kind, period, atr_multiple | kind 为 `alpha_trend` / `zigzag` / `trend_channel` / `structure_health` / `chanlun` / `daily_ohlc`；period 2..200，atr_multiple 0.1..10；`daily_ohlc` 使用默认 (8, 1)，不参与 zigzag 计算 |
 | StudiesRequest | market, symbol, interval, limit, start, end, studies | 窗口语义与 `/api/chart` 完全一致；一次最多 32 个 spec |
@@ -1775,6 +1776,8 @@ Symbol 级、固定 1d/4h/1h/15m/5m 的事实行集合。它不是决策对象�
 | `TouchFact` | `close_breach / wick / none` |
 | `OverviewLevelSource` | `pivot / alpha / ema` |
 | `FormingLabelStatus` | `guaranteed / borderline / unknown` |
+| `KeyLevelKind` | `support / resistance / potential_support / potential_resistance` |
+| `KeyLevelSource` | `pivot / alpha / ema` |
 
 ### 字段
 
@@ -1788,8 +1791,10 @@ Symbol 级、固定 1d/4h/1h/15m/5m 的事实行集合。它不是决策对象�
 | `FormingLabelFact` | `label, status, delta_atr, previous_price, running_price` | 只有 running low/high 超过前一个同类 confirmed 折点 `epsilon_atr` 时才给 LL/HH；`delta_atr` 带符号 |
 | `RangeFact` | `shape, location, high, low, width_atr, upper_touches, lower_touches, label_sequence, provisional, provisional_label` | `shape` 可由 confirmed labels + 可选 provisional 标签计算；高低边界仍只来自 confirmed 折点 |
 | `OverviewLevel` | `price, kind, source, distance_atr, distance_pct` | `source=pivot/alpha/ema`；距离为 `(price-close)/...` |
-| `TimeframeOverview` | `interval, as_of_index, as_of_time, last_price, bar, alpha_trend, ema200, zigzag, patterns, levels, quality` | 单周期事实行；`status/error/stale/warning` 在 API DTO 上 |
-| `MarketOverview` | `version, symbol, market, generated_at, timeframes` | symbol 级聚合；行顺序固定 |
+| `KeyLevelFact` | `price, kind, source, formed_time, break_time` | 单周期关键位事实：confirmed Zigzag 折点（含突破翻转）+ AlphaValue + EMA200；`break_time` 只在当前处于突破翻转侧时非空 |
+| `KeyLevelRow` | `price, interval, kind, source, distance_atr, distance_pct, formed_time, break_time` | 跨周期平铺表行；距离统一以 5m 周期 as-of 收盘价为参考价 |
+| `TimeframeOverview` | `interval, as_of_index, as_of_time, last_price, bar, alpha_trend, ema200, zigzag, patterns, levels, key_levels, quality` | 单周期事实行；`levels` 为原有最近 4 条概览关键位，`key_levels` 为 600 根内全量关键位；`status/error/stale/warning` 在 API DTO 上 |
+| `MarketOverview` | `version, symbol, market, generated_at, reference_price, key_levels, timeframes` | symbol 级聚合；行顺序固定；`key_levels` 为跨周期平铺表 |
 
 ### 不变式
 
@@ -1804,8 +1809,8 @@ Symbol 级、固定 1d/4h/1h/15m/5m 的事实行集合。它不是决策对象�
 6. `OverviewLevel` 来自 `snapshot.levels`（已含最近折点支撑/阻力与 AlphaValue）**再加一次
    EMA200**；不得重复追加 Alpha；按 `abs(distance_atr)` 升序，最多 4 条。
 7. 形态只复用 snapshot 的 confirmed 形态（最近 60 根、最多 4 个）；forming 不进入概览。
-8. 输出不含 action / entry / stop / target / size / 概率 / 建议；版本为 `overview-v1`，
-   字段增删或语义变化必须提升版本。
+8. 输出不含 action / entry / stop / target / size / 概率 / 建议；加入关键位表后版本为
+   `overview-v2`，字段增删或语义变化必须提升版本。
 9. forming 折点的**价格**永远不是 confirmed 事实；只有 `forming_label` 可以在破位超过
    `epsilon_atr` 时提前给出 LL/HH。HL/LH/EQL/EQH 在段结束前不能提前确定。
 10. `forming_label.status=guaranteed` 仅当 running low/high 相对前一个同类 confirmed 折点
@@ -1815,6 +1820,22 @@ Symbol 级、固定 1d/4h/1h/15m/5m 的事实行集合。它不是决策对象�
     `high/low/width/touches/location` 仍只来自 confirmed 折点。
 12. provisional 事实不进入 `MarketSnapshot`、`detect_patterns`、策略或证据链；
     `snapshot-v2` 契约不变。
+13. 关键位 `key_levels` 来源限定为：confirmed Zigzag 折点（`confirm_index <= as_of_index`）、
+    as-of 的 AlphaValue、as-of 的 EMA200；未确认折点、摆动点、FVG、趋势线、区间边界不进入一期关键位表。
+14. Zigzag 折点关键位采用**三态生命周期**（只用该周期自己 `<= as_of` 的收盘价从
+    `confirm_index` 起按时间扫描）：
+    ACTIVE（未破：高点=阻力、低点=支撑）→ FLIPPED（确认后首次收盘越过：高点
+    `close > price` / 低点 `close < price`，变为潜在支撑/潜在阻力，`break_time` 为首次
+    越过的 K 线时间）→ INVALIDATED（翻转后任一收盘回到原侧：高点 `close <= price` /
+    低点 `close >= price`，终态）。INVALIDATED 不恢复原角色、不因再次突破复活，
+    不输出到关键位表。AlphaValue / EMA200 仍按该周期 as-of 收盘价归为支撑或阻力。
+15. 突破只认收盘价，不加 buffer，影线不算；只输出 ACTIVE / FLIPPED 的折点关键位。
+16. 回溯上限为概览每周期加载的 600 根 `bar_limit`，不额外拉更长历史；按周期分别计算，不跨周期对齐 as-of。
+17. 关键位表平铺不合并；`reference_price` 统一取 5m 周期 as-of 收盘价，5m 行失败时为 None，
+    所有 `distance_pct` / `distance_atr` 为 None；`distance_pct = (price - reference_price) / reference_price`，
+    `distance_atr = (price - reference_price) / 该周期 ATR`；按 `abs(distance_pct)` 升序、
+    缺失置后，再按价格 / 周期顺序稳定排序。
+18. 关键位表只描述事实，不输出 action / entry / stop / target / size / 建议。
 
 ## DecisionRecord（L4.5e，落库日志）
 

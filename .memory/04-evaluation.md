@@ -493,7 +493,10 @@ P0 只记录 `no_trade` / `watch` / `trade`、理由、快照哈希与证据引�
 - 固定五行，每行独立 as-of（该周期最后一根已收盘 K 线）；不同周期不共享时间戳。
 - 每行：bar 涨跌/振幅/ATR(8)、AlphaTrend 多头/空头段与触及、EMA200 位置与 zigzag 交叉、
   zigzag 结构与未确认折点、confirmed 形态、关键位、数据质量与 stale/warning。
-- `forming` 折点显式标记未确认、可能变化；confirmed 结构与关键位只来自快照。
+- 顶层 `key_levels`：跨周期平铺关键位表（价格 / 周期 / 类型 / 来源 / 距现价 / 形成时间 /
+  突破时间），来源为 confirmed Zigzag 折点（含被收盘突破翻转的高/低点）、AlphaValue、EMA200；
+  `reference_price` 为 5m as-of 收盘价，5m 失败时为 None 且距离为空。
+- `forming` 折点显式标记未确认、可能变化；confirmed 结构与关键位只来自快照/确认折点。
 - `/api/overview` 只读：不写决策日志、不改状态；单周期失败为该行 error，其余行正常。
 
 ### 验收标准
@@ -501,6 +504,7 @@ P0 只记录 `no_trade` / `watch` / `trade`、理由、快照哈希与证据引�
 | 条件 | 要求 |
 | --- | --- |
 | 五行 | 固定 1d/4h/1h/15m/5m，顺序稳定 |
+| 关键位表 | 平铺行含价格/周期/类型/来源/距现价/形成时间/突破时间；前高突破→潜在支撑、前低跌破→潜在阻力；按 abs(distance_pct) 升序；5m 失败时 reference_price=None |
 | as-of | 每行 `as_of_index` 与 `quality.bars` 一致；未来污染不改变结果 |
 | 失败隔离 | 单周期 `BinanceError`/`ValueError` 只影响该行；symbol/market 非法 422 |
 | 解耦 | 概览请求失败不影响图表渲染；切图表周期不重新请求概览 |

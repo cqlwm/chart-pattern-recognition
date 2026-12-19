@@ -7,6 +7,12 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from ..analysis.key_levels import (
+    KeyLevelFact,
+    KeyLevelKind,
+    KeyLevelRow,
+    KeyLevelSource,
+)
 from ..analysis.overview import (
     AlphaTrendState,
     BarDirection,
@@ -236,6 +242,29 @@ class OverviewLevelDTO(BaseModel):
     distance_pct: float | None
 
 
+class KeyLevelFactDTO(BaseModel):
+    """单周期关键位事实。"""
+
+    price: float
+    kind: KeyLevelKind
+    source: KeyLevelSource
+    formed_time: int | None
+    break_time: int | None
+
+
+class KeyLevelRowDTO(BaseModel):
+    """跨周期平铺关键位表的一行；距离以 5m as-of 收盘价为参考价。"""
+
+    price: float
+    interval: str
+    kind: KeyLevelKind
+    source: KeyLevelSource
+    distance_atr: float | None
+    distance_pct: float | None
+    formed_time: int | None
+    break_time: int | None
+
+
 class TimeframeOverviewDTO(BaseModel):
     """单周期事实行；status=error 时其余事实字段为空。"""
 
@@ -251,6 +280,7 @@ class TimeframeOverviewDTO(BaseModel):
     zigzag: ZigzagFactDTO | None = None
     patterns: list[PatternFactDTO] = Field(default_factory=list[PatternFactDTO])
     levels: list[OverviewLevelDTO] = Field(default_factory=list[OverviewLevelDTO])
+    key_levels: list[KeyLevelFactDTO] = Field(default_factory=list[KeyLevelFactDTO])
     quality: DataQualityDTO | None = None
     stale: bool = False
     data_age_seconds: int | None = None
@@ -258,12 +288,14 @@ class TimeframeOverviewDTO(BaseModel):
 
 
 class MarketOverviewResponse(BaseModel):
-    """`/api/overview` 的完整载荷：symbol 级固定五周期事实行。"""
+    """`/api/overview` 的完整载荷：symbol 级固定五周期事实行 + 跨周期关键位表。"""
 
     version: str
     symbol: str
     market: Market
     generated_at: int
+    reference_price: float | None
+    key_levels: list[KeyLevelRowDTO]
     timeframes: list[TimeframeOverviewDTO]
 
 
@@ -395,6 +427,9 @@ def timeframe_overview_dto(
             )
             for level in overview.levels
         ],
+        key_levels=[
+            _key_level_fact_dto(fact) for fact in overview.key_levels
+        ],
         quality=_quality_dto(overview.quality),
         stale=stale,
         data_age_seconds=data_age_seconds,
@@ -408,6 +443,30 @@ def error_timeframe_dto(interval: str, message: str) -> TimeframeOverviewDTO:
         interval=interval,
         status=OverviewStatus.ERROR,
         error=message,
+    )
+
+
+def key_level_row_dto(row: KeyLevelRow) -> KeyLevelRowDTO:
+    """Domain KeyLevelRow → API DTO。"""
+    return KeyLevelRowDTO(
+        price=row.price,
+        interval=row.interval,
+        kind=row.kind,
+        source=row.source,
+        distance_atr=row.distance_atr,
+        distance_pct=row.distance_pct,
+        formed_time=row.formed_time,
+        break_time=row.break_time,
+    )
+
+
+def _key_level_fact_dto(fact: KeyLevelFact) -> KeyLevelFactDTO:
+    return KeyLevelFactDTO(
+        price=fact.price,
+        kind=fact.kind,
+        source=fact.source,
+        formed_time=fact.formed_time,
+        break_time=fact.break_time,
     )
 
 

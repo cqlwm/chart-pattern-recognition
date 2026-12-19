@@ -3,15 +3,20 @@
  */
 
 import {
+  buildKeyLevelTable,
   buildOverviewRows,
   formatOverviewAsOf,
   formatOverviewPrice,
   formatPct,
   formatSignedPct,
+  sortKeyLevelRows,
+  toggleKeyLevelSort,
+  type KeyLevelSortKey,
   type OverviewRowView,
 } from "./overviewModel.ts";
 import type {
   AnalysisPivot,
+  KeyLevelRow,
   MarketOverviewResponse,
   TimeframeOverview,
   ZigzagFact,
@@ -132,6 +137,7 @@ const BASE_ROW: TimeframeOverview = {
       distance_pct: -0.0249,
     },
   ],
+  key_levels: [],
   quality: {
     bars: 101,
     first_time: 1_699_000_000,
@@ -149,14 +155,37 @@ function row(overrides: Partial<TimeframeOverview>): TimeframeOverview {
   return { ...BASE_ROW, ...overrides };
 }
 
-function response(rows: TimeframeOverview[]): MarketOverviewResponse {
+function response(
+  rows: TimeframeOverview[],
+  keyLevels: KeyLevelRow[] = [],
+  referencePrice: number | null = null,
+): MarketOverviewResponse {
   return {
-    version: "overview-v1",
+    version: "overview-v2",
     symbol: "BTCUSDT",
     market: "spot",
     generated_at: 1_700_010_000,
+    reference_price: referencePrice,
+    key_levels: keyLevels,
     timeframes: rows,
   };
+}
+
+function keyLevel(
+  overrides: Partial<KeyLevelRow> &
+    Pick<KeyLevelRow, "price" | "interval" | "kind" | "source">,
+): KeyLevelRow {
+  return {
+    distance_atr: null,
+    distance_pct: null,
+    formed_time: null,
+    break_time: null,
+    ...overrides,
+  };
+}
+
+function prices(rows: KeyLevelRow[]): string {
+  return rows.map((item) => item.price).join(",");
 }
 
 function section(rowView: OverviewRowView, title: string) {
@@ -303,6 +332,151 @@ function at(rows: OverviewRowView[], index: number): OverviewRowView {
   assertEqual(view.levels.length, 2, "关键位数量");
   assertEqual(view.levels[0]?.text ?? "", "AlphaValue 支撑 99", "Alpha 关键位");
   assertIncludes(view.levels[1]?.text ?? "", "EMA200 支撑", "EMA 关键位");
+}
+
+// 跨周期关键位表
+{
+  const keyLevels: KeyLevelRow[] = [
+    {
+      price: 101,
+      interval: "5m",
+      kind: "potential_support",
+      source: "pivot",
+      distance_atr: 0.25,
+      distance_pct: 0.005,
+      formed_time: 0,
+      break_time: 3600,
+    },
+    {
+      price: 99,
+      interval: "1h",
+      kind: "resistance",
+      source: "alpha",
+      distance_atr: -1.5,
+      distance_pct: -0.0149,
+      formed_time: 7200,
+      break_time: null,
+    },
+  ];
+  const view = buildKeyLevelTable(
+    response([row({ interval: "1h" })], keyLevels, 100.5),
+  );
+  assertEqual(view.referencePrice, "100.5", "关键位参考价");
+  assertEqual(view.rows.length, 2, "关键位行数");
+  const first = view.rows[0];
+  assertEqual(first?.price ?? "", "101", "关键位价格");
+  assertEqual(first?.interval ?? "", "5m", "关键位周期");
+  assertEqual(first?.kind ?? "", "潜在支撑", "关键位类型");
+  assertEqual(first?.kindTone ?? "", "up", "潜在支撑色调");
+  assertEqual(first?.source ?? "", "Zigzag折点", "关键位来源");
+  assertEqual(first?.distance ?? "", "+0.25 ATR (+0.50%)", "距现价");
+  assertEqual(first?.formedAt ?? "", "01-01 00:00 UTC", "形成时间");
+  assertEqual(first?.breakAt ?? "", "01-01 01:00 UTC", "突破时间");
+  const second = view.rows[1];
+  assertEqual(second?.kind ?? "", "阻力", "阻力类型");
+  assertEqual(second?.kindTone ?? "", "down", "阻力色调");
+  assertEqual(second?.source ?? "", "AlphaValue", "Alpha 来源");
+  assertEqual(second?.breakAt ?? "", "—", "未突破时间");
+}
+
+// 空关键位表
+{
+  const view = buildKeyLevelTable(response([row({ interval: "1h" })]));
+  assertEqual(view.rows.length, 0, "无关键位行");
+  assertEqual(view.referencePrice, "—", "无参考价");
+}
+
+// 关键位表排序：状态切换与各列
+{
+  const first = toggleKeyLevelSort(null, "price");
+  assertEqual(first.key, "price", "首次排序键");
+  assertEqual(first.direction, "asc", "首次升序");
+  const second = toggleKeyLevelSort(first, "price");
+  assertEqual(second.direction, "desc", "同列切换降序");
+  const third = toggleKeyLevelSort(second, "interval");
+  assertEqual(third.key, "interval", "换列排序键");
+  assertEqual(third.direction, "asc", "换列回到升序");
+}
+
+{
+  const rows: KeyLevelRow[] = [
+    keyLevel({
+      price: 101,
+      interval: "5m",
+      kind: "resistance",
+      source: "alpha",
+      distance_atr: 0.5,
+      distance_pct: 0.01,
+      formed_time: 300,
+      break_time: null,
+    }),
+    keyLevel({
+      price: 98,
+      interval: "1h",
+      kind: "support",
+      source: "ema",
+      distance_atr: -1,
+      distance_pct: -0.02,
+      formed_time: 100,
+      break_time: 400,
+    }),
+    keyLevel({
+      price: 103,
+      interval: "1d",
+      kind: "potential_support",
+      source: "pivot",
+      distance_atr: 1,
+      distance_pct: 0.03,
+      formed_time: null,
+      break_time: 200,
+    }),
+    keyLevel({
+      price: 99,
+      interval: "15m",
+      kind: "potential_resistance",
+      source: "pivot",
+      distance_atr: -0.5,
+      distance_pct: -0.01,
+      formed_time: 200,
+      break_time: null,
+    }),
+  ];
+
+  const ascending = (key: KeyLevelSortKey): string =>
+    prices(sortKeyLevelRows(rows, { key, direction: "asc" }));
+  const descending = (key: KeyLevelSortKey): string =>
+    prices(sortKeyLevelRows(rows, { key, direction: "desc" }));
+
+  assertEqual(prices(sortKeyLevelRows(rows, null)), "101,98,103,99", "无排序保持原顺序");
+  assertEqual(ascending("price"), "98,99,101,103", "价格升序");
+  assertEqual(descending("price"), "103,101,99,98", "价格降序");
+  assertEqual(ascending("interval"), "101,99,98,103", "周期升序 5m→1d");
+  assertEqual(descending("interval"), "103,98,99,101", "周期降序 1d→5m");
+  assertEqual(ascending("kind"), "98,103,101,99", "类型升序");
+  assertEqual(descending("kind"), "99,101,103,98", "类型降序");
+  assertEqual(ascending("source"), "103,99,101,98", "来源升序");
+  assertEqual(descending("source"), "98,101,103,99", "来源降序");
+  assertEqual(ascending("distance"), "98,99,101,103", "距现价升序");
+  assertEqual(descending("distance"), "103,101,99,98", "距现价降序");
+  assertEqual(ascending("formed"), "98,99,101,103", "形成时间升序 null 置后");
+  assertEqual(descending("formed"), "101,99,98,103", "形成时间降序 null 置后");
+  assertEqual(ascending("break"), "103,98,101,99", "突破时间升序 null 置后");
+  assertEqual(descending("break"), "98,103,101,99", "突破时间降序 null 置后");
+  assertEqual(
+    prices(rows),
+    "101,98,103,99",
+    "排序不修改原数组",
+  );
+
+  const view = buildKeyLevelTable(
+    response([row({ interval: "1h" })], rows, 100),
+    { key: "price", direction: "desc" },
+  );
+  assertEqual(
+    view.rows.map((item) => item.price).join(","),
+    "103,101,99,98",
+    "表格按排序状态渲染",
+  );
 }
 
 // error 行、缺事实与数据质量

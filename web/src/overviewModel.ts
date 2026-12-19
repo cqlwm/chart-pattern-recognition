@@ -12,6 +12,9 @@ import type {
   BarDirection,
   EmaZigzagIntersection,
   FormingLabelStatus,
+  KeyLevelKind,
+  KeyLevelRow,
+  KeyLevelSource,
   LevelKind,
   MarketOverviewResponse,
   OverviewLevel,
@@ -47,6 +50,38 @@ export interface OverviewSection {
 export interface OverviewItem {
   text: string;
   meta: string;
+}
+
+export interface KeyLevelRowView {
+  price: string;
+  interval: string;
+  kind: string;
+  kindTone: FactTone;
+  source: string;
+  distance: string;
+  formedAt: string;
+  breakAt: string;
+}
+
+export interface KeyLevelTableView {
+  referencePrice: string;
+  rows: KeyLevelRowView[];
+}
+
+export type KeyLevelSortKey =
+  | "price"
+  | "interval"
+  | "kind"
+  | "source"
+  | "distance"
+  | "formed"
+  | "break";
+
+export type SortDirection = "asc" | "desc";
+
+export interface KeyLevelSortState {
+  key: KeyLevelSortKey;
+  direction: SortDirection;
 }
 
 export interface OverviewRowView {
@@ -101,6 +136,40 @@ const LEVEL_KIND_LABELS: Record<LevelKind, string> = {
   resistance: "阻力",
 };
 
+const KEY_LEVEL_KIND_LABELS: Record<KeyLevelKind, string> = {
+  support: "支撑",
+  resistance: "阻力",
+  potential_support: "潜在支撑",
+  potential_resistance: "潜在阻力",
+};
+
+const KEY_LEVEL_SOURCE_LABELS: Record<KeyLevelSource, string> = {
+  pivot: "Zigzag折点",
+  alpha: "AlphaValue",
+  ema: "EMA200",
+};
+
+const KEY_LEVEL_KIND_ORDER: Record<KeyLevelKind, number> = {
+  support: 0,
+  potential_support: 1,
+  resistance: 2,
+  potential_resistance: 3,
+};
+
+const KEY_LEVEL_SOURCE_ORDER: Record<KeyLevelSource, number> = {
+  pivot: 0,
+  alpha: 1,
+  ema: 2,
+};
+
+const KEY_LEVEL_INTERVAL_ORDER: Record<string, number> = {
+  "5m": 0,
+  "15m": 1,
+  "1h": 2,
+  "4h": 3,
+  "1d": 4,
+};
+
 const FORMING_LABEL_STATUS_LABELS: Record<FormingLabelStatus, string> = {
   guaranteed: "已确定",
   borderline: "容差内待确认",
@@ -146,6 +215,45 @@ const BAR_DIRECTION_LABELS: Record<BarDirection, string> = {
   flat: "平",
   unknown: "—",
 };
+
+export function toggleKeyLevelSort(
+  current: KeyLevelSortState | null,
+  key: KeyLevelSortKey,
+): KeyLevelSortState {
+  if (current !== null && current.key === key) {
+    return {
+      key,
+      direction: current.direction === "asc" ? "desc" : "asc",
+    };
+  }
+  return { key, direction: "asc" };
+}
+
+export function sortKeyLevelRows(
+  rows: readonly KeyLevelRow[],
+  sort: KeyLevelSortState | null,
+): KeyLevelRow[] {
+  if (sort === null) {
+    return [...rows];
+  }
+  return rows
+    .map((row, index) => ({ row, index }))
+    .sort((left, right) => {
+      const primary = compareKeyLevelRows(left.row, right.row, sort);
+      return primary !== 0 ? primary : left.index - right.index;
+    })
+    .map((entry) => entry.row);
+}
+
+export function buildKeyLevelTable(
+  response: MarketOverviewResponse,
+  sort: KeyLevelSortState | null = null,
+): KeyLevelTableView {
+  return {
+    referencePrice: formatOverviewPrice(response.reference_price),
+    rows: sortKeyLevelRows(response.key_levels, sort).map(keyLevelRow),
+  };
+}
 
 export function buildOverviewRows(
   response: MarketOverviewResponse,
@@ -452,6 +560,79 @@ function levelItem(level: OverviewLevel): OverviewItem {
     text: `${LEVEL_SOURCE_LABELS[level.source]} ${LEVEL_KIND_LABELS[level.kind]} ${formatOverviewPrice(level.price)}`,
     meta: `距现价 ${formatDistance(level.distance_atr, level.distance_pct)}`,
   };
+}
+
+function keyLevelRow(level: KeyLevelRow): KeyLevelRowView {
+  return {
+    price: formatOverviewPrice(level.price),
+    interval: level.interval,
+    kind: KEY_LEVEL_KIND_LABELS[level.kind],
+    kindTone: keyLevelTone(level.kind),
+    source: KEY_LEVEL_SOURCE_LABELS[level.source],
+    distance: formatDistance(level.distance_atr, level.distance_pct),
+    formedAt: formatKeyLevelTime(level.formed_time),
+    breakAt: formatKeyLevelTime(level.break_time),
+  };
+}
+
+function keyLevelTone(kind: KeyLevelKind): FactTone {
+  return kind === "support" || kind === "potential_support" ? "up" : "down";
+}
+
+function compareKeyLevelRows(
+  left: KeyLevelRow,
+  right: KeyLevelRow,
+  sort: KeyLevelSortState,
+): number {
+  const leftValue = keyLevelSortValue(left, sort.key);
+  const rightValue = keyLevelSortValue(right, sort.key);
+  if (leftValue === null && rightValue === null) {
+    return 0;
+  }
+  if (leftValue === null) {
+    return 1;
+  }
+  if (rightValue === null) {
+    return -1;
+  }
+  if (leftValue === rightValue) {
+    return 0;
+  }
+  const order = leftValue < rightValue ? -1 : 1;
+  return sort.direction === "asc" ? order : -order;
+}
+
+function keyLevelSortValue(
+  row: KeyLevelRow,
+  key: KeyLevelSortKey,
+): number | null {
+  switch (key) {
+    case "price":
+      return finiteOrNull(row.price);
+    case "interval":
+      return KEY_LEVEL_INTERVAL_ORDER[row.interval] ?? Number.MAX_SAFE_INTEGER;
+    case "kind":
+      return KEY_LEVEL_KIND_ORDER[row.kind];
+    case "source":
+      return KEY_LEVEL_SOURCE_ORDER[row.source];
+    case "distance":
+      if (row.distance_pct !== null) {
+        return finiteOrNull(row.distance_pct);
+      }
+      return row.distance_atr === null ? null : finiteOrNull(row.distance_atr);
+    case "formed":
+      return row.formed_time === null ? null : finiteOrNull(row.formed_time);
+    case "break":
+      return row.break_time === null ? null : finiteOrNull(row.break_time);
+  }
+}
+
+function finiteOrNull(value: number): number | null {
+  return Number.isFinite(value) ? value : null;
+}
+
+function formatKeyLevelTime(seconds: number | null): string {
+  return seconds === null ? "—" : formatTime(seconds);
 }
 
 function qualityNotes(row: TimeframeOverview): string[] {

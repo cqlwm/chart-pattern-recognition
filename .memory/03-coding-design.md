@@ -53,7 +53,8 @@ chart_pattern_recognition/
     trade_card.py               # L4.5d P3-paper/live 交易卡
     paper_monitor.py            # L4.6 P4 纸面交易监控
     cases.py                    # ETH 2026-10-27 case_study fixture
-    overview.py                 # L4.5 行情概览：symbol 级五周期事实行
+    overview.py                 # L4.5 行情概览：symbol 级五周期事实行 + 跨周期关键位表
+    key_levels.py               # L4.5b 关键位：确认 Zigzag 折点（含突破翻转）+ Alpha/EMA，跨周期平铺
     invariance.py               # L4.6 未来污染与 as-of 不变性审计
     decision_log.py             # L4.5e 决策记录与 JSONL 日志
     convergence.py              # L4.5b 区间收敛：4 点预警 / 6 点确认 + 突破等级 + known_at
@@ -184,6 +185,7 @@ tests/
   test_pools.py                 # 目标池：最近可用、已破/未确认排除、固定 R
   test_trailing_exits.py        # 移动止损：只上移、不用当根高点、按追踪价成交、空头镜像
   test_overview.py              # L4.5 行情概览：事实行、as-of、EMA×zigzag、未来污染
+  test_key_levels.py            # L4.5b 关键位：支撑/阻力、突破翻转、收盘口径、跨周期平铺
   test_snapshot_replay.py       # L4.6 未来污染审计
   test_replay_session.py        # L4.10 市场视图：预计算 ≡ 物理截断、帧幂等、滑窗反例、按时间定位
   test_replay_trader.py         # L4.10 持仓视图：手动/策略模式、U 换算、跨根推进、估值口径
@@ -467,6 +469,46 @@ def build_timeframe_overview(df, *, symbol, interval, as_of_index=None, spec=...
 | 空值 | 空 patterns/levels、零 crossings、flat bar |
 | provisional | running low/high 越过前一个同类 confirmed 折点：LL/HH guaranteed；容差内 borderline；未破位 unknown；confirmed-only mixed vs +provisional expanding |
 | 失败 | 单周期失败为该行 error，不影响其他行 |
+
+## L4.5b 关键位表设计（key-levels-v1）
+
+```python
+def build_key_level_facts(inputs: SnapshotInputs, *, as_of_index: int) -> tuple[KeyLevelFact, ...]: ...
+def aggregate_key_levels(frames: Sequence[KeyLevelFrame], *, reference_interval: str = "5m") -> KeyLevelTable: ...
+```
+
+1. **来源限定**：一期只取三类——confirmed Zigzag 折点（`confirm_index <= as_of_index`）、
+   as-of AlphaValue、as-of EMA200。未确认折点、5 根分形摆动点、FVG、趋势线、区间边界不进入。
+2. **折点生命周期（三态）**：`ACTIVE`（未破：高点=阻力、低点=支撑）→ 确认后首次收盘
+   越过（高点 `close > price` / 低点 `close < price`）转 `FLIPPED`（潜在支撑/潜在阻力，
+   记录 `break_time`）→ 翻转后任一收盘回到原侧（高点 `close <= price` / 低点
+   `close >= price`）转 `INVALIDATED`（终态）。失效折点恢复原角色是错误行为：
+   它必须永久剔除，不因后续再次突破而复活；只输出 ACTIVE / FLIPPED 行。
+3. **收盘突破**：只认收盘（`close > 高点价` / `close < 低点价`），不加 buffer，影线不算；
+   `break_time` 取折点确认根（含）起首次收盘越过该价的 K 线时间；状态扫描从
+   `confirm_index` 起按时间顺序逐根收盘推进，只用 `<= as_of_index`。
+4. **回溯上限**：用概览每周期 600 根 `bar_limit` 的全部 confirmed 折点，不另拉历史；
+   不跨周期对齐 as-of，各周期按自身 `as_of_index` 计算。
+5. **跨周期平铺**：不合并同价共振；`reference_price` 取 5m 行 as-of 收盘价，5m 失败时为 None，
+   全部 `distance_*` 为 None。`distance_pct=(price-reference)/reference`，
+   `distance_atr=(price-reference)/该周期 ATR`（有符号）；按 `abs(distance_pct)` 升序、缺失置后，
+   再按价格、周期顺序稳定排序。
+6. **版本**：新增响应字段后 `overview-v2`；`snapshot-v2` 不变，不改快照 hash / 证据链。
+7. **纯函数**：`key_levels.py` 不 import FastAPI、不做 IO；`overview.py` 组装帧后调用聚合。
+
+### 关键位测试清单
+
+| 场景 | 用例 |
+| --- | --- |
+| 正常路径 | 上方 HIGH→阻力、下方 LOW→支撑；alpha/ema 按现价侧归类；形成时间正确 |
+| 突破翻转 | 收盘站上前高→潜在支撑且 break_time 首根突破；收盘跌破前低→潜在阻力 |
+| 边界：影线 | 影线刺破但收盘未越→不翻转，break_time=None |
+| 边界：确认时点 | `confirm_index > as_of` 折点不出现；未确认折点不出现；确认根当根计突破 |
+| 生命周期失效 | 高点突破后收盘跌破→永久失效且之后再次站上不复活；低点镜像（同口径） |
+| 排序/距离 | 以 5m as-of 为参考价；按 abs(distance_pct) 升序；5m 失败→reference=None、距离 None |
+| 幂等/空值 | 重复调用一致；无折点/NaN alpha/ema/ATR 未就绪不伪造 |
+| 未来污染 | 额外未来行不改变 `build_timeframe_overview.key_levels` 与聚合结果 |
+| API/前端 | `/api/overview` 顶层含 key_levels/reference_price；模型测试覆盖 7 列与空表 |
 
 ## L4.5a RangeContext 设计
 
@@ -1832,6 +1874,12 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
   `analysis/signal_scan.py` 一并删除）。
 - 行情概览是 symbol 级事实面板：固定 1d/4h/1h/15m/5m 五行，每行独立 as-of；只展示
   bar/AlphaTrend/EMA200/zigzag/形态/关键位，不展示 action、理由、情景或“胜率/置信度”。
+- 面板顶部新增跨周期关键位表：平铺行，列 = 价格 / 周期 / 类型 / 来源 / 距现价 / 形成时间 /
+  突破时间；参考价取 5m as-of 收盘价；空表显示「无」，不合并同价共振。
+- 关键位表表头支持点击排序：`overviewModel.ts` 的 `toggleKeyLevelSort` / `sortKeyLevelRows`
+  为纯函数（Node 测试覆盖），默认保持后端顺序；点击同一列升序/降序切换，换列回到升序；
+  空值（无距离/形成时间/突破时间）无论升降序都排在最后；周期按 5m→15m→1h→4h→1d、
+  类型按 支撑→潜在支撑→阻力→潜在阻力、来源按 Zigzag折点→AlphaValue→EMA200 排序。
 - 概览请求与 `fetchChart` 独立；打开面板或切换 symbol/market 时刷新，切换图表周期不请求。
   单周期失败只把该行置为错误态，不影响其他行和图表。
 - 概览必须显式展示每行 as-of、数据质量与 stale/warning；没有关键位/形态时显示“无/—”，

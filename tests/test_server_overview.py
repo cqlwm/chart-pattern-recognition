@@ -61,7 +61,7 @@ def test_overview_endpoint_returns_five_timeframes_in_order(
 
     assert response.status_code == 200
     payload = response.json()
-    assert payload["version"] == "overview-v1"
+    assert payload["version"] == "overview-v2"
     assert payload["symbol"] == "BTCUSDT"
     assert payload["market"] == "spot"
     assert isinstance(payload["generated_at"], int)
@@ -75,6 +75,37 @@ def test_overview_endpoint_returns_five_timeframes_in_order(
     assert all(row["status"] == "ok" for row in payload["timeframes"])
     assert [call[1] for call in calls] == ["1d", "4h", "1h", "15m", "5m"]
     assert all(call[2] == 600 for call in calls)
+
+    rows_by_interval = {row["interval"]: row for row in payload["timeframes"]}
+    assert payload["reference_price"] == rows_by_interval["5m"]["last_price"]
+    key_levels = payload["key_levels"]
+    assert key_levels, "合成行情应生成关键位表"
+    for level in key_levels:
+        assert {
+            "price",
+            "interval",
+            "kind",
+            "source",
+            "distance_atr",
+            "distance_pct",
+            "formed_time",
+            "break_time",
+        } <= set(level)
+        assert level["interval"] in {"1d", "4h", "1h", "15m", "5m"}
+        assert level["kind"] in {
+            "support",
+            "resistance",
+            "potential_support",
+            "potential_resistance",
+        }
+        assert level["source"] in {"pivot", "alpha", "ema"}
+    distances = [
+        abs(level["distance_pct"])
+        for level in key_levels
+        if level["distance_pct"] is not None
+    ]
+    assert distances == sorted(distances), "关键位按 |distance_pct| 升序"
+    assert isinstance(rows_by_interval["1h"]["key_levels"], list)
 
     zigzag = payload["timeframes"][0]["zigzag"]
     assert zigzag["forming_label"]["status"] in {
@@ -150,11 +181,17 @@ def test_overview_endpoint_per_row_error_keeps_other_rows(
     )
 
     assert response.status_code == 200
-    rows = {row["interval"]: row for row in response.json()["timeframes"]}
+    payload = response.json()
+    rows = {row["interval"]: row for row in payload["timeframes"]}
     assert rows["5m"]["status"] == "error"
     assert "5m 行情不可用" in rows["5m"]["error"]
     assert rows["1h"]["status"] == "ok"
     assert rows["1d"]["status"] == "ok"
+    assert payload["reference_price"] is None
+    assert payload["key_levels"]
+    assert all(row["interval"] != "5m" for row in payload["key_levels"])
+    assert all(row["distance_pct"] is None for row in payload["key_levels"])
+    assert all(row["distance_atr"] is None for row in payload["key_levels"])
 
 
 def test_overview_endpoint_all_rows_error_still_200(
@@ -173,10 +210,13 @@ def test_overview_endpoint_all_rows_error_still_200(
     )
 
     assert response.status_code == 200
-    rows = response.json()["timeframes"]
+    payload = response.json()
+    rows = payload["timeframes"]
     assert len(rows) == 5
     assert all(row["status"] == "error" for row in rows)
     assert all("上游失败" in row["error"] for row in rows)
+    assert payload["reference_price"] is None
+    assert payload["key_levels"] == []
 
 
 def test_overview_endpoint_forwards_stale_and_warning(
@@ -224,6 +264,9 @@ def test_overview_response_has_no_guidance_or_action_fields(
 
     assert "guidance" not in payload
     assert "action" not in payload
+    for level in payload["key_levels"]:
+        for key in ("action", "entry", "stop", "target", "size", "suggestion"):
+            assert key not in level
     for row in payload["timeframes"]:
         for key in (
             "action",

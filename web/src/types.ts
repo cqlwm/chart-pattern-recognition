@@ -583,6 +583,28 @@ export type TouchFact = "close_breach" | "wick" | "none";
 
 export type OverviewLevelSource = "pivot" | "alpha" | "ema";
 
+export type KeyLevelKind =
+  | "support"
+  | "resistance"
+  | "potential_support"
+  | "potential_resistance";
+
+export type KeyLevelSource = "pivot" | "alpha" | "ema";
+
+export interface KeyLevelFact {
+  price: number;
+  kind: KeyLevelKind;
+  source: KeyLevelSource;
+  formed_time: number | null;
+  break_time: number | null;
+}
+
+export interface KeyLevelRow extends KeyLevelFact {
+  interval: string;
+  distance_atr: number | null;
+  distance_pct: number | null;
+}
+
 export interface BarFact {
   direction: BarDirection;
   change: number | null;
@@ -671,6 +693,7 @@ export interface TimeframeOverview {
   zigzag: ZigzagFact | null;
   patterns: AnalysisPattern[];
   levels: OverviewLevel[];
+  key_levels: KeyLevelFact[];
   quality: AnalysisQuality | null;
   stale: boolean;
   data_age_seconds: number | null;
@@ -682,6 +705,8 @@ export interface MarketOverviewResponse {
   symbol: string;
   market: Market;
   generated_at: number;
+  reference_price: number | null;
+  key_levels: KeyLevelRow[];
   timeframes: TimeframeOverview[];
 }
 

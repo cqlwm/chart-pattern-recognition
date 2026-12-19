@@ -6,15 +6,21 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from chart_pattern_recognition.analysis.key_levels import (
+    KeyLevelKind,
+    KeyLevelSource,
+)
 from chart_pattern_recognition.analysis.labels import PivotLabel
 from chart_pattern_recognition.analysis.overview import (
     DEFAULT_OVERVIEW_SPEC,
+    OVERVIEW_VERSION,
     AlphaTrendState,
     BarDirection,
     FormingLabelStatus,
     OverviewLevelSource,
     OverviewSpec,
     TouchFact,
+    aggregate_overview_key_levels,
     build_overview_from_inputs,
     build_timeframe_overview,
     ema_zigzag_intersection,
@@ -802,3 +808,95 @@ def test_forming_label_unknown_when_previous_low_not_broken() -> None:
     assert fact.delta_atr == pytest.approx((1600.0 - 1505.0) / 100.0)
     assert overview.zigzag.range.provisional is False
     assert overview.zigzag.range.shape is RangeShape.MIXED
+
+
+# ---------------------------------------------------------------------------
+# 关键位表
+# ---------------------------------------------------------------------------
+
+
+def test_overview_version_is_v2() -> None:
+    assert OVERVIEW_VERSION == "overview-v2"
+    assert DEFAULT_OVERVIEW_SPEC.version == "overview-v2"
+
+
+def test_overview_key_levels_include_broken_high_flip() -> None:
+    frame = _frame(
+        [100, 101, 102, 103, 100, 106, 107, 107, 108, 108, 108, 108]
+    )
+    inputs = _inputs(
+        frame,
+        pivots=(ZigzagPivot(2, None, 105.0, PivotKind.HIGH, True, 4),),
+    )
+    overview = build_overview_from_inputs(
+        inputs,
+        symbol="BTCUSDT",
+        interval="1h",
+        as_of_index=9,
+    )
+
+    pivot_facts = [
+        fact
+        for fact in overview.key_levels
+        if fact.source is KeyLevelSource.PIVOT
+    ]
+    assert len(pivot_facts) == 1
+    assert pivot_facts[0].kind is KeyLevelKind.POTENTIAL_SUPPORT
+    assert pivot_facts[0].price == pytest.approx(105.0)
+    assert pivot_facts[0].break_time == 5 * 3600
+
+
+def test_aggregate_overview_key_levels_uses_5m_reference_price() -> None:
+    frame = _frame([100.0] * 12)
+    overview_5m = build_overview_from_inputs(
+        _inputs(
+            frame,
+            pivots=(ZigzagPivot(1, None, 98.0, PivotKind.LOW, True, 3),),
+        ),
+        symbol="BTCUSDT",
+        interval="5m",
+        as_of_index=9,
+    )
+    overview_1h = build_overview_from_inputs(
+        _inputs(
+            frame,
+            pivots=(ZigzagPivot(1, None, 90.0, PivotKind.LOW, True, 3),),
+            atr=np.full(12, 4.0),
+        ),
+        symbol="BTCUSDT",
+        interval="1h",
+        as_of_index=9,
+    )
+
+    table = aggregate_overview_key_levels([overview_1h, overview_5m])
+    assert table.reference_price == pytest.approx(overview_5m.last_price)
+
+    pivot_rows = {
+        row.interval: row
+        for row in table.rows
+        if row.source is KeyLevelSource.PIVOT
+    }
+    assert set(pivot_rows) == {"1h", "5m"}
+    assert pivot_rows["5m"].distance_atr == pytest.approx((98.0 - 100.0) / 2.0)
+    assert pivot_rows["1h"].distance_atr == pytest.approx((90.0 - 100.0) / 4.0)
+    assert pivot_rows["5m"].distance_pct == pytest.approx(-0.02)
+    assert pivot_rows["1h"].distance_pct == pytest.approx(-0.10)
+
+
+def test_aggregate_overview_key_levels_without_5m_has_no_distances() -> None:
+    frame = _frame([100.0] * 12)
+    overview_1h = build_overview_from_inputs(
+        _inputs(
+            frame,
+            pivots=(ZigzagPivot(1, None, 90.0, PivotKind.LOW, True, 3),),
+        ),
+        symbol="BTCUSDT",
+        interval="1h",
+        as_of_index=9,
+    )
+
+    table = aggregate_overview_key_levels([overview_1h])
+    assert table.reference_price is None
+    assert table.rows
+    assert all(row.distance_pct is None for row in table.rows)
+    assert all(row.distance_atr is None for row in table.rows)

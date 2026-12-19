@@ -1612,6 +1612,119 @@ body.trend-mode #layout-toggle {
   gap: 10px;
 }
 
+.market-overview-keylevels {
+  padding: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.market-overview-keylevels-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.market-overview-keylevels-ref {
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  white-space: nowrap;
+}
+
+.market-overview-keylevels-scroll {
+  overflow-x: auto;
+}
+
+.market-overview-keylevels-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.market-overview-keylevels-table th,
+.market-overview-keylevels-table td {
+  padding: 4px 5px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.market-overview-keylevels-table th {
+  padding: 0;
+  color: var(--faint);
+  font-size: 8px;
+  font-weight: 500;
+  border-bottom: 1px solid var(--border);
+}
+
+.market-overview-keylevel-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  width: 100%;
+  padding: 4px 5px;
+  color: inherit;
+  font: inherit;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.market-overview-keylevel-sort:hover,
+.market-overview-keylevel-sort:focus-visible {
+  color: var(--text);
+}
+
+.market-overview-keylevel-sort.active {
+  color: var(--accent);
+}
+
+.market-overview-keylevel-sort-icon {
+  color: var(--faint);
+  font-size: 8px;
+}
+
+.market-overview-keylevel-sort.active .market-overview-keylevel-sort-icon {
+  color: var(--accent);
+}
+
+.market-overview-keylevels-table td {
+  color: var(--text);
+  font-size: 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+}
+
+.market-overview-keylevels-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.market-overview-keylevel-price {
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+
+.market-overview-keylevel-interval {
+  color: var(--accent);
+  font-family: var(--font-mono);
+}
+
+.market-overview-keylevel-kind.up {
+  color: var(--positive);
+}
+
+.market-overview-keylevel-kind.down {
+  color: var(--negative);
+}
+
+.market-overview-keylevel-source,
+.market-overview-keylevel-distance,
+.market-overview-keylevel-time {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 9px;
+}
+
 .market-overview-row {
   display: flex;
   flex-direction: column;

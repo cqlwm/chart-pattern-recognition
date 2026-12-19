@@ -130,7 +130,11 @@ export CPR_QUERY_TOKEN='<长随机串>'
 USDT 交易对的最新价与 24h 涨跌幅，点击行直接切换图表 symbol、面板保持打开；可用
 「+ 当前」加入当前交易对、行内 `×` 移除，列表与顺序持久化在 localStorage（上限 20 个）。
 「行情概览」固定展示 1d/4h/1h/15m/5m 五个周期各自的结构、AlphaTrend、EMA200、
-形态与关键位；每行独立 as-of，与图表当前周期无关，只描述事实，不给交易动作。
+形态与关键位；顶部另有一张跨周期平铺关键位表（价格 / 周期 / 类型 / 来源 / 距现价 /
+形成时间 / 突破时间），把被收盘突破的前高/前低标记为潜在支撑/潜在阻力；折点关键位走
+三态生命周期（未破 → 突破翻转 → 翻转后收盘回到原侧即永久失效并剔除，不复活）；表头支持点击
+按列升降序排序（空值置后，未操作时保持后端默认顺序）；每行独立 as-of，
+与图表当前周期无关，只描述事实，不给交易动作。
 「形态」列出当前行情识别到的形态，可按中文名称或类型搜索，点击条目
 会跳转到形态区间，并用蓝色背景、颈线/轨道与关键点 marker 标出结构。标记为「形成中」的条目
 可能随新 K 线变化。指标与策略通过顶部按钮添加，在图例区管理；策略结果在图下方抽屉展示。
@@ -442,10 +446,23 @@ GET /api/chart?symbol=BTCUSDT&market=spot&interval=1h&limit=500
 
 ```json
 {
-  "version": "overview-v1",
+  "version": "overview-v2",
   "symbol": "BTCUSDT",
   "market": "spot",
   "generated_at": 1793170800,
+  "reference_price": 80950.0,
+  "key_levels": [
+    {
+      "price": 80612.7,
+      "interval": "1h",
+      "kind": "support",
+      "source": "alpha",
+      "distance_atr": -0.62,
+      "distance_pct": -0.0042,
+      "formed_time": 1793170800,
+      "break_time": null
+    }
+  ],
   "timeframes": [
     {
       "interval": "1h",
@@ -530,6 +547,12 @@ GET /api/chart?symbol=BTCUSDT&market=spot&interval=1h&limit=500
 ```
 
 - `timeframes` 固定五行，其余四行同构；`status="error"` 时只有 `interval/status/error` 有值。
+- 顶层 `key_levels` 为跨周期平铺关键位表：来源限定 confirmed Zigzag 折点 + AlphaValue + EMA200；
+  被收盘突破的前高变为 `potential_support`、前低变为 `potential_resistance`（只认收盘、不加 buffer），
+  `break_time` 为确认时点起首次收盘越过的 K 线时间；翻转后收盘回到原侧即永久失效并剔除，
+  不因再次突破复活；回溯上限为每周期 600 根 `bar_limit`。
+  `reference_price` 统一取 5m 周期 as-of 收盘价，5m 行失败时为 `null` 且距离字段为空；
+  按 `abs(distance_pct)` 升序，平铺不合并。
 - 每行 as-of 是该周期自己的最后一根已收盘 K 线；切换图表周期不会改变概览。
 - 只复用 snapshot 的已确认折点/形态；`zigzag.forming` 是显式标记的未确认折点，价格可能变化。
 - `zigzag.forming_label` 是 forming 折点的**标签**事实：running low/high 越过前一个同类 confirmed 折点超过 0.1 ATR 时，标签可提前确定（`status="guaranteed"`，LL/HH）；容差内 `borderline`，未破位 `unknown`。它只影响区间形状，不把 forming 价格当 confirmed。

@@ -2,7 +2,12 @@
 
 import { instrumentKey, type Instrument } from "./instrument";
 import {
+  buildKeyLevelTable,
   buildOverviewRows,
+  toggleKeyLevelSort,
+  type KeyLevelSortKey,
+  type KeyLevelSortState,
+  type KeyLevelTableView,
   type OverviewItem,
   type OverviewRowView,
   type OverviewSection,
@@ -20,6 +25,7 @@ export interface MarketOverviewPanelOptions {
 export class MarketOverviewPanel {
   private readonly options: MarketOverviewPanelOptions;
   private readonly statusEl: HTMLElement;
+  private readonly keyLevelsEl: HTMLElement;
   private readonly rowsEl: HTMLElement;
   private readonly emptyEl: HTMLElement;
   private readonly refreshButton: HTMLButtonElement;
@@ -28,10 +34,13 @@ export class MarketOverviewPanel {
   private seq = 0;
   private controller: AbortController | null = null;
   private lastKey: string | null = null;
+  private lastResponse: MarketOverviewResponse | null = null;
+  private keyLevelSort: KeyLevelSortState | null = null;
 
   constructor(root: HTMLElement, options: MarketOverviewPanelOptions) {
     this.options = options;
     this.statusEl = requireElement<HTMLElement>(root, "#overview-status");
+    this.keyLevelsEl = requireElement<HTMLElement>(root, "#overview-key-levels");
     this.rowsEl = requireElement<HTMLElement>(root, "#overview-rows");
     this.emptyEl = requireElement<HTMLElement>(root, "#overview-empty");
     this.refreshButton = requireElement<HTMLButtonElement>(
@@ -93,7 +102,9 @@ export class MarketOverviewPanel {
     const controller = new AbortController();
     this.controller = controller;
     const seq = ++this.seq;
+    this.lastResponse = null;
     this.rowsEl.replaceChildren();
+    this.keyLevelsEl.replaceChildren();
     this.emptyEl.hidden = true;
     this.setStatus("加载中…", false);
 
@@ -125,8 +136,10 @@ export class MarketOverviewPanel {
   }
 
   private render(response: MarketOverviewResponse): void {
+    this.lastResponse = response;
     const rows = buildOverviewRows(response);
     const errorCount = rows.filter((row) => row.status === "error").length;
+    this.renderKeyLevels();
     this.rowsEl.replaceChildren(
       ...rows.map((row) => this.renderRow(row)),
     );
@@ -135,6 +148,25 @@ export class MarketOverviewPanel {
       `${response.symbol} · ${rows.length - errorCount}/${rows.length} 周期可用 · 生成 ${formatGeneratedAt(response.generated_at)}`,
       errorCount > 0,
     );
+  }
+
+  private renderKeyLevels(): void {
+    if (this.lastResponse === null) {
+      this.keyLevelsEl.replaceChildren();
+      return;
+    }
+    this.keyLevelsEl.replaceChildren(
+      renderKeyLevelTable(
+        buildKeyLevelTable(this.lastResponse, this.keyLevelSort),
+        this.keyLevelSort,
+        (key) => this.handleKeyLevelSort(key),
+      ),
+    );
+  }
+
+  private handleKeyLevelSort(key: KeyLevelSortKey): void {
+    this.keyLevelSort = toggleKeyLevelSort(this.keyLevelSort, key);
+    this.renderKeyLevels();
   }
 
   private renderRow(row: OverviewRowView): HTMLElement {
@@ -184,13 +216,17 @@ export class MarketOverviewPanel {
   }
 
   private renderError(message: string): void {
+    this.lastResponse = null;
     this.rowsEl.replaceChildren();
+    this.keyLevelsEl.replaceChildren();
     this.emptyEl.hidden = true;
     this.setStatus(message, true);
   }
 
   private renderEmpty(message: string): void {
+    this.lastResponse = null;
     this.rowsEl.replaceChildren();
+    this.keyLevelsEl.replaceChildren();
     this.emptyEl.hidden = false;
     this.emptyEl.textContent = message;
     this.setStatus("", false);
@@ -200,6 +236,111 @@ export class MarketOverviewPanel {
     this.statusEl.textContent = message;
     this.statusEl.classList.toggle("warn", warn);
   }
+}
+
+interface KeyLevelColumn {
+  key: KeyLevelSortKey;
+  label: string;
+}
+
+const KEY_LEVEL_COLUMNS: readonly KeyLevelColumn[] = [
+  { key: "price", label: "价格" },
+  { key: "interval", label: "周期" },
+  { key: "kind", label: "类型" },
+  { key: "source", label: "来源" },
+  { key: "distance", label: "距现价" },
+  { key: "formed", label: "形成时间" },
+  { key: "break", label: "突破时间" },
+];
+
+function renderKeyLevelTable(
+  view: KeyLevelTableView,
+  sort: KeyLevelSortState | null,
+  onSort: (key: KeyLevelSortKey) => void,
+): HTMLElement {
+  const wrapper = document.createElement("div");
+  wrapper.className = "market-overview-block market-overview-keylevels";
+  const head = document.createElement("div");
+  head.className = "market-overview-keylevels-head";
+  const title = document.createElement("div");
+  title.className = "market-overview-section-title";
+  title.textContent = "关键位";
+  const reference = document.createElement("span");
+  reference.className = "market-overview-keylevels-ref";
+  reference.textContent = `参考价（5m） ${view.referencePrice}`;
+  head.append(title, reference);
+  wrapper.append(head);
+
+  if (view.rows.length === 0) {
+    const none = document.createElement("p");
+    none.className = "market-overview-none";
+    none.textContent = "无";
+    wrapper.append(none);
+    return wrapper;
+  }
+
+  const scroll = document.createElement("div");
+  scroll.className = "market-overview-keylevels-scroll";
+  const table = document.createElement("table");
+  table.className = "market-overview-keylevels-table";
+  const thead = document.createElement("thead");
+  const headRow = document.createElement("tr");
+  for (const column of KEY_LEVEL_COLUMNS) {
+    const th = document.createElement("th");
+    const active = sort?.key === column.key;
+    th.setAttribute(
+      "aria-sort",
+      active && sort !== null
+        ? sort.direction === "asc"
+          ? "ascending"
+          : "descending"
+        : "none",
+    );
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `market-overview-keylevel-sort${active ? " active" : ""}`;
+    button.dataset.sortKey = column.key;
+    button.title = `按${column.label}排序`;
+    const label = document.createElement("span");
+    label.textContent = column.label;
+    const icon = document.createElement("span");
+    icon.className = "market-overview-keylevel-sort-icon";
+    icon.textContent = active
+      ? sort.direction === "asc"
+        ? "↑"
+        : "↓"
+      : "↕";
+    button.append(label, icon);
+    button.addEventListener("click", () => onSort(column.key));
+    th.append(button);
+    headRow.append(th);
+  }
+  thead.append(headRow);
+
+  const tbody = document.createElement("tbody");
+  for (const row of view.rows) {
+    const tr = document.createElement("tr");
+    const cells: Array<[string, string]> = [
+      [row.price, "market-overview-keylevel-price"],
+      [row.interval, "market-overview-keylevel-interval"],
+      [row.kind, `market-overview-keylevel-kind ${row.kindTone}`],
+      [row.source, "market-overview-keylevel-source"],
+      [row.distance, "market-overview-keylevel-distance"],
+      [row.formedAt, "market-overview-keylevel-time"],
+      [row.breakAt, "market-overview-keylevel-time"],
+    ];
+    for (const [text, className] of cells) {
+      const td = document.createElement("td");
+      td.className = className;
+      td.textContent = text;
+      tr.append(td);
+    }
+    tbody.append(tr);
+  }
+  table.append(thead, tbody);
+  scroll.append(table);
+  wrapper.append(scroll);
+  return wrapper;
 }
 
 function renderSection(section: OverviewSection): HTMLElement {
