@@ -95,6 +95,7 @@ def test_strategies_endpoint_lists_flip_strategy() -> None:
         "symmetric_triangle_breakout",
         "daily_bias_trend_pullback",
         "daily_bias_countertrend_retest",
+        "alpha_fvg_break",
     ]
     assert [param["name"] for param in rows[0]["params"]] == [
         "atr_period",

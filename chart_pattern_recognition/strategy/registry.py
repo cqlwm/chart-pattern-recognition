@@ -23,6 +23,7 @@ from .builtins.alpha_ema200_pyramid import AlphaEma200Pyramid
 from .builtins.alpha_fade import AlphaFadeFlip
 from .builtins.alpha_fade_pyramid import AlphaFadePyramid
 from .builtins.alpha_flip import AlphaBreakoutFlip
+from .builtins.alpha_fvg_break import AlphaFvgBreak
 from .builtins.alpha_htf_pyramid import AlphaHtfPyramid
 from .builtins.alpha_regime_fade import AlphaRegimeFade
 from .builtins.alpha_segment import AlphaSegmentFilter
@@ -77,6 +78,7 @@ _BUILTINS: tuple[Strategy, ...] = (
     SymmetricTriangleBreakout(),
     DailyBiasTrendPullback(),
     DailyBiasCountertrendRetest(),
+    AlphaFvgBreak(),
 )
 
 STRATEGIES: dict[str, Strategy] = {item.id: item for item in _BUILTINS}

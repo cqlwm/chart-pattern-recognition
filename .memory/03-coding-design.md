@@ -1217,9 +1217,12 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
    - 成交价 = 限价，不读 `open`、不模拟跳空改善；同根不得同时有 `entry_*` / `exit_*`。
    - 引擎跳过入场根本身的屏障，成交根不判止盈；止盈从下一根起算。
    - 同一根同时 long/short 成交或价格非有限 → `SignalFrame.__post_init__` 直接拒绝。
-2f. **最大并发（`SignalFrame.max_concurrent`）**：0=不限，仅 `INDEPENDENT` 生效；
-   引擎先处理屏障/出场再处理入场，当根释放的名额可被同一根收盘的新信号使用；达到
-   上限的入场直接丢弃。`PyramidPlan` 自带 `max_layers`（`concurrent` 口径），二者互斥。
+2f. **最大并发（`SignalFrame.max_concurrent` / `max_per_direction`）**：0=不限，
+   仅 `INDEPENDENT` 生效；`max_concurrent` 限制总持仓笔数，`max_per_direction` 限制
+   同方向（多/空分别计数）同时持仓笔数，两者可同时设置，任一达上限的入场直接丢弃。
+   引擎先处理屏障/出场再处理入场，当根释放的名额可被同一根收盘的新信号使用；
+   `INDEPENDENT` 允许多空同时在场。`PyramidPlan` 自带 `max_layers`（`concurrent`
+   口径），与二者互斥。
 2g. **路径指标（`strategy/path.py`）**：纯函数只吃 OHLC 数组、入场/出场下标、方向、
    初始风险与出场类型，返回单笔 `PathMetrics`。`mfe/mae` 保留行情偏移（含入场根），
    `mfe_r/mae_r` 为持仓偏移（排除入场根、止损/止盈触发侧截断到出场价），无止损时 R 为空。
@@ -1446,6 +1449,16 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
    已确认对侧折点中满足 `min_rr` 的最近位，找不到直接跳过。出场 = 屏障或
    日偏向不再等于持仓方向；`SINGLE` + `MARK_OPEN`。预注册见
    `.memory/28-preregistration-daily-bias-structure.md`。
+22. **AlphaTrend FVG 破线反转**：`builtins/alpha_fvg_break.py` —— 看多段内出现看跌
+   FVG 且收盘跌破 `alpha_value` 做空（看空段内看涨 FVG + 收盘升破做多）；破线与 FVG
+   形成允许 ±1 根缓冲（`f ∈ {b-1, b, b+1}`），在 `s = max(b, f)` 收盘入场；FVG 沿用
+   `analysis/fvg.py` 三根定义、`min_gap_atr=0.25`、收盘越过远边失效；止损精确放在当前
+   趋势段极值（做空 = 最近看多翻转根到入场根的最高 high，做多镜像最低 low，无缓冲）；
+   无固定止盈/时间屏障/移动止损，`exit_short = is_breakout & trend > 0`、
+   `exit_long = is_breakout & trend < 0`；`INDEPENDENT` + `DROP`，
+   `max_concurrent=2` + `max_per_direction=1`（最多 1 多 + 1 空）；同根多空冲突整根
+   放弃；`exit_mode=HYBRID`；支持全部官方周期；预注册
+   `.memory/59-preregistration-alpha-fvg-break.md`。
 
 ### 策略层测试清单
 
