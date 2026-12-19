@@ -2,7 +2,9 @@
 
 读取顺序：内存 TTL → 磁盘已收盘 K 线 → Binance 缺口补拉。
 磁盘只存已收盘 K 线；缺口按相邻 `time` 的间距定位，中间缺失同样补齐；
-头部缺口核实一次后记录下界，不再重复请求。稳态下每次请求只拉 2 根尾部 K 线。
+头部缺口核实一次后记录下界，不再重复请求。默认稳态下每次请求只拉 2 根尾部 K 线；
+`include_forming=False` 时只返回已收盘 K 线，按当前时间计算最新应收盘 bar，
+磁盘已覆盖时完全不触网，仅在收盘边界且缓存缺失时补拉。
 
 交易所自身的历史空洞（Binance 2018–2020 多次全站停机）补拉必然为空。此时不报错、
 也不合成数据：窗口起点自动后移到最后一个空洞之后，更早的 K 线不再返回，保证序列
@@ -52,7 +54,7 @@ _OHLCV_CACHE_MAX_ENTRIES = 256
 # 最后一根已收盘 + 当前未收盘；足够刷新尾部，又不重复拉整窗历史。
 _TAIL_BARS = 2
 
-OhlcvKey = tuple[Instrument, str, int]
+OhlcvKey = tuple[Instrument, str, int, bool]
 
 _cache: TtlCache[OhlcvKey, OhlcvResult] = TtlCache(
     ttl=OHLCV_CACHE_TTL_SECONDS,
@@ -65,14 +67,26 @@ def load_ohlcv(
     instrument: Instrument,
     interval: str,
     limit: int,
+    *,
+    include_forming: bool = True,
 ) -> OhlcvResult:
     """读取最近 `limit` 根 K 线，优先内存、其次磁盘，缺什么补什么。
 
+    ``include_forming=True``（默认）在窗口末尾附带当前未收盘 K 线；
+    ``include_forming=False`` 只返回已收盘 K 线，并按当前时间判断最新应收盘 bar：
+    磁盘已覆盖时不触网，只有新 bar 已收盘且缓存缺失时才调用网络补齐。
+
     返回的 `frame` 可能来自缓存，调用方不得原地修改。
     """
+
+    def load() -> OhlcvResult:
+        if include_forming:
+            return _load(instrument, interval, limit)
+        return _load_closed(instrument, interval, limit)
+
     return _cache.get_or_create(
-        (instrument, interval, limit),
-        lambda: _load(instrument, interval, limit),
+        (instrument, interval, limit, include_forming),
+        load,
     )
 
 
@@ -230,6 +244,112 @@ def _fetch_tail(
         return None
 
 
+def _load_closed(
+    instrument: Instrument,
+    interval: str,
+    limit: int,
+) -> OhlcvResult:
+    """只读取已收盘 K 线；缓存已覆盖最新应收盘 bar 时不触网。"""
+    step = interval_approx_seconds(interval)
+    now = int(_store.now())
+    expected_end = _latest_closed_open(interval, now)
+    if expected_end < 0:
+        raise BinanceError("没有可用的已收盘 K 线")
+    key = KlineKey.from_instrument(instrument, interval)
+    start = max(0, shift_open(interval, expected_end, -(limit - 1)))
+    with _store.session(key):
+        stored = _store.read(key)
+        try:
+            coverage = _ensure_coverage(
+                instrument,
+                interval,
+                stored.frame,
+                start,
+                expected_end,
+                now,
+                earliest_verified=stored.earliest_verified,
+            )
+        except BinanceError as exc:
+            if stored.frame.empty:
+                raise BinanceError("没有可用的已收盘 K 线") from exc
+            return _closed_degraded_result(
+                instrument,
+                interval,
+                stored.frame,
+                now=now,
+                step=step,
+                limit=limit,
+            )
+        if coverage.raw.empty:
+            raise BinanceError("没有可用的已收盘 K 线")
+        if (
+            len(coverage.raw) > len(stored.frame)
+            or coverage.earliest_verified != stored.earliest_verified
+        ):
+            _store.write(
+                key,
+                coverage.raw,
+                earliest_verified=coverage.earliest_verified,
+            )
+        last_bar_time = int(coverage.raw["time"].max())
+        age_seconds = max(now - last_bar_time, 0)
+        stale = age_seconds > 2 * step
+        return OhlcvResult(
+            instrument,
+            _assemble(coverage.view, None, start, limit),
+            stale=stale,
+            last_bar_time=last_bar_time,
+            age_seconds=age_seconds,
+            warning=_stale_warning(
+                None,
+                last_bar_time,
+                age_seconds,
+                stale,
+                source_unavailable=False,
+            ),
+            trimmed_start=coverage.trimmed_start,
+        )
+
+
+def _latest_closed_open(interval: str, now: int) -> int:
+    """当前时间下最新一根已收盘 K 线的 open_time。"""
+    current_open = bar_open(interval, now)
+    return shift_open(interval, current_open, -1)
+
+
+def _closed_degraded_result(
+    instrument: Instrument,
+    interval: str,
+    frame: DataFrame,
+    *,
+    now: int,
+    step: int,
+    limit: int,
+) -> OhlcvResult:
+    """补拉失败时降级返回本地已收盘缓存。"""
+    last_bar_time = int(frame["time"].max())
+    age_seconds = max(now - last_bar_time, 0)
+    stale = age_seconds > 2 * step
+    start = max(0, shift_open(interval, last_bar_time, -(limit - 1)))
+    times = frame["time"].to_numpy(dtype=np.int64)
+    resume = continuous_start(times, start, last_bar_time, interval)
+    view = frame.loc[frame["time"] >= resume] if resume > start else frame
+    return OhlcvResult(
+        instrument,
+        _assemble(view, None, start, limit),
+        stale=stale,
+        last_bar_time=last_bar_time,
+        age_seconds=age_seconds,
+        warning=_stale_warning(
+            None,
+            last_bar_time,
+            age_seconds,
+            stale,
+        ),
+        trimmed_start=resume if resume > start else None,
+    )
+
+
 def _closed_rows(
     tail: OhlcvResult | None, interval: str, now: int
 ) -> DataFrame:
@@ -243,6 +363,8 @@ def _stale_warning(
     last_bar_time: int | None,
     age_seconds: int | None,
     stale: bool,
+    *,
+    source_unavailable: bool | None = None,
 ) -> str | None:
     """缓存超出容忍窗口时给出可展示的告警。"""
     if not stale or last_bar_time is None or age_seconds is None:
@@ -250,7 +372,8 @@ def _stale_warning(
     stamp = datetime.fromtimestamp(last_bar_time, tz=UTC).strftime(
         "%Y-%m-%d %H:%M UTC"
     )
-    reason = "行情源不可用" if tail is None else "行情数据滞后"
+    unavailable = (tail is None) if source_unavailable is None else source_unavailable
+    reason = "行情源不可用" if unavailable else "行情数据滞后"
     return (
         f"{reason}，当前显示缓存数据；最后一根已收盘 K 线 {stamp}，"
         f"滞后 {_format_age(age_seconds)}。请检查网络或代理。"

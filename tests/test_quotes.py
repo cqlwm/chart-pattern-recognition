@@ -595,3 +595,189 @@ def test_range_clips_future_end_to_last_closed_bar(
     result = quotes.load_ohlcv_range(_SPOT, "1h", 0, 99_999)
 
     assert result.frame["time"].max() == 7200, "结束时间被裁剪到最后一根已收盘 K 线"
+
+
+# ---------------------------------------------------------------------------
+# 只要已收盘 K 线（include_forming=False）
+# ---------------------------------------------------------------------------
+
+
+def test_closed_only_returns_cache_without_network_when_latest_closed_present(
+    monkeypatch: pytest.MonkeyPatch,
+    store: KlineStore,
+) -> None:
+    store.write(
+        KlineKey(Market.SPOT, "BTCUSDT", "1h"),
+        _frame([0, 3600, 7200]),
+        earliest_verified=None,
+    )
+    tail_calls: list[int] = []
+    ranges: list[tuple[int, int]] = []
+    _patch_tail(monkeypatch, tail_calls)
+    _patch_ranges(monkeypatch, ranges, [])
+
+    result = quotes.load_ohlcv(_SPOT, "1h", 3, include_forming=False)
+
+    assert result.frame["time"].tolist() == [0, 3600, 7200]
+    assert tail_calls == [], "不需要未完成 K 线时不得拉取尾部"
+    assert ranges == [], "缓存已含最新已收盘 K 线时不得补拉"
+    assert result.last_bar_time == 7200
+    assert result.age_seconds == _STEP
+    assert result.stale is False
+    assert result.warning is None
+
+
+def test_closed_only_fetches_only_newly_closed_bar(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    store = KlineStore(cache_dir=tmp_path, clock=lambda: 14_400.0)
+    monkeypatch.setattr(quotes, "_store", store)
+    quotes.clear_cache()
+    key = KlineKey(Market.SPOT, "BTCUSDT", "1h")
+    store.write(key, _frame([0, 3600, 7200]), earliest_verified=None)
+    tail_calls: list[int] = []
+    ranges: list[tuple[int, int]] = []
+    _patch_tail(monkeypatch, tail_calls)
+    _patch_ranges(monkeypatch, ranges, _rows([10_800]))
+
+    result = quotes.load_ohlcv(_SPOT, "1h", 3, include_forming=False)
+
+    assert tail_calls == [], "只补已收盘 K 线，不请求尾部未完成 bar"
+    assert ranges == [(10_800, 10_800)], "只补新收盘且缓存缺失的一根"
+    assert result.frame["time"].tolist() == [3600, 7200, 10_800]
+    assert result.last_bar_time == 10_800
+    assert result.age_seconds == 3600
+    assert result.stale is False
+    assert store.read(key).frame["time"].tolist() == [0, 3600, 7200, 10_800]
+
+
+def test_closed_only_does_not_refresh_after_memory_ttl(
+    monkeypatch: pytest.MonkeyPatch,
+    store: KlineStore,
+) -> None:
+    clock = _Clock()
+    monkeypatch.setattr(
+        quotes,
+        "_cache",
+        TtlCache[quotes.OhlcvKey, OhlcvResult](
+            ttl=quotes.OHLCV_CACHE_TTL_SECONDS, clock=clock
+        ),
+    )
+    store.write(
+        KlineKey(Market.SPOT, "BTCUSDT", "1h"),
+        _frame([0, 3600, 7200]),
+        earliest_verified=None,
+    )
+    tail_calls: list[int] = []
+    ranges: list[tuple[int, int]] = []
+    _patch_tail(monkeypatch, tail_calls)
+    _patch_ranges(monkeypatch, ranges, [])
+
+    first = quotes.load_ohlcv(_SPOT, "1h", 3, include_forming=False)
+    clock.now = 100.0
+    second = quotes.load_ohlcv(_SPOT, "1h", 3, include_forming=False)
+
+    assert tail_calls == []
+    assert ranges == [], "内存 TTL 过期后重读磁盘仍不应触网"
+    assert first.frame["time"].tolist() == second.frame["time"].tolist()
+
+
+def test_closed_only_first_request_backfills_closed_window(
+    monkeypatch: pytest.MonkeyPatch,
+    store: KlineStore,
+) -> None:
+    tail_calls: list[int] = []
+    ranges: list[tuple[int, int]] = []
+    _patch_tail(monkeypatch, tail_calls)
+    _patch_ranges(monkeypatch, ranges, _rows([0, 3600, 7200]))
+
+    result = quotes.load_ohlcv(_SPOT, "1h", 3, include_forming=False)
+
+    assert tail_calls == []
+    assert ranges == [(0, 7200)]
+    assert result.frame["time"].tolist() == [0, 3600, 7200]
+    stored = store.read(KlineKey(Market.SPOT, "BTCUSDT", "1h"))
+    assert stored.frame["time"].tolist() == [0, 3600, 7200]
+    assert stored.earliest_verified == 0
+
+
+def test_closed_only_degrades_to_cache_when_missing_bar_fetch_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    store = KlineStore(cache_dir=tmp_path, clock=lambda: 18_000.0)
+    monkeypatch.setattr(quotes, "_store", store)
+    quotes.clear_cache()
+    store.write(
+        KlineKey(Market.SPOT, "BTCUSDT", "1h"),
+        _frame([0, 3600, 7200]),
+        earliest_verified=None,
+    )
+    tail_calls: list[int] = []
+    _patch_tail(monkeypatch, tail_calls)
+
+    def fake_range(
+        instrument: Instrument,
+        interval: str,
+        start_sec: int,
+        end_sec: int,
+    ) -> list[KlineRow]:
+        raise BinanceError("补拉不可用")
+
+    monkeypatch.setattr(quotes, "fetch_klines_range", fake_range)
+
+    result = quotes.load_ohlcv(_SPOT, "1h", 3, include_forming=False)
+
+    assert tail_calls == []
+    assert result.frame["time"].tolist() == [0, 3600, 7200]
+    assert result.last_bar_time == 7200
+    assert result.age_seconds == 10_800
+    assert result.stale is True
+    assert result.warning is not None
+    assert "行情源不可用" in result.warning
+    assert "滞后 3 小时" in result.warning
+
+
+def test_closed_only_empty_cache_fetch_failure_raises(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tail_calls: list[int] = []
+    _patch_tail(monkeypatch, tail_calls)
+
+    def fake_range(
+        instrument: Instrument,
+        interval: str,
+        start_sec: int,
+        end_sec: int,
+    ) -> list[KlineRow]:
+        raise BinanceError("网络失败")
+
+    monkeypatch.setattr(quotes, "fetch_klines_range", fake_range)
+
+    with pytest.raises(BinanceError, match="已收盘"):
+        quotes.load_ohlcv(_SPOT, "1h", 3, include_forming=False)
+    assert tail_calls == []
+
+
+def test_forming_and_closed_only_use_separate_cache_entries(
+    monkeypatch: pytest.MonkeyPatch,
+    store: KlineStore,
+) -> None:
+    store.write(
+        KlineKey(Market.SPOT, "BTCUSDT", "1h"),
+        _frame([0, 3600, 7200]),
+        earliest_verified=None,
+    )
+    tail_calls: list[int] = []
+    ranges: list[tuple[int, int]] = []
+    _patch_tail(monkeypatch, tail_calls)
+    _patch_ranges(monkeypatch, ranges, [])
+
+    closed = quotes.load_ohlcv(_SPOT, "1h", 3, include_forming=False)
+    with_forming = quotes.load_ohlcv(_SPOT, "1h", 3)
+
+    assert closed.frame["time"].tolist() == [0, 3600, 7200]
+    assert with_forming.frame["time"].tolist() == [3600, 7200, 10_800]
+    assert tail_calls == [2], "默认路径仍需要拉尾部未完成 K 线"
+    assert ranges == []

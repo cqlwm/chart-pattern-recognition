@@ -210,15 +210,31 @@ def missing_ranges(
         if start <= head_end:
             gaps.append((start, head_end))
 
-    for previous, current in itertools.pairwise(times):
-        expected = next_open(interval, int(previous))
-        current_time = int(current)
-        if current_time <= expected:
-            continue
-        low = max(expected, start)
-        high = min(shift_open(interval, current_time, -1), end)
-        if low <= high:
-            gaps.append((low, high))
+    if is_calendar_interval(interval):
+        for previous, current in itertools.pairwise(times):
+            expected = next_open(interval, int(previous))
+            current_time = int(current)
+            if current_time <= expected:
+                continue
+            low = max(expected, start)
+            high = min(shift_open(interval, current_time, -1), end)
+            if low <= high:
+                gaps.append((low, high))
+    elif times.size > 1:
+        # 固定周期用向量化相邻比较，避免长缓存逐对 Python 循环拖慢缓存命中路径。
+        step = interval_seconds(interval)
+        previous = times[:-1]
+        current = times[1:]
+        expected = previous + step
+        gap_mask = current > expected
+        if bool(np.any(gap_mask)):
+            for expected_value, current_value in zip(
+                expected[gap_mask], current[gap_mask], strict=True
+            ):
+                low = max(int(expected_value), start)
+                high = min(int(current_value) - step, end)
+                if low <= high:
+                    gaps.append((low, high))
 
     last = int(times[-1])
     if end > last:

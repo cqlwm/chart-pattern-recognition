@@ -75,11 +75,17 @@ def _build_interval(
     spec: OverviewSpec,
 ) -> _IntervalResult:
     try:
-        result = quotes.load_ohlcv(instrument, interval, spec.bar_limit)
+        result = quotes.load_ohlcv(
+            instrument,
+            interval,
+            spec.bar_limit,
+            include_forming=False,
+        )
         overview = build_timeframe_overview(
             result.frame,
             symbol=instrument.symbol,
             interval=interval,
+            as_of_index=len(result.frame) - 1,
             spec=spec,
         )
         dto = timeframe_overview_dto(

@@ -778,8 +778,8 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | `ticker_schemas.py` | 批量 ticker DTO：`TickerResponse(market, at, tickers[])`，`change` 为小数（0.01 = 1%） |
 | `cache.py` | 进程内 TTL 缓存 `TtlCache`：过期判断、容量上限、同 key 单飞（并发只允许一个调用者执行工厂），时钟可注入 |
 | `keepalive.py` | 连接保活 `ConnectionKeepalive`：活跃期内每 4 秒 ping，`idle_timeout` 后自动停；时钟与 ping 可注入 |
-| `klines_store.py` | 磁盘缓存 `KlineStore`：`.data/klines/{market}/{symbol}_{interval}.parquet`，只存已收盘 K 线，按相邻间距判定缺口，记录头部核实下界 `earliest_verified`；`continuous_start` 定位最后一个空洞之后的可用起点 |
-| `quotes.py` | 行情读取编排 `load_ohlcv`：内存 → 磁盘 → 缺口补拉，缓存键为 `(instrument, interval, limit)`；尾部失败时返回 `stale/last_bar_time/age_seconds/warning`；`load_cached_ohlcv` 只读磁盘缓存（全部连续已收盘 K 线，`continuous_start` 裁头部缺口，不触网），供回测 `all_history` 使用 |
+| `klines_store.py` | 磁盘缓存 `KlineStore`：`.data/klines/{market}/{symbol}_{interval}.parquet`，只存已收盘 K 线，按相邻间距判定缺口（固定周期用向量化比较，避免长缓存 Python 逐对循环），记录头部核实下界 `earliest_verified`；`continuous_start` 定位最后一个空洞之后的可用起点 |
+| `quotes.py` | 行情读取编排 `load_ohlcv`：内存 → 磁盘 → 缺口补拉，缓存键为 `(instrument, interval, limit, include_forming)`；`include_forming=False` 只返回已收盘 K 线，缓存已含最新应收盘 bar 时不触网，仅收盘边界且缺失时补拉；尾部失败时返回 `stale/last_bar_time/age_seconds/warning`；`load_cached_ohlcv` 只读磁盘缓存（全部连续已收盘 K 线，`continuous_start` 裁头部缺口，不触网），供回测 `all_history` 使用 |
 | `market_cap.py` | USDT-M 合约对应币种市值：主源 `openInterestHist` 的 `CMCCirculatingSupply` × 隐含价格（`sumOpenInterestValue/sumOpenInterest`，`1000PEPE`/`1MBABYDOGE` 等乘数合约统一换算回基础币单价与基础币供应量）；CoinGecko Demo 兜底 `/coins/markets`（API Key 从 `COINGECKO_DEMO_API_KEY` 读取，缺失时匿名）；UTC 日快照落 `.data/market_cap/{symbol}.parquet`（同一 UTC 日覆盖、内存 5 分钟 TTL 负缓存）；`resolve_market_cap` 主源→兜底，`current_market_cap` 失败返回 `None`，`backfill_market_cap_history` 用 `market_chart/range` 回补历史日快照 |
 | `schemas.py` | API 层 Pydantic DTO（Bar / TrendBar / AlphaPoint / Pivot / Pattern / SmcDTO / TrendSpeedDTO / ChartResponse / Study 系列 / MarketOverviewResponse / 研究面 DTO） |
 | `studies.py` | 纯组装层：给定同一窗口的 DataFrame 与 `{kind, period, atr_multiple}` 列表，按参数去重计算 AlphaTrend/Zigzag/趋势通道/缠论结构，输出带标签折点、最近 N 条通道线与缠论结构数据集；`daily_ohlc` 从额外传入的 1d 帧裁剪与窗口首尾 UTC 自然日相交的日线 OHLC，不触发 zigzag；不 import FastAPI |
@@ -798,7 +798,7 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 
 **行情读取三层**（`quotes.load_ohlcv`）：
 
-1. 内存 `TtlCache`：键 `(instrument, interval, limit)`，10 秒；吸收突发与并行请求。
+1. 内存 `TtlCache`：键 `(instrument, interval, limit, include_forming)`，10 秒；吸收突发与并行请求。
 2. 磁盘 `KlineStore`：只存已收盘 K 线（`open_time + step <= now`），未收盘的当前 bar
    只存在于内存与响应中，绝不落盘。
 3. Binance：只补缺口。覆盖不用 `min/max`，而是扫描相邻 `time` 的间距——`diff > step`
@@ -814,8 +814,12 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
    统计，缺口率保留真实空洞。`OhlcvResult.trimmed_start` 暴露后移后的起点（未后移为
    None）。离线 `--offline` 与 `strategy.data.load_corpus` 使用同一规则。
 
-稳态成本：磁盘已覆盖窗口时，每次请求只拉 2 根（最后一根已收盘 + 当前未收盘），
-而不是每次 500/1000 根。补拉后仍缺的内部空洞按上述规则后移起点；窗口内没有任何
+稳态成本：`include_forming=True`（默认）且磁盘已覆盖窗口时，每次请求只拉 2 根
+（最后一根已收盘 + 当前未收盘），而不是每次 500/1000 根。`include_forming=False`
+只返回已收盘 K 线：按 `now` 计算最新应收盘 bar
+`shift_open(interval, bar_open(interval, now), -1)`；磁盘已覆盖目标窗口时完全不触网
+（内存 TTL 过期后重读磁盘也不补拉），只有新 bar 已收盘且缓存缺失/历史窗口有缺口时
+才通过 `fetch_klines_range` 补齐。补拉后仍缺的内部空洞按上述规则后移起点；窗口内没有任何
 可用 K 线 → 502；显式 `market`
 时尾部请求失败且磁盘完整，降级为纯缓存响应，并在响应中返回
 `stale / last_bar_time / data_age_seconds / warning`。缓存最后一根已收盘 K 线

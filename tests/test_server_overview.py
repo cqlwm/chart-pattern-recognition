@@ -45,14 +45,16 @@ def _client() -> TestClient:
 def test_overview_endpoint_returns_five_timeframes_in_order(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    calls: list[tuple[Instrument, str, int]] = []
+    calls: list[tuple[Instrument, str, int, bool]] = []
 
     def stub(
         instrument: Instrument,
         interval: str,
         limit: int,
+        *,
+        include_forming: bool = True,
     ) -> OhlcvResult:
-        calls.append((instrument, interval, limit))
+        calls.append((instrument, interval, limit, include_forming))
         return OhlcvResult(instrument, _frame())
 
     monkeypatch.setattr(quotes, "load_ohlcv", stub)
@@ -76,6 +78,10 @@ def test_overview_endpoint_returns_five_timeframes_in_order(
     assert all(row["status"] == "ok" for row in payload["timeframes"])
     assert sorted(call[1] for call in calls) == ["15m", "1d", "1h", "4h", "5m"]
     assert all(call[2] == 600 for call in calls)
+    assert all(call[3] is False for call in calls), "概览只用已收盘 K 线"
+    assert all(
+        row["as_of_index"] == len(_frame()) - 1 for row in payload["timeframes"]
+    ), "closed-only 帧的 as-of 是最后一根（已收盘）K 线"
 
     rows_by_interval = {row["interval"]: row for row in payload["timeframes"]}
     assert payload["reference_price"] == rows_by_interval["5m"]["last_price"]
@@ -134,6 +140,8 @@ def test_overview_loads_timeframes_concurrently(
         instrument: Instrument,
         interval: str,
         limit: int,
+        *,
+        include_forming: bool = True,
     ) -> OhlcvResult:
         barrier.wait()
         return OhlcvResult(instrument, _frame())
@@ -159,6 +167,8 @@ def test_overview_endpoint_uppercases_symbol(
         instrument: Instrument,
         interval: str,
         limit: int,
+        *,
+        include_forming: bool = True,
     ) -> OhlcvResult:
         seen.append(instrument)
         return OhlcvResult(instrument, _frame())
@@ -196,6 +206,8 @@ def test_overview_endpoint_per_row_error_keeps_other_rows(
         instrument: Instrument,
         interval: str,
         limit: int,
+        *,
+        include_forming: bool = True,
     ) -> OhlcvResult:
         if interval == "5m":
             raise BinanceError("5m 行情不可用")
@@ -227,6 +239,8 @@ def test_overview_endpoint_all_rows_error_still_200(
         instrument: Instrument,
         interval: str,
         limit: int,
+        *,
+        include_forming: bool = True,
     ) -> OhlcvResult:
         raise BinanceError("上游失败")
 
@@ -252,6 +266,8 @@ def test_overview_endpoint_forwards_stale_and_warning(
         instrument: Instrument,
         interval: str,
         limit: int,
+        *,
+        include_forming: bool = True,
     ) -> OhlcvResult:
         return OhlcvResult(
             instrument,
@@ -280,6 +296,8 @@ def test_overview_response_has_no_guidance_or_action_fields(
         instrument: Instrument,
         interval: str,
         limit: int,
+        *,
+        include_forming: bool = True,
     ) -> OhlcvResult:
         return OhlcvResult(instrument, _frame())
 
@@ -314,6 +332,8 @@ def test_overview_endpoint_is_idempotent_except_generated_at(
         instrument: Instrument,
         interval: str,
         limit: int,
+        *,
+        include_forming: bool = True,
     ) -> OhlcvResult:
         return OhlcvResult(instrument, _frame())
 
@@ -335,6 +355,8 @@ def test_overview_endpoint_ignores_extra_interval_query(
         instrument: Instrument,
         interval: str,
         limit: int,
+        *,
+        include_forming: bool = True,
     ) -> OhlcvResult:
         return OhlcvResult(instrument, _frame())
 

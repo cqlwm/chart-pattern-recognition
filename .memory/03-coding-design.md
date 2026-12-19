@@ -127,7 +127,7 @@ chart_pattern_recognition/
     cache.py                    # 进程内 TTL 缓存 + 同 key 单飞
     keepalive.py                # 连接保活：活跃期内定期 ping，空闲超时自动停
     klines_store.py             # 磁盘缓存：只存已收盘、按间距判缺口、头部核实下界、空洞后移起点
-    quotes.py                   # 行情读取编排：内存 → 磁盘 → 缺口补拉 → 无法补齐时后移起点
+    quotes.py                   # 行情读取编排：内存 → 磁盘 → 缺口补拉；include_forming 开关控制是否拉未完成 K 线
     convergence.py              # 收敛监控 API：候选/事件/状态/SSE/人工处置（只读写候选库）
     convergence_schemas.py      # 收敛监控 DTO
     schemas.py                  # API DTO
@@ -455,10 +455,12 @@ def build_timeframe_overview(df, *, symbol, interval, as_of_index=None, spec=...
 6. **provisional 只在概览层**：`forming_label` 与 `RangeFact` 不改 `MarketSnapshot` /
    `snapshot-v2`，也不进入 `detect_patterns`、策略或证据链；`RangeFact.high/low` 仍只用
    confirmed 折点，provisional 只参与 `shape` 的标签序列。
-7. **并发加载**：server 层五周期用线程池并发执行 `load_ohlcv + build_timeframe_overview`，
+7. **并发加载**：server 层五周期用线程池并发执行 `load_ohlcv` + `build_timeframe_overview`，
    总耗时取最慢周期而非五次串行之和；结果仍按 `spec.intervals` 顺序收集，单周期异常在
-   worker 内转为 error 行，不影响其他周期。行情补拉本身受 10s 内存 TTL 与连接保活保护，
-   计算耗时约每周期 5–10ms，瓶颈在网络补拉。
+   worker 内转为 error 行，不影响其他周期。概览只使用已收盘 K 线：调用
+   `load_ohlcv(..., include_forming=False)`，内存 TTL 过期后重读磁盘也不触网，只有新 bar
+   已收盘且缓存缺失时才补拉；对应 `as_of_index = len(frame) - 1`（最后一根即已收盘）。
+   计算耗时约每周期 5–10ms，瓶颈原本在网络补拉。
 
 ### 概览测试清单
 
@@ -1361,6 +1363,11 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
    `stale`（最后一根已收盘 K 线滞后 > 2 个周期），并把
    `last_bar_time / age_seconds / warning` 带进 `ChartResponse`；前端状态栏显示
    「缓存数据」并给出滞后告警，禁止把旧 K 线伪装成最新行情。
+6c. **closed-only 读取**：`load_ohlcv(..., include_forming=False)` 通过
+   `shift_open(interval, bar_open(interval, now), -1)` 算最新应收盘 bar；磁盘已覆盖
+   目标窗口时零网络请求（不经 `_fetch_tail`），仅新 bar 收盘且缓存缺失/窗口有缺口时用
+   `fetch_klines_range` 补齐；补拉失败且磁盘非空时降级缓存并标记 stale；内存缓存键
+   包含 `include_forming`，两种模式互不串用。
 7. **统计复用 `research/stats.py`**：均值/中位数/胜率/自助 CI 直接调用 `summarize`；
    只有回撤与权益曲线是新增（现有 `trend_baseline._streaks` 是私有 R 口径，不复用）。
 7b. **状态与证据**：`status.py` 只读证据+台账推导 `draft/pending/failed/passed/retired`；
@@ -1650,8 +1657,9 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
    由 `POST /api/studies` 显式传入，不得回退到 `_ATR_PERIOD`。
 8. **形态 index→time 映射**：与 `pivots` 同口径，用 `times[pivot.index]`，不依赖
    DataFrame 标签；`patterns` 必填，空数组表示未命中。
-9. **`/api/overview` 只读**：symbol + market 固定五周期，逐周期 `load_ohlcv` →
-   `build_timeframe_overview`；单周期 `BinanceError` / `ValueError` 转该行 error，其余行正常。
+9. **`/api/overview` 只读**：symbol + market 固定五周期，逐周期
+   `load_ohlcv(..., include_forming=False)` → `build_timeframe_overview(as_of_index=n-1)`；
+   单周期 `BinanceError` / `ValueError` 转该行 error，其余行正常。
    不写决策日志、不产生副作用；DTO 在 `schemas.py` 显式转换，不把 domain dataclass 直接暴露。
 10. **图表与概览解耦**：`/api/chart` 只负责 bars/pivots/patterns/smc/trend_speed 等绘图事实；
     概览按 symbol 级独立请求，与图表当前周期无关；前端切周期不重新请求概览，概览或 study
