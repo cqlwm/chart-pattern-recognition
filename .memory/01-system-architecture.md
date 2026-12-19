@@ -443,12 +443,15 @@ P2 不接 `/api/overview`、不改前端；它只回答“哪些 setup 有资格
   尚未突破的折点价格就 +1，等级只升不降；事件时间取该 bar 的开盘时间。
 - `analysis/convergence_store.py`：SQLite。`convergence_candidates` 一行 = 一段结构
   （episode），不是一次扫描；`convergence_events` append-only。同一
-  `(market, symbol, interval)` 的首锚点晚于上一段末锚点才另起一行；`invalidated` /
-  `expired` 为终结状态，`broken_out` 可继续更新突破等级。`archived_at` 为手动清理的
-  软删除列：列表与计数排除，`latest` 仍可见以防同一结构复活；事件不删除，SSE 游标单调。
+  `(market, symbol, interval)` 的首锚点晚于上一段末锚点才另起一行；另起新行时同槽位
+  此前所有未终结的旧候选（含已处理 / 已忽略 / 已关注 / 已归档）自动写 `expired`
+  并追加 `expired` 事件。`invalidated` / `expired` 为终结状态，`broken_out` 可继续
+  更新突破等级。`archived_at` 为手动清理的软删除列：列表与计数排除，`latest` 仍可见
+  以防同一结构复活；事件不删除，SSE 游标单调。
 - 结构状态与人工处置是两个正交字段：`state` ∈ forming / approaching / broken_out /
   invalidated / expired，`disposition` ∈ none / handled / ignored；用户点「已处理」
-  不覆盖之后的失效事实。`expired` 仅保留历史兼容，不再自动写入。
+  不覆盖之后的失效事实。`invalidated` 表示结构不再被识别，`expired` 表示被同槽位
+  更新的结构取代。
 - `convergence_settings` 单行表保存标的池数量（默认 100）与周期数组；扫描器每轮读取，
   标的池数量变化立即失效宇宙缓存，周期变化保留已选周期进度、新增周期自动补扫。
 - 候选板排序：**关注置顶 → 活跃优先 → 排序键 → 距顶点升序（终结按更新时间倒序）**。

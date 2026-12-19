@@ -535,6 +535,8 @@ class ConvergenceScanner:
                     counts["broken_out"] += 1
                 elif event is ConvergenceEventKind.INVALIDATED:
                     counts["invalidated"] += 1
+                elif event is ConvergenceEventKind.EXPIRED:
+                    counts["expired"] += 1
             latest = self._store.latest(
                 market=market, symbol=symbol, interval=interval
             )

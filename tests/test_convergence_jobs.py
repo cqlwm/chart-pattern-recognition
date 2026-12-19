@@ -526,6 +526,40 @@ def test_missing_structure_invalidates_active_candidate() -> None:
     assert candidates[0].state is ConvergenceState.INVALIDATED
 
 
+def test_new_structure_expires_previous_candidate() -> None:
+    store = ConvergenceStore(None)
+    detections: list[Detection] = [
+        Detection(close=100.0, evaluation=_evaluation()),
+        Detection(
+            close=100.0,
+            evaluation=_evaluation(first=_NOW - 2 * _STEP, last=_NOW - _STEP),
+        ),
+    ]
+
+    def detect(_: DataFrame, __: str, ___: int) -> Detection:
+        return detections.pop(0)
+
+    scanner = _scanner(
+        store, detect=detect, universe=lambda: [_entry("AAAUSDT")]
+    )
+
+    scanner.tick(_NOW)
+    old = store.latest(market=Market.USDM, symbol="AAAUSDT", interval="1h")
+    assert old is not None
+
+    report = scanner.tick(_NOW + _STEP)
+
+    assert report.expired == 1
+    assert report.created == 1
+    old_row = store.get(old.id)
+    assert old_row is not None
+    assert old_row.state is ConvergenceState.EXPIRED
+    latest = store.latest(market=Market.USDM, symbol="AAAUSDT", interval="1h")
+    assert latest is not None
+    assert latest.id != old.id
+    assert latest.state is ConvergenceState.FORMING
+
+
 def test_breakout_marks_candidate_broken_out() -> None:
     store = ConvergenceStore(None)
 

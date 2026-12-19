@@ -2397,8 +2397,8 @@ width_start / width_end / score / bars_to_apex / known_at`。
 - `state`：`forming / approaching / broken_out / invalidated / expired`。
 - `direction`：最近一次突破方向（`up / down`）；没有突破时为 `None`。
 - `upper_price / lower_price`：判定时刻的两侧边界价，供展示与突破判定。
-- `broken_out` 不是终结状态：候选继续跟踪后续折点突破；`invalidated` 才是终结
-  （被新结构取代），`expired` 仅保留给历史遗留行，不再自动写入。
+- `broken_out` 不是终结状态：候选继续跟踪后续折点突破；`invalidated` 是终结
+  （结构不再被识别），`expired` 也是终结（同槽位发现更新的结构，旧候选自动过期）。
 
 ### 收敛突破等级
 
@@ -2445,8 +2445,11 @@ width_start / width_end / score / bars_to_apex / known_at`。
 1. 同一槽位的同一段结构原地更新；首锚点晚于上一段末锚点才另起一行。
 2. `broken_out` 可继续更新突破等级；`invalidated` / `expired` 为终结状态，
    不会被重叠扫描复活。
-3. `superseded` 不是独立状态：新结构出现时，旧活跃行直接写 `invalidated`。
-4. 不再有自动过期清扫；`sweep_expired` 已移除，`bars_to_apex <= 0` 只影响展示。
+3. `superseded` 不是独立状态：新结构出现时，同槽位此前所有未终结的旧候选
+   （含已处理 / 已忽略 / 已关注 / 已归档）直接写 `expired` 并追加 `expired` 事件，
+   人工处置列与关注标记保持不变。
+4. 不按顶点或时间自动过期清扫；`bars_to_apex <= 0` 只影响展示，自动过期只由
+   同槽位新结构触发。
 5. 面板排序：**关注置顶 → 活跃优先 → 排序键 → 距顶点升序（终结按更新时间倒序）**。
    排序键由 `ConvergenceSort` 选择：`volume`（默认，成交额降序）或 `time`（`created_at`
    发现时间倒序）；人工处置与突破等级只作为徽章展示，不参与排序。成交额来自扫描时的
@@ -2473,7 +2476,7 @@ width_start / width_end / score / bars_to_apex / known_at`。
   handled / ignored / breakout`。
 - `breakout` 的 `stage` 为累计等级；`at` 为突破 bar 的开盘时间。其余事件的 `stage` 为 NULL。
 - `upgraded` 只在 `warning_4pt → confirmed_6pt` 时写一次。
-- `expired` 仅保留历史兼容，不再自动写入。
+- `expired` 在同槽位发现更新的结构时写入，每个被取代的旧候选各一条。
 - 事件 id 单调递增，可直接作为 SSE `Last-Event-ID` 与增量拉取游标。
 
 ### 监控 API 契约（`/api/convergence/*`）

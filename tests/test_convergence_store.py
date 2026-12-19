@@ -169,7 +169,7 @@ def test_approaching_transition_emits_event(store: ConvergenceStore) -> None:
     assert candidate.state is ConvergenceState.APPROACHING
 
 
-def test_new_disjoint_structure_invalidates_active_one(
+def test_new_disjoint_structure_expires_active_one(
     store: ConvergenceStore,
 ) -> None:
     old = store.upsert(
@@ -188,9 +188,13 @@ def test_new_disjoint_structure_invalidates_active_one(
     )
 
     assert new.candidate_id != old.candidate_id
+    assert new.events == (
+        ConvergenceEventKind.EXPIRED,
+        ConvergenceEventKind.CREATED,
+    )
     old_row = store.get(old.candidate_id)
     assert old_row is not None
-    assert old_row.state is ConvergenceState.INVALIDATED
+    assert old_row.state is ConvergenceState.EXPIRED
     new_row = store.get(new.candidate_id)
     assert new_row is not None
     assert new_row.state is ConvergenceState.FORMING
@@ -256,12 +260,12 @@ def test_new_structure_after_broken_out_creates_new_row(
 
     assert fresh.candidate_id != created.candidate_id
     assert fresh.events == (
-        ConvergenceEventKind.INVALIDATED,
+        ConvergenceEventKind.EXPIRED,
         ConvergenceEventKind.CREATED,
     )
     old_row = store.get(created.candidate_id)
     assert old_row is not None
-    assert old_row.state is ConvergenceState.INVALIDATED
+    assert old_row.state is ConvergenceState.EXPIRED
 
 
 def test_apply_state_is_idempotent(store: ConvergenceStore) -> None:
@@ -443,8 +447,146 @@ def test_new_structure_after_archived_creates_new_candidate(
     )
 
     assert fresh.candidate_id != candidate_id
-    assert fresh.events == (ConvergenceEventKind.CREATED,)
+    assert fresh.events == (
+        ConvergenceEventKind.EXPIRED,
+        ConvergenceEventKind.CREATED,
+    )
+    old_row = store.get(candidate_id)
+    assert old_row is not None
+    assert old_row.state is ConvergenceState.EXPIRED, "已处理并归档的旧候选也要自动过期"
+    assert old_row.archived_at is not None
+    assert old_row.disposition is ConvergenceDisposition.HANDLED
     assert len(store.list_candidates(active_only=True)) == 1
+
+
+def test_new_structure_expires_handled_candidate_and_keeps_disposition(
+    store: ConvergenceStore,
+) -> None:
+    old_id = _insert(store)
+    store.set_disposition(
+        old_id, ConvergenceDisposition.HANDLED, now=1_150
+    )
+
+    fresh = store.upsert(
+        market=Market.USDM,
+        symbol="AAAUSDT",
+        interval="1h",
+        evaluation=_evaluation(first=3_000, last=4_000),
+        now=1_200,
+    )
+
+    assert fresh.events == (
+        ConvergenceEventKind.EXPIRED,
+        ConvergenceEventKind.CREATED,
+    )
+    old_row = store.get(old_id)
+    assert old_row is not None
+    assert old_row.state is ConvergenceState.EXPIRED
+    assert old_row.disposition is ConvergenceDisposition.HANDLED, "人工处置列不被过期覆盖"
+
+
+def test_new_structure_expires_favorited_candidate(
+    store: ConvergenceStore,
+) -> None:
+    old_id = _insert(store)
+    store.set_favorite(old_id, True, now=1_150)
+
+    fresh = store.upsert(
+        market=Market.USDM,
+        symbol="AAAUSDT",
+        interval="1h",
+        evaluation=_evaluation(first=3_000, last=4_000),
+        now=1_200,
+    )
+
+    assert fresh.events == (
+        ConvergenceEventKind.EXPIRED,
+        ConvergenceEventKind.CREATED,
+    )
+    old_row = store.get(old_id)
+    assert old_row is not None
+    assert old_row.state is ConvergenceState.EXPIRED
+    assert old_row.favorite is True, "关注标记保持，直到用户处置"
+
+
+def test_new_structure_only_expires_same_symbol_and_interval(
+    store: ConvergenceStore,
+) -> None:
+    eth_5m = store.upsert(
+        market=Market.USDM,
+        symbol="ETHUSDT",
+        interval="5m",
+        evaluation=_evaluation(first=1_000, last=2_000),
+        now=1_100,
+    )
+    eth_1h = store.upsert(
+        market=Market.USDM,
+        symbol="ETHUSDT",
+        interval="1h",
+        evaluation=_evaluation(first=1_000, last=2_000),
+        now=1_100,
+    )
+    btc_5m = store.upsert(
+        market=Market.USDM,
+        symbol="BTCUSDT",
+        interval="5m",
+        evaluation=_evaluation(first=1_000, last=2_000),
+        now=1_100,
+    )
+
+    store.upsert(
+        market=Market.USDM,
+        symbol="ETHUSDT",
+        interval="5m",
+        evaluation=_evaluation(first=3_000, last=4_000),
+        now=1_200,
+    )
+
+    old_eth_5m = store.get(eth_5m.candidate_id)
+    assert old_eth_5m is not None
+    assert old_eth_5m.state is ConvergenceState.EXPIRED
+    eth_1h_row = store.get(eth_1h.candidate_id)
+    assert eth_1h_row is not None
+    assert eth_1h_row.state is ConvergenceState.FORMING, "不同周期互不影响"
+    btc_5m_row = store.get(btc_5m.candidate_id)
+    assert btc_5m_row is not None
+    assert btc_5m_row.state is ConvergenceState.FORMING, "不同 symbol 互不影响"
+
+
+def test_new_structure_expires_all_open_rows_in_slot(
+    store: ConvergenceStore,
+) -> None:
+    archived_id = _insert(store, "AAAUSDT")
+    store.set_disposition(
+        archived_id, ConvergenceDisposition.IGNORED, now=1_150
+    )
+    store.archive_disposed(now=1_160)
+    active = store.upsert(
+        market=Market.USDM,
+        symbol="AAAUSDT",
+        interval="1h",
+        evaluation=_evaluation(first=3_000, last=4_000),
+        now=1_200,
+    )
+
+    third = store.upsert(
+        market=Market.USDM,
+        symbol="AAAUSDT",
+        interval="1h",
+        evaluation=_evaluation(first=5_000, last=6_000),
+        now=1_300,
+    )
+
+    assert third.events == (
+        ConvergenceEventKind.EXPIRED,
+        ConvergenceEventKind.CREATED,
+    )
+    archived_row = store.get(archived_id)
+    assert archived_row is not None
+    assert archived_row.state is ConvergenceState.EXPIRED
+    active_row = store.get(active.candidate_id)
+    assert active_row is not None
+    assert active_row.state is ConvergenceState.EXPIRED
 
 
 def test_archived_candidate_rejects_breakouts(store: ConvergenceStore) -> None:

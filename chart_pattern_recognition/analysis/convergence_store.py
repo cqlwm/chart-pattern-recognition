@@ -4,10 +4,12 @@
 
 - **一行 = 一段结构（episode），不是一次扫描**：同一 ``(market, symbol, interval)``
   的同一段结构随扫描原地更新；首锚点晚于旧结构末锚点时才另起一行。
+- 同槽位发现更新的结构时，此前所有未终结的旧候选（含已处理 / 已忽略 / 已关注）
+  自动过期，写入 ``expired`` 状态与事件。
 - 结构状态（系统写入）与人工处置（用户写入）分两列，互不覆盖。
 - 事件表 append-only，候选表只做投影更新；两者在同一事务内写。
 - 只存绝对时间（UTC epoch 秒），不存窗口下标，避免跨 tick 漂移。
-- 已终结（broken_out / invalidated / expired）的行不会被后续重叠扫描复活。
+- 已终结（invalidated / expired）的行不会被后续重叠扫描复活。
 """
 
 from __future__ import annotations
@@ -101,6 +103,10 @@ CREATE TABLE IF NOT EXISTS convergence_settings (
 _TRACKED_PLACEHOLDERS = ", ".join("?" for _ in TRACKED_STATES)
 _TRACKED_VALUES: tuple[str, ...] = tuple(
     state.value for state in sorted(TRACKED_STATES, key=lambda item: item.value)
+)
+_TERMINAL_PLACEHOLDERS = ", ".join("?" for _ in TERMINAL_STATES)
+_TERMINAL_VALUES: tuple[str, ...] = tuple(
+    state.value for state in sorted(TERMINAL_STATES, key=lambda item: item.value)
 )
 
 _STATE_EVENTS: dict[ConvergenceState, ConvergenceEventKind | None] = {
@@ -242,54 +248,29 @@ class ConvergenceStore:
         now: int,
         volume: float = 0.0,
     ) -> UpsertResult:
-        """按结构指纹幂等写入；`volume` 为 24h 报价成交额，用于面板排序。"""
+        """按结构指纹幂等写入；`volume` 为 24h 报价成交额，用于面板排序。
+
+        同一槽位出现更新的结构（首锚点晚于上一段末锚点）时，此前所有未终结的
+        旧候选（含已处理 / 已忽略 / 已关注 / 已归档）自动过期，再另起新行。
+        """
         structure = evaluation.structure
         with self._lock:
             latest = self._latest_locked(market, symbol, interval)
             if latest is None:
-                candidate_id = self._insert(
+                return self._create(
                     market, symbol, interval, evaluation, now, volume
                 )
-                return UpsertResult(
-                    candidate_id, (self._event(candidate_id, ConvergenceEventKind.CREATED, now),)
-                )
-            if latest.archived_at is not None:
-                if structure.first_anchor_time <= latest.structure.last_anchor_time:
+            if structure.first_anchor_time <= latest.structure.last_anchor_time:
+                if latest.archived_at is not None or latest.state in TERMINAL_STATES:
                     return UpsertResult(latest.id, ())
-                candidate_id = self._insert(
-                    market, symbol, interval, evaluation, now, volume
-                )
                 return UpsertResult(
-                    candidate_id,
-                    (self._event(candidate_id, ConvergenceEventKind.CREATED, now),),
+                    latest.id, self._update_active(latest, evaluation, now, volume)
                 )
-            if latest.state in TERMINAL_STATES:
-                if structure.first_anchor_time <= latest.structure.last_anchor_time:
-                    return UpsertResult(latest.id, ())
-                candidate_id = self._insert(
-                    market, symbol, interval, evaluation, now, volume
-                )
-                return UpsertResult(
-                    candidate_id,
-                    (self._event(candidate_id, ConvergenceEventKind.CREATED, now),),
-                )
-            if structure.first_anchor_time > latest.structure.last_anchor_time:
-                invalidated = self._transition(
-                    latest.id, ConvergenceState.INVALIDATED, None, now
-                )
-                candidate_id = self._insert(
-                    market, symbol, interval, evaluation, now, volume
-                )
-                created = self._event(
-                    candidate_id, ConvergenceEventKind.CREATED, now
-                )
-                events = (
-                    (invalidated,) if invalidated is not None else ()
-                ) + (created,)
-                return UpsertResult(candidate_id, events)
-            return UpsertResult(
-                latest.id, self._update_active(latest, evaluation, now, volume)
+            expired = self._expire_open_rows(market, symbol, interval, now)
+            created = self._create(
+                market, symbol, interval, evaluation, now, volume
             )
+            return UpsertResult(created.candidate_id, expired + created.events)
 
     def apply_state(
         self,
@@ -565,6 +546,41 @@ class ConvergenceStore:
         return int(row["value"])
 
     # ------------------------------------------------------------------ 内部
+
+    def _create(
+        self,
+        market: Market,
+        symbol: str,
+        interval: str,
+        evaluation: ConvergenceEvaluation,
+        now: int,
+        volume: float,
+    ) -> UpsertResult:
+        candidate_id = self._insert(
+            market, symbol, interval, evaluation, now, volume
+        )
+        return UpsertResult(
+            candidate_id,
+            (self._event(candidate_id, ConvergenceEventKind.CREATED, now),),
+        )
+
+    def _expire_open_rows(
+        self, market: Market, symbol: str, interval: str, now: int
+    ) -> tuple[ConvergenceEventKind, ...]:
+        """把同槽位所有未终结的旧候选置为过期；已处理 / 已忽略 / 已关注一并过期。"""
+        rows = self._fetchall_locked(
+            "SELECT id FROM convergence_candidates WHERE market = ? AND symbol = ? "
+            f"AND interval = ? AND state NOT IN ({_TERMINAL_PLACEHOLDERS}) ORDER BY id",
+            (market.value, symbol, interval, *_TERMINAL_VALUES),
+        )
+        events: list[ConvergenceEventKind] = []
+        for row in rows:
+            event = self._transition(
+                int(row["id"]), ConvergenceState.EXPIRED, None, now
+            )
+            if event is not None:
+                events.append(event)
+        return tuple(events)
 
     def _insert(
         self,
