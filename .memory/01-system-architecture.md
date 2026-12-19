@@ -248,6 +248,7 @@ P0 只做**事实层**与**审计层**，不产生交易信号、不计算收益
 - `build_timeframe_overview` 必须先截断到 `as_of_index` 再 `prepare_inputs`；forming 折点只能
   作为“未确认、可能变化”的事实展示，不能进入 confirmed 结构/关键位。
 - 周期行失败只影响该行：`BinanceError` / `ValueError` 转成 per-row error，不拖垮整个概览。
+- 概览五周期行情加载并发执行（线程池），结果仍按固定周期顺序收集；避免五次网络补拉串行累加延迟。
 - `snapshot_to_dict` 是稳定契约，字段增删必须提升 `SnapshotSpec.version`；`snapshot_hash` 只对规范化 JSON 取 SHA-256。
 - P2 的 setup 只做**离线证据**：`detect_setups` 只给触发，`research/setup_samples.py` 才给收益；
   两者不得互相 import 反向逻辑。

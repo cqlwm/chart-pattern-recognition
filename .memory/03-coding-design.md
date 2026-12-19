@@ -455,6 +455,10 @@ def build_timeframe_overview(df, *, symbol, interval, as_of_index=None, spec=...
 6. **provisional 只在概览层**：`forming_label` 与 `RangeFact` 不改 `MarketSnapshot` /
    `snapshot-v2`，也不进入 `detect_patterns`、策略或证据链；`RangeFact.high/low` 仍只用
    confirmed 折点，provisional 只参与 `shape` 的标签序列。
+7. **并发加载**：server 层五周期用线程池并发执行 `load_ohlcv + build_timeframe_overview`，
+   总耗时取最慢周期而非五次串行之和；结果仍按 `spec.intervals` 顺序收集，单周期异常在
+   worker 内转为 error 行，不影响其他周期。行情补拉本身受 10s 内存 TTL 与连接保活保护，
+   计算耗时约每周期 5–10ms，瓶颈在网络补拉。
 
 ### 概览测试清单
 

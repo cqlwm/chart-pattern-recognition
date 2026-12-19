@@ -1,8 +1,10 @@
-"""symbol 级五周期行情概览：逐周期读取行情并组装 DTO。"""
+"""symbol 级五周期行情概览：并发读取各周期行情并组装 DTO。"""
 
 from __future__ import annotations
 
 import time
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 
 from ..analysis.overview import (
     DEFAULT_OVERVIEW_SPEC,
@@ -23,34 +25,38 @@ from .overview_schemas import (
 )
 
 
+@dataclass(frozen=True, slots=True)
+class _IntervalResult:
+    """单周期加载结果；overview 为 None 表示该行取数/计算失败。"""
+
+    overview: TimeframeOverview | None
+    dto: TimeframeOverviewDTO
+
+
 def build_market_overview_response(
     instrument: Instrument,
     *,
     spec: OverviewSpec = DEFAULT_OVERVIEW_SPEC,
 ) -> MarketOverviewResponse:
-    """把 symbol 的固定五周期行情转换为事实行；单周期失败只影响该行。"""
-    rows: list[TimeframeOverviewDTO] = []
-    overviews: list[TimeframeOverview] = []
-    for interval in spec.intervals:
-        try:
-            result = quotes.load_ohlcv(instrument, interval, spec.bar_limit)
-            overview = build_timeframe_overview(
-                result.frame,
-                symbol=instrument.symbol,
-                interval=interval,
-                spec=spec,
-            )
-            overviews.append(overview)
-            rows.append(
-                timeframe_overview_dto(
-                    overview,
-                    stale=result.stale,
-                    data_age_seconds=result.age_seconds,
-                    warning=result.warning,
-                )
-            )
-        except (BinanceError, ValueError) as exc:
-            rows.append(error_timeframe_dto(interval, str(exc)))
+    """把 symbol 的固定五周期行情转换为事实行；单周期失败只影响该行。
+
+    五周期的行情补拉是独立网络 I/O，用线程池并发执行，整体耗时取最慢周期
+    而不是五次串行之和；结果仍按 ``spec.intervals`` 固定顺序收集。
+    """
+    with ThreadPoolExecutor(
+        max_workers=len(spec.intervals),
+        thread_name_prefix="overview",
+    ) as executor:
+        futures = [
+            executor.submit(_build_interval, instrument, interval, spec)
+            for interval in spec.intervals
+        ]
+        results = [future.result() for future in futures]
+
+    overviews = [
+        result.overview for result in results if result.overview is not None
+    ]
+    rows = [result.dto for result in results]
     table = aggregate_overview_key_levels(overviews)
     return MarketOverviewResponse(
         version=spec.version,
@@ -61,3 +67,30 @@ def build_market_overview_response(
         key_levels=[key_level_row_dto(row) for row in table.rows],
         timeframes=rows,
     )
+
+
+def _build_interval(
+    instrument: Instrument,
+    interval: str,
+    spec: OverviewSpec,
+) -> _IntervalResult:
+    try:
+        result = quotes.load_ohlcv(instrument, interval, spec.bar_limit)
+        overview = build_timeframe_overview(
+            result.frame,
+            symbol=instrument.symbol,
+            interval=interval,
+            spec=spec,
+        )
+        dto = timeframe_overview_dto(
+            overview,
+            stale=result.stale,
+            data_age_seconds=result.age_seconds,
+            warning=result.warning,
+        )
+        return _IntervalResult(overview=overview, dto=dto)
+    except (BinanceError, ValueError) as exc:
+        return _IntervalResult(
+            overview=None,
+            dto=error_timeframe_dto(interval, str(exc)),
+        )

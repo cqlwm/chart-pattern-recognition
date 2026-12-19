@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Iterator
 
 import numpy as np
@@ -73,7 +74,7 @@ def test_overview_endpoint_returns_five_timeframes_in_order(
         "5m",
     ]
     assert all(row["status"] == "ok" for row in payload["timeframes"])
-    assert [call[1] for call in calls] == ["1d", "4h", "1h", "15m", "5m"]
+    assert sorted(call[1] for call in calls) == ["15m", "1d", "1h", "4h", "5m"]
     assert all(call[2] == 600 for call in calls)
 
     rows_by_interval = {row["interval"]: row for row in payload["timeframes"]}
@@ -122,6 +123,31 @@ def test_overview_endpoint_returns_five_timeframes_in_order(
     }
     assert isinstance(zigzag["range"]["label_sequence"], list)
     assert zigzag["range"]["provisional"] in {True, False}
+
+
+def test_overview_loads_timeframes_concurrently(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    barrier = threading.Barrier(5, timeout=2.0)
+
+    def stub(
+        instrument: Instrument,
+        interval: str,
+        limit: int,
+    ) -> OhlcvResult:
+        barrier.wait()
+        return OhlcvResult(instrument, _frame())
+
+    monkeypatch.setattr(quotes, "load_ohlcv", stub)
+    response = _client().get(
+        "/api/overview", params={"market": "spot", "symbol": "BTCUSDT"}
+    )
+
+    assert response.status_code == 200
+    rows = response.json()["timeframes"]
+    assert all(
+        row["status"] == "ok" for row in rows
+    ), "五周期行情加载应并发执行，不能串行等待"
 
 
 def test_overview_endpoint_uppercases_symbol(
