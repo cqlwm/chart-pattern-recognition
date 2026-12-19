@@ -10,7 +10,7 @@ from fastapi import HTTPException
 from pandas import DataFrame
 
 from ..instruments import Instrument
-from ..intervals import bars_between, interval_approx_seconds
+from ..intervals import bar_open, bars_between, interval_approx_seconds
 from ..market import quotes
 from ..market.binance import OhlcvResult
 from ..strategy import CorpusNotFoundError, Strategy, resolve_params
@@ -52,6 +52,31 @@ def validate_range(
                 f"上限 {max_bars}；请缩小选区"
             ),
         )
+
+
+def load_daily_ohlc_frame(
+    instrument: Instrument,
+    frame: DataFrame,
+    *,
+    closed_window: bool,
+    now: int | None = None,
+) -> DataFrame:
+    """加载覆盖日内窗口首尾 UTC 自然日的 1d OHLC 帧。
+
+    `load_ohlcv` 含当日未收盘日线，供主图（尾部贴住最新）使用；
+    `load_ohlcv_range` 用于 `start/end` 闭区间窗口，只返回已收盘日线。
+    """
+    if frame.empty:
+        return frame
+    first_day = bar_open("1d", int(frame["time"].iloc[0]))
+    last_day = bar_open("1d", int(frame["time"].iloc[-1]))
+    if closed_window:
+        return quotes.load_ohlcv_range(
+            instrument, "1d", first_day, last_day
+        ).frame
+    current = int(time.time()) if now is None else int(now)
+    days = max(bars_between("1d", first_day, max(last_day, current)), 2)
+    return quotes.load_ohlcv(instrument, "1d", days).frame
 
 
 def load_chart_window(

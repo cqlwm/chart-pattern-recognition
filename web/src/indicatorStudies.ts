@@ -23,6 +23,10 @@ export interface StudyComputeSpec {
   atrMultiple: number;
 }
 
+/** 无周期参数的 study 指标（如 daily_ohlc）使用的服务端默认规格。 */
+const DEFAULT_STUDY_PERIOD = 8;
+const DEFAULT_STUDY_ATR_MULTIPLE = 1;
+
 export interface StudyRequestSpec {
   kind: StudyKind;
   period: number;
@@ -55,8 +59,9 @@ export function studySpecFor(
   if (def.source !== "study" || def.studyKind === undefined) {
     return null;
   }
-  const period = instance.params["period"];
-  const atrMultiple = instance.params["atrMultiple"];
+  const period = instance.params["period"] ?? DEFAULT_STUDY_PERIOD;
+  const atrMultiple =
+    instance.params["atrMultiple"] ?? DEFAULT_STUDY_ATR_MULTIPLE;
   if (
     typeof period !== "number" ||
     !Number.isFinite(period) ||

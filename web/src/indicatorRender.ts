@@ -28,6 +28,7 @@ import type {
   ChanlunSignalKind,
   ChanlunStudyDataset,
   ChanlunZhongshu,
+  DailyOhlcBar,
   Pivot,
   StructureHealthPoint,
   StudyDataset,
@@ -78,6 +79,10 @@ export interface IndicatorRenderPlan {
     visible: boolean;
     bars: readonly Bar[];
     instanceId: string | null;
+  };
+  dailyOhlc: {
+    visible: boolean;
+    bars: readonly DailyOhlcBar[];
   };
   chanlunLayers: ChanlunLayerSpec[];
   /** 缠论文本读数（方向/区间/信号）；与叠加线读数合并进图例行。 */
@@ -498,6 +503,10 @@ export function buildIndicatorRenderPlan(
     bars: bars ?? [],
     instanceId: null,
   };
+  let dailyOhlc: {
+    visible: boolean;
+    bars: readonly DailyOhlcBar[];
+  } = { visible: false, bars: [] };
 
   for (const instance of instances) {
     const def = instance.def;
@@ -532,6 +541,16 @@ export function buildIndicatorRenderPlan(
           dataset?.kind === "structure_health"
             ? { visible: true, points: dataset.points }
             : { visible: false, points: [] };
+      }
+      continue;
+    }
+    if (def.id === "daily_ohlc") {
+      if (instance.visible) {
+        const dataset = datasetFor(datasets, instance);
+        dailyOhlc =
+          dataset?.kind === "daily_ohlc"
+            ? { visible: true, bars: dataset.bars }
+            : { visible: false, bars: [] };
       }
       continue;
     }
@@ -683,6 +702,7 @@ export function buildIndicatorRenderPlan(
     session,
     volume,
     structureHealth,
+    dailyOhlc,
     chanlunLayers,
     readouts,
   };

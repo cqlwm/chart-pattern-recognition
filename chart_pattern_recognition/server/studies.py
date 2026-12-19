@@ -42,11 +42,13 @@ from ..analysis.trend_channel import (
     latest_channel_lines,
 )
 from ..atr import atr_series
+from ..intervals import bar_open
 from ..zigzag import PivotKind, ZigzagPivot, ZigzagResult, zigzag_indicator
 
 __all__ = [
     "ALPHA_TREND_STUDY_VERSION",
     "CHANLUN_STUDY_VERSION",
+    "DAILY_OHLC_STUDY_VERSION",
     "STRUCTURE_HEALTH_STUDY_VERSION",
     "STUDY_MAX_CHANNEL_LINES",
     "TREND_CHANNEL_STUDY_VERSION",
@@ -55,6 +57,8 @@ __all__ = [
     "AlphaTrendStudy",
     "BuiltStudy",
     "ChanlunStudy",
+    "DailyOhlcBar",
+    "DailyOhlcStudy",
     "StructureHealthStudy",
     "StructurePoint",
     "StudyKind",
@@ -67,6 +71,7 @@ __all__ = [
 
 ALPHA_TREND_STUDY_VERSION = "alpha-trend-v1"
 CHANLUN_STUDY_VERSION = CHANLUN_VERSION
+DAILY_OHLC_STUDY_VERSION = "daily-ohlc-v1"
 ZIGZAG_STUDY_VERSION = "zigzag-v1"
 TREND_CHANNEL_STUDY_VERSION = TREND_CHANNEL_VERSION
 STRUCTURE_HEALTH_STUDY_VERSION = DEFAULT_STRUCTURE_SPEC.version
@@ -81,6 +86,7 @@ class StudyKind(StrEnum):
     TREND_CHANNEL = "trend_channel"
     STRUCTURE_HEALTH = "structure_health"
     CHANLUN = "chanlun"
+    DAILY_OHLC = "daily_ohlc"
 
 
 @dataclass(frozen=True, slots=True)
@@ -175,12 +181,32 @@ class ChanlunStudy:
     signals: tuple[ChanlunSignal, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class DailyOhlcBar:
+    """一根 UTC 自然日的日线 OHLC；time 为当日 00:00 UTC。"""
+
+    time: int
+    open: float
+    high: float
+    low: float
+    close: float
+
+
+@dataclass(frozen=True, slots=True)
+class DailyOhlcStudy:
+    """日内日线 OHLC 价位实例的数据集：只含与图表窗口相交的 UTC 自然日。"""
+
+    version: str
+    bars: tuple[DailyOhlcBar, ...]
+
+
 StudyDataset = (
     AlphaTrendStudy
     | ZigzagStudy
     | TrendChannelStudy
     | StructureHealthStudy
     | ChanlunStudy
+    | DailyOhlcStudy
 )
 
 
@@ -198,6 +224,7 @@ def build_study_datasets(
     specs: Sequence[StudySpec],
     *,
     max_channel_lines: int = STUDY_MAX_CHANNEL_LINES,
+    daily_frame: DataFrame | None = None,
 ) -> tuple[BuiltStudy, ...]:
     """按 specs 计算数据集；同参 zigzag 只算一次，重复 key 只保留首次。
 
@@ -209,6 +236,9 @@ def build_study_datasets(
         计算规格；重复 `spec.key` 会被静默去重。
     max_channel_lines : int, optional
         趋势通道每个角色最多返回的最近线数，只影响输出，不影响破线。
+    daily_frame : DataFrame | None, optional
+        1d OHLC 帧，供 `daily_ohlc` 裁剪出与窗口相交的 UTC 自然日；
+        非日内周期不需要日线数据时传 None，数据集为空 bars。
 
     Raises
     ------
@@ -231,6 +261,16 @@ def build_study_datasets(
     zigzag_cache: dict[tuple[int, float], ZigzagResult] = {}
     built: list[BuiltStudy] = []
     for spec in unique:
+        if spec.kind is StudyKind.DAILY_OHLC:
+            built.append(
+                BuiltStudy(
+                    key=spec.key,
+                    spec=spec,
+                    dataset=_daily_ohlc_study(df, daily_frame),
+                )
+            )
+            continue
+
         cache_key = (spec.period, spec.atr_multiple)
         result = zigzag_cache.get(cache_key)
         if result is None:
@@ -264,6 +304,39 @@ def build_study_datasets(
             )
         built.append(BuiltStudy(key=spec.key, spec=spec, dataset=dataset))
     return tuple(built)
+
+
+def _daily_ohlc_study(
+    df: DataFrame,
+    daily_frame: DataFrame | None,
+) -> DailyOhlcStudy:
+    """裁剪出与日内窗口首尾自然日相交的日线 OHLC。"""
+    if daily_frame is None or daily_frame.empty:
+        return DailyOhlcStudy(version=DAILY_OHLC_STUDY_VERSION, bars=())
+
+    first_day = bar_open("1d", int(df["time"].iloc[0]))
+    last_day = bar_open("1d", int(df["time"].iloc[-1]))
+    times = daily_frame["time"].to_numpy(dtype=np.int64)
+    selected = np.flatnonzero((times >= first_day) & (times <= last_day))
+    order = selected[np.argsort(times[selected], kind="stable")]
+    bars = tuple(
+        DailyOhlcBar(
+            time=int(time),
+            open=float(open_),
+            high=float(high),
+            low=float(low),
+            close=float(close),
+        )
+        for time, open_, high, low, close in zip(
+            daily_frame["time"].to_numpy(dtype=np.int64)[order],
+            daily_frame["open"].to_numpy(dtype=np.float64)[order],
+            daily_frame["high"].to_numpy(dtype=np.float64)[order],
+            daily_frame["low"].to_numpy(dtype=np.float64)[order],
+            daily_frame["close"].to_numpy(dtype=np.float64)[order],
+            strict=True,
+        )
+    )
+    return DailyOhlcStudy(version=DAILY_OHLC_STUDY_VERSION, bars=bars)
 
 
 def _trend_channel_study(

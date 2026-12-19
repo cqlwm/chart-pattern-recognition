@@ -230,7 +230,8 @@ export type StudyKind =
   | "zigzag"
   | "trend_channel"
   | "structure_health"
-  | "chanlun";
+  | "chanlun"
+  | "daily_ohlc";
 
 /** 结构健康度六档；只描述状态，不构成信号。 */
 export type StructureGrade =
@@ -412,12 +413,31 @@ export interface ChanlunStudyDataset {
   signals: ChanlunSignal[];
 }
 
+/** 一根 UTC 自然日的日线 OHLC；time 为当日 00:00 UTC。 */
+export interface DailyOhlcBar {
+  time: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+}
+
+export interface DailyOhlcStudyDataset {
+  key: string;
+  kind: "daily_ohlc";
+  period: number;
+  atr_multiple: number;
+  version: string;
+  bars: DailyOhlcBar[];
+}
+
 export type StudyDataset =
   | AlphaTrendStudyDataset
   | ZigzagStudyDataset
   | TrendChannelStudyDataset
   | StructureHealthStudyDataset
-  | ChanlunStudyDataset;
+  | ChanlunStudyDataset
+  | DailyOhlcStudyDataset;
 
 export interface StudiesResponse {
   symbol: string;

@@ -27,10 +27,12 @@ from chart_pattern_recognition.server import studies as studies_module
 from chart_pattern_recognition.server.studies import (
     ALPHA_TREND_STUDY_VERSION,
     CHANLUN_STUDY_VERSION,
+    DAILY_OHLC_STUDY_VERSION,
     STUDY_MAX_CHANNEL_LINES,
     ZIGZAG_STUDY_VERSION,
     AlphaTrendStudy,
     ChanlunStudy,
+    DailyOhlcStudy,
     StructureHealthStudy,
     StudyKind,
     StudySpec,
@@ -343,3 +345,91 @@ def test_structure_health_study_reports_known_grades() -> None:
 def test_structure_health_key_is_stable() -> None:
     spec = StudySpec(kind=StudyKind.STRUCTURE_HEALTH)
     assert spec.key == "structure_health:8:1.000000"
+
+
+_DAY = 86_400
+_DAY_START = 1_699_920_000  # UTC 00:00
+
+
+def _daily_intraday_frame() -> pd.DataFrame:
+    """D1 全天 + D2 前 6 小时的小时线，用于校验日线价位的窗口裁剪。"""
+    times = np.concatenate(
+        [
+            _DAY_START + _DAY + np.arange(24, dtype=np.int64) * 3600,
+            _DAY_START + 2 * _DAY + np.arange(6, dtype=np.int64) * 3600,
+        ]
+    )
+    close = np.full(len(times), 100.0)
+    return pd.DataFrame(
+        {
+            "time": times,
+            "open": close,
+            "high": close + 1.0,
+            "low": close - 1.0,
+            "close": close,
+            "volume": np.full(len(times), 10.0),
+        }
+    )
+
+
+def _daily_frame() -> pd.DataFrame:
+    """D0–D3 四根日线；只有 D1、D2 与 _daily_intraday_frame 的窗口相交。"""
+    return pd.DataFrame(
+        {
+            "time": _DAY_START + np.arange(4, dtype=np.int64) * _DAY,
+            "open": np.array([90.0, 100.0, 110.0, 120.0]),
+            "high": np.array([95.0, 112.0, 115.0, 125.0]),
+            "low": np.array([85.0, 98.0, 104.0, 118.0]),
+            "close": np.array([92.0, 108.0, 105.0, 122.0]),
+            "volume": np.array([1.0, 2.0, 3.0, 4.0]),
+        }
+    )
+
+
+def test_daily_ohlc_study_returns_utc_days_overlapping_window() -> None:
+    [built] = build_study_datasets(
+        _daily_intraday_frame(),
+        [_spec(StudyKind.DAILY_OHLC)],
+        daily_frame=_daily_frame().iloc[[3, 2, 1, 0]],
+    )
+
+    dataset = built.dataset
+    assert isinstance(dataset, DailyOhlcStudy)
+    assert dataset.version == DAILY_OHLC_STUDY_VERSION
+    assert built.key == "daily_ohlc:8:1.000000"
+    assert [
+        (bar.time, bar.open, bar.high, bar.low, bar.close)
+        for bar in dataset.bars
+    ] == [
+        (_DAY_START + _DAY, 100.0, 112.0, 98.0, 108.0),
+        (_DAY_START + 2 * _DAY, 110.0, 115.0, 104.0, 105.0),
+    ]
+
+
+def test_daily_ohlc_study_without_daily_frame_is_empty() -> None:
+    [built] = build_study_datasets(
+        _daily_intraday_frame(),
+        [_spec(StudyKind.DAILY_OHLC)],
+    )
+
+    dataset = built.dataset
+    assert isinstance(dataset, DailyOhlcStudy)
+    assert dataset.bars == ()
+
+
+def test_daily_ohlc_study_does_not_compute_zigzag(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fail(*args: object, **kwargs: object) -> ZigzagResult:
+        raise AssertionError("daily_ohlc 不应触发 zigzag 计算")
+
+    monkeypatch.setattr(studies_module, "zigzag_indicator", fail)
+
+    [built] = build_study_datasets(
+        _daily_intraday_frame(),
+        [_spec(StudyKind.DAILY_OHLC)],
+        daily_frame=_daily_frame(),
+    )
+
+    assert isinstance(built.dataset, DailyOhlcStudy)
+    assert len(built.dataset.bars) == 2

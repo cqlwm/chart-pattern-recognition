@@ -25,6 +25,7 @@ import type {
   BacktestTrade,
   Bar,
   ChartResponse,
+  DailyOhlcBar,
   Pattern,
   PatternPoint,
   PatternStatus,
@@ -39,6 +40,7 @@ import {
   type TimeWindow,
 } from "./chartSync";
 import { ChartContextMenu } from "./chartContextMenu";
+import { DailyOhlcLayer } from "./dailyOhlcLayer";
 import { DrawingLayer, type DrawingRenderState } from "./drawingLayer";
 import type { DrawingPoint } from "./drawings";
 import { PatternLayer } from "./patternLayer";
@@ -231,6 +233,7 @@ export class ChartView {
   private readonly reviewLayer: ReviewLayer;
   private readonly smcLayer: SmcLayer;
   private readonly sessionLayer: SessionLayer;
+  private readonly dailyOhlcLayer: DailyOhlcLayer;
   private readonly structureHealthLayer: StructureHealthLayer;
   private readonly tradeMarkerLayer: TradeMarkerLayer;
   private readonly trendSpeedLayer: TrendSpeedLayer;
@@ -340,6 +343,7 @@ export class ChartView {
     this.reviewLayer = new ReviewLayer(this.candles, () => this.priceDigits);
     this.smcLayer = new SmcLayer(this.candles);
     this.sessionLayer = new SessionLayer(this.candles);
+    this.dailyOhlcLayer = new DailyOhlcLayer(this.candles);
     this.structureHealthLayer = new StructureHealthLayer(this.candles);
     this.tradeMarkerLayer = new TradeMarkerLayer(this.candles);
     this.trendSpeedLayer = new TrendSpeedLayer(this.chart);
@@ -608,6 +612,7 @@ export class ChartView {
     this.sessionLayer.setData(data.bars, intervalSeconds(data.interval));
     this.sessionLayer.setVisible(this.sessionVisible);
     this.sessionLayer.setShowAsiaRange(this.sessionShowAsiaRange);
+    this.dailyOhlcLayer.setTimeAxis(data.bars, intervalSeconds(data.interval));
     this.structureHealthLayer.setData(
       data.bars,
       [],
@@ -626,6 +631,7 @@ export class ChartView {
         layer.destroy();
         this.chanlunLayers.delete(id);
       }
+      this.dailyOhlcLayer.clear();
     }
     this.refreshMarkers();
   }
@@ -764,6 +770,12 @@ export class ChartView {
     this.sessionShowAsiaRange = showAsiaRange;
     this.sessionLayer.setVisible(visible);
     this.sessionLayer.setShowAsiaRange(showAsiaRange);
+  }
+
+  /** 日内日线 OHLC 价位：bars 来自 daily_ohlc study，visible 由指标实例控制。 */
+  setDailyOhlc(bars: readonly DailyOhlcBar[], visible: boolean): void {
+    this.dailyOhlcLayer.setData(bars, this.data?.interval ?? "");
+    this.dailyOhlcLayer.setVisible(visible);
   }
 
   /** 结构健康度色带：可见性与逐根分级一起写入。 */

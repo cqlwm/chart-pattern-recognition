@@ -48,6 +48,8 @@ from .chart_schemas import (
     ChanlunTrendDTO,
     ChanlunZhongshuDTO,
     ChartResponse,
+    DailyOhlcBarDTO,
+    DailyOhlcStudyDTO,
     Pattern,
     PatternLine,
     PatternPoint,
@@ -74,6 +76,7 @@ from .studies import (
     AlphaTrendStudy,
     BuiltStudy,
     ChanlunStudy,
+    DailyOhlcStudy,
     StructureHealthStudy,
     StudyPivot,
     ZigzagStudy,
@@ -584,6 +587,26 @@ def build_studies_response(
             )
         elif isinstance(dataset, ChanlunStudy):
             datasets.append(_chanlun_study_payload(item, dataset, times))
+        elif isinstance(dataset, DailyOhlcStudy):
+            datasets.append(
+                DailyOhlcStudyDTO(
+                    key=item.key,
+                    kind="daily_ohlc",
+                    period=item.spec.period,
+                    atr_multiple=item.spec.atr_multiple,
+                    version=dataset.version,
+                    bars=[
+                        DailyOhlcBarDTO(
+                            time=bar.time,
+                            open=bar.open,
+                            high=bar.high,
+                            low=bar.low,
+                            close=bar.close,
+                        )
+                        for bar in dataset.bars
+                    ],
+                )
+            )
         elif isinstance(dataset, StructureHealthStudy):
             datasets.append(
                 StructureHealthStudyDTO(

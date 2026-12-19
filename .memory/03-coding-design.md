@@ -1628,6 +1628,11 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
   `ChartView.syncChanlunLayers(prefix, specs)` 与 `setSupplementalReadouts` 负责 upsert 与清理；
   实例隐藏或进入回放时销毁 primitive，退出回放后按计划重建。上述模块不得
   import `chart.ts`，必须可在 Node 零依赖测试中直接运行。
+  日内日线 OHLC 走 `daily_ohlc` study：`dailyOhlc.ts` 做 UTC 自然日归一、涨跌方向与
+  配色纯逻辑（`isIntradayInterval` 拦截 1d 及以上），`dailyOhlcLayer.ts` 用 series
+  primitive 画水平虚线；`ChartView.setDailyOhlc(bars, visible)` 只在有 dataset 且实例
+  可见时绘制，回放期随其他指标一起清除。`indicatorStudies.ts` 对无 `period`/
+  `atrMultiple` 参数的 study 指标回退服务端默认 `(8, 1)`，保证 key 与后端一致。
 - **study 窗口一致性**：`applyChart(data, rerun, query)` 携带产生该 chart 的 `ChartQuery`，
   同一 query 原样发给 `/api/studies`；响应 `window` 必须与 chart 的
   `bars[0].time / bars[-1].time / bars.length` 一致，否则丢弃。窗口变化清空旧 dataset；

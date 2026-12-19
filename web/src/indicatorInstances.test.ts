@@ -381,4 +381,22 @@ function requireInstance(
   );
 }
 
-console.log("indicatorInstances: 51 checks passed");
+// 11. 日内日线 OHLC：单例、默认隐藏、走 study 数据源
+{
+  const def = indicatorDef("daily_ohlc");
+  assertEqual(def.source, "study", "日线 OHLC 走 study 数据源");
+  assertEqual(def.studyKind, "daily_ohlc", "日线 OHLC 对应 study 类型");
+  assertEqual(def.defaultVisible, false, "日线 OHLC 默认隐藏");
+  assertEqual(def.allowMultiple, false, "日线 OHLC 是单例");
+  const created = requireInstance(
+    createIndicatorInstance(def, [], idFactory(["dl"])),
+    "日线 OHLC 实例应可创建",
+  );
+  assertEqual(
+    createIndicatorInstance(def, [created], idFactory(["dl2"])),
+    null,
+    "日线 OHLC 拒绝重复添加",
+  );
+}
+
+console.log("indicatorInstances: 57 checks passed");

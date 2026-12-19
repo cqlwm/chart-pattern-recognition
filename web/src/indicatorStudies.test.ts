@@ -136,6 +136,16 @@ function response(): StudiesResponse {
     null,
     "Volume 本地计算",
   );
+  assertDeepEqual(
+    studySpecFor(instance("d", "daily_ohlc")),
+    { kind: "daily_ohlc", period: 8, atrMultiple: 1 },
+    "日线 OHLC 无参数时使用默认 study 规格",
+  );
+  assertEqual(
+    studyKey("daily_ohlc", 8, 1),
+    "daily_ohlc:8:1.000000",
+    "日线 OHLC study key",
+  );
 }
 
 // 3. 规格按 key 去重，隐藏实例仍保留（切换显隐不需要重新请求）
@@ -239,4 +249,4 @@ function response(): StudiesResponse {
   );
 }
 
-console.log("indicatorStudies: 24 checks passed");
+console.log("indicatorStudies: 26 checks passed");

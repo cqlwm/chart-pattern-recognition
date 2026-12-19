@@ -1541,3 +1541,211 @@ def test_studies_endpoint_returns_502_on_upstream_error(
 
     assert response.status_code == 502
     assert "studies 行情不可用" in response.json()["detail"]
+
+
+# ---------------------------------------------------------------------------
+# /api/studies · daily_ohlc
+# ---------------------------------------------------------------------------
+
+_DAILY_DAY = 86_400
+_DAILY_DAY_START = 1_699_920_000  # UTC 00:00
+
+
+def _daily_ohlc_frames() -> tuple[pd.DataFrame, pd.DataFrame]:
+    """D1 全天 + D2 前 6 小时的小时线，以及 D0–D3 四根日线。"""
+    times = np.concatenate(
+        [
+            _DAILY_DAY_START
+            + _DAILY_DAY
+            + np.arange(24, dtype=np.int64) * 3600,
+            _DAILY_DAY_START
+            + 2 * _DAILY_DAY
+            + np.arange(6, dtype=np.int64) * 3600,
+        ]
+    )
+    close = np.full(len(times), 100.0)
+    intraday = pd.DataFrame(
+        {
+            "time": times,
+            "open": close,
+            "high": close + 1.0,
+            "low": close - 1.0,
+            "close": close,
+            "volume": np.full(len(times), 10.0),
+        }
+    )
+    daily = pd.DataFrame(
+        {
+            "time": _DAILY_DAY_START
+            + np.arange(4, dtype=np.int64) * _DAILY_DAY,
+            "open": np.array([90.0, 100.0, 110.0, 120.0]),
+            "high": np.array([95.0, 112.0, 115.0, 125.0]),
+            "low": np.array([85.0, 98.0, 104.0, 118.0]),
+            "close": np.array([92.0, 108.0, 105.0, 122.0]),
+            "volume": np.array([1.0, 2.0, 3.0, 4.0]),
+        }
+    )
+    return intraday, daily
+
+
+def test_studies_endpoint_returns_daily_ohlc_bars(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    intraday, daily = _daily_ohlc_frames()
+    calls: list[tuple[str, int]] = []
+
+    def fake_load(
+        instrument: Instrument,
+        interval: str,
+        limit: int,
+    ) -> OhlcvResult:
+        calls.append((interval, limit))
+        return OhlcvResult(instrument, daily if interval == "1d" else intraday)
+
+    monkeypatch.setattr(quotes, "load_ohlcv", fake_load)
+    monkeypatch.setattr(
+        windows.time,
+        "time",
+        lambda: _DAILY_DAY_START + 3 * _DAILY_DAY + 3600,
+    )
+
+    response = TestClient(api_module.app).post(
+        "/api/studies",
+        json=_studies_body(
+            interval="1h",
+            limit=500,
+            studies=[{"kind": "daily_ohlc"}],
+        ),
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["window"]["bars"] == len(intraday)
+    [dataset] = payload["datasets"]
+    assert dataset["key"] == "daily_ohlc:8:1.000000"
+    assert dataset["kind"] == "daily_ohlc"
+    assert dataset["version"] == "daily-ohlc-v1"
+    assert dataset["bars"] == [
+        {
+            "time": _DAILY_DAY_START + _DAILY_DAY,
+            "open": 100.0,
+            "high": 112.0,
+            "low": 98.0,
+            "close": 108.0,
+        },
+        {
+            "time": _DAILY_DAY_START + 2 * _DAILY_DAY,
+            "open": 110.0,
+            "high": 115.0,
+            "low": 104.0,
+            "close": 105.0,
+        },
+    ]
+    assert calls[0] == ("1h", 500)
+    assert calls[1] == ("1d", 3), "日线请求需覆盖首日到当前日"
+
+
+def test_studies_endpoint_daily_ohlc_uses_range_for_closed_window(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    intraday, daily = _daily_ohlc_frames()
+    seen: list[tuple[str, int, int]] = []
+
+    def fake_range(
+        instrument: Instrument,
+        interval: str,
+        start: int,
+        end: int,
+    ) -> OhlcvResult:
+        seen.append((interval, start, end))
+        return OhlcvResult(instrument, daily if interval == "1d" else intraday)
+
+    monkeypatch.setattr(quotes, "load_ohlcv_range", fake_range)
+    start = _DAILY_DAY_START + _DAILY_DAY
+    end = _DAILY_DAY_START + 2 * _DAILY_DAY + 5 * 3600
+
+    response = TestClient(api_module.app).post(
+        "/api/studies",
+        json=_studies_body(
+            interval="1h",
+            start=start,
+            end=end,
+            studies=[{"kind": "daily_ohlc"}],
+        ),
+    )
+
+    assert response.status_code == 200
+    [dataset] = response.json()["datasets"]
+    assert [bar["time"] for bar in dataset["bars"]] == [
+        _DAILY_DAY_START + _DAILY_DAY,
+        _DAILY_DAY_START + 2 * _DAILY_DAY,
+    ]
+    assert seen == [
+        ("1h", start, end),
+        (
+            "1d",
+            _DAILY_DAY_START + _DAILY_DAY,
+            _DAILY_DAY_START + 2 * _DAILY_DAY,
+        ),
+    ]
+
+
+def test_studies_endpoint_daily_ohlc_empty_on_daily_interval(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    intraday, daily = _daily_ohlc_frames()
+    calls: list[str] = []
+
+    def fake_load(
+        instrument: Instrument,
+        interval: str,
+        limit: int,
+    ) -> OhlcvResult:
+        calls.append(interval)
+        return OhlcvResult(instrument, daily if interval == "1d" else intraday)
+
+    monkeypatch.setattr(quotes, "load_ohlcv", fake_load)
+
+    response = TestClient(api_module.app).post(
+        "/api/studies",
+        json=_studies_body(
+            interval="1d",
+            limit=500,
+            studies=[{"kind": "daily_ohlc"}],
+        ),
+    )
+
+    assert response.status_code == 200
+    [dataset] = response.json()["datasets"]
+    assert dataset["kind"] == "daily_ohlc"
+    assert dataset["bars"] == []
+    assert calls == ["1d"], "非日内周期不应再请求日线数据"
+
+
+def test_studies_endpoint_daily_ohlc_maps_daily_error_to_502(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    intraday, _ = _daily_ohlc_frames()
+
+    def fake_load(
+        instrument: Instrument,
+        interval: str,
+        limit: int,
+    ) -> OhlcvResult:
+        if interval == "1d":
+            raise BinanceError("日线行情不可用")
+        return OhlcvResult(instrument, intraday)
+
+    monkeypatch.setattr(quotes, "load_ohlcv", fake_load)
+
+    response = TestClient(api_module.app).post(
+        "/api/studies",
+        json=_studies_body(
+            interval="1h",
+            limit=500,
+            studies=[{"kind": "daily_ohlc"}],
+        ),
+    )
+
+    assert response.status_code == 502
+    assert "日线行情不可用" in response.json()["detail"]

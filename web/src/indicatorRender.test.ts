@@ -616,4 +616,48 @@ function fractalDatasets(): Map<string, StudyDataset> {
   assertEqual(plan.readouts.length, 0, "分型原型无文本读数");
 }
 
-console.log("indicatorRender: 95 checks passed");
+// 16. 日内日线 OHLC：可见实例透传日线 bars，隐藏或缺 dataset 不绘制
+{
+  const daily: StudyDataset = {
+    key: "daily_ohlc:8:1.000000",
+    kind: "daily_ohlc",
+    period: 8,
+    atr_multiple: 1,
+    version: "daily-ohlc-v1",
+    bars: [
+      { time: 1_699_920_000, open: 100, high: 112, low: 98, close: 108 },
+      {
+        time: 1_700_006_400,
+        open: 110,
+        high: 115,
+        low: 104,
+        close: 105,
+      },
+    ],
+  };
+  const map = new Map<string, StudyDataset>([[daily.key, daily]]);
+  const plan = buildIndicatorRenderPlan(
+    [instance("dl", "daily_ohlc")],
+    map,
+    BARS,
+  );
+  assertEqual(plan.dailyOhlc.visible, true, "日线 OHLC 可见");
+  assertEqual(plan.dailyOhlc.bars.length, 2, "透传两日日线 bars");
+  assertEqual(plan.dailyOhlc.bars[0]?.open, 100, "日线开盘价原样传递");
+  assertEqual(plan.overlays.length, 0, "日线 OHLC 走独立图层不生成 overlay");
+  const hidden = buildIndicatorRenderPlan(
+    [instance("dl", "daily_ohlc", {}, false)],
+    map,
+    BARS,
+  );
+  assertEqual(hidden.dailyOhlc.visible, false, "隐藏实例不显示日线 OHLC");
+  assertEqual(hidden.dailyOhlc.bars.length, 0, "隐藏实例清空日线 bars");
+  const missing = buildIndicatorRenderPlan(
+    [instance("dl", "daily_ohlc")],
+    datasets(),
+    BARS,
+  );
+  assertEqual(missing.dailyOhlc.visible, false, "缺少 dataset 时不显示");
+}
+
+console.log("indicatorRender: 102 checks passed");

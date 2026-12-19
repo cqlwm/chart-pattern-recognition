@@ -1295,12 +1295,13 @@ stop_pct, take_profit_pct, target_net, max_loss_net)` 是逐层加仓的组合�
 | TimeframeOverview | interval, status, error, as_of_index, as_of_time, last_price, bar, alpha_trend, ema200, zigzag, patterns, levels, quality, stale, data_age_seconds, warning | 一行=一个周期；`status="error"` 时 `error` 非空、其余事实字段为空 |
 | BarFact / AlphaTrendFact / EmaFact / ZigzagFact / OverviewLevel | 见「MarketOverview」章节 | 概览事实子对象；百分比字段为小数 |
 | ChartResponse | symbol, interval, market, bars, pivots, patterns, smc, trend_speed, stale, last_bar_time, data_age_seconds, warning | 图表一次请求拿全量；`market` 为 `spot` / `usdm`；`trend_speed` 可为 null；`alpha_trend` / `trend_channel` 已移出，改由 `POST /api/studies` 按指标实例返回；尾部行情拉取失败且缓存滞后 >2 个周期时 `stale=true`，`warning` 给出最后一根已收盘 K 线与滞后时长 |
-| StudyComputeSpec | kind, period, atr_multiple | kind 为 `alpha_trend` / `zigzag` / `trend_channel` / `structure_health` / `chanlun`；period 2..200，atr_multiple 0.1..10 |
+| StudyComputeSpec | kind, period, atr_multiple | kind 为 `alpha_trend` / `zigzag` / `trend_channel` / `structure_health` / `chanlun` / `daily_ohlc`；period 2..200，atr_multiple 0.1..10；`daily_ohlc` 使用默认 (8, 1)，不参与 zigzag 计算 |
 | StudiesRequest | market, symbol, interval, limit, start, end, studies | 窗口语义与 `/api/chart` 完全一致；一次最多 32 个 spec |
 | StudyWindow | first_time, last_time, bars, settled_time | 实际计算的同一帧；前端必须与 chart bars 逐项一致才接受 |
 | StudyChannelLine | role, first_time, first_value, second_time, second_value, valid_from_time, valid_until_time, draw_end_time, draw_end_value | `valid_until_time=null` 表示当前线；历史线画到 valid_until，当前线画到窗口末根 |
-| StudyDataset | key, kind, period, atr_multiple, version, 按 kind 变体字段 | 按 `kind:period:atr_multiple` 去重；trend_channel 带自己的 alpha_trend 与 pivots 骨架；structure_health 带逐根 points；chanlun 带 bis/segments/zhongshus/trends/divergences/signals |
+| StudyDataset | key, kind, period, atr_multiple, version, 按 kind 变体字段 | 按 `kind:period:atr_multiple` 去重；trend_channel 带自己的 alpha_trend 与 pivots 骨架；structure_health 带逐根 points；chanlun 带 bis/segments/zhongshus/trends/divergences/signals；daily_ohlc 带 bars |
 | ChanlunStudyDataset | key, kind, period, atr_multiple, version, bis, segments, zhongshus, trends, divergences, signals | 时间均为 UTC 秒；`known_time` 是首次可知时点，中枢延伸后可能早于 `end_time`；子对象字段见「缠论结构对象」 |
+| DailyOhlcStudyDataset | key, kind, period, atr_multiple, version, bars | `kind="daily_ohlc"`；`bars` 为与窗口首尾 UTC 自然日相交的日线（time 为当日 00:00 UTC，含 open/high/low/close）；非日内周期为空数组 |
 | StudiesResponse | symbol, interval, market, window, datasets | `/api/studies`；数据集按首次出现顺序返回 |
 | StrategyParamDTO | name, label, kind, default, min, max, step | 策略参数元数据 |
 | StrategyRowDTO | id, name, description, version, family, intervals, params | `/api/strategies` 的一项 |

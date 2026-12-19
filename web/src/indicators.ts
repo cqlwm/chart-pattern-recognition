@@ -9,6 +9,7 @@ export type IndicatorId =
   | "structure_health"
   | "chanlun"
   | "fractal_segments"
+  | "daily_ohlc"
   | "smc"
   | "session"
   | "ema"
@@ -351,6 +352,19 @@ export const INDICATORS: readonly IndicatorDef[] = [
         step: 1,
       },
     ],
+  },
+  {
+    id: "daily_ohlc",
+    name: "日内日线 OHLC",
+    description:
+      "日内周期以虚线叠加每日开盘/收盘/最高/最低价：开收盘按日线涨跌着红/绿/灰，最高最低统一灰色；1d 及以上周期自动隐藏。",
+    kind: "overlay",
+    color: "#26a69a",
+    defaultVisible: false,
+    source: "study",
+    studyKind: "daily_ohlc",
+    allowMultiple: false,
+    params: [],
   },
   {
     id: "smc",

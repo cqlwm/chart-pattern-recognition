@@ -172,6 +172,7 @@ export class IndicatorController {
       pane.view.setSessionVisible(false, true);
       pane.view.setStructureHealth([], false);
       pane.view.setVolume(false, [], null);
+      pane.view.setDailyOhlc([], false);
       return;
     }
     const plan = buildIndicatorRenderPlan(
@@ -194,6 +195,7 @@ export class IndicatorController {
       plan.volume.bars,
       plan.volume.instanceId,
     );
+    pane.view.setDailyOhlc(plan.dailyOhlc.bars, plan.dailyOhlc.visible);
   }
 
   syncStudiesEverywhere(): void {

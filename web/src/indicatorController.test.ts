@@ -76,6 +76,7 @@ interface ViewCalls {
   sessionVisible: Array<{ visible: boolean; showAsiaRange: boolean }>;
   structureHealth: Array<{ points: unknown; visible: boolean }>;
   volume: Array<{ visible: boolean; bars: unknown; instanceId: unknown }>;
+  dailyOhlc: Array<{ bars: unknown; visible: boolean }>;
 }
 
 function makePane(options: {
@@ -91,6 +92,7 @@ function makePane(options: {
     sessionVisible: [],
     structureHealth: [],
     volume: [],
+    dailyOhlc: [],
   };
   const pane = {
     id: options.id ?? "p1",
@@ -124,6 +126,9 @@ function makePane(options: {
       },
       setVolume(visible: boolean, bars: unknown, instanceId: unknown): void {
         calls.volume.push({ visible, bars, instanceId });
+      },
+      setDailyOhlc(bars: unknown, visible: boolean): void {
+        calls.dailyOhlc.push({ bars, visible });
       },
     },
   };
@@ -470,6 +475,66 @@ function createHarness(options: HarnessOptions = {}): Harness {
     created.calls.volume.at(-1),
     { visible: false, bars: [], instanceId: null },
     "无数据关闭成交量",
+  );
+  assertDeepEqual(
+    created.calls.dailyOhlc.at(-1),
+    { bars: [], visible: false },
+    "无数据清空日线 OHLC",
+  );
+}
+
+// --- daily_ohlc --------------------------------------------------------
+{
+  const data = chart();
+  const created = makePane({ id: "active", data });
+  created.pane.query = query();
+  const daily = createIndicatorInstance(def("daily_ohlc"), []);
+  if (daily === null) {
+    throw new Error("indicatorController: daily_ohlc 实例应可创建");
+  }
+  const key = studyKey("daily_ohlc", 8, 1);
+  const dataset: StudyDataset = {
+    key,
+    kind: "daily_ohlc",
+    period: 8,
+    atr_multiple: 1,
+    version: "daily-ohlc-v1",
+    bars: [{ time: 1_699_920_000, open: 100, high: 110, low: 90, close: 105 }],
+  };
+  const harness = createHarness({
+    panes: [created.pane],
+    instances: [daily],
+    studiesHandler: (request) =>
+      Promise.resolve(studiesResponse(request, [dataset])),
+  });
+  harness.controller.applyToPane(created.pane);
+  assertDeepEqual(
+    created.calls.dailyOhlc.at(-1),
+    { bars: [], visible: false },
+    "dataset 未到达前不显示日线 OHLC",
+  );
+  await harness.controller.syncStudies(created.pane, data, query());
+  assertDeepEqual(
+    harness.studiesRequests[0]?.studies,
+    [{ kind: "daily_ohlc", period: 8, atr_multiple: 1 }],
+    "daily_ohlc 使用默认 study 规格",
+  );
+  assertDeepEqual(
+    created.calls.dailyOhlc.at(-1),
+    { bars: dataset.bars, visible: true },
+    "dataset 到达后绘制日线 OHLC",
+  );
+  harness.controller.toggle(daily.instanceId);
+  assertDeepEqual(
+    created.calls.dailyOhlc.at(-1),
+    { bars: [], visible: false },
+    "隐藏实例清空日线 OHLC",
+  );
+  harness.controller.toggle(daily.instanceId);
+  assertDeepEqual(
+    created.calls.dailyOhlc.at(-1),
+    { bars: dataset.bars, visible: true },
+    "重新显示后恢复日线 OHLC",
   );
 }
 

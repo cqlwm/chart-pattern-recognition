@@ -8,6 +8,7 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Query
 
 from ..instruments import Market
+from ..intervals import interval_approx_seconds
 from ..market import quotes
 from ..market.binance import BinanceError
 from ..patterns import DEFAULT_PATTERN_SPEC
@@ -19,13 +20,14 @@ from .chart_schemas import (
     TrendBarsResponse,
 )
 from .overview_schemas import MarketOverviewResponse
-from .studies import StudySpec, build_study_datasets
+from .studies import StudyKind, StudySpec, build_study_datasets
 from .ticker_schemas import TickerQuoteDTO, TickerResponse
 from .tickers import get_service as get_ticker_service
 
 router = APIRouter()
 
 MAX_TICKER_SYMBOLS = 100
+_SECONDS_PER_DAY = 86_400
 
 
 @router.get("/api/chart", response_model=ChartResponse)
@@ -185,8 +187,23 @@ def post_studies(request: StudiesRequest) -> StudiesResponse:
         )
         for item in request.studies
     ]
+    needs_daily = any(item.kind is StudyKind.DAILY_OHLC for item in specs)
+    daily_frame = None
+    if needs_daily and interval_approx_seconds(request.interval) < _SECONDS_PER_DAY:
+        try:
+            daily_frame = windows.load_daily_ohlc_frame(
+                instrument,
+                result.frame,
+                closed_window=request.end is not None,
+            )
+        except BinanceError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
     try:
-        built = build_study_datasets(result.frame, specs)
+        built = build_study_datasets(
+            result.frame,
+            specs,
+            daily_frame=daily_frame,
+        )
         return chart_payloads.build_studies_response(
             built,
             result.frame,

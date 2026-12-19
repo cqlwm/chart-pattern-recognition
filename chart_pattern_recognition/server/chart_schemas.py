@@ -418,12 +418,34 @@ class ChanlunStudyDTO(BaseModel):
     signals: list[ChanlunSignalDTO]
 
 
+class DailyOhlcBarDTO(BaseModel):
+    """一根 UTC 自然日的日线 OHLC；time 为当日 00:00 UTC。"""
+
+    time: int
+    open: float
+    high: float
+    low: float
+    close: float
+
+
+class DailyOhlcStudyDTO(BaseModel):
+    """日内日线 OHLC 价位实例数据集。"""
+
+    key: str
+    kind: Literal["daily_ohlc"]
+    period: int
+    atr_multiple: float
+    version: str
+    bars: list[DailyOhlcBarDTO]
+
+
 StudyDatasetDTO = Annotated[
     AlphaTrendStudyDTO
     | ZigzagStudyDTO
     | TrendChannelStudyDTO
     | StructureHealthStudyDTO
-    | ChanlunStudyDTO,
+    | ChanlunStudyDTO
+    | DailyOhlcStudyDTO,
     Field(discriminator="kind"),
 ]
 

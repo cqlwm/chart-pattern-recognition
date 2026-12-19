@@ -769,7 +769,7 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | `quotes.py` | 行情读取编排 `load_ohlcv`：内存 → 磁盘 → 缺口补拉，缓存键为 `(instrument, interval, limit)`；尾部失败时返回 `stale/last_bar_time/age_seconds/warning`；`load_cached_ohlcv` 只读磁盘缓存（全部连续已收盘 K 线，`continuous_start` 裁头部缺口，不触网），供回测 `all_history` 使用 |
 | `market_cap.py` | USDT-M 合约对应币种市值：主源 `openInterestHist` 的 `CMCCirculatingSupply` × 隐含价格（`sumOpenInterestValue/sumOpenInterest`，`1000PEPE`/`1MBABYDOGE` 等乘数合约统一换算回基础币单价与基础币供应量）；CoinGecko Demo 兜底 `/coins/markets`（API Key 从 `COINGECKO_DEMO_API_KEY` 读取，缺失时匿名）；UTC 日快照落 `.data/market_cap/{symbol}.parquet`（同一 UTC 日覆盖、内存 5 分钟 TTL 负缓存）；`resolve_market_cap` 主源→兜底，`current_market_cap` 失败返回 `None`，`backfill_market_cap_history` 用 `market_chart/range` 回补历史日快照 |
 | `schemas.py` | API 层 Pydantic DTO（Bar / TrendBar / AlphaPoint / Pivot / Pattern / SmcDTO / TrendSpeedDTO / ChartResponse / Study 系列 / MarketOverviewResponse / 研究面 DTO） |
-| `studies.py` | 纯组装层：给定同一窗口的 DataFrame 与 `{kind, period, atr_multiple}` 列表，按参数去重计算 AlphaTrend/Zigzag/趋势通道/缠论结构，输出带标签折点、最近 N 条通道线与缠论结构数据集；不 import FastAPI |
+| `studies.py` | 纯组装层：给定同一窗口的 DataFrame 与 `{kind, period, atr_multiple}` 列表，按参数去重计算 AlphaTrend/Zigzag/趋势通道/缠论结构，输出带标签折点、最近 N 条通道线与缠论结构数据集；`daily_ohlc` 从额外传入的 1d 帧裁剪与窗口首尾 UTC 自然日相交的日线 OHLC，不触发 zigzag；不 import FastAPI |
 | `convergence.py` | 收敛监控 API：`GET /api/convergence/{candidates,events,status,stream}`、`POST /candidates/{id}/disposition`、`PUT /candidates/{id}/favorite`、`GET/PUT /settings`、`POST /cleanup`；SSE 以 0.5s 轮询 SQLite 实现，边界价按请求时刻重算；只读写候选库，不触发扫描 |
 | `convergence_schemas.py` | 收敛监控 DTO：候选、锚点、事件、心跳、设置、处置请求与状态 |
 | `social.py` | 发帖队列 API：`POST /api/social/outbox` 接收前端确认的文案 + PNG，`GET /outbox` 查询，`POST /outbox/{id}/{sent,failed}` 由 Agent 回写结果；只读写 `.data/social/outbox`，不直接操作浏览器 |
@@ -861,6 +861,12 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
   伦敦 02–05、纽约 07–10、伦敦收盘 10–12），自动处理夏令时；`web/src/sessionLayer.ts`
   用 series primitive 绘制背景色带与最近亚洲区间高低点。作为「交易时段」单例指标可显隐，
   `showAsiaRange` 只影响展示；不产生交易信号
+- 日内日线 OHLC：`/api/studies` 的 `daily_ohlc` study 返回与当前窗口相交的 UTC 自然日
+  日线 OHLC（服务端按窗口首尾 UTC 日加载 1d 行情，1d 及以上周期不额外请求、返回空 bars）；
+  `web/src/dailyOhlc.ts` 负责自然日归一与配色（开/收按日线涨跌：上绿、下红、平灰，
+  最高/最低统一灰色），`web/src/dailyOhlcLayer.ts` 用 series primitive 在每个自然日
+  区间的整段 K 线上画四条水平虚线；仅日内周期显示，1d 及以上自动隐藏，回放期清除，
+  只做价位标注不产生交易信号
 - 趋势速度：`/api/chart` 的 `trend_speed` 字段提供最近一段高低点的速度事实；
   `web/src/trendSpeedLayer.ts` 绘制高点/低点两条拟合轨道线，右侧「趋势速度」抽屉
   展示结构分类、速度、累计幅度、通道宽度与 R²。轨道线随抽屉开合显隐，不进入指标系统
