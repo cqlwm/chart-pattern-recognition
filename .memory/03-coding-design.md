@@ -1303,8 +1303,9 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
    即查看价格毛收益），策略本身不得自带成本。成本进入 `spec_hash`，不同成本
    不复用同一台账身份。
 5. **默认仓位口径固定 1 单位名义**，统计用算术加总，不复利、不折算美元；`PyramidPlan`
-   逐层加仓按层名义记账（`StrategyTrade.notional/pnl`），是唯一例外，面板与 CLI 报告
-   需按名义折算 U。
+   逐层加仓按层名义记账（`StrategyTrade.notional/pnl`），`RiskSizingPlan` 按可用资金
+   风险比例反推名义（同样记录在 `notional/pnl`），两者均需面板与 CLI 报告按名义折算 U；
+   其余策略保持 1 单位名义不变。
 5b. **账户模拟派生层（`strategy/account.py`）**：只做展示，不参与 `spec_hash`、台账与证据。
    `AccountConfig`（初始资金、`fixed_notional`/`strategy_notional`、每笔名义、多空杠杆）
    由回测请求的 `account` 传入；`build_account_curve` 只吃已平仓成交与帧时间列，逐根计算
@@ -1337,14 +1338,20 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
    图例开关、所有指标子页签、日周季年粒度）与 DOM 装配，图表经 `innerHTML` 写入
    `.results-chart`；无数据返回 `null` 由调用方显示占位文案。`resultsPanel.ts` 集中查询
    新元素；`index.html` 概览区移除旧权益曲线/多空对比静态节点，改为新工具栏、摘要卡、
-   主图卡与所有指标卡。
+   主图卡与所有指标卡。概览摘要卡 6 张：前 3 张为账户 U 口径的「已实现损益 /
+   浮动损益 / 总损益（含浮动）」，后 3 张为最大回撤 / 盈利交易 / 盈利因子；
+   `account.py` 的 `PnLBreakdown`（`build_pnl_breakdown`）负责拆分：已实现排除
+   `exit_kind=open`、浮动只按 `open_positions` 最后收盘净回报 × 账户名义计一次，
+   避免 `MARK_OPEN` 重复；`open_positions` DTO 携带 `pnl_u`，交易清单未平仓行同时显示
+   浮动 `pnl_u`；胜率/PF/平均 R/Tier 等研究统计不改口径。
 5e. **前端交易分析、交易清单与设置（M4）**：
    - `backtestMetrics.ts` 追加交易分析行（分布 / 连续 / 时间形态 / 波动幅度）；
      `backtestCharts.ts` 追加直方图（全部/做多/做空）、连胜连败、时间形态（小时/日/个月）、
      交易波动（逐笔 net/mfe/mae，采样 ≤120 点）纯 SVG 生成器。
    - `strategyResults.ts` 新增「交易分析」页签（4 子页签 + 事件委托切换分布范围与时间粒度）；
      交易清单列沿用后端 `number` 与 `pnl_u`/`cumulative_net`/`duration_seconds`，未平仓
-     伪行由前端补序号并在 U/累计列显示「—」；`backtestExport.ts` 纯函数生成交易清单 CSV
+     伪行由前端补序号，净收益显示「浮 x%」、U 列显示 `pnl_u`、累计列显示「—」；
+     `backtestExport.ts` 纯函数生成交易清单 CSV
      （UTF-8 BOM 由下载层加）与策略报告 JSON，`downloadText` 用 Blob 触发下载。
    - `settingsDialog.ts` 新增 `RangeMode`（默认根数 / 过去 7/30/90/365 天 / 可用图表范围 /
      整个历史 / 自定义日期）与 `AccountSettings`（初始资金、仓位模式、每笔名义、多空杠杆）；
@@ -1524,6 +1531,23 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
    −0.171R（n=19,909，CI [−0.204, −0.140]），16/16 品种全负 → **NO EDGE**；
    报告 `.data/trade-review/ALPHA_FVG_BREAK_5M_1D.md/.json`，研究日志
    `R-ALPHA-FVG-BREAK-5M1D-001`。预注册主检验（1h/4h）仍未运行。
+23. **AlphaTrend 趋势翻转风险定仓（10R，含成本止损）**：`builtins/alpha_flip_risk_sizing.py`
+   —— `alpha_flip_risk_sizing` v1.1.0：AlphaTrend 翻转根（`is_breakout` 且
+   `trend` 变号）收盘顺向入场；多单止损取当时可见的最近已确认前低，空单取最近
+   已确认前高（`visible_pivot_series`，`confirm_index <= i`），不在入场价正确一侧
+   或缺失则跳过；参数 `atr_period=8` / `atr_multiple=1.0` / `risk_pct=1.0` /
+   `reward_multiple=10.0` / `initial_capital=100000` 全部可由面板调整并进入 `spec_hash`。
+   `SignalFrame.sizing=RiskSizingPlan(initial_capital, risk_pct/100, reward_multiple)`：
+   含成本风险距离 `d = 价格止损距离 + 入场价 × round_trip`；引擎在每次入场当根用
+   「初始资金 + 已实现平仓盈亏」作为可用资金，名义价值 = 可用资金 × risk × 入场价 ÷ d，
+   使止损净亏损恰为可用资金 × `risk_pct`；目标价距离 =
+   `reward_multiple × d + 入场价 × round_trip`，使止盈净利润恰为
+   `reward_multiple × 风险金额`（引擎接管 `Barriers.target`，策略输出目标为 NaN）；
+   交易 R 口径以 d 为单位（止损 -1R、止盈 +`reward_multiple` R）；同根出场先结算、
+   在仓浮盈亏不参与可用资金、可用资金 ≤ 0 跳过新入场；`sizing` 与 `PyramidPlan`
+   互斥，启用时每个入场根必须有有效价格止损。`INDEPENDENT` + `DROP`，
+   `max_concurrent=0` / `max_per_direction=0`（不限并发、可多空同持），无 `exit_*`、
+   无到期屏障，`exit_mode=STATIC`，仅止损/止盈离场。
 
 ### 策略层测试清单
 
@@ -1588,6 +1612,16 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
     AlphaTrend 翻转与 `alpha_value` 收盘条件、止损/止盈几何、风险上限与无合格目标跳过；
     逆势转折的 HH+HL→LH / LH+LL→HL 状态机、回抽窗口、失效与到期、镜像；
     两个策略的 `SINGLE`、bias 反转出场、截断无前视；注册表/API 自动暴露。
+
+22. **风险定仓与 AlphaTrend 翻转 10R（含成本）**：`RiskSizingPlan` 拒绝非正初始资金、
+    不在 (0,1) 的 `risk` 与非正 `reward_multiple`，`sizing` 与 `pyramid` 互斥；
+    含成本风险距离 d = 价差 + 入场价 × round_trip，名义 = 可用资金 × risk × 入场价 ÷ d；
+    默认成本下止损净亏恰为风险金额且 R = -1R，目标价 = 入场 ± (10 × d + 成本距离)
+    使止盈净利恰为 10 倍风险金额且 R = +10R；零成本退化为价差公式；同根双触止损优先；
+    可用资金随已实现盈亏复利且同根出场先结算、在仓浮盈亏不参与；多空可同时在场、
+    可用资金 ≤ 0 跳过新入场、缺止损报错；`alpha_flip_risk_sizing` 仅有效翻转根入场、
+    止损取当时可见已确认前低/前高、无效跳过、`reward_multiple`/`risk_pct`/
+    `initial_capital` 接线、`INDEPENDENT` 不限并发、仅止损/止盈离场、截断无前视。
 
 ## 逐根回放设计（L4.10）
 

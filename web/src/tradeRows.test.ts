@@ -49,6 +49,7 @@ function openPosition(
     mfe: 0.1,
     mae: -0.02,
     net: 0.089,
+    pnl_u: 89,
     ...overrides,
   };
 }
@@ -77,6 +78,7 @@ function assertCount(actual: number, expected: number, label: string): void {
   assertEqual(rows[1]?.trade.exit_time, 600, "未平仓用最后时间");
   assertEqual(rows[1]?.trade.exit, 120, "未平仓用最后价格");
   assertEqual(rows[1]?.trade.net, 0.089, "未平仓浮动净回报");
+  assertEqual(rows[1]?.trade.pnl_u, 89, "未平仓浮动 U 盈亏");
 }
 
 // 2. MARK_OPEN：估值成交已在 trades 中，open_positions 不再重复追加
@@ -135,6 +137,7 @@ function assertCount(actual: number, expected: number, label: string): void {
   assertEqual(trade.exit, 120, "转换最后价");
   assertEqual(trade.exit_kind, "open", "转换 exit_kind");
   assertEqual(trade.duration_seconds, 200, "转换持仓秒数");
+  assertEqual(trade.pnl_u, 89, "转换浮动 U 盈亏");
 }
 
 // 6. 截断后沿用后端全量序号，未平仓行接在最后一条之后

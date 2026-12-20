@@ -886,7 +886,7 @@ export interface BacktestTrade {
   exit_kind: BacktestExitKind;
 }
 
-/** 帧末仍未平仓的持仓；只用于图表展示，不计入已实现统计。 */
+/** 帧末仍未平仓的持仓；`pnl_u` 按账户口径估值并扣往返成本。 */
 export interface BacktestOpenPosition {
   entry_time: number;
   last_time: number;
@@ -897,6 +897,16 @@ export interface BacktestOpenPosition {
   mfe: number;
   mae: number;
   net: number;
+  pnl_u: number;
+}
+
+/** 账户口径损益拆分（U）：已实现 + 未实现浮动 = 含浮动总损益。 */
+export interface BacktestPnlBreakdown {
+  realized_pnl: number;
+  unrealized_pnl: number;
+  total_pnl: number;
+  realized_count: number;
+  open_count: number;
 }
 
 export type ReviewSide = "LONG" | "SHORT";
@@ -1259,6 +1269,7 @@ export interface BacktestResponse {
   equity: EquityPoint[];
   trades: BacktestTrade[];
   open_positions: BacktestOpenPosition[];
+  pnl_breakdown: BacktestPnlBreakdown;
   trades_truncated: boolean;
   ledger: BacktestLedger;
   tier: string;

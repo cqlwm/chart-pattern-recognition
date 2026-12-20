@@ -896,7 +896,7 @@ export class StrategyResultsView {
         const isOpen = trade.exit_kind === "open";
         const isPseudo = isOpen && trade.number > run.metrics.n;
         const net = isOpen ? `浮 ${percent(trade.net)}` : percent(trade.net);
-        const pnl = isPseudo ? "—" : signedUsd(trade.pnl_u);
+        const pnl = signedUsd(trade.pnl_u);
         const cumulative = isPseudo ? "—" : signedPercent(trade.cumulative_net);
         const cells: Array<[string, string]> = [
           [String(number), ""],
@@ -919,7 +919,7 @@ export class StrategyResultsView {
             cell.className = `trade-direction ${trade.direction > 0 ? "long" : "short"}`;
           } else if (cellIndex === 6) {
             cell.className = `${className} ${trade.net >= 0 ? "positive" : "negative"}`;
-          } else if (cellIndex === 7 && !isPseudo) {
+          } else if (cellIndex === 7) {
             cell.className = `${className} ${trade.pnl_u >= 0 ? "positive" : "negative"}`;
           } else if (cellIndex === 8 && !isPseudo) {
             cell.className = `${className} ${trade.cumulative_net >= 0 ? "positive" : "negative"}`;

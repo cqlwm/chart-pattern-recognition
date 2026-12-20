@@ -21,6 +21,7 @@ import {
   granularityLabel,
   signedUsd,
 } from "./backtestMetrics.ts";
+import type { MetricRow } from "./backtestMetrics.ts";
 import type {
   BacktestAnalytics,
   BacktestMetrics,
@@ -208,6 +209,13 @@ function makeRun(overrides: Partial<BacktestResponse> = {}): BacktestResponse {
     equity: [],
     trades: [],
     open_positions: [],
+    pnl_breakdown: {
+      realized_pnl: 200,
+      unrealized_pnl: 0,
+      total_pnl: 200,
+      realized_count: 160,
+      open_count: 0,
+    },
     trades_truncated: false,
     ledger: {
       spec_hash: "abc123",
@@ -229,6 +237,16 @@ function makeRun(overrides: Partial<BacktestResponse> = {}): BacktestResponse {
 function assertEqual(actual: string, expected: string, label: string): void {
   if (actual !== expected) {
     throw new Error(`${label}: 期望 ${expected}，实际 ${actual}`);
+  }
+}
+
+function assertTone(
+  actual: MetricRow["tone"],
+  expected: MetricRow["tone"],
+  label: string,
+): void {
+  if (actual !== expected) {
+    throw new Error(`${label}: 期望 ${String(expected)}，实际 ${String(actual)}`);
   }
 }
 
@@ -263,16 +281,26 @@ assertEqual(formatDuration(172_800), "2.0 天", "formatDuration 天");
 assertEqual(granularityLabel("daily"), "每日", "granularityLabel daily");
 assertEqual(granularityLabel("yearly"), "年度", "granularityLabel yearly");
 
-// 2. 摘要卡：研究口径 % 为主，账户口径 U 为辅
+// 2. 摘要卡：已实现 / 浮动 / 含浮动总损益三卡拆分，账户 U 口径
 {
   const cards = buildSummaryCards(makeRun());
-  if (cards.length !== 4) {
-    throw new Error(`摘要卡应为 4 张，实际 ${cards.length}`);
+  if (cards.length !== 6) {
+    throw new Error(`摘要卡应为 6 张，实际 ${cards.length}`);
   }
-  const total = rowByLabel(cards, "总损益");
-  assertEqual(total.value, "+0.20%", "总损益主值研究口径");
-  assertIncludes(total.hint, "+200.00 U", "总损益副值账户 U");
-  assertIncludes(total.hint, "+0.20%", "总损益副值账户 %");
+  const realized = rowByLabel(cards, "已实现损益");
+  assertEqual(realized.value, "+200.00 U", "已实现损益主值 U");
+  assertIncludes(realized.hint, "160 笔已平仓", "已实现笔数");
+  assertIncludes(realized.hint, "+0.20%", "已实现收益率");
+  assertTone(realized.tone, "positive", "已实现正收益 tone");
+  const floating = rowByLabel(cards, "浮动损益");
+  assertEqual(floating.value, "0.00 U", "无未平仓时浮动为 0");
+  assertIncludes(floating.hint, "0 笔未平仓", "未平仓笔数");
+  assertIncludes(floating.hint, "0.00%", "浮动收益率");
+  const total = rowByLabel(cards, "总损益（含浮动）");
+  assertEqual(total.value, "+200.00 U", "含浮动总损益主值 U");
+  assertIncludes(total.hint, "+0.20%", "含浮动总损益收益率");
+  assertIncludes(total.hint, "已实现 + 浮动", "含浮动总损益口径");
+  assertTone(total.tone, "positive", "含浮动总损益 tone");
   const drawdown = rowByLabel(cards, "最大回撤");
   assertEqual(drawdown.value, "-0.14%", "最大回撤主值");
   assertIncludes(drawdown.hint, "-138.00 U", "最大回撤副值 U");
@@ -280,6 +308,34 @@ assertEqual(granularityLabel("yearly"), "年度", "granularityLabel yearly");
   assertEqual(win.value, "38.8%", "盈利交易胜率");
   assertEqual(win.hint, "62 胜 / 98 负 · 160 笔", "盈利交易笔数");
   assertEqual(rowByLabel(cards, "盈利因子").value, "1.27", "盈利因子");
+}
+
+// 2b. 摘要卡：浮动亏损 + 总损益拆分
+{
+  const cards = buildSummaryCards(
+    makeRun({
+      pnl_breakdown: {
+        realized_pnl: 150,
+        unrealized_pnl: -50,
+        total_pnl: 100,
+        realized_count: 10,
+        open_count: 2,
+      },
+    }),
+  );
+  const realized = rowByLabel(cards, "已实现损益");
+  assertEqual(realized.value, "+150.00 U", "已实现损益 U");
+  assertIncludes(realized.hint, "10 笔已平仓", "已实现笔数");
+  assertIncludes(realized.hint, "+0.15%", "已实现收益率");
+  const floating = rowByLabel(cards, "浮动损益");
+  assertEqual(floating.value, "-50.00 U", "浮动亏损 U");
+  assertIncludes(floating.hint, "2 笔未平仓", "未平仓笔数");
+  assertIncludes(floating.hint, "-0.05%", "浮动收益率");
+  assertTone(floating.tone, "negative", "浮动亏损 tone");
+  const total = rowByLabel(cards, "总损益（含浮动）");
+  assertEqual(total.value, "+100.00 U", "含浮动总损益 U");
+  assertIncludes(total.hint, "+0.10%", "含浮动总损益收益率");
+  assertTone(total.tone, "positive", "含浮动总损益 tone");
 }
 
 // 3. 明细行

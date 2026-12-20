@@ -12,10 +12,16 @@ from chart_pattern_recognition.strategy.account import (
     AccountConfig,
     AccountSizing,
     build_account_curve,
+    build_pnl_breakdown,
+    open_position_pnl_u,
     trade_notional_u,
     trade_pnl_u,
 )
-from chart_pattern_recognition.strategy.contracts import ExitKind, StrategyTrade
+from chart_pattern_recognition.strategy.contracts import (
+    ExitKind,
+    OpenPosition,
+    StrategyTrade,
+)
 
 _START_TIME = 1_700_000_000
 _STEP = 300
@@ -63,6 +69,25 @@ def _trade(
         r_gross=None,
         r_net=None,
         exit_kind=exit_kind,
+    )
+
+
+def _open_position(*, net: float, notional: float = 1.0) -> OpenPosition:
+    return OpenPosition(
+        symbol="BTCUSDT",
+        market=Market.SPOT,
+        direction=1,
+        entry_index=0,
+        entry_time=_START_TIME,
+        entry_price=100.0,
+        last_index=1,
+        last_time=_START_TIME + _STEP,
+        last_price=100.0 * (1.0 + net),
+        bars=1,
+        mfe=0.0,
+        mae=0.0,
+        net=net,
+        notional=notional,
     )
 
 
@@ -293,6 +318,51 @@ def test_account_curve_is_idempotent() -> None:
     assert build_account_curve(trades, frame, config) == build_account_curve(
         trades, frame, config
     )
+
+
+def test_open_position_pnl_uses_account_sizing() -> None:
+    position = _open_position(net=0.02, notional=1000.0)
+
+    fixed = _config(order_notional=50_000.0)
+    assert open_position_pnl_u(position, fixed) == pytest.approx(1_000.0), (
+        "固定名义：50000 × 2%"
+    )
+    strategy = _config(sizing=AccountSizing.STRATEGY_NOTIONAL)
+    assert open_position_pnl_u(position, strategy) == pytest.approx(20.0), (
+        "按成交名义：1000 × 2%"
+    )
+
+
+def test_pnl_breakdown_splits_realized_and_unrealized() -> None:
+    config = _config(sizing=AccountSizing.STRATEGY_NOTIONAL)
+    trades = (_trade(net=0.10, notional=100.0, exit_kind=ExitKind.STOP),)
+    opens = (_open_position(net=0.02, notional=500.0),)
+
+    breakdown = build_pnl_breakdown(trades, opens, config)
+
+    assert breakdown.realized_pnl == pytest.approx(10.0)
+    assert breakdown.unrealized_pnl == pytest.approx(10.0)
+    assert breakdown.total_pnl == pytest.approx(20.0)
+    assert breakdown.realized_count == 1
+    assert breakdown.open_count == 1
+
+
+def test_pnl_breakdown_does_not_double_count_mark_open_trade() -> None:
+    config = _config(sizing=AccountSizing.STRATEGY_NOTIONAL)
+    closed = _trade(net=0.10, notional=100.0, exit_kind=ExitKind.STOP)
+    marked = _trade(net=0.02, notional=500.0, exit_kind=ExitKind.OPEN)
+    opens = (_open_position(net=0.02, notional=500.0),)
+
+    breakdown = build_pnl_breakdown((closed, marked), opens, config)
+
+    assert breakdown.realized_pnl == pytest.approx(10.0), "exit_kind=open 的估值成交不算已实现"
+    assert breakdown.unrealized_pnl == pytest.approx(10.0), "浮动只按 open_positions 计一次"
+    assert breakdown.total_pnl == pytest.approx(20.0)
+    assert breakdown.total_pnl == pytest.approx(
+        trade_pnl_u(closed, config) + trade_pnl_u(marked, config)
+    ), "MARK_OPEN 的合计应与全部成交的账户盈亏一致"
+    assert breakdown.realized_count == 1
+    assert breakdown.open_count == 1
 
 
 def test_default_account_is_fixed_notional_full_initial_capital() -> None:

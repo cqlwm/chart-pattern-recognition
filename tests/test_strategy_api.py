@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -96,6 +97,7 @@ def test_strategies_endpoint_lists_flip_strategy() -> None:
         "daily_bias_trend_pullback",
         "daily_bias_countertrend_retest",
         "alpha_fvg_break",
+        "alpha_flip_risk_sizing",
     ]
     assert [param["name"] for param in rows[0]["params"]] == [
         "atr_period",
@@ -623,3 +625,66 @@ def test_backtest_response_exposes_frame_end_open_position(
     assert dto["last"] == pytest.approx(float(frame["close"].iloc[-1]))
     assert dto["net"] == pytest.approx(-0.0014), "入场即帧末，只扣往返成本"
     assert dto["bars"] == 0
+    assert dto["pnl_u"] == pytest.approx(-140.0), "固定名义 100000 × -0.14%"
+    assert payload["pnl_breakdown"] == {
+        "realized_pnl": pytest.approx(0.0),
+        "unrealized_pnl": pytest.approx(-140.0),
+        "total_pnl": pytest.approx(-140.0),
+        "realized_count": 0,
+        "open_count": 1,
+    }
+
+
+class _OpenAtFrameEndMarkOpenStrategy(_OpenAtFrameEndStrategy):
+    """测试替身：帧末未平仓按最后收盘估值并标记为 exit_kind=open。"""
+
+    id = "test_open_at_frame_end_mark_open"
+    hypothesis_id = "test:test_open_at_frame_end_mark_open"
+
+    def signals(
+        self, frame: pd.DataFrame, params: Mapping[str, float], *, htf: pd.DataFrame | None = None
+    ) -> SignalFrame:
+        return replace(super().signals(frame, params, htf=htf), frame_end=FrameEnd.MARK_OPEN)
+
+
+def test_backtest_pnl_breakdown_does_not_double_count_marked_open_position(
+    corpus: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    strategy = _OpenAtFrameEndMarkOpenStrategy()
+
+    def fake_get_strategy(strategy_id: str) -> _OpenAtFrameEndMarkOpenStrategy:
+        del strategy_id
+        return strategy
+
+    def fake_load(instrument: Instrument, request: object) -> pd.DataFrame:
+        return _frame()
+
+    monkeypatch.setattr(
+        "chart_pattern_recognition.strategy.service.get_strategy", fake_get_strategy
+    )
+    monkeypatch.setattr(research_api, "get_strategy", fake_get_strategy)
+    monkeypatch.setattr(windows, "load_backtest_frame", fake_load)
+
+    response = _post(
+        {"strategy_id": strategy.id, "symbol": "BTCUSDT", "interval": "5m"}
+    )
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert len(payload["trades"]) == 1
+    trade = payload["trades"][0]
+    assert trade["exit_kind"] == "open"
+    assert trade["pnl_u"] == pytest.approx(-140.0)
+    assert payload["metrics"]["n"] == 1
+    assert payload["metrics"]["n_open"] == 1
+    assert payload["open_positions"][0]["pnl_u"] == pytest.approx(-140.0)
+    assert payload["pnl_breakdown"] == {
+        "realized_pnl": pytest.approx(0.0),
+        "unrealized_pnl": pytest.approx(-140.0),
+        "total_pnl": pytest.approx(-140.0),
+        "realized_count": 0,
+        "open_count": 1,
+    }
+    assert payload["analytics"]["account"]["total_pnl"] == pytest.approx(-140.0), (
+        "MARK_OPEN 的账户合计应与含浮动总损益一致"
+    )

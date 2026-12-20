@@ -24,7 +24,7 @@ export function openPositionAsTrade(
     exit: position.last,
     bars: position.bars,
     net: position.net,
-    pnl_u: 0,
+    pnl_u: position.pnl_u,
     cumulative_net: 0,
     duration_seconds: Math.max(0, position.last_time - position.entry_time),
     mfe: position.mfe,

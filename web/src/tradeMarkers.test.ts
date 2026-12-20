@@ -59,6 +59,7 @@ function openPosition(
     mfe: 0.1,
     mae: -0.02,
     net: 0.09,
+    pnl_u: 9_000,
     ...overrides,
   };
 }

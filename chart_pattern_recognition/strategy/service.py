@@ -21,7 +21,9 @@ from .account import (
     DEFAULT_ACCOUNT,
     AccountConfig,
     AccountCurve,
+    PnLBreakdown,
     build_account_curve,
+    build_pnl_breakdown,
 )
 from .analytics import BacktestAnalytics, build_analytics
 from .contracts import (
@@ -123,6 +125,7 @@ class BacktestRun:
     trade_offset: int
     trade_cumulative_net: tuple[float, ...]
     open_positions: tuple[OpenPosition, ...]
+    pnl_breakdown: PnLBreakdown
     trades_truncated: bool
     window: BacktestWindow
     ledger: LedgerStatus
@@ -228,6 +231,7 @@ def run_query(
     trades = outcome.trades
     stats = summarize_trades(trades, cost=query.cost)
     account = build_account_curve(trades, segment_frame, query.account)
+    pnl_breakdown = build_pnl_breakdown(trades, outcome.open_positions, query.account)
     analytics = build_analytics(trades, segment_frame, stats, account, query.account)
     equity = equity_curve(trades)
 
@@ -295,6 +299,7 @@ def run_query(
         trade_offset=trade_offset,
         trade_cumulative_net=trade_cumulative_net,
         open_positions=outcome.open_positions,
+        pnl_breakdown=pnl_breakdown,
         trades_truncated=truncated,
         window=BacktestWindow(
             stats_start=_day(seg_start),

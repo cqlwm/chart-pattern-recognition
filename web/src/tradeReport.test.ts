@@ -126,6 +126,13 @@ function makeRun(overrides: Partial<BacktestResponse> = {}): BacktestResponse {
     equity: [],
     trades: [trade],
     open_positions: [],
+    pnl_breakdown: {
+      realized_pnl: 1_000,
+      unrealized_pnl: 0,
+      total_pnl: 1_000,
+      realized_count: 1,
+      open_count: 0,
+    },
     trades_truncated: false,
     ledger: {
       spec_hash: "3f8a1c92d4e5f60718293a4b5c6d7e8f",

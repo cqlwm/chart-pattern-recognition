@@ -150,8 +150,16 @@ function makeRun(): BacktestResponse {
         mfe: 0.02,
         mae: -0.005,
         net: 0.015,
+        pnl_u: 1_500,
       },
     ],
+    pnl_breakdown: {
+      realized_pnl: 3_000,
+      unrealized_pnl: 1_500,
+      total_pnl: 4_500,
+      realized_count: 2,
+      open_count: 1,
+    },
     trades_truncated: false,
     ledger: {
       spec_hash: "abc123",

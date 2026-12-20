@@ -1062,7 +1062,8 @@ Binance `GET /api/v3/klines` 每行字段映射（只取前 6 个）：
 同时持有的总笔数；0 表示不限；屏障先于入场处理，当根释放的名额可在同一根收盘复用）
 与 `max_per_direction`（`INDEPENDENT` 下同一方向最多同时持有的笔数；0 表示不限；
 与 `max_concurrent` 同时生效，任一达到上限即丢弃新入场）。`INDEPENDENT` 允许多空
-同时在场；`PyramidPlan` 与 `max_concurrent` / `max_per_direction` 互斥。
+同时在场；`PyramidPlan` 与 `max_concurrent` / `max_per_direction` 互斥；
+`SignalFrame.sizing`（`RiskSizingPlan`）与 `PyramidPlan` 互斥。
 
 `Strategy.exit_mode: ExitMode` 声明策略的离场类型，不是可选注释：
 
@@ -1086,6 +1087,21 @@ stop_pct, take_profit_pct, target_net, max_loss_net)` 是逐层加仓的组合�
 引擎独占层数、最后成交价与组合盈亏状态；策略只输出候选 `entry_*`。与 `barriers` /
 `limits` / `cooldown_bars` 互斥，并要求 `position=independent`。反向候选信号在一轮内
 忽略；全部层离场后本轮结束，下一次候选信号重新按首层名义开仓。
+
+可选 `RiskSizingPlan(initial_capital, risk, reward_multiple=None)` 按可用资金风险比例
+反推每笔名义与固定 R 目标，风险口径**包含往返成本**：
+可用资金 = `initial_capital` + 已实现平仓盈亏（U，已扣往返成本，不含浮盈亏与在仓
+保证金占用）；含成本风险距离 `d = |入场价 − 止损价| + 入场价 × round_trip`；
+每笔风险金额 = 可用资金 × `risk`（小数，`risk_pct / 100`），名义价值 =
+风险金额 × 入场价 ÷ d，使触发止损时净亏损**恰为**可用资金的 `risk`。
+`reward_multiple` 非空时目标价距离 = `reward_multiple × d + 入场价 × round_trip`
+（引擎取代 `Barriers.target`），使触发止盈时净利润恰为 `reward_multiple × 风险金额`；
+交易 R 口径以 d 为单位、成本已并入，止损 -1R、止盈 +`reward_multiple` R。引擎在入场
+当根计算（同根出场先结算，新入场可见当根已实现盈亏）；可用资金 ≤ 0 时返回名义 0
+并由引擎跳过该次入场，已有持仓不受影响。`risk` 必须在 (0, 1) 内、`initial_capital > 0`、
+`reward_multiple`（若给出）必须 > 0；与 `PyramidPlan` 互斥，启用时每个入场根必须有
+有效价格止损。`StrategyTrade.notional` 记录该笔实际名义（U），`StrategyTrade.pnl =
+notional × net`，`StrategyTrade.risk` 为含成本风险距离 d。
 
 可选 `LimitFills(long, short, long_price, short_price)` 是**首触成交事件**，不是挂单簿：
 `long[i] = True` 表示第 i 根是某笔买单第一次触及限价的根，成交价 = `long_price[i]`；
@@ -1113,13 +1129,13 @@ stop_pct, take_profit_pct, target_net, max_loss_net)` 是逐层加仓的组合�
 | `entry_price / exit_price` | 收盘价成交 |
 | `bars` | `exit_index - entry_index` |
 | `gross / net` | 小数收益；`net = gross - 2*(fee+slippage)` |
-| `notional / pnl` | 该笔名义（U）；`pnl = notional * net`。普通策略固定 1 单位名义，逐层加仓策略按层名义记账 |
+| `notional / pnl` | 该笔名义（U）；`pnl = notional * net`。普通策略固定 1 单位名义，逐层加仓策略按层名义记账，风险定仓策略按入场时可用资金反推名义 |
 | `mfe / mae` | 行情偏移：按 `entry..exit` 的 high/low 相对入场价的小数；`mfe ≥ 0`、`mae ≤ 0`，含入场根 |
 | `mfe_pct / mae_pct` | 持仓偏移百分比：从入场根**下一根**起算，与 `mfe_r/mae_r` 同一窗口与屏障截断，除以入场价；无止损时也可用 |
-| `mfe_r / mae_r` | 持仓偏移：从入场根**下一根**到出场根的 high/low，按初始止损距离 R 归一；`mfe_r ≥ 0`、`mae_r ≤ 0`；止损/止盈触发侧截断到出场价；无止损时为 `None` |
+| `mfe_r / mae_r` | 持仓偏移：从入场根**下一根**到出场根的 high/low，按初始止损风险单位 R 归一（`RiskSizingPlan` 下为含成本距离 d）；`mfe_r ≥ 0`、`mae_r ≤ 0`；止损/止盈触发侧截断到出场价；无止损时为 `None` |
 | `bars_to_mfe / bars_to_mae` | 极值相对入场根的下标差；持仓偏移窗口为空时为 0 |
 | `path_shape` | `favorable_first / adverse_first / same_bar / favorable_only / adverse_only / flat` |
-| `risk / r_gross / r_net` | 风险单位（`direction*(entry-stop)`）与 R 倍数；无止损时全为 `None` |
+| `risk / r_gross / r_net` | 风险单位（默认 `direction*(entry-stop)`；启用 `RiskSizingPlan` 时为含成本风险距离 `d = 价差 + 入场价 × round_trip`）与 R 倍数；无止损时全为 `None` |
 | `exit_kind` | `signal / reverse / stop / target / timeout / open` |
 
 ### OpenPosition
@@ -1150,7 +1166,9 @@ stop_pct, take_profit_pct, target_net, max_loss_net)` 是逐层加仓的组合�
    `PyramidPlan` 一轮内只持一个方向，层与层独立止损，反向候选信号忽略。
 2. **帧末未平仓**：`DROP` 不计入已实现统计，`MARK_OPEN` 按最后收盘估值并标
    `ExitKind.OPEN`；两种策略都通过 `open_positions` 暴露帧末持仓供图表显示。
-3. 收益是**固定 1 单位名义的小数收益**，统计用算术加总，不复利，不做美元换算。
+3. 默认收益是**固定 1 单位名义的小数收益**，统计用算术加总，不复利，不做美元换算；
+   `PyramidPlan` 按层名义、`RiskSizingPlan` 按可用资金反推名义，`StrategyTrade.notional/pnl`
+   记录实际 U 口径。
 4. 同根同时触发多空入场属于策略 bug，引擎必须抛错而不是二选一。
 5. `trades` 只返回最近 2000 条；`truncated=True` 表示被截断，统计仍按全量计算。
 6. `account: AccountCurve` 是账户口径展示派生（见下节），只由已平仓成交计算，
@@ -1313,8 +1331,9 @@ stop_pct, take_profit_pct, target_net, max_loss_net)` 是逐层加仓的组合�
 | BacktestWindowDTO | stats_start, stats_end, bars, split, split_time, chart_start, chart_end | 统计窗口与图表窗口分离 |
 | BacktestTradeDTO | number, entry_time, exit_time, direction, entry, exit, bars, net, pnl_u, cumulative_net, duration_seconds, mfe, mae, mfe_pct, mae_pct, mfe_r, mae_r, capture, giveback_r, bars_to_mfe, bars_to_mae, path_shape, exit_kind | 图上买卖点与交易清单用；`number` 为按平仓排序的 1-based 全量序号（截断后仍保留）；`pnl_u` 为账户口径单笔 U 盈亏；`cumulative_net` 为研究口径累计净收益；`duration_seconds = exit_time - entry_time`；MFE/MAE 为行情偏移小数，mfe_pct/mae_pct 为持仓偏移百分比；R 字段无止损时为 null；`exit_kind=open` 表示按帧末收盘估值 |
 | BacktestStatsDTO | ...（原有指标）, path_unit, n_path, mean/median/p90_mae, mean/median/p90_mfe, mean/median_capture, mean/median_giveback, winner/loser MAE, bars_to_*, 形态计数 | 路径单位由 `path_unit` 决定：全部有止损为 `r`，否则为 `pct` |
-| BacktestOpenPositionDTO | entry_time, last_time, direction, entry, last, bars, mfe, mae, net | 帧末未平仓持仓，图上画「持」标记，交易清单追加一行；`net` 为扣除往返成本后的浮动回报 |
-| BacktestResponse | strategy_id, symbol, interval, market, segment, window, metrics, equity, trades, open_positions, trades_truncated, ledger, analytics | `metrics` 含总损益/回撤/盈亏比/毛利毛损/平均与最大单笔/手续费与滑点/多空分项；`trades` 取最近 2000 笔；`analytics.account` 为账户模拟派生结果 |
+| BacktestOpenPositionDTO | entry_time, last_time, direction, entry, last, bars, mfe, mae, net, pnl_u | 帧末未平仓持仓，图上画「持」标记，交易清单追加一行；`net` 为扣除往返成本后的浮动回报，`pnl_u` 为账户口径浮动净盈亏（`fixed_notional` 用 `order_notional × net`，`strategy_notional` 用 `notional × net`） |
+| PnlBreakdownDTO | realized_pnl, unrealized_pnl, total_pnl, realized_count, open_count | 账户口径损益拆分（U）：`realized_pnl` 只算真平仓成交（排除 `exit_kind=open`），`unrealized_pnl` 只按 `open_positions` 计一次，`total_pnl = realized + unrealized`；`MARK_OPEN` 下等于全部成交账户盈亏 |
+| BacktestResponse | strategy_id, symbol, interval, market, segment, window, metrics, equity, trades, open_positions, pnl_breakdown, trades_truncated, ledger, analytics | `metrics` 含总损益/回撤/盈亏比/毛利毛损/平均与最大单笔/手续费与滑点/多空分项；`trades` 取最近 2000 笔；`pnl_breakdown` 为账户口径已实现/浮动/总损益拆分；`analytics.account` 为账户模拟派生结果 |
 | AccountConfigDTO | initial_capital, sizing, order_notional, leverage_long, leverage_short | 账户模拟展示参数；默认 100000 U / fixed_notional / 100000 U / 1x / 1x |
 | CurvePointDTO | time, value | `value=None` 表示该点无定义（权益非正时的保证金利用率） |
 | AccountAnalyticsDTO | initial_capital, sizing, order_notional, leverage_long, leverage_short, final_equity, total_pnl, total_return, max_drawdown, max_drawdown_pct, avg_margin_used, margin_efficiency, margin_calls, margin_call_bars, total_liquidations, equity_curve, drawdown_curve, margin_curve, margin_utilization_curve | 账户口径派生结果；`max_drawdown` / `max_drawdown_pct` 为负值，百分比相对初始资金 |

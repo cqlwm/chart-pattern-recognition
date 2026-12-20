@@ -104,16 +104,32 @@ export function toneOf(value: number): Tone {
   return null;
 }
 
-/** 摘要卡：研究口径百分比为主值，账户口径 U 与百分比为副值。 */
+/** 摘要卡：已实现 / 浮动 / 含浮动总损益三卡拆分（账户 U），研究统计保持已实现口径。 */
 export function buildSummaryCards(run: BacktestResponse): MetricRow[] {
   const metrics = run.metrics;
   const account = run.analytics.account;
+  const breakdown = run.pnl_breakdown;
+  const initial = account.initial_capital;
+  const share = (value: number): string =>
+    initial > 0 ? signedPercent(value / initial) : "—";
   return [
     {
-      label: "总损益",
-      value: signedPercent(metrics.total_net),
-      hint: `${signedUsd(account.total_pnl)} · ${signedPercent(account.total_return)}`,
-      tone: toneOf(metrics.total_net),
+      label: "已实现损益",
+      value: signedUsd(breakdown.realized_pnl),
+      hint: `${breakdown.realized_count} 笔已平仓 · ${share(breakdown.realized_pnl)}`,
+      tone: toneOf(breakdown.realized_pnl),
+    },
+    {
+      label: "浮动损益",
+      value: signedUsd(breakdown.unrealized_pnl),
+      hint: `${breakdown.open_count} 笔未平仓 · ${share(breakdown.unrealized_pnl)}`,
+      tone: toneOf(breakdown.unrealized_pnl),
+    },
+    {
+      label: "总损益（含浮动）",
+      value: signedUsd(breakdown.total_pnl),
+      hint: `${share(breakdown.total_pnl)} · 已实现 + 浮动`,
+      tone: toneOf(breakdown.total_pnl),
     },
     {
       label: "最大回撤",

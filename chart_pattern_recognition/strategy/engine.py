@@ -71,6 +71,7 @@ from .contracts import (
     OpenShort,
     PositionPolicy,
     PyramidPlan,
+    RiskSizingPlan,
     SetStop,
     SetTarget,
     SignalFrame,
@@ -97,6 +98,7 @@ class _Open:
         "entry_price",
         "initial_stop",
         "notional",
+        "risk_basis",
         "stop",
         "target",
     )
@@ -110,6 +112,7 @@ class _Open:
         target: float,
         deadline: int,
         notional: float,
+        risk_basis: float = float("nan"),
     ) -> None:
         self.direction = direction
         self.entry_index = entry_index
@@ -119,6 +122,8 @@ class _Open:
         self.target = target
         self.deadline = deadline
         self.notional = notional
+        #: 风险定仓下的含成本 R 口径；NaN 表示沿用 |entry − initial_stop|。
+        self.risk_basis = risk_basis
         self.best = entry_price
 
 
@@ -186,6 +191,7 @@ class BacktestStepper:
         "_realized",
         "_round_trip",
         "_signals",
+        "_sizing",
         "_times",
         "_trades",
         "cursor",
@@ -214,6 +220,7 @@ class BacktestStepper:
         self._round_trip = cost.round_trip
         self._pyramid = signals.pyramid
         self._pyramid_state = _PyramidState()
+        self._sizing = signals.sizing
         self._open: list[_Open] = []
         self._trades: list[StrategyTrade] = []
         self._last_exit: dict[int, int] = {}
@@ -334,6 +341,9 @@ class BacktestStepper:
             self._pyramid_state.reset()
 
         # 7) 限价首触成交：成交根必须空仓，价格必须被该根 low/high 触及
+        available = 0.0
+        if self._sizing is not None:
+            available = self._sizing.initial_capital + self._realized
         _fill_limits(
             self._open,
             signals.limits,
@@ -347,6 +357,9 @@ class BacktestStepper:
             max_concurrent=signals.max_concurrent,
             max_per_direction=signals.max_per_direction,
             last_exit=self._last_exit,
+            sizing=self._sizing,
+            available=available,
+            round_trip=self._round_trip,
         )
 
         # 8) 市价入场
@@ -358,6 +371,9 @@ class BacktestStepper:
                     max_concurrent=signals.max_concurrent,
                     max_per_direction=signals.max_per_direction,
                     last_exit=self._last_exit,
+                    sizing=self._sizing,
+                    available=available,
+                    round_trip=self._round_trip,
                 )
             elif not basket_closed:
                 _enter_pyramid(
@@ -371,6 +387,9 @@ class BacktestStepper:
                     max_concurrent=signals.max_concurrent,
                     max_per_direction=signals.max_per_direction,
                     last_exit=self._last_exit,
+                    sizing=self._sizing,
+                    available=available,
+                    round_trip=self._round_trip,
                 )
             elif not basket_closed:
                 _enter_pyramid(
@@ -799,6 +818,9 @@ def _fill_limits(
     max_concurrent: int,
     max_per_direction: int,
     last_exit: dict[int, int],
+    sizing: RiskSizingPlan | None = None,
+    available: float = 0.0,
+    round_trip: float = 0.0,
 ) -> None:
     """处理首触限价成交：成交根必须空仓，且价格必须被该根 low/high 触及。
 
@@ -826,6 +848,9 @@ def _fill_limits(
             max_concurrent=max_concurrent,
             max_per_direction=max_per_direction,
             last_exit=last_exit,
+            sizing=sizing,
+            available=available,
+            round_trip=round_trip,
         )
 
     if bool(limits.short[index]):
@@ -846,6 +871,9 @@ def _fill_limits(
             max_concurrent=max_concurrent,
             max_per_direction=max_per_direction,
             last_exit=last_exit,
+            sizing=sizing,
+            available=available,
+            round_trip=round_trip,
         )
 
 
@@ -862,6 +890,9 @@ def _enter(
     max_concurrent: int,
     max_per_direction: int,
     last_exit: dict[int, int],
+    sizing: RiskSizingPlan | None = None,
+    available: float = 0.0,
+    round_trip: float = 0.0,
 ) -> None:
     if cooldown_bars > 0:
         last = last_exit.get(direction)
@@ -885,13 +916,26 @@ def _enter(
     deadline = int(barriers.deadline[index])
     _validate_barriers(direction, price, stop, target, index)
 
+    notional = 1.0
+    risk_basis = float("nan")
+    if sizing is not None:
+        notional = sizing.notional(available, price, stop, round_trip)
+        if notional <= 0.0:
+            return
+        risk_basis = sizing.risk_distance(price, stop, round_trip)
+        if sizing.reward_multiple is not None:
+            target = sizing.target_price(direction, price, stop, round_trip)
+            _validate_barriers(direction, price, stop, target, index)
+
     if policy is PositionPolicy.SINGLE and open_positions:
         existing = open_positions[0]
         if existing.direction == direction:
             return
         finish(existing, index, price, ExitKind.REVERSE)
         open_positions.clear()
-    open_positions.append(_Open(direction, index, price, stop, target, deadline, 1.0))
+    open_positions.append(
+        _Open(direction, index, price, stop, target, deadline, notional, risk_basis)
+    )
 
 
 def _validate_barriers(
@@ -973,7 +1017,9 @@ def _make_trade(
     gross = direction * (exit_price / entry_price - 1.0)
 
     risk: float | None = None
-    if np.isfinite(position.initial_stop):
+    if np.isfinite(position.risk_basis) and position.risk_basis > 0.0:
+        risk = float(position.risk_basis)
+    elif np.isfinite(position.initial_stop):
         candidate = direction * (entry_price - position.initial_stop)
         if candidate > 0.0:
             risk = candidate

@@ -655,7 +655,7 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | 模块 | 职责 |
 | --- | --- |
 | `contracts.py` | `ParamSpec` / `ExitMode`（动态/静态/混合离场）/ `SignalFrame`（四个布尔数组 + `cooldown_bars` + `max_concurrent` + `max_per_direction` + 可选 `PyramidPlan`）/ `LimitFills`（首触成交事件：long/short 标志 + 成交价）/ `Barriers`（止损/止盈/到期/`TrailingStop`/逐根结构下限 `trail_stop`）/ `PyramidPlan`（逐层加仓：首层/加仓名义、层数上限、层数计数累计/同时持有、价格模式任意/更优/更不利、可选单层百分比止损与止盈、组合净止盈与净止损）/ `CostModel` / `StrategyTrade`（含 `notional` 与 `pnl`）/ `OpenPosition` / `BacktestOutcome` / `Strategy` Protocol（含 `exit_mode`）/ `validate_exit_mode`（声明与信号一致性校验） |
-| `account.py` | 账户模拟展示派生层：`AccountConfig`（初始资金、`fixed_notional`/`strategy_notional`、每笔名义、多空杠杆）、`AccountCurve`、`CurvePoint`、`trade_pnl_u` / `trade_notional_u`、`bar_equity`、`build_account_curve`：按已平仓成交逐根计算已实现权益、回撤与保证金占用（纯函数）；不进入 `spec_hash`、台账与证据 |
+| `account.py` | 账户模拟展示派生层：`AccountConfig`（初始资金、`fixed_notional`/`strategy_notional`、每笔名义、多空杠杆）、`AccountCurve`、`CurvePoint`、`PnLBreakdown`、`trade_pnl_u` / `trade_notional_u` / `open_position_pnl_u`、`build_pnl_breakdown`、`bar_equity`、`build_account_curve`：按已平仓成交逐根计算已实现权益、回撤与保证金占用，并把已实现损益与帧末浮动损益拆分为含浮动总损益（纯函数）；不进入 `spec_hash`、台账与证据 |
 | `analytics.py` | 回测展示派生分析：`build_analytics` 由全量已平仓成交 + 行情帧 + 账户层派生 `BenchmarkStats`（买入持有/超额/相关性/周期序列）、`PeriodicalStats`（CAGR/夏普/Sortino/日周季年盈亏）、`GrowthDeclineStats`（涨势/回撤分段与比较）、`TradeAnalysis`（分布直方图/连续/时间形态/波动幅度）；纯函数，不进入 `spec_hash`、台账与证据 |
 | `levels.py` | 策略层共用关键位工具：`visible_pivot_series`（逐 bar 最近已确认同类折点价格）与 `select_key_level_target`（满足 `min_rr` 的最近对侧折点目标） |
 | `engine.py` | `run_backtest`：先出场后入场、反向信号同根平旧开新、单仓、收盘成交、固定 1 单位名义；`LimitFills` 非空时在信号出场后、市价入场前按限价成交（要求空仓且该根 low/high 触及限价）；支持可选移动止损（到达 breakeven_r 倍 R 后移保本、按 trail_r 追踪，R 始终以入场止损为分母）与逐根结构止损下限（`trail_stop[i]` 从 i+1 起生效、只收紧）；支持 `cooldown_bars` 按方向冷却、`max_concurrent` 总并发上限与 `max_per_direction` 同方向并发上限（仅 `INDEPENDENT`，0=不限，屏障先处理后释放名额，`INDEPENDENT` 允许多空同时在场）；`PyramidPlan` 非空时由引擎独占管理逐层状态（首层/加仓名义、价格模式过滤、`max_layers` 按累计或同时持有计数、可选单层止损/止盈、收盘组合净止盈/净止损、全平后重置），策略只输出候选信号；返回已平仓成交 + 帧末未平仓 `open_positions`。`run_backtest` 只是 `BacktestStepper.step_to(n-1).outcome()` 的便利封装：`BacktestStepper` 把同一套每根处理顺序（止损→组合止损→逻辑离场→到期→止盈→组合止盈→限价→市价入场→手动动作）做成可逐根推进的状态机，每步返回 `StepResult`（本根开/平仓、在场持仓按收盘估值、已实现/未实现/权益）；`ManualAction`（OpenLong/OpenShort/CloseLong/CloseShort/CloseAll/SetStop/SetTarget）是回放里的手动动作，同样按当根收盘成交，手动平仓记为 `ExitKind.MANUAL`。逐根推进与整段回测必须逐笔一致，由 `tests/test_engine_stepper.py` 守门 |
@@ -678,6 +678,7 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | `builtins/alpha_trend_pyramid.py` | `alpha_trend_pyramid` v1.1.0（AlphaTrend 同向突破逐层加仓；首层 10U、后续每层 100U；同时最多 10 层，层离场释放名额；每层 1% 止损 / 10% 止盈，同根止损优先；只在更有利价格加仓；反向信号忽略；本轮扣成本净盈亏收盘 ≥10U 全平；层状态由引擎 `PyramidPlan` 维护） |
 | `builtins/alpha_fade_pyramid.py` | `alpha_fade_pyramid`（AlphaTrend 反向信号逐层加仓；多信号做空、空信号做多；每层 100U；只在更不利价格加仓；每层 +1% 盘中止盈；无单层止损；本轮扣成本净亏损收盘 ≥10U 全平；最多 10 层） |
 | `builtins/alpha_fade.py` | `alpha_fade_flip`（S1 结构趋势下逆翻转信号；止损取最近已确认前高/前低，无效跳过；反向翻转根平仓，单仓） |
+| `builtins/alpha_flip_risk_sizing.py` | `alpha_flip_risk_sizing` v1.1.0（AlphaTrend 趋势翻转根收盘顺向入场；止损取当时最近已确认前低/前高，不在正确一侧或缺位则跳过；`SignalFrame.sizing=RiskSizingPlan(initial_capital, risk_pct/100, reward_multiple)`：含成本风险距离 d = 价差 + 入场价 × 往返成本率，名义 =（初始资金 + 已实现平仓盈亏）× `risk_pct` × 入场价 ÷ d，使止损净亏损恰为可用资金 `risk_pct`（默认 1%）；引擎按 `reward_multiple × d + 入场价 × 往返成本率` 计算目标价，使止盈净利润恰为风险金额的 `reward_multiple` 倍（默认 10R）；`INDEPENDENT` 不限并发、可多空同持，仅止损/止盈离场） |
 | `builtins/alpha_double_break.py` | `alpha_double_break`（段内 alpha 棘轮二次跌破/升破；alpha 须严格同向推进；止损取段极值，反向突破平仓，单仓）；`alpha_double_break_v2`（同一状态机 + 事件须仍处于段起点有利一侧：多头段 `close > 起点收盘`、空头段 `close <`，不合格事件不计数）；`alpha_double_break_v3`（V2 + `risk_reward=3.0`，按入场到段极值止损的距离定义 1R，止盈放 3R；`exit_on_reversal=False` 关闭 V2 的反向突破出场）；`alpha_double_break_v4`（V2 入场/止损 + 无止盈 + 1R 保本移动止损，关闭反向突破出场） |
 | `builtins/alpha_double_break_fvg.py` | `alpha_double_break_fvg`（V3 + 同向 4h FVG 过滤；`fvg_enabled`/`target_rr` 覆盖 2×2；段极值止损，单仓；`requires_htf=True`，默认 `htf_minutes=240`） |
 | `builtins/alpha_fvg_break.py` | `alpha_fvg_break` v2.0.0：看多段内看跌 FVG 与收盘跌破 `alpha_value` 在 ±1 根缓冲内同时成立时做空（看空段镜像做多）；**HTF AlphaTrend 趋势过滤**（`requires_htf=True`，`htf_minutes` 默认 0=自动上一级）：信号根收盘时取最后一根已收盘 HTF bar 的 `trend`，`>0` 只做多、`<0` 只做空、`==0` 多空都不做；只过滤入场，不改止损/离场/持仓；止损 = 当前趋势段极值（做空段内最高 high / 做多段内最低 low，含入场根，无缓冲）；无固定止盈，下一次反向翻转根收盘离场；`INDEPENDENT`，`max_concurrent=2`、`max_per_direction=1`（1 多 + 1 空）；口径见 `.memory/60-preregistration-alpha-fvg-break-htf-v2.md` |
@@ -707,6 +708,18 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 已实现盈亏与在场合计净盈亏。反向候选信号在一轮内直接忽略；全部层离场后本轮结束，
 下一次信号重新按首层名义开仓。与 `Barriers` / `LimitFills` / `cooldown_bars` 互斥，
 避免两套止损或成交语义叠加。
+
+**风险定仓（`RiskSizingPlan`）同样是引擎级状态**：与 `PyramidPlan` 互斥，不替代
+固定 1 单位名义的默认口径；策略声明 `SignalFrame.sizing=RiskSizingPlan(initial_capital,
+risk, reward_multiple?)`。引擎在每次入场当根用「初始资金 + 已实现平仓盈亏」作为可用
+资金，并把往返成本折成价格距离并入风险单位：`d = |入场价 − 止损价| + 入场价 ×
+round_trip`；名义价值 = 可用资金 × `risk` × 入场价 ÷ d，使触发止损时净亏损恰为风险
+金额。`reward_multiple` 非空时引擎以 `reward_multiple × d + 入场价 × round_trip`
+取代 `Barriers.target` 计算目标价，使止盈净利润恰为 `reward_multiple` × 风险金额；
+交易 R 口径以 d 为单位（止损 -1R、止盈 +reward_multiple R）。同根出场先结算，因此
+当根新入场能看到当根已实现盈亏；在仓浮盈亏与保证金不占用可用资金；可用资金 ≤ 0 时
+跳过新入场，已有持仓不受影响。启用 `sizing` 的每个入场根必须有有效价格止损（缺失
+或距离为 0 报错）。
 
 **离场类型（`ExitMode`）是策略声明的一部分，不只是文档分类**：
 
@@ -915,8 +928,10 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
   与最后一根的「持」标记，`exit_kind=open` 的估值成交不再画伪造的出场方块；
   图下方结果抽屉「概览」按 TradingView 结构重组：顶部为 `表现 / 回撤` 视图与 `$ / %`
   单位切换、图例开关（累计损益 / 买入和持有 / 追加保证金），主图由 `backtestCharts.ts`
-  的纯 SVG 生成器绘制（表现含策略+基准曲线与保证金标记，回撤为回撤面积）；摘要卡 4 张
-  （总损益 / 最大回撤 / 盈利交易 / 盈利因子，研究口径 % 为主、账户口径 U 为辅）；
+  的纯 SVG 生成器绘制（表现含策略+基准曲线与保证金标记，回撤为回撤面积）；摘要卡 6 张
+  （已实现损益 / 浮动损益 / 总损益（含浮动）三张账户 U 卡 + 最大回撤 / 盈利交易 / 盈利因子；
+  盈亏拆分来自 `pnl_breakdown`：已实现排除 `exit_kind=open`，浮动按帧末 `open_positions`
+  最后收盘估值并扣往返成本，研究统计仍只按已有 `trades` 口径）；
   「所有指标」含 5 个子页签：明细（毛利润 / 毛亏损 / 盈利因子 / 手续费与滑点 / 单笔极值 /
   利润和亏损按方向 / 盈亏归因 / 胜负结构）、期刊（CAGR / 总回报 / 夏普 / Sortino +
   日周季年周期盈亏图）、基准（策略 / 买入持有 / 超额 / 相关性 + 周期对比图）、保证金使用
@@ -1177,6 +1192,7 @@ strategy/money_management.py ──→ 无（纯值对象 + numpy 可选）
 strategy/money_report.py ──→ strategy/{money_management,engine,registry,data}.py + builtins/alpha_double_break.py
 strategy/builtins/alpha_flip.py ──→ alpha_trend_indicator.py + strategy/contracts.py
 strategy/builtins/alpha_fade.py ──→ zigzag.py（指标+折点）+ analysis/snapshot.py（structure_state_series）+ atr.py + strategy/contracts.py
+strategy/builtins/alpha_flip_risk_sizing.py ──→ zigzag.py（指标+折点）+ strategy/{levels,contracts}.py
 strategy/builtins/alpha_double_break.py ──→ alpha_trend_indicator.py + strategy/contracts.py
 strategy/builtins/alpha_double_break_fvg.py ──→ analysis/fvg.py + alpha_trend_indicator.py + strategy/contracts.py
 strategy/builtins/alpha_fvg_break.py ──→ alpha_trend_indicator.py + analysis/fvg.py + atr.py + intervals.py + strategy/contracts.py（HTF 对齐：按 frame/htf 时间列自行推导收盘时刻，不依赖 server）

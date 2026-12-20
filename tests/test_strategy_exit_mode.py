@@ -42,6 +42,7 @@ _EXPECTED_MODES: dict[str, ExitMode] = {
     "alpha_segment_filter": ExitMode.STATIC,
     "alpha_regime_fade": ExitMode.HYBRID,
     "alpha_fade_flip": ExitMode.HYBRID,
+    "alpha_flip_risk_sizing": ExitMode.STATIC,
     "alpha_zigzag_fvg_pullback": ExitMode.HYBRID,
     "htf_pullback": ExitMode.HYBRID,
     "htf_pullback_v2": ExitMode.HYBRID,

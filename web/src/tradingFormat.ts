@@ -335,6 +335,7 @@ export function buildTradingOverlay(
       mfe: 0,
       mae: 0,
       net: position.unrealized ?? 0,
+      pnl_u: 0,
     });
   }
 

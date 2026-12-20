@@ -19,6 +19,7 @@ from ..strategy import (
     TimePatternStats,
     TradeAnalysis,
     TradeBrief,
+    open_position_pnl_u,
     trade_pnl_u,
 )
 from ..strategy.money_management import simulate_equity_fraction
@@ -45,6 +46,7 @@ from .strategy_schemas import (
     LedgerStatusDTO,
     PeriodicalDTO,
     PeriodStatsDTO,
+    PnlBreakdownDTO,
     StrategyParamDTO,
     StrategyRowDTO,
     StreakRunDTO,
@@ -445,9 +447,17 @@ def backtest_response(run: BacktestRun) -> BacktestResponse:
                 mfe=position.mfe,
                 mae=position.mae,
                 net=position.net,
+                pnl_u=open_position_pnl_u(position, run.account.config),
             )
             for position in run.open_positions
         ],
+        pnl_breakdown=PnlBreakdownDTO(
+            realized_pnl=run.pnl_breakdown.realized_pnl,
+            unrealized_pnl=run.pnl_breakdown.unrealized_pnl,
+            total_pnl=run.pnl_breakdown.total_pnl,
+            realized_count=run.pnl_breakdown.realized_count,
+            open_count=run.pnl_breakdown.open_count,
+        ),
         trades_truncated=run.trades_truncated,
         ledger=LedgerStatusDTO(
             spec_hash=run.ledger.spec_hash,

@@ -1465,8 +1465,14 @@ risk_cap=39 / no_target_pool=571 / rr_below_min=37,654 / no_control=10,272`。
    `net = direction * (exit/entry - 1) - 2 * (fee + slippage)`。回测请求可用
    `fee/slippage` 按次覆盖（单边比例，0 表示不计成本），策略本身不携带成本参数；
    成本进入 `spec_hash`，不同成本不共享台账身份。
-3. 仓位固定 **1 单位名义**，收益为小数百分比；统计用**算术加总**，不复利、不折美元。
-   与 `evaluation/` 各诊断报告同口径，面板数字可直接与 CLI 报告对账。
+3. 默认仓位固定 **1 单位名义**，收益为小数百分比；统计用**算术加总**，不复利、不折美元。
+   与 `evaluation/` 各诊断报告同口径，面板数字可直接与 CLI 报告对账。例外：`PyramidPlan`
+   按层名义记账；`RiskSizingPlan` 按「初始资金 + 已实现平仓盈亏」× `risk` 反推名义，
+   含成本风险距离 d = 价差 + 入场价 × round_trip，名义 = 风险金额 × 入场价 ÷ d，
+   止损净亏恰为风险金额；设置 `reward_multiple` 时目标价距离 =
+   `reward_multiple × d + 入场价 × round_trip`，止盈净利恰为 `reward_multiple` × 风险
+   金额，交易 R 口径以 d 为单位（止损 -1R、止盈 +reward_multiple R）。实际名义与 U
+   盈亏记录在 `StrategyTrade.notional/pnl`，可用资金 ≤ 0 时跳过新入场，同根出场先结算。
 4. 单仓：任一时刻最多一个方向；反向信号在同根平旧开新；同向重复信号忽略；
    同根多空同时入场视为策略 bug，抛错。帧末未平仓持仓丢弃。
 5. **离场类型**：每个策略必须声明 `exit_mode`，并接受信号校验：
@@ -1677,8 +1683,12 @@ BH 校正 p<0.05；entry 效应（e1x0−e0x0）不得为负。任一不满足�
 | `leverage_long` / `leverage_short` | 1x / 1x | `[1, 100]` | 多空杠杆 |
 
 `pnl_u`：`fixed_notional` 为 `order_notional × net`；`strategy_notional` 为 `trade.pnl`
-（`notional × net`，金字塔层名义即 U）。`total_pnl = Σ pnl_u`；
+（`notional × net`，金字塔层名义即 U；未平仓 `open_positions.pnl_u` 同理用 `position.net`
+与 `position.notional`）。`total_pnl = Σ pnl_u`；
 `final_equity = initial_capital + total_pnl`；`total_return = total_pnl / initial_capital`。
+概览另有账户口径 `pnl_breakdown`：已实现（排除 `exit_kind=open`）+ 未实现浮动（只按
+`open_positions` 最后收盘净回报计一次）= 含浮动总损益；`MARK_OPEN` 下与 `total_pnl` 一致；
+胜率/PF/平均 R/回撤/Tier 等研究统计口径不变。
 
 ### 曲线与回撤
 

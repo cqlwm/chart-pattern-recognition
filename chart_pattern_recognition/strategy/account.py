@@ -16,7 +16,7 @@ import numpy as np
 from numpy.typing import NDArray
 from pandas import DataFrame
 
-from .contracts import StrategyTrade
+from .contracts import ExitKind, OpenPosition, StrategyTrade
 
 _MAX_CURVE_POINTS = 300
 _MAX_LEVERAGE = 100.0
@@ -63,6 +63,22 @@ DEFAULT_ACCOUNT = AccountConfig()
 
 
 @dataclass(frozen=True, slots=True)
+class PnLBreakdown:
+    """账户口径的已实现 / 未实现浮动 / 含浮动总损益（U）。
+
+    `realized_pnl` 只统计真正平仓的成交（排除 `ExitKind.OPEN` 估值成交）；
+    `unrealized_pnl` 为帧末未平仓持仓按最后收盘估值并扣往返成本后的浮动盈亏；
+    `total_pnl = realized_pnl + unrealized_pnl`，`MARK_OPEN` 下与全部成交的账户盈亏一致。
+    """
+
+    realized_pnl: float
+    unrealized_pnl: float
+    total_pnl: float
+    realized_count: int
+    open_count: int
+
+
+@dataclass(frozen=True, slots=True)
 class CurvePoint:
     """曲线上的一个点；`value=None` 表示该点无定义（如权益非正时的保证金利用率）。"""
 
@@ -103,6 +119,35 @@ def trade_notional_u(trade: StrategyTrade, config: AccountConfig) -> float:
     if config.sizing is AccountSizing.FIXED_NOTIONAL:
         return config.order_notional
     return trade.notional
+
+
+def open_position_pnl_u(position: OpenPosition, config: AccountConfig) -> float:
+    """帧末未平仓持仓的账户口径浮动净盈亏（U），与 `trade_pnl_u` 同一换算规则。"""
+    if config.sizing is AccountSizing.FIXED_NOTIONAL:
+        return config.order_notional * position.net
+    return position.notional * position.net
+
+
+def build_pnl_breakdown(
+    trades: Sequence[StrategyTrade],
+    open_positions: Sequence[OpenPosition],
+    config: AccountConfig = DEFAULT_ACCOUNT,
+) -> PnLBreakdown:
+    """拆分已实现损益与未实现浮动损益（U）；`exit_kind=open` 的估值成交归入浮动。
+
+    `open_positions` 始终包含帧末持仓（`DROP` 与 `MARK_OPEN` 都有），因此浮动
+    只从 `open_positions` 计算一次，避免与 `MARK_OPEN` 的估值成交重复。
+    """
+    realized_trades = [trade for trade in trades if trade.exit_kind is not ExitKind.OPEN]
+    realized_pnl = sum(trade_pnl_u(trade, config) for trade in realized_trades)
+    unrealized_pnl = sum(open_position_pnl_u(position, config) for position in open_positions)
+    return PnLBreakdown(
+        realized_pnl=realized_pnl,
+        unrealized_pnl=unrealized_pnl,
+        total_pnl=realized_pnl + unrealized_pnl,
+        realized_count=len(realized_trades),
+        open_count=len(open_positions),
+    )
 
 
 def bar_equity(

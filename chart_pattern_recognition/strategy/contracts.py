@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
+from math import isfinite
 from typing import Literal, Protocol
 
 import numpy as np
@@ -184,6 +185,82 @@ class Barriers:
         )
 
 
+@dataclass(frozen=True, slots=True)
+class RiskSizingPlan:
+    """按可用资金风险比例反推名义与固定 R 目标，风险口径包含往返成本。
+
+    可用资金 = `initial_capital` + 已实现平仓盈亏（U，已扣往返成本，不含浮盈亏）；
+    含成本风险距离 `d = |入场价 − 止损价| + 入场价 × round_trip`；
+    每笔风险金额 = 可用资金 × `risk`（小数，0.01 = 1%）；名义价值 =
+    风险金额 × 入场价 ÷ d，使触发止损时净亏损恰为可用资金的 `risk`。
+    设置 `reward_multiple` 时目标价距离 = `reward_multiple × d + 入场价 × round_trip`，
+    使触发止盈时净利润恰为 `reward_multiple × 风险金额`；交易 R 口径以 d 为单位。
+    可用资金 ≤ 0 时返回 0，由引擎跳过该次入场。
+    """
+
+    initial_capital: float
+    risk: float
+    reward_multiple: float | None = None
+
+    def __post_init__(self) -> None:
+        if not isfinite(self.initial_capital) or self.initial_capital <= 0.0:
+            raise ValueError(
+                f"initial_capital 必须为正的有限数，实际 {self.initial_capital}"
+            )
+        if not isfinite(self.risk) or not 0.0 < self.risk < 1.0:
+            raise ValueError(f"risk 必须在 (0, 1) 内，实际 {self.risk}")
+        if self.reward_multiple is not None and (
+            not isfinite(self.reward_multiple) or self.reward_multiple <= 0.0
+        ):
+            raise ValueError(
+                f"reward_multiple 必须为正的有限数，实际 {self.reward_multiple}"
+            )
+
+    def risk_distance(
+        self, entry_price: float, stop: float, round_trip: float
+    ) -> float:
+        """含往返成本的单位风险距离（价格单位）。"""
+        if not isfinite(entry_price) or entry_price <= 0.0:
+            raise ValueError(f"入场价必须为正的有限数，实际 {entry_price}")
+        distance = abs(entry_price - stop)
+        if not isfinite(distance) or distance <= 0.0:
+            raise ValueError(
+                f"风险定仓需要有效的价格止损距离，入场价 {entry_price}，止损 {stop}"
+            )
+        if not isfinite(round_trip) or round_trip < 0.0:
+            raise ValueError(f"round_trip 不能为负，实际 {round_trip}")
+        return distance + entry_price * round_trip
+
+    def notional(
+        self,
+        available: float,
+        entry_price: float,
+        stop: float,
+        round_trip: float,
+    ) -> float:
+        """给定可用资金、入场价、止损价与往返成本，返回名义价值（U）；资金耗尽返回 0。"""
+        if not isfinite(available) or available <= 0.0:
+            return 0.0
+        distance = self.risk_distance(entry_price, stop, round_trip)
+        return available * self.risk * entry_price / distance
+
+    def target_price(
+        self,
+        direction: int,
+        entry_price: float,
+        stop: float,
+        round_trip: float,
+    ) -> float:
+        """按含成本风险距离给出目标价，使止盈净利润 = reward_multiple × 风险金额。"""
+        if self.reward_multiple is None:
+            raise ValueError("reward_multiple 未设置，无法计算目标价")
+        if direction not in (-1, 1):
+            raise ValueError(f"direction 只能是 +1/-1，实际 {direction}")
+        distance = self.risk_distance(entry_price, stop, round_trip)
+        move = self.reward_multiple * distance + entry_price * round_trip
+        return entry_price + direction * move
+
+
 class LayerPriceMode(StrEnum):
     """同向加仓的价格条件。"""
 
@@ -338,6 +415,10 @@ class SignalFrame:
     `pyramid`：逐层加仓计划；非 None 时由引擎独占层状态，且与 barriers /
     limits / cooldown_bars / max_concurrent / max_per_direction 互斥，
     要求 `position=independent`。
+    `sizing`：按可用资金风险比例反推每笔名义的计划；非 None 时引擎按
+    「初始资金 + 已实现平仓盈亏」在入场当根计算含往返成本的名义，若计划带
+    `reward_multiple` 则同时按含成本风险距离给出目标价并接管 R 口径；与 pyramid
+    互斥，且每个入场根必须有有效价格止损。
     """
 
     entry_long: NDArray[np.bool_]
@@ -353,6 +434,7 @@ class SignalFrame:
     max_concurrent: int = 0
     max_per_direction: int = 0
     pyramid: PyramidPlan | None = None
+    sizing: RiskSizingPlan | None = None
 
     def __post_init__(self) -> None:
         lengths = {
@@ -375,6 +457,8 @@ class SignalFrame:
             )
         if self.limits is not None:
             _validate_limits(self)
+        if self.sizing is not None and self.pyramid is not None:
+            raise ValueError("sizing（风险定仓）与 pyramid 不能同时使用")
         if self.pyramid is not None:
             if self.barriers is not None:
                 raise ValueError("pyramid 模式不接受 barriers：每层止损由 stop_pct 定义")

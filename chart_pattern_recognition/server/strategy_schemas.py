@@ -188,7 +188,7 @@ class BacktestTradeDTO(BaseModel):
 
 
 class BacktestOpenPositionDTO(BaseModel):
-    """帧末仍未平仓的持仓；只用于图表展示，不计入已实现统计。"""
+    """帧末仍未平仓的持仓；图表展示用，`pnl_u` 按账户口径估值并扣往返成本。"""
 
     entry_time: int
     last_time: int
@@ -199,6 +199,17 @@ class BacktestOpenPositionDTO(BaseModel):
     mfe: float
     mae: float
     net: float
+    pnl_u: float
+
+
+class PnlBreakdownDTO(BaseModel):
+    """账户口径损益拆分（U）：已实现 + 未实现浮动 = 含浮动总损益。"""
+
+    realized_pnl: float
+    unrealized_pnl: float
+    total_pnl: float
+    realized_count: int
+    open_count: int
 
 
 class EquityPointDTO(BaseModel):
@@ -440,6 +451,7 @@ class BacktestResponse(BaseModel):
     equity: list[EquityPointDTO]
     trades: list[BacktestTradeDTO]
     open_positions: list[BacktestOpenPositionDTO]
+    pnl_breakdown: PnlBreakdownDTO
     trades_truncated: bool
     ledger: LedgerStatusDTO
     tier: str
