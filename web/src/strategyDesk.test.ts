@@ -7,9 +7,12 @@ import type {
   StoredStrategyWorkspace,
 } from "./prefs.ts";
 import {
+  DEFAULT_BACKTEST_BARS,
   DEFAULT_FEE_PERCENT,
   DEFAULT_SLIPPAGE_PERCENT,
-} from "./settingsDialog.ts";
+  defaultBacktestSettings,
+  type BacktestSettings,
+} from "./backtestSettings.ts";
 import {
   StrategyDesk,
   type StrategyChartPort,
@@ -19,7 +22,7 @@ import {
   type StrategyStorage,
   type StrategyWorkspacePort,
 } from "./strategyDesk.ts";
-import { DEFAULT_STRATEGY_BARS, type ActiveStrategy } from "./strategyModel.ts";
+import type { ActiveStrategy } from "./strategyModel.ts";
 import type {
   BacktestRequest,
   BacktestResponse,
@@ -436,6 +439,15 @@ function createHarness(options: HarnessOptions = {}): Harness {
   };
 }
 
+function settingsWith(overrides: Partial<BacktestSettings> = {}): BacktestSettings {
+  const base = defaultBacktestSettings();
+  return {
+    ...base,
+    ...overrides,
+    account: overrides.account ?? base.account,
+  };
+}
+
 function storedState(
   overrides: Partial<StoredStrategyState> = {},
 ): StoredStrategyState {
@@ -443,20 +455,12 @@ function storedState(
     id: "a",
     color: "#123456",
     params: { period: 50 },
-    bars: 20000,
-    segment: "train",
-    feePercent: 0.1,
-    slippagePercent: 0.02,
-    rangeMode: "bars",
-    rangeStart: "",
-    rangeEnd: "",
-    account: {
-      initialCapital: 100_000,
-      sizing: "fixed_notional",
-      orderNotional: 100_000,
-      leverageLong: 1,
-      leverageShort: 1,
-    },
+    backtest: settingsWith({
+      range: { mode: "bars", bars: 20000 },
+      segment: "train",
+      feePercent: 0.1,
+      slippagePercent: 0.02,
+    }),
     visible: false,
     ...overrides,
   };
@@ -482,8 +486,12 @@ function storedState(
   const restored = harness.desk.activeStrategies[0];
   assertEqual(restored?.color, "#123456", "恢复颜色");
   assertEqual(restored?.params["period"], 50, "恢复合法参数");
-  assertEqual(restored?.bars, 20000, "恢复 bar 数");
-  assertEqual(restored?.segment, "train", "恢复回测段");
+  assertDeepEqual(
+    restored?.backtest.range,
+    { mode: "bars", bars: 20000 },
+    "恢复回测区间",
+  );
+  assertEqual(restored?.backtest.segment, "train", "恢复回测段");
   assertEqual(restored?.visible, false, "恢复可见性");
   assertEqual(harness.desk.selectedStrategyId, "a", "恢复选中策略");
   assert(storage.saves.length >= 1, "恢复后先持久化一次");
@@ -616,10 +624,18 @@ function storedState(
   assertEqual(harness.desk.selectedStrategyId, "a", "新策略自动选中");
   assertEqual(strategy?.color, STRATEGY_COLORS[0], "选择首个未用颜色");
   assertDeepEqual(strategy?.params, { period: 10 }, "参数使用目录默认值");
-  assertEqual(strategy?.bars, DEFAULT_STRATEGY_BARS, "默认 bar 数");
-  assertEqual(strategy?.segment, "full", "默认整段回测");
-  assertEqual(strategy?.feePercent, DEFAULT_FEE_PERCENT, "默认手续费");
-  assertEqual(strategy?.slippagePercent, DEFAULT_SLIPPAGE_PERCENT, "默认滑点");
+  assertDeepEqual(
+    strategy?.backtest.range,
+    { mode: "bars", bars: DEFAULT_BACKTEST_BARS },
+    "默认回测区间为最近 5000 根",
+  );
+  assertEqual(strategy?.backtest.segment, "full", "默认整段回测");
+  assertEqual(strategy?.backtest.feePercent, DEFAULT_FEE_PERCENT, "默认手续费");
+  assertEqual(
+    strategy?.backtest.slippagePercent,
+    DEFAULT_SLIPPAGE_PERCENT,
+    "默认滑点",
+  );
   assertEqual(strategy?.visible, true, "默认可见");
   assertEqual(strategy?.running, true, "回测开始标记运行中");
   assert(harness.results.calls.includes("running:a"), "结果面板显示运行中");
@@ -639,7 +655,7 @@ function storedState(
       symbol: "BTCUSDT",
       interval: "1h",
       params: { period: 10 },
-      bars: DEFAULT_STRATEGY_BARS,
+      bars: DEFAULT_BACKTEST_BARS,
       segment: "full",
       start: null,
       end: null,
@@ -659,8 +675,11 @@ function storedState(
     },
     "回测请求体字段完整",
   );
-  assertEqual(strategy?.rangeMode, "bars", "默认测试期模式");
-  assertEqual(strategy?.account.initialCapital, 100_000, "默认初始资金");
+  assertEqual(
+    strategy?.backtest.account.initialCapital,
+    100_000,
+    "默认初始资金",
+  );
   const activeOverlays = harness.overlays.at(-1)?.[0] as Array<{
     key: string;
     visible: boolean;
@@ -730,18 +749,26 @@ function storedState(
       attempt === 1 ? first.promise : second.promise,
   });
   harness.desk.add(STRATEGY_A);
-  harness.desk.applySettings("a", { period: 20 }, {
-    bars: 20000,
-    segment: "holdout",
-    feePercent: 0.1,
-    slippagePercent: 0.05,
-  });
+  harness.desk.applySettings(
+    "a",
+    { period: 20 },
+    settingsWith({
+      range: { mode: "bars", bars: 20000 },
+      segment: "holdout",
+      feePercent: 0.1,
+      slippagePercent: 0.05,
+    }),
+  );
   const strategy = harness.desk.activeStrategies[0];
   assertEqual(strategy?.params["period"], 20, "设置更新参数");
-  assertEqual(strategy?.bars, 20000, "设置更新 bar 数");
-  assertEqual(strategy?.segment, "holdout", "设置更新回测段");
-  assertEqual(strategy?.feePercent, 0.1, "设置更新手续费");
-  assertEqual(strategy?.slippagePercent, 0.05, "设置更新滑点");
+  assertDeepEqual(
+    strategy?.backtest.range,
+    { mode: "bars", bars: 20000 },
+    "设置更新回测区间",
+  );
+  assertEqual(strategy?.backtest.segment, "holdout", "设置更新回测段");
+  assertEqual(strategy?.backtest.feePercent, 0.1, "设置更新手续费");
+  assertEqual(strategy?.backtest.slippagePercent, 0.05, "设置更新滑点");
   assertEqual(
     harness.backtestRequests[1]?.acknowledge_holdout,
     true,
@@ -765,27 +792,29 @@ function storedState(
   harness.desk.add(STRATEGY_A);
   await flush();
   const requestsBefore = harness.backtestRequests.length;
-  harness.desk.applySettings("a", { period: 20 }, {
-    segment: "holdout",
-  });
-  assertEqual(
-    harness.desk.activeStrategies[0]?.bars,
-    DEFAULT_STRATEGY_BARS,
-    "缺省扩展设置回退默认 bar 数",
+  harness.desk.applySettings(
+    "a",
+    { period: 20 },
+    settingsWith({ segment: "holdout" }),
+  );
+  assertDeepEqual(
+    harness.desk.activeStrategies[0]?.backtest.range,
+    { mode: "bars", bars: DEFAULT_BACKTEST_BARS },
+    "默认区间保持最近 5000 根",
   );
   assertEqual(
-    harness.desk.activeStrategies[0]?.segment,
+    harness.desk.activeStrategies[0]?.backtest.segment,
     "holdout",
-    "缺省扩展设置仍用提交段",
+    "提交段生效",
   );
   assertEqual(
-    harness.desk.activeStrategies[0]?.feePercent,
+    harness.desk.activeStrategies[0]?.backtest.feePercent,
     DEFAULT_FEE_PERCENT,
     "缺省手续费回退默认",
   );
   assertEqual(harness.backtestRequests.length, requestsBefore + 1, "设置提交后重跑");
   await flush();
-  harness.desk.applySettings("missing", { period: 1 }, {});
+  harness.desk.applySettings("missing", { period: 1 }, defaultBacktestSettings());
   assertEqual(
     harness.backtestRequests.length,
     requestsBefore + 1,
@@ -842,7 +871,7 @@ function storedState(
   const harness = createHarness();
   harness.desk.add(STRATEGY_A);
   await flush();
-  harness.desk.applySettings("a", { period: 25 }, {});
+  harness.desk.applySettings("a", { period: 25 }, defaultBacktestSettings());
   harness.desk.select("a");
   assertEqual(harness.desk.selectedStrategyId, "a", "选择策略");
   harness.desk.select("missing");
@@ -948,16 +977,20 @@ function storedState(
   const harness = createHarness();
   harness.desk.add(STRATEGY_A);
   await flush();
-  harness.desk.applySettings("a", { period: 20 }, {
-    rangeMode: "all",
-    account: {
-      initialCapital: 50_000,
-      sizing: "strategy_notional",
-      orderNotional: 25_000,
-      leverageLong: 2,
-      leverageShort: 3,
-    },
-  });
+  harness.desk.applySettings(
+    "a",
+    { period: 20 },
+    settingsWith({
+      range: { mode: "all" },
+      account: {
+        initialCapital: 50_000,
+        sizing: "strategy_notional",
+        orderNotional: 25_000,
+        leverageLong: 2,
+        leverageShort: 3,
+      },
+    }),
+  );
   await flush();
   const request = harness.backtestRequests.at(-1);
   assertEqual(request?.all_history, true, "整个历史模式传 all_history");
@@ -975,24 +1008,40 @@ function storedState(
     "账户参数映射进请求",
   );
 
-  harness.desk.applySettings("a", { period: 20 }, {
-    rangeMode: "custom",
-    rangeStart: "2026-01-01",
-    rangeEnd: "2026-02-01",
-  });
+  harness.desk.applySettings(
+    "a",
+    { period: 20 },
+    settingsWith({
+      range: { mode: "custom", start: "2026-01-01", end: "2026-02-01" },
+    }),
+  );
   await flush();
   const custom = harness.backtestRequests.at(-1);
   assertEqual(custom?.start, "2026-01-01", "自定义开始日期");
   assertEqual(custom?.end, "2026-02-01", "自定义结束日期");
   assertEqual(custom?.all_history, false, "自定义范围不传 all_history");
 
-  harness.desk.applySettings("a", { period: 20 }, {
-    rangeMode: "days7",
-  });
+  harness.desk.applySettings(
+    "a",
+    { period: 20 },
+    settingsWith({ range: { mode: "days", days: 7 } }),
+  );
   await flush();
   const days = harness.backtestRequests.at(-1);
   assertEqual(days?.start, "1969-12-25", "过去 7 天以最新 K 线为锚");
   assertEqual(days?.end, "1970-01-01", "过去 7 天结束日期");
+
+  harness.desk.applySettings(
+    "a",
+    { period: 20 },
+    settingsWith({ range: { mode: "bars", bars: 12345 } }),
+  );
+  await flush();
+  const bars = harness.backtestRequests.at(-1);
+  assertEqual(bars?.bars, 12345, "最近 N 根支持任意正整数");
+  assertEqual(bars?.start, null, "根数模式不带 start");
+  assertEqual(bars?.end, null, "根数模式不带 end");
+  assertEqual(bars?.all_history, false, "根数模式不传 all_history");
 }
 
 // --- focusTrade ---------------------------------------------------------

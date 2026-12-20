@@ -12,19 +12,15 @@ import {
   type StoredStrategyWorkspace,
 } from "./prefs.ts";
 import {
-  DEFAULT_ACCOUNT_SETTINGS,
-  DEFAULT_FEE_PERCENT,
-  DEFAULT_RANGE_MODE,
-  DEFAULT_SLIPPAGE_PERCENT,
-  type SettingsExtra,
-} from "./settingsDialog.ts";
-import {
-  DEFAULT_STRATEGY_BARS,
+  DEFAULT_BACKTEST_BARS,
   accountRequest,
-  clampAccountSettings,
-  createRestoredStrategy,
-  normalizeRangeMode,
+  clampBacktestSettings,
+  defaultBacktestSettings,
   resolveBacktestWindow,
+  type BacktestSettings,
+} from "./backtestSettings.ts";
+import {
+  createRestoredStrategy,
   type ActiveStrategy,
 } from "./strategyModel.ts";
 import type { StrategyResultTab } from "./strategyResults.ts";
@@ -171,14 +167,7 @@ export class StrategyDesk {
       params: Object.fromEntries(
         row.params.map((param) => [param.name, param.default]),
       ),
-      bars: DEFAULT_STRATEGY_BARS,
-      segment: "full",
-      feePercent: DEFAULT_FEE_PERCENT,
-      slippagePercent: DEFAULT_SLIPPAGE_PERCENT,
-      rangeMode: DEFAULT_RANGE_MODE,
-      rangeStart: "",
-      rangeEnd: "",
-      account: { ...DEFAULT_ACCOUNT_SETTINGS },
+      backtest: defaultBacktestSettings(),
       visible: true,
       running: false,
       error: null,
@@ -234,11 +223,11 @@ export class StrategyDesk {
     this.updateWorkspace();
   }
 
-  /** 设置弹窗提交：更新参数与回测选项后立即重跑。 */
+  /** 设置弹窗提交：更新策略参数与公共回测设置后立即重跑。 */
   applySettings(
     id: string,
     values: Record<string, number>,
-    extra: SettingsExtra,
+    backtest: BacktestSettings,
   ): void {
     const strategy = this.activeStrategiesValue.find(
       (item) => item.row.id === id,
@@ -246,28 +235,15 @@ export class StrategyDesk {
     if (strategy === undefined) {
       return;
     }
-    const segment = extra.segment ?? "full";
     strategy.params = values;
-    strategy.bars = extra.bars ?? DEFAULT_STRATEGY_BARS;
-    strategy.segment = segment;
-    strategy.feePercent = extra.feePercent ?? DEFAULT_FEE_PERCENT;
-    strategy.slippagePercent =
-      extra.slippagePercent ?? DEFAULT_SLIPPAGE_PERCENT;
-    strategy.rangeMode = normalizeRangeMode(
-      extra.rangeMode ?? DEFAULT_RANGE_MODE,
-    );
-    strategy.rangeStart = extra.rangeStart ?? "";
-    strategy.rangeEnd = extra.rangeEnd ?? "";
-    strategy.account = clampAccountSettings(
-      extra.account ?? { ...DEFAULT_ACCOUNT_SETTINGS },
-    );
+    strategy.backtest = clampBacktestSettings(backtest);
     this.persistStrategies();
     void this.runStrategy(strategy);
   }
 
   rerunStrategies(): void {
     for (const strategy of this.activeStrategiesValue) {
-      if (strategy.segment === "holdout") {
+      if (strategy.backtest.segment === "holdout") {
         strategy.seq += 1;
         strategy.running = false;
         strategy.error = "Holdout 不自动重跑，请在设置中手动运行";
@@ -424,7 +400,7 @@ export class StrategyDesk {
       }
       seen.add(row.id);
       this.activeStrategiesValue.push(
-        createRestoredStrategy(row, item, DEFAULT_STRATEGY_BARS),
+        createRestoredStrategy(row, item, DEFAULT_BACKTEST_BARS),
       );
     }
     const selectedExists = this.activeStrategiesValue.some(
@@ -458,14 +434,7 @@ export class StrategyDesk {
         id: strategy.row.id,
         color: strategy.color,
         params: strategy.params,
-        bars: strategy.bars,
-        segment: strategy.segment,
-        feePercent: strategy.feePercent,
-        slippagePercent: strategy.slippagePercent,
-        rangeMode: strategy.rangeMode,
-        rangeStart: strategy.rangeStart,
-        rangeEnd: strategy.rangeEnd,
-        account: strategy.account,
+        backtest: strategy.backtest,
         visible: strategy.visible,
       })),
     });
@@ -490,8 +459,9 @@ export class StrategyDesk {
     strategy.run = null;
     this.updateWorkspace();
 
+    const backtest = strategy.backtest;
     const window = resolveBacktestWindow(
-      strategy,
+      backtest.range,
       data.bars[0]?.time ?? null,
       data.bars.at(-1)?.time ?? null,
     );
@@ -502,16 +472,16 @@ export class StrategyDesk {
       interval: data.interval,
       params: strategy.params,
       bars: window.bars,
-      segment: strategy.segment,
+      segment: backtest.segment,
       start: window.start,
       end: window.end,
       all_history: window.all_history,
       marker_start: data.bars[0]?.time ?? null,
       marker_end: data.bars.at(-1)?.time ?? null,
-      acknowledge_holdout: strategy.segment === "holdout",
-      fee: strategy.feePercent / 100,
-      slippage: strategy.slippagePercent / 100,
-      account: accountRequest(strategy.account),
+      acknowledge_holdout: backtest.segment === "holdout",
+      fee: backtest.feePercent / 100,
+      slippage: backtest.slippagePercent / 100,
+      account: accountRequest(backtest.account),
     };
 
     try {

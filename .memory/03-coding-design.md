@@ -1353,11 +1353,17 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
      伪行由前端补序号，净收益显示「浮 x%」、U 列显示 `pnl_u`、累计列显示「—」；
      `backtestExport.ts` 纯函数生成交易清单 CSV
      （UTF-8 BOM 由下载层加）与策略报告 JSON，`downloadText` 用 Blob 触发下载。
-   - `settingsDialog.ts` 新增 `RangeMode`（默认根数 / 过去 7/30/90/365 天 / 可用图表范围 /
-     整个历史 / 自定义日期）与 `AccountSettings`（初始资金、仓位模式、每笔名义、多空杠杆）；
-     `strategyModel.resolveBacktestWindow` 以最新 K 线为锚换算 `start/end`（UTC 日期），
-     缺锚点或自定义非法回退默认根数；`accountRequest` 映射为请求 `account`；`prefs.ts`
-     持久化新字段并对旧缓存缺失字段回默认；`strategyDesk.applySettings` 更新配置后立即重跑。
+   - `backtestSettings.ts` 统一公共回测设置：`BacktestRange` 判别联合
+     （bars/days/chart/all/custom）、`RANGE_OPTIONS`/`RANGE_HINTS`、`buildBacktestRange`、
+     `normalizeBacktestRange`、`resolveBacktestWindow`（以最新收盘 K 线为锚换算 UTC 日期，
+     缺锚点或自定义非法回退默认根数）、`AccountSettings` 与 `accountRequest`、
+     `BacktestSettings`/`clampBacktestSettings`/`defaultBacktestSettings`。
+   - `settingsDialog.ts` 重构为两页签（指标仅有参数页）：策略参数（`row.params`）与
+     回测设置（区间/统计口径/交易成本/账户模拟分组）；条件字段按模式显示（bars 根数、
+     custom 日期、固定名义的每笔名义）；参数与公共字段统一收集/重置/夹取。
+   - `strategyModel.ActiveStrategy` 分离 `params` 与 `backtest: BacktestSettings`，
+     每策略独立保存；`prefs.ts` 存储 `backtest` 并迁移旧 `bars/rangeMode/rangeStart/rangeEnd`
+     缓存；`strategyDesk.applySettings(id, values, backtest)` 更新后立即重跑。
 6. **行情来源统一**：`POST /api/backtest` 用 `market/quotes` 的
    `.data/klines/{market}/{symbol}_{interval}.parquet`，与图表同一份缓存、同一套缺口补齐，
    不再是另一份离线语料。窗口由 `bars`（默认 5000 根）或 `start/end` 决定；

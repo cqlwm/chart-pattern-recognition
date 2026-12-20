@@ -952,10 +952,15 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
   交易清单每行提供「复制」，把该笔交易连同运行上下文导出为自包含文本，供外部复查；
   点击交易时若超出当前窗口，按「入场前 300 根 → 最新」补历史
   （`/api/chart?start=`，上限 50000 根）；
-  策略设置弹窗新增「测试期」（默认根数 / 过去 7/30/90/365 天 / 可用图表范围 / 整个历史 /
-  自定义日期，`strategyModel.resolveBacktestWindow` 换算为 `bars` / `start+end` / `all_history`）
-  与「账户模拟」（初始资金、仓位模式、每笔名义、多空杠杆，映射为请求 `account`），
-  随策略工作区持久化；账户参数只影响展示派生，不改变 `spec_hash` 与台账
+  策略设置弹窗按「策略参数 / 回测设置」两页签组织（指标弹窗仅参数）：策略参数只放
+  策略目录输入；回测设置按 4 组展示——回测区间（合并原有根数与测试期：最近 N 根可填
+  任意正整数 / 过去 7/30/90/365 天 / 当前图表可见区间 / 整个历史 / 自定义日期，条件
+  字段只在对应模式显示）、统计口径、交易成本（含实时往返成本提示）、账户模拟
+  （初始资金、仓位模式、每笔名义仅固定名义显示、多空杠杆）。统一模型
+  `backtestSettings.BacktestRange`（判别联合）与 `BacktestSettings`
+  （区间/口径/成本/账户）由 `resolveBacktestWindow` 换算为 `bars` / `start+end` /
+  `all_history`；每个策略各自保存一份公共设置（`ActiveStrategy.backtest`），
+  随策略工作区持久化并兼容旧缓存迁移；账户参数只影响展示派生，不改变 `spec_hash` 与台账
 - 折点：series markers，已确认/未确认用不同颜色；形态列表在右侧抽屉，支持搜索、跳转、
   区间高亮、颈线与轨道
 - 十字光标：价格轴提示由 `web/src/priceAxisTip.ts` 的 DOM 叠加层绘制，跟随鼠标纵向位置

@@ -17,12 +17,17 @@ import {
 import { parseDrawing, type Drawing } from "./drawings.ts";
 import type { StoredIndicatorInstance } from "./indicatorInstances";
 import {
-  DEFAULT_ACCOUNT_SETTINGS,
-  DEFAULT_RANGE_MODE,
+  DEFAULT_BACKTEST_BARS,
+  DEFAULT_FEE_PERCENT,
+  DEFAULT_SLIPPAGE_PERCENT,
+  clampAccountSettings,
+  clampBacktestBars,
+  clampPercentValue,
+  normalizeBacktestRange,
   type AccountSettings,
-  type RangeMode,
-} from "./settingsDialog.ts";
-import type { BacktestSegment } from "./types";
+  type BacktestRange,
+  type BacktestSettings,
+} from "./backtestSettings.ts";
 import { parseWorkspaceState, type StoredWorkspaceState } from "./workspaceState.ts";
 
 export interface ChartPrefs extends Instrument {
@@ -406,14 +411,7 @@ export interface StoredStrategyState {
   id: string;
   color: string;
   params: Record<string, number>;
-  bars: number;
-  segment: BacktestSegment;
-  feePercent: number;
-  slippagePercent: number;
-  rangeMode: RangeMode;
-  rangeStart: string;
-  rangeEnd: string;
-  account: AccountSettings;
+  backtest: BacktestSettings;
   visible: boolean;
 }
 
@@ -467,16 +465,62 @@ function storedStrategyState(value: unknown): StoredStrategyState | null {
   const id = value["id"];
   const color = value["color"];
   const visible = value["visible"];
-  const bars = value["bars"];
-  const segment = value["segment"];
-  const feePercent = value["feePercent"];
-  const slippagePercent = value["slippagePercent"];
   if (
     typeof id !== "string" ||
     id.length === 0 ||
     typeof color !== "string" ||
     color.length === 0 ||
-    typeof visible !== "boolean" ||
+    typeof visible !== "boolean"
+  ) {
+    return null;
+  }
+  const backtest = storedBacktestSettings(value);
+  if (backtest === null) {
+    return null;
+  }
+  return {
+    id,
+    color,
+    params: numberRecord(value["params"]) ?? {},
+    backtest,
+    visible,
+  };
+}
+
+/** 新存储优先读 `backtest.range`；旧缓存按旧字段迁移为统一区间模型。 */
+function storedBacktestSettings(
+  value: Record<string, unknown>,
+): BacktestSettings | null {
+  const raw = value["backtest"];
+  if (isRecord(raw)) {
+    const segment = raw["segment"];
+    const feePercent = raw["feePercent"];
+    const slippagePercent = raw["slippagePercent"];
+    if (
+      (segment !== "full" && segment !== "train" && segment !== "holdout") ||
+      typeof feePercent !== "number" ||
+      !Number.isFinite(feePercent) ||
+      feePercent < 0 ||
+      typeof slippagePercent !== "number" ||
+      !Number.isFinite(slippagePercent) ||
+      slippagePercent < 0
+    ) {
+      return null;
+    }
+    return {
+      range: normalizeBacktestRange(raw["range"], DEFAULT_BACKTEST_BARS),
+      segment,
+      feePercent: clampPercentValue(feePercent, DEFAULT_FEE_PERCENT),
+      slippagePercent: clampPercentValue(slippagePercent, DEFAULT_SLIPPAGE_PERCENT),
+      account: storedAccountSettings(raw["account"]),
+    };
+  }
+
+  const bars = value["bars"];
+  const segment = value["segment"];
+  const feePercent = value["feePercent"];
+  const slippagePercent = value["slippagePercent"];
+  if (
     typeof bars !== "number" ||
     !Number.isFinite(bars) ||
     bars <= 0 ||
@@ -490,64 +534,70 @@ function storedStrategyState(value: unknown): StoredStrategyState | null {
   ) {
     return null;
   }
+  const inheritedBars = clampBacktestBars(bars, DEFAULT_BACKTEST_BARS);
   return {
-    id,
-    color,
-    params: numberRecord(value["params"]) ?? {},
-    bars: Math.round(bars),
+    range: normalizeBacktestRange(
+      legacyRange(
+        value["rangeMode"],
+        inheritedBars,
+        value["rangeStart"],
+        value["rangeEnd"],
+      ),
+      inheritedBars,
+    ),
     segment,
-    feePercent,
-    slippagePercent,
-    rangeMode: storedRangeMode(value["rangeMode"]),
-    rangeStart: typeof value["rangeStart"] === "string" ? value["rangeStart"] : "",
-    rangeEnd: typeof value["rangeEnd"] === "string" ? value["rangeEnd"] : "",
+    feePercent: clampPercentValue(feePercent, DEFAULT_FEE_PERCENT),
+    slippagePercent: clampPercentValue(slippagePercent, DEFAULT_SLIPPAGE_PERCENT),
     account: storedAccountSettings(value["account"]),
-    visible,
   };
 }
 
-function storedRangeMode(value: unknown): RangeMode {
-  const allowed: readonly RangeMode[] = [
-    "bars",
-    "days7",
-    "days30",
-    "days90",
-    "days365",
-    "chart",
-    "all",
-    "custom",
-  ];
-  return typeof value === "string" && allowed.some((mode) => mode === value)
-    ? (value as RangeMode)
-    : DEFAULT_RANGE_MODE;
+function legacyRange(
+  mode: unknown,
+  bars: number,
+  startValue: unknown,
+  endValue: unknown,
+): BacktestRange {
+  switch (mode) {
+    case "days7":
+      return { mode: "days", days: 7 };
+    case "days30":
+      return { mode: "days", days: 30 };
+    case "days90":
+      return { mode: "days", days: 90 };
+    case "days365":
+      return { mode: "days", days: 365 };
+    case "chart":
+      return { mode: "chart" };
+    case "all":
+      return { mode: "all" };
+    case "custom":
+      return {
+        mode: "custom",
+        start: typeof startValue === "string" ? startValue : "",
+        end: typeof endValue === "string" ? endValue : "",
+      };
+    default:
+      return { mode: "bars", bars };
+  }
 }
 
 function storedAccountSettings(value: unknown): AccountSettings {
-  if (!isRecord(value)) {
-    return { ...DEFAULT_ACCOUNT_SETTINGS };
-  }
-  const positive = (raw: unknown, fallback: number): number =>
-    typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? raw : fallback;
-  const leverage = (raw: unknown): number =>
-    typeof raw === "number" && Number.isFinite(raw)
-      ? Math.min(100, Math.max(1, raw))
-      : 1;
-  return {
-    initialCapital: positive(
-      value["initialCapital"],
-      DEFAULT_ACCOUNT_SETTINGS.initialCapital,
-    ),
+  const raw = isRecord(value) ? value : {};
+  const numeric = (key: string): number => {
+    const item = raw[key];
+    return typeof item === "number" ? item : Number.NaN;
+  };
+  return clampAccountSettings({
+    initialCapital: numeric("initialCapital"),
     sizing:
-      value["sizing"] === "strategy_notional"
+      raw["sizing"] === "strategy_notional"
         ? "strategy_notional"
         : "fixed_notional",
-    orderNotional: positive(
-      value["orderNotional"],
-      DEFAULT_ACCOUNT_SETTINGS.orderNotional,
-    ),
-    leverageLong: leverage(value["leverageLong"]),
-    leverageShort: leverage(value["leverageShort"]),
-  };
+    orderNotional: numeric("orderNotional"),
+    leverageLong: numeric("leverageLong"),
+    leverageShort: numeric("leverageShort"),
+  });
 }
 
 /** 从未保存过返回 null（不使用任何策略）；用户移除全部策略时返回空列表。 */

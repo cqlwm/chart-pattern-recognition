@@ -1,6 +1,23 @@
-/** 指标/策略参数弹窗：统一的表单、默认值与回测范围设置。 */
+/** 指标/策略设置弹窗：指标仅参数；策略分「策略参数 / 回测设置」两页签。 */
 
-import type { BacktestSegment } from "./types";
+import {
+  DEFAULT_BACKTEST_BARS,
+  DEFAULT_FEE_PERCENT,
+  DEFAULT_SLIPPAGE_PERCENT,
+  MAX_BACKTEST_BARS,
+  MAX_COST_PERCENT,
+  RANGE_HINTS,
+  RANGE_OPTIONS,
+  buildBacktestRange,
+  clampAccountSettings,
+  clampBacktestSettings,
+  clampPercentValue,
+  rangeChoice,
+  type AccountSettings,
+  type BacktestSettings,
+  type RangeChoice,
+} from "./backtestSettings.ts";
+import type { BacktestSegment } from "./types.ts";
 
 export interface SettingParam {
   name: string;
@@ -12,70 +29,27 @@ export interface SettingParam {
   step: number;
 }
 
-export const DEFAULT_FEE_PERCENT = 0.05;
-export const DEFAULT_SLIPPAGE_PERCENT = 0.02;
-export const MAX_COST_PERCENT = 10;
-
-export type RangeMode =
-  | "bars"
-  | "days7"
-  | "days30"
-  | "days90"
-  | "days365"
-  | "chart"
-  | "all"
-  | "custom";
-
-export const DEFAULT_RANGE_MODE: RangeMode = "bars";
-
-export const RANGE_OPTIONS: ReadonlyArray<readonly [RangeMode, string]> = [
-  ["bars", "默认（最近 N 根）"],
-  ["days7", "过去 7 天"],
-  ["days30", "过去 30 天"],
-  ["days90", "过去 90 天"],
-  ["days365", "过去 365 天"],
-  ["chart", "可用图表范围"],
-  ["all", "整个历史（本地缓存）"],
-  ["custom", "自定义日期范围"],
-];
-
-export interface AccountSettings {
-  initialCapital: number;
-  sizing: "fixed_notional" | "strategy_notional";
-  orderNotional: number;
-  leverageLong: number;
-  leverageShort: number;
-}
-
-export const DEFAULT_ACCOUNT_SETTINGS: AccountSettings = {
-  initialCapital: 100_000,
-  sizing: "fixed_notional",
-  orderNotional: 100_000,
-  leverageLong: 1,
-  leverageShort: 1,
-};
-
-export interface SettingsExtra {
-  bars?: number;
-  segment?: BacktestSegment;
-  feePercent?: number;
-  slippagePercent?: number;
-  rangeMode?: RangeMode;
-  rangeStart?: string;
-  rangeEnd?: string;
-  account?: AccountSettings;
-}
-
-export interface SettingsConfig {
-  kind: "indicator" | "strategy";
+export interface IndicatorSettingsConfig {
+  kind: "indicator";
   title: string;
   description: string;
   params: SettingParam[];
   values: Record<string, number>;
-  extra?: SettingsExtra;
-  defaultExtra?: SettingsExtra;
-  onSubmit: (values: Record<string, number>, extra: SettingsExtra) => void;
+  onSubmit: (values: Record<string, number>) => void;
 }
+
+export interface StrategySettingsConfig {
+  kind: "strategy";
+  title: string;
+  description: string;
+  params: SettingParam[];
+  values: Record<string, number>;
+  backtest: BacktestSettings;
+  defaultBacktest: BacktestSettings;
+  onSubmit: (values: Record<string, number>, backtest: BacktestSettings) => void;
+}
+
+export type SettingsConfig = IndicatorSettingsConfig | StrategySettingsConfig;
 
 export interface SettingsDialogOptions {
   root: HTMLElement;
@@ -89,29 +63,38 @@ export interface SettingsDialogOptions {
   apply: HTMLButtonElement;
 }
 
-export const BARS_OPTIONS: readonly number[] = [1000, 5000, 20000];
+interface BacktestControls {
+  rangeMode: HTMLSelectElement;
+  rangeBars: HTMLInputElement;
+  rangeStart: HTMLInputElement;
+  rangeEnd: HTMLInputElement;
+  segment: HTMLSelectElement;
+  fee: HTMLInputElement;
+  slippage: HTMLInputElement;
+  initialCapital: HTMLInputElement;
+  sizing: HTMLSelectElement;
+  orderNotional: HTMLInputElement;
+  leverageLong: HTMLInputElement;
+  leverageShort: HTMLInputElement;
+  sync: () => void;
+}
+
 const SEGMENT_OPTIONS: ReadonlyArray<readonly [BacktestSegment, string]> = [
   ["full", "整段（含 holdout，仅看图）"],
   ["train", "训练段 70%"],
   ["holdout", "Holdout 30%（写台账，仅一次）"],
 ];
 
+const SIZING_OPTIONS: ReadonlyArray<readonly [AccountSettings["sizing"], string]> = [
+  ["fixed_notional", "固定名义"],
+  ["strategy_notional", "按成交名义"],
+];
+
 export class SettingsDialog {
   private readonly options: SettingsDialogOptions;
   private config: SettingsConfig | null = null;
-  private fields = new Map<string, HTMLInputElement>();
-  private barsSelect: HTMLSelectElement | null = null;
-  private segmentSelect: HTMLSelectElement | null = null;
-  private feeInput: HTMLInputElement | null = null;
-  private slippageInput: HTMLInputElement | null = null;
-  private rangeModeSelect: HTMLSelectElement | null = null;
-  private rangeStartInput: HTMLInputElement | null = null;
-  private rangeEndInput: HTMLInputElement | null = null;
-  private initialCapitalInput: HTMLInputElement | null = null;
-  private orderNotionalInput: HTMLInputElement | null = null;
-  private sizingSelect: HTMLSelectElement | null = null;
-  private leverageLongInput: HTMLInputElement | null = null;
-  private leverageShortInput: HTMLInputElement | null = null;
+  private paramFields = new Map<string, HTMLInputElement>();
+  private backtest: BacktestControls | null = null;
 
   constructor(options: SettingsDialogOptions) {
     this.options = options;
@@ -133,6 +116,8 @@ export class SettingsDialog {
   }
 
   open(config: SettingsConfig): void {
+    this.paramFields.clear();
+    this.backtest = null;
     this.config = config;
     this.options.kind.textContent =
       config.kind === "indicator" ? "指标设置" : "策略设置";
@@ -140,7 +125,7 @@ export class SettingsDialog {
     this.options.desc.textContent = config.description;
     this.renderBody(config);
     this.options.root.hidden = false;
-    const first = this.fields.values().next().value;
+    const first = this.paramFields.values().next().value;
     if (first !== undefined) {
       first.focus();
       first.select();
@@ -150,142 +135,189 @@ export class SettingsDialog {
   close(): void {
     this.options.root.hidden = true;
     this.config = null;
-    this.fields.clear();
-    this.barsSelect = null;
-    this.segmentSelect = null;
-    this.feeInput = null;
-    this.slippageInput = null;
-    this.rangeModeSelect = null;
-    this.rangeStartInput = null;
-    this.rangeEndInput = null;
-    this.initialCapitalInput = null;
-    this.orderNotionalInput = null;
-    this.sizingSelect = null;
-    this.leverageLongInput = null;
-    this.leverageShortInput = null;
+    this.paramFields.clear();
+    this.backtest = null;
   }
 
   private renderBody(config: SettingsConfig): void {
-    const nodes: HTMLElement[] = [];
-    for (const param of config.params) {
-      nodes.push(this.paramField(param, config.values[param.name] ?? param.default));
-    }
-
-    if (config.kind === "strategy") {
-      const bars = selectField(
-        "回测根数（默认范围）",
-        BARS_OPTIONS.map((bars) => [String(bars), `最近 ${bars} 根`] as const),
-        String(config.extra?.bars ?? 5000),
-      );
-      this.barsSelect = bars.select;
-      nodes.push(bars.label);
-      const rangeMode = selectField(
-        "测试期",
-        RANGE_OPTIONS,
-        config.extra?.rangeMode ?? DEFAULT_RANGE_MODE,
-      );
-      this.rangeModeSelect = rangeMode.select;
-      nodes.push(rangeMode.label);
-      const rangeStart = dateField(
-        "自定义开始日期（UTC）",
-        config.extra?.rangeStart ?? "",
-      );
-      this.rangeStartInput = rangeStart.input;
-      nodes.push(rangeStart.label);
-      const rangeEnd = dateField(
-        "自定义结束日期（UTC）",
-        config.extra?.rangeEnd ?? "",
-      );
-      this.rangeEndInput = rangeEnd.input;
-      nodes.push(rangeEnd.label);
-      const segment = selectField(
-        "统计口径",
-        SEGMENT_OPTIONS,
-        config.extra?.segment ?? "full",
-      );
-      this.segmentSelect = segment.select;
-      nodes.push(segment.label);
-      const fee = percentField(
-        "手续费（单边 %）",
-        config.extra?.feePercent ?? DEFAULT_FEE_PERCENT,
-      );
-      this.feeInput = fee.input;
-      nodes.push(fee.label);
-      const slippage = percentField(
-        "滑点（单边 %）",
-        config.extra?.slippagePercent ?? DEFAULT_SLIPPAGE_PERCENT,
-      );
-      this.slippageInput = slippage.input;
-      nodes.push(slippage.label);
-
-      const account = config.extra?.account ?? DEFAULT_ACCOUNT_SETTINGS;
-      const initialCapital = numericField(
-        "初始资金（U）",
-        account.initialCapital,
-        1,
-        1_000_000_000,
-        1_000,
-      );
-      this.initialCapitalInput = initialCapital.input;
-      nodes.push(initialCapital.label);
-      const sizing = selectField(
-        "仓位模式",
-        [
-          ["fixed_notional", "固定名义"],
-          ["strategy_notional", "按成交名义"],
-        ],
-        account.sizing,
-      );
-      this.sizingSelect = sizing.select;
-      nodes.push(sizing.label);
-      const orderNotional = numericField(
-        "每笔名义（U）",
-        account.orderNotional,
-        1,
-        1_000_000_000,
-        1_000,
-      );
-      this.orderNotionalInput = orderNotional.input;
-      nodes.push(orderNotional.label);
-      const leverageLong = numericField(
-        "多头杠杆",
-        account.leverageLong,
-        1,
-        100,
-        1,
-      );
-      this.leverageLongInput = leverageLong.input;
-      nodes.push(leverageLong.label);
-      const leverageShort = numericField(
-        "空头杠杆",
-        account.leverageShort,
-        1,
-        100,
-        1,
-      );
-      this.leverageShortInput = leverageShort.input;
-      nodes.push(leverageShort.label);
-
-      const hint = document.createElement("p");
-      hint.className = "settings-hint";
-      hint.textContent =
-        "Holdout 会写入试验台账，同一 spec 只能消费一次。往返成本 = 2 × (手续费 + 滑点)，两者填 0 可查看未扣成本的价格毛收益。";
-      nodes.push(hint);
-      const accountHint = document.createElement("p");
-      accountHint.className = "settings-hint";
-      accountHint.textContent =
-        "测试期：日期类范围按 UTC 闭区间读取，整个历史只读本地缓存不触网。账户参数只影响 USDT 金额、回撤金额、CAGR、保证金等展示派生，不改变研究口径与台账。";
-      nodes.push(accountHint);
-    }
-
-    if (config.params.length === 0 && config.kind === "indicator") {
+    const paramsPanel = document.createElement("div");
+    paramsPanel.className = "settings-panel";
+    if (config.params.length === 0) {
       const empty = document.createElement("p");
       empty.className = "settings-empty";
-      empty.textContent = "该指标暂无可调参数。";
-      nodes.push(empty);
+      empty.textContent =
+        config.kind === "indicator" ? "该指标暂无可调参数。" : "该策略暂无可调参数。";
+      paramsPanel.append(empty);
+    } else {
+      for (const param of config.params) {
+        paramsPanel.append(
+          this.paramField(param, config.values[param.name] ?? param.default),
+        );
+      }
     }
 
-    this.options.body.replaceChildren(...nodes);
+    if (config.kind === "indicator") {
+      this.options.body.replaceChildren(paramsPanel);
+      return;
+    }
+
+    const backtestPanel = document.createElement("div");
+    backtestPanel.className = "settings-panel";
+    backtestPanel.append(this.buildBacktestPanel(config.backtest));
+
+    const tabBar = document.createElement("div");
+    tabBar.className = "settings-tabs";
+    tabBar.setAttribute("role", "tablist");
+    const paramsTab = tabButton("策略参数", "settings-tab-params");
+    const backtestTab = tabButton("回测设置", "settings-tab-backtest");
+    const activate = (tab: "params" | "backtest"): void => {
+      const showParams = tab === "params";
+      paramsTab.classList.toggle("active", showParams);
+      backtestTab.classList.toggle("active", !showParams);
+      paramsTab.setAttribute("aria-selected", String(showParams));
+      backtestTab.setAttribute("aria-selected", String(!showParams));
+      paramsPanel.hidden = !showParams;
+      backtestPanel.hidden = showParams;
+    };
+    paramsTab.addEventListener("click", () => activate("params"));
+    backtestTab.addEventListener("click", () => activate("backtest"));
+    tabBar.append(paramsTab, backtestTab);
+
+    this.options.body.replaceChildren(tabBar, paramsPanel, backtestPanel);
+    activate("params");
+  }
+
+  private buildBacktestPanel(initial: BacktestSettings): HTMLElement {
+    const rangeMode = selectField(
+      "回测区间",
+      RANGE_OPTIONS,
+      rangeChoice(initial.range),
+    );
+    const initialBars =
+      initial.range.mode === "bars" ? initial.range.bars : DEFAULT_BACKTEST_BARS;
+    const rangeBars = numericField(
+      "K 线根数",
+      initialBars,
+      1,
+      MAX_BACKTEST_BARS,
+      100,
+    );
+    const customStart =
+      initial.range.mode === "custom" ? initial.range.start : "";
+    const customEnd = initial.range.mode === "custom" ? initial.range.end : "";
+    const rangeStart = dateField("开始日期（UTC）", customStart);
+    const rangeEnd = dateField("结束日期（UTC）", customEnd);
+    const rangeHint = document.createElement("p");
+    rangeHint.className = "settings-hint";
+
+    const segment = selectField("统计口径", SEGMENT_OPTIONS, initial.segment);
+    const fee = percentField("手续费（单边 %）", initial.feePercent);
+    const slippage = percentField("滑点（单边 %）", initial.slippagePercent);
+    const roundTripHint = document.createElement("p");
+    roundTripHint.className = "settings-hint";
+
+    const initialCapital = numericField(
+      "初始资金（U）",
+      initial.account.initialCapital,
+      1,
+      1_000_000_000,
+      1_000,
+    );
+    const sizing = selectField("仓位模式", SIZING_OPTIONS, initial.account.sizing);
+    const orderNotional = numericField(
+      "每笔名义（U）",
+      initial.account.orderNotional,
+      1,
+      1_000_000_000,
+      1_000,
+    );
+    const leverageLong = numericField(
+      "多头杠杆",
+      initial.account.leverageLong,
+      1,
+      100,
+      1,
+    );
+    const leverageShort = numericField(
+      "空头杠杆",
+      initial.account.leverageShort,
+      1,
+      100,
+      1,
+    );
+
+    const sync = (): void => {
+      const choice = parseRangeChoice(rangeMode.select.value);
+      rangeBars.label.hidden = choice !== "bars";
+      rangeStart.label.hidden = choice !== "custom";
+      rangeEnd.label.hidden = choice !== "custom";
+      rangeHint.textContent = RANGE_HINTS[choice];
+      orderNotional.label.hidden = sizing.select.value !== "fixed_notional";
+      const feeValue = clampPercentValue(
+        Number(fee.input.value),
+        DEFAULT_FEE_PERCENT,
+      );
+      const slippageValue = clampPercentValue(
+        Number(slippage.input.value),
+        DEFAULT_SLIPPAGE_PERCENT,
+      );
+      roundTripHint.textContent = `往返成本 = 2 × (${feeValue.toFixed(2)} + ${slippageValue.toFixed(2)}) = ${(2 * (feeValue + slippageValue)).toFixed(2)}%`;
+    };
+
+    rangeMode.select.addEventListener("change", sync);
+    sizing.select.addEventListener("change", sync);
+    fee.input.addEventListener("input", sync);
+    slippage.input.addEventListener("input", sync);
+
+    this.backtest = {
+      rangeMode: rangeMode.select,
+      rangeBars: rangeBars.input,
+      rangeStart: rangeStart.input,
+      rangeEnd: rangeEnd.input,
+      segment: segment.select,
+      fee: fee.input,
+      slippage: slippage.input,
+      initialCapital: initialCapital.input,
+      sizing: sizing.select,
+      orderNotional: orderNotional.input,
+      leverageLong: leverageLong.input,
+      leverageShort: leverageShort.input,
+      sync,
+    };
+    sync();
+
+    const container = document.createElement("div");
+    container.className = "settings-sections";
+    container.append(
+      section("回测区间", [
+        rangeMode.label,
+        rangeBars.label,
+        rangeStart.label,
+        rangeEnd.label,
+        rangeHint,
+      ]),
+      section("统计口径", [
+        segment.label,
+        hint("Holdout 会写入试验台账，同一 spec 只能消费一次。"),
+      ]),
+      section("交易成本", [
+        fee.label,
+        slippage.label,
+        roundTripHint,
+        hint("两者填 0 可查看未扣成本的价格毛收益。"),
+      ]),
+      section("账户模拟", [
+        initialCapital.label,
+        sizing.label,
+        orderNotional.label,
+        leverageLong.label,
+        leverageShort.label,
+        hint(
+          "账户参数只影响 USDT 金额、回撤、CAGR、保证金等展示派生，不改变研究口径与台账。",
+        ),
+      ]),
+    );
+    return container;
   }
 
   private paramField(param: SettingParam, value: number): HTMLElement {
@@ -301,7 +333,7 @@ export class SettingsDialog {
       input.checked = value !== 0;
       input.dataset["kind"] = "bool";
       input.name = param.name;
-      this.fields.set(param.name, input);
+      this.paramFields.set(param.name, input);
       const toggle = document.createElement("span");
       toggle.className = "settings-toggle";
       toggle.append(input, document.createElement("i"));
@@ -317,7 +349,7 @@ export class SettingsDialog {
     input.max = String(param.max);
     input.step = String(param.step);
     input.dataset["kind"] = param.kind;
-    this.fields.set(param.name, input);
+    this.paramFields.set(param.name, input);
     label.append(term, input);
     return label;
   }
@@ -328,7 +360,7 @@ export class SettingsDialog {
       return;
     }
     for (const param of config.params) {
-      const field = this.fields.get(param.name);
+      const field = this.paramFields.get(param.name);
       if (field === undefined) {
         continue;
       }
@@ -338,46 +370,30 @@ export class SettingsDialog {
         field.value = formatNumber(param, param.default);
       }
     }
-    const defaults = config.defaultExtra ?? config.extra;
-    if (this.barsSelect !== null) {
-      this.barsSelect.value = String(defaults?.bars ?? 5000);
+    if (config.kind === "indicator" || this.backtest === null) {
+      return;
     }
-    if (this.segmentSelect !== null) {
-      this.segmentSelect.value = defaults?.segment ?? "full";
-    }
-    if (this.feeInput !== null) {
-      this.feeInput.value = String(defaults?.feePercent ?? DEFAULT_FEE_PERCENT);
-    }
-    if (this.slippageInput !== null) {
-      this.slippageInput.value = String(
-        defaults?.slippagePercent ?? DEFAULT_SLIPPAGE_PERCENT,
-      );
-    }
-    if (this.rangeModeSelect !== null) {
-      this.rangeModeSelect.value = defaults?.rangeMode ?? DEFAULT_RANGE_MODE;
-    }
-    if (this.rangeStartInput !== null) {
-      this.rangeStartInput.value = defaults?.rangeStart ?? "";
-    }
-    if (this.rangeEndInput !== null) {
-      this.rangeEndInput.value = defaults?.rangeEnd ?? "";
-    }
-    const account = defaults?.account ?? DEFAULT_ACCOUNT_SETTINGS;
-    if (this.initialCapitalInput !== null) {
-      this.initialCapitalInput.value = String(account.initialCapital);
-    }
-    if (this.sizingSelect !== null) {
-      this.sizingSelect.value = account.sizing;
-    }
-    if (this.orderNotionalInput !== null) {
-      this.orderNotionalInput.value = String(account.orderNotional);
-    }
-    if (this.leverageLongInput !== null) {
-      this.leverageLongInput.value = String(account.leverageLong);
-    }
-    if (this.leverageShortInput !== null) {
-      this.leverageShortInput.value = String(account.leverageShort);
-    }
+    const controls = this.backtest;
+    const defaults = config.defaultBacktest;
+    controls.rangeMode.value = rangeChoice(defaults.range);
+    controls.rangeBars.value = String(
+      defaults.range.mode === "bars"
+        ? defaults.range.bars
+        : DEFAULT_BACKTEST_BARS,
+    );
+    controls.rangeStart.value =
+      defaults.range.mode === "custom" ? defaults.range.start : "";
+    controls.rangeEnd.value =
+      defaults.range.mode === "custom" ? defaults.range.end : "";
+    controls.segment.value = defaults.segment;
+    controls.fee.value = String(defaults.feePercent);
+    controls.slippage.value = String(defaults.slippagePercent);
+    controls.initialCapital.value = String(defaults.account.initialCapital);
+    controls.sizing.value = defaults.account.sizing;
+    controls.orderNotional.value = String(defaults.account.orderNotional);
+    controls.leverageLong.value = String(defaults.account.leverageLong);
+    controls.leverageShort.value = String(defaults.account.leverageShort);
+    controls.sync();
   }
 
   private apply(): void {
@@ -385,9 +401,72 @@ export class SettingsDialog {
     if (config === null) {
       return;
     }
+    const values = this.collectParams(config.params);
+    if (config.kind === "indicator") {
+      this.close();
+      config.onSubmit(values);
+      return;
+    }
+    const controls = this.backtest;
+    if (controls === null) {
+      return;
+    }
+    const choice = parseRangeChoice(controls.rangeMode.value);
+    const range = buildBacktestRange(
+      choice,
+      {
+        bars: controls.rangeBars.value,
+        start: controls.rangeStart.value,
+        end: controls.rangeEnd.value,
+      },
+      DEFAULT_BACKTEST_BARS,
+    );
+    const segment = parseSegment(controls.segment.value);
+    const feePercent = clampPercentValue(
+      Number(controls.fee.value),
+      DEFAULT_FEE_PERCENT,
+    );
+    const slippagePercent = clampPercentValue(
+      Number(controls.slippage.value),
+      DEFAULT_SLIPPAGE_PERCENT,
+    );
+    const account = clampAccountSettings({
+      initialCapital: positiveNumber(
+        controls.initialCapital.value,
+        config.backtest.account.initialCapital,
+      ),
+      sizing:
+        controls.sizing.value === "strategy_notional"
+          ? "strategy_notional"
+          : "fixed_notional",
+      orderNotional: positiveNumber(
+        controls.orderNotional.value,
+        config.backtest.account.orderNotional,
+      ),
+      leverageLong: clampLeverage(
+        controls.leverageLong.value,
+        config.backtest.account.leverageLong,
+      ),
+      leverageShort: clampLeverage(
+        controls.leverageShort.value,
+        config.backtest.account.leverageShort,
+      ),
+    });
+    const backtest = clampBacktestSettings({
+      range,
+      segment,
+      feePercent,
+      slippagePercent,
+      account,
+    });
+    this.close();
+    config.onSubmit(values, backtest);
+  }
+
+  private collectParams(defs: readonly SettingParam[]): Record<string, number> {
     const values: Record<string, number> = {};
-    for (const param of config.params) {
-      const field = this.fields.get(param.name);
+    for (const param of defs) {
+      const field = this.paramFields.get(param.name);
       if (field === undefined) {
         continue;
       }
@@ -404,66 +483,41 @@ export class SettingsDialog {
       values[param.name] =
         param.kind === "int" ? Math.round(clamped) : clamped;
     }
-
-    const extra: SettingsExtra = { ...config.extra };
-    if (this.barsSelect !== null) {
-      extra.bars = Number(this.barsSelect.value);
-    }
-    if (this.segmentSelect !== null) {
-      const segment = this.segmentSelect.value;
-      extra.segment =
-        segment === "train" || segment === "holdout" ? segment : "full";
-    }
-    if (this.feeInput !== null) {
-      extra.feePercent = clampPercent(this.feeInput.value, DEFAULT_FEE_PERCENT);
-    }
-    if (this.slippageInput !== null) {
-      extra.slippagePercent = clampPercent(
-        this.slippageInput.value,
-        DEFAULT_SLIPPAGE_PERCENT,
-      );
-    }
-    if (this.rangeModeSelect !== null) {
-      extra.rangeMode = parseRangeMode(this.rangeModeSelect.value);
-    }
-    if (this.rangeStartInput !== null) {
-      extra.rangeStart = this.rangeStartInput.value.trim();
-    }
-    if (this.rangeEndInput !== null) {
-      extra.rangeEnd = this.rangeEndInput.value.trim();
-    }
-    const accountDefaults = config.extra?.account ?? DEFAULT_ACCOUNT_SETTINGS;
-    extra.account = {
-      initialCapital: positiveNumber(
-        this.initialCapitalInput?.value,
-        accountDefaults.initialCapital,
-      ),
-      sizing:
-        this.sizingSelect?.value === "strategy_notional"
-          ? "strategy_notional"
-          : "fixed_notional",
-      orderNotional: positiveNumber(
-        this.orderNotionalInput?.value,
-        accountDefaults.orderNotional,
-      ),
-      leverageLong: clampLeverage(
-        this.leverageLongInput?.value,
-        accountDefaults.leverageLong,
-      ),
-      leverageShort: clampLeverage(
-        this.leverageShortInput?.value,
-        accountDefaults.leverageShort,
-      ),
-    };
-    this.close();
-    config.onSubmit(values, extra);
+    return values;
   }
 }
 
-function selectField(
+function tabButton(text: string, id: string): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "settings-tab";
+  button.textContent = text;
+  button.id = id;
+  button.setAttribute("role", "tab");
+  return button;
+}
+
+function section(title: string, children: readonly HTMLElement[]): HTMLElement {
+  const wrapper = document.createElement("section");
+  wrapper.className = "settings-section";
+  const heading = document.createElement("h3");
+  heading.className = "settings-section-title";
+  heading.textContent = title;
+  wrapper.append(heading, ...children);
+  return wrapper;
+}
+
+function hint(text: string): HTMLElement {
+  const paragraph = document.createElement("p");
+  paragraph.className = "settings-hint";
+  paragraph.textContent = text;
+  return paragraph;
+}
+
+function selectField<T extends string>(
   labelText: string,
-  options: ReadonlyArray<readonly [string, string]>,
-  value: string,
+  options: ReadonlyArray<readonly [T, string]>,
+  value: T,
 ): { label: HTMLLabelElement; select: HTMLSelectElement } {
   const label = document.createElement("label");
   label.className = "settings-field";
@@ -520,30 +574,6 @@ function numericField(
   return { label, input };
 }
 
-function parseRangeMode(raw: string): RangeMode {
-  const match = RANGE_OPTIONS.find(([mode]) => mode === raw);
-  return match === undefined ? DEFAULT_RANGE_MODE : match[0];
-}
-
-function positiveNumber(raw: string | undefined, fallback: number): number {
-  if (raw === undefined) {
-    return fallback;
-  }
-  const value = Number(raw);
-  return Number.isFinite(value) && value > 0 ? value : fallback;
-}
-
-function clampLeverage(raw: string | undefined, fallback: number): number {
-  if (raw === undefined) {
-    return fallback;
-  }
-  const value = Number(raw);
-  if (!Number.isFinite(value)) {
-    return fallback;
-  }
-  return Math.min(100, Math.max(1, value));
-}
-
 function percentField(
   labelText: string,
   value: number,
@@ -563,12 +593,32 @@ function percentField(
   return { label, input };
 }
 
-function clampPercent(raw: string, fallback: number): number {
+function parseRangeChoice(raw: string): RangeChoice {
+  const match = RANGE_OPTIONS.find(([choice]) => choice === raw);
+  return match === undefined ? "bars" : match[0];
+}
+
+function parseSegment(raw: string): BacktestSegment {
+  return raw === "train" || raw === "holdout" ? raw : "full";
+}
+
+function positiveNumber(raw: string | undefined, fallback: number): number {
+  if (raw === undefined) {
+    return fallback;
+  }
+  const value = Number(raw);
+  return Number.isFinite(value) && value > 0 ? value : fallback;
+}
+
+function clampLeverage(raw: string | undefined, fallback: number): number {
+  if (raw === undefined) {
+    return fallback;
+  }
   const value = Number(raw);
   if (!Number.isFinite(value)) {
     return fallback;
   }
-  return Math.min(MAX_COST_PERCENT, Math.max(0, value));
+  return Math.min(100, Math.max(1, value));
 }
 
 function formatNumber(param: SettingParam, value: number): string {

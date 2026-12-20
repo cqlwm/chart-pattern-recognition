@@ -17,10 +17,8 @@ import { createConvergenceSettingsDialog, createSettingsDialog } from "./dialogs
 import { queryAppElements } from "./elements";
 import { createFeedbackUi } from "./feedback";
 import { createResultsPanel } from "./resultsPanel";
-import {
-  DEFAULT_STRATEGY_BARS,
-  type ActiveStrategy,
-} from "./strategyModel";
+import { defaultBacktestSettings } from "./backtestSettings";
+import type { ActiveStrategy } from "./strategyModel";
 import { StrategyDesk } from "./strategyDesk";
 import { createTrendSpeedPanel } from "./trendSpeed";
 import { AddMenu } from "./addMenu";
@@ -79,12 +77,6 @@ import {
 import { fetchTrials } from "./researchApi";
 import { ReviewController } from "./review";
 import { SelectionOverlay } from "./selectionOverlay";
-import {
-  DEFAULT_ACCOUNT_SETTINGS,
-  DEFAULT_FEE_PERCENT,
-  DEFAULT_RANGE_MODE,
-  DEFAULT_SLIPPAGE_PERCENT,
-} from "./settingsDialog";
 import { fetchStudies } from "./studiesApi";
 import { TimeframeMenu } from "./timeframeMenu";
 import {
@@ -1077,35 +1069,16 @@ function openStrategySettings(strategy: ActiveStrategy): void {
     description: strategy.row.description,
     params: strategy.row.params,
     values: strategy.params,
-    extra: {
-      bars: strategy.bars,
-      segment: strategy.segment,
-      feePercent: strategy.feePercent,
-      slippagePercent: strategy.slippagePercent,
-      rangeMode: strategy.rangeMode,
-      rangeStart: strategy.rangeStart,
-      rangeEnd: strategy.rangeEnd,
-      account: strategy.account,
-    },
-    defaultExtra: {
-      bars: DEFAULT_STRATEGY_BARS,
-      segment: "full",
-      feePercent: DEFAULT_FEE_PERCENT,
-      slippagePercent: DEFAULT_SLIPPAGE_PERCENT,
-      rangeMode: DEFAULT_RANGE_MODE,
-      rangeStart: "",
-      rangeEnd: "",
-      account: { ...DEFAULT_ACCOUNT_SETTINGS },
-    },
-    onSubmit: (values, extra) => {
-      const segment = extra.segment ?? "full";
+    backtest: strategy.backtest,
+    defaultBacktest: defaultBacktestSettings(),
+    onSubmit: (values, backtest) => {
       if (
-        segment === "holdout" &&
+        backtest.segment === "holdout" &&
         !window.confirm("Holdout 只能消费一次，确认继续？")
       ) {
         return;
       }
-      strategyDesk.applySettings(strategy.row.id, values, extra);
+      strategyDesk.applySettings(strategy.row.id, values, backtest);
     },
   });
 }
