@@ -28,6 +28,7 @@ from chart_pattern_recognition.strategy.contracts import (
     FrameEnd,
     PositionPolicy,
     SignalFrame,
+    TrailingStop,
     validate_exit_mode,
 )
 from chart_pattern_recognition.strategy.engine import BacktestStepper, run_backtest
@@ -220,7 +221,7 @@ def test_signals_entries_match_confirmed_pivots_and_flip_direction() -> None:
         stop = float(barriers.stop[index])
         assert stop == pytest.approx(context.prior_low[index]), "止损必须是当时可见的已确认前低"
         assert stop < context.close[index]
-        assert int(barriers.deadline[index]) == -1
+        assert int(barriers.deadline[index]) == index + 500, "默认 500 根时间屏障"
 
     for raw in entry_short:
         index = int(raw)
@@ -228,7 +229,7 @@ def test_signals_entries_match_confirmed_pivots_and_flip_direction() -> None:
         stop = float(barriers.stop[index])
         assert stop == pytest.approx(context.prior_high[index]), "止损必须是当时可见的已确认前高"
         assert stop > context.close[index]
-        assert int(barriers.deadline[index]) == -1
+        assert int(barriers.deadline[index]) == index + 500, "默认 500 根时间屏障"
 
 
 def test_signals_contract_is_static_independent_with_risk_sizing() -> None:
@@ -249,7 +250,15 @@ def test_signals_contract_is_static_independent_with_risk_sizing() -> None:
     assert signals.sizing.initial_capital == pytest.approx(100_000.0)
     assert signals.sizing.risk == pytest.approx(0.01), "默认每笔风险 1%"
     assert signals.sizing.reward_multiple == pytest.approx(10.0), "默认 10 倍止盈"
-    assert not np.any(barriers.deadline >= 0), "不设时间到期屏障"
+    assert barriers.trail is not None
+    assert isinstance(barriers.trail, TrailingStop)
+    assert barriers.trail.breakeven_r == pytest.approx(3.0), "浮盈 3R 启动移动止损"
+    assert barriers.trail.trail_r == pytest.approx(1.0), "回撤 1R 追踪最有利价"
+    entries = np.flatnonzero(signals.entry_long | signals.entry_short)
+    assert np.array_equal(
+        barriers.deadline[entries], entries + 500
+    ), "默认最多持仓 500 根，到期按收盘平仓"
+    assert np.all(barriers.deadline[barriers.deadline >= 0] >= 500)
     assert strategy.exit_mode is ExitMode.STATIC
     validate_exit_mode(strategy.exit_mode, signals)
 
@@ -293,10 +302,31 @@ def test_params_are_wired_to_sizing_and_reward_multiple() -> None:
     assert np.all(np.isnan(barriers.target))
 
 
+def test_trailing_and_time_barrier_are_configurable_and_can_be_disabled() -> None:
+    frame = _dual_swing_frame()
+    configured, _ = _signals(
+        frame,
+        {"trail_start_r": 2.0, "trail_distance_r": 0.5, "max_hold_bars": 120},
+    )
+    configured_barriers = configured.barriers
+    assert configured_barriers is not None
+    assert configured_barriers.trail is not None
+    assert configured_barriers.trail.breakeven_r == pytest.approx(2.0)
+    assert configured_barriers.trail.trail_r == pytest.approx(0.5)
+    entries = np.flatnonzero(configured.entry_long | configured.entry_short)
+    assert np.array_equal(configured_barriers.deadline[entries], entries + 120)
+
+    disabled, _ = _signals(frame, {"trail_start_r": 0.0, "max_hold_bars": 0})
+    disabled_barriers = disabled.barriers
+    assert disabled_barriers is not None
+    assert disabled_barriers.trail is None, "trail_start_r=0 关闭移动止损"
+    assert np.all(disabled_barriers.deadline == -1), "max_hold_bars=0 关闭时间屏障"
+
+
 def test_backtest_sizes_each_entry_with_cost_and_exits_have_exact_r() -> None:
     frame = _dual_swing_frame()
     strategy = AlphaFlipRiskSizing()
-    params = resolve_params(strategy, {})
+    params = resolve_params(strategy, {"trail_start_r": 0.0, "max_hold_bars": 0.0})
     signals = strategy.signals(frame, params)
     barriers = signals.barriers
     assert barriers is not None
@@ -337,9 +367,9 @@ def test_backtest_sizes_each_entry_with_cost_and_exits_have_exact_r() -> None:
     assert opened_count == int(np.count_nonzero(signals.entry_long | signals.entry_short))
 
 
-def test_backtest_never_produces_reverse_or_timeout_exits() -> None:
+def test_backtest_with_rules_disabled_exits_only_by_barriers() -> None:
     frame = _dual_swing_frame()
-    signals, _ = _signals(frame)
+    signals, _ = _signals(frame, {"trail_start_r": 0.0, "max_hold_bars": 0})
 
     trades = run_backtest(frame, signals, _SPOT).trades
 
@@ -351,6 +381,19 @@ def test_backtest_never_produces_reverse_or_timeout_exits() -> None:
     assert stop_trades, "振荡夹具应产出止损成交"
     assert all(trade.r_net == pytest.approx(-1.0) for trade in stop_trades)
     assert all(trade.r_net == pytest.approx(10.0) for trade in target_trades)
+
+
+def test_backtest_default_rules_cap_holding_and_allow_timeout_exit() -> None:
+    frame = _dual_swing_frame()
+    signals, _ = _signals(frame)
+
+    outcome = run_backtest(frame, signals, _SPOT)
+
+    assert outcome.trades, "夹具应产出成交"
+    for trade in outcome.trades:
+        assert trade.exit_kind in (ExitKind.STOP, ExitKind.TARGET, ExitKind.TIMEOUT)
+        assert trade.bars <= 500, "任何已平仓交易都不应超过 500 根时间屏障"
+    assert all(position.bars <= 500 for position in outcome.open_positions)
 
 
 # ---------------------------------------------------------------------------
@@ -372,6 +415,9 @@ def test_strategy_is_registered_with_default_params() -> None:
         "atr_multiple",
         "risk_pct",
         "reward_multiple",
+        "trail_start_r",
+        "trail_distance_r",
+        "max_hold_bars",
         "initial_capital",
     ]
     defaults = resolve_params(strategy, {})
@@ -380,6 +426,9 @@ def test_strategy_is_registered_with_default_params() -> None:
         "atr_multiple": 1.0,
         "risk_pct": 1.0,
         "reward_multiple": 10.0,
+        "trail_start_r": 3.0,
+        "trail_distance_r": 1.0,
+        "max_hold_bars": 500.0,
         "initial_capital": 100_000.0,
     }
     assert defaults == param_defaults(strategy)

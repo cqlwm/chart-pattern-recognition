@@ -678,7 +678,7 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | `builtins/alpha_trend_pyramid.py` | `alpha_trend_pyramid` v1.1.0（AlphaTrend 同向突破逐层加仓；首层 10U、后续每层 100U；同时最多 10 层，层离场释放名额；每层 1% 止损 / 10% 止盈，同根止损优先；只在更有利价格加仓；反向信号忽略；本轮扣成本净盈亏收盘 ≥10U 全平；层状态由引擎 `PyramidPlan` 维护） |
 | `builtins/alpha_fade_pyramid.py` | `alpha_fade_pyramid`（AlphaTrend 反向信号逐层加仓；多信号做空、空信号做多；每层 100U；只在更不利价格加仓；每层 +1% 盘中止盈；无单层止损；本轮扣成本净亏损收盘 ≥10U 全平；最多 10 层） |
 | `builtins/alpha_fade.py` | `alpha_fade_flip`（S1 结构趋势下逆翻转信号；止损取最近已确认前高/前低，无效跳过；反向翻转根平仓，单仓） |
-| `builtins/alpha_flip_risk_sizing.py` | `alpha_flip_risk_sizing` v1.1.0（AlphaTrend 趋势翻转根收盘顺向入场；止损取当时最近已确认前低/前高，不在正确一侧或缺位则跳过；`SignalFrame.sizing=RiskSizingPlan(initial_capital, risk_pct/100, reward_multiple)`：含成本风险距离 d = 价差 + 入场价 × 往返成本率，名义 =（初始资金 + 已实现平仓盈亏）× `risk_pct` × 入场价 ÷ d，使止损净亏损恰为可用资金 `risk_pct`（默认 1%）；引擎按 `reward_multiple × d + 入场价 × 往返成本率` 计算目标价，使止盈净利润恰为风险金额的 `reward_multiple` 倍（默认 10R）；`INDEPENDENT` 不限并发、可多空同持，仅止损/止盈离场） |
+| `builtins/alpha_flip_risk_sizing.py` | `alpha_flip_risk_sizing` v1.2.0（AlphaTrend 趋势翻转根收盘顺向入场；止损取当时最近已确认前低/前高，不在正确一侧或缺位则跳过；`SignalFrame.sizing=RiskSizingPlan(initial_capital, risk_pct/100, reward_multiple)`：含成本风险距离 d = 价差 + 入场价 × 往返成本率，名义 =（初始资金 + 已实现平仓盈亏）× `risk_pct` × 入场价 ÷ d，使止损净亏损恰为可用资金 `risk_pct`（默认 1%）；引擎按 `reward_multiple × d + 入场价 × 往返成本率` 计算目标价，使止盈净利润恰为风险金额的 `reward_multiple` 倍（默认 10R）；移动止损 `trail_start_r=3` 启动、`trail_distance_r=1` 回撤追踪（R 以含成本 d 计，0=关闭）；时间屏障 `max_hold_bars=500` 到期收盘平仓（0=关闭），兜底目标价 ≤0 的不可达空单，避免无限期持仓；`INDEPENDENT` 不限并发、可多空同持） |
 | `builtins/alpha_double_break.py` | `alpha_double_break`（段内 alpha 棘轮二次跌破/升破；alpha 须严格同向推进；止损取段极值，反向突破平仓，单仓）；`alpha_double_break_v2`（同一状态机 + 事件须仍处于段起点有利一侧：多头段 `close > 起点收盘`、空头段 `close <`，不合格事件不计数）；`alpha_double_break_v3`（V2 + `risk_reward=3.0`，按入场到段极值止损的距离定义 1R，止盈放 3R；`exit_on_reversal=False` 关闭 V2 的反向突破出场）；`alpha_double_break_v4`（V2 入场/止损 + 无止盈 + 1R 保本移动止损，关闭反向突破出场） |
 | `builtins/alpha_double_break_fvg.py` | `alpha_double_break_fvg`（V3 + 同向 4h FVG 过滤；`fvg_enabled`/`target_rr` 覆盖 2×2；段极值止损，单仓；`requires_htf=True`，默认 `htf_minutes=240`） |
 | `builtins/alpha_fvg_break.py` | `alpha_fvg_break` v2.0.0：看多段内看跌 FVG 与收盘跌破 `alpha_value` 在 ±1 根缓冲内同时成立时做空（看空段镜像做多）；**HTF AlphaTrend 趋势过滤**（`requires_htf=True`，`htf_minutes` 默认 0=自动上一级）：信号根收盘时取最后一根已收盘 HTF bar 的 `trend`，`>0` 只做多、`<0` 只做空、`==0` 多空都不做；只过滤入场，不改止损/离场/持仓；止损 = 当前趋势段极值（做空段内最高 high / 做多段内最低 low，含入场根，无缓冲）；无固定止盈，下一次反向翻转根收盘离场；`INDEPENDENT`，`max_concurrent=2`、`max_per_direction=1`（1 多 + 1 空）；口径见 `.memory/60-preregistration-alpha-fvg-break-htf-v2.md` |
@@ -719,7 +719,8 @@ round_trip`；名义价值 = 可用资金 × `risk` × 入场价 ÷ d，使触�
 交易 R 口径以 d 为单位（止损 -1R、止盈 +reward_multiple R）。同根出场先结算，因此
 当根新入场能看到当根已实现盈亏；在仓浮盈亏与保证金不占用可用资金；可用资金 ≤ 0 时
 跳过新入场，已有持仓不受影响。启用 `sizing` 的每个入场根必须有有效价格止损（缺失
-或距离为 0 报错）。
+或距离为 0 报错）；`TrailingStop` 的 R 追踪在存在 `risk_basis` 时以含成本距离 d 为
+风险单位，否则沿用 |entry − initial_stop|。
 
 **离场类型（`ExitMode`）是策略声明的一部分，不只是文档分类**：
 

@@ -1532,11 +1532,12 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
    报告 `.data/trade-review/ALPHA_FVG_BREAK_5M_1D.md/.json`，研究日志
    `R-ALPHA-FVG-BREAK-5M1D-001`。预注册主检验（1h/4h）仍未运行。
 23. **AlphaTrend 趋势翻转风险定仓（10R，含成本止损）**：`builtins/alpha_flip_risk_sizing.py`
-   —— `alpha_flip_risk_sizing` v1.1.0：AlphaTrend 翻转根（`is_breakout` 且
+   —— `alpha_flip_risk_sizing` v1.2.0：AlphaTrend 翻转根（`is_breakout` 且
    `trend` 变号）收盘顺向入场；多单止损取当时可见的最近已确认前低，空单取最近
    已确认前高（`visible_pivot_series`，`confirm_index <= i`），不在入场价正确一侧
    或缺失则跳过；参数 `atr_period=8` / `atr_multiple=1.0` / `risk_pct=1.0` /
-   `reward_multiple=10.0` / `initial_capital=100000` 全部可由面板调整并进入 `spec_hash`。
+   `reward_multiple=10.0` / `trail_start_r=3.0` / `trail_distance_r=1.0` /
+   `max_hold_bars=500` / `initial_capital=100000` 全部可由面板调整并进入 `spec_hash`。
    `SignalFrame.sizing=RiskSizingPlan(initial_capital, risk_pct/100, reward_multiple)`：
    含成本风险距离 `d = 价格止损距离 + 入场价 × round_trip`；引擎在每次入场当根用
    「初始资金 + 已实现平仓盈亏」作为可用资金，名义价值 = 可用资金 × risk × 入场价 ÷ d，
@@ -1545,9 +1546,12 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
    `reward_multiple × 风险金额`（引擎接管 `Barriers.target`，策略输出目标为 NaN）；
    交易 R 口径以 d 为单位（止损 -1R、止盈 +`reward_multiple` R）；同根出场先结算、
    在仓浮盈亏不参与可用资金、可用资金 ≤ 0 跳过新入场；`sizing` 与 `PyramidPlan`
-   互斥，启用时每个入场根必须有有效价格止损。`INDEPENDENT` + `DROP`，
-   `max_concurrent=0` / `max_per_direction=0`（不限并发、可多空同持），无 `exit_*`、
-   无到期屏障，`exit_mode=STATIC`，仅止损/止盈离场。
+   互斥，启用时每个入场根必须有有效价格止损。兜底出场（v1.2.0 新增，解决目标价 ≤0
+   的不可达空单无限持仓）：`trail_start_r=3.0` 浮盈达 3R 启动移动止损（先移至入场价，
+   再按 `trail_distance_r=1.0` 追踪最有利价，R 以含成本 d 计，0=关闭）；`max_hold_bars=500`
+   到期根按收盘超时平仓（0=关闭，同根止损优先、到期先于止盈）。
+   `INDEPENDENT` + `DROP`，`max_concurrent=0` / `max_per_direction=0`（不限并发、
+   可多空同持），无 `exit_*`、无反向平仓，`exit_mode=STATIC`。
 
 ### 策略层测试清单
 
@@ -1619,9 +1623,11 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
     默认成本下止损净亏恰为风险金额且 R = -1R，目标价 = 入场 ± (10 × d + 成本距离)
     使止盈净利恰为 10 倍风险金额且 R = +10R；零成本退化为价差公式；同根双触止损优先；
     可用资金随已实现盈亏复利且同根出场先结算、在仓浮盈亏不参与；多空可同时在场、
-    可用资金 ≤ 0 跳过新入场、缺止损报错；`alpha_flip_risk_sizing` 仅有效翻转根入场、
-    止损取当时可见已确认前低/前高、无效跳过、`reward_multiple`/`risk_pct`/
-    `initial_capital` 接线、`INDEPENDENT` 不限并发、仅止损/止盈离场、截断无前视。
+    可用资金 ≤ 0 跳过新入场、缺止损报错；移动止损以含成本 d 为 R 单位（`_advance_stop`
+    优先 `risk_basis`），时间屏障到期按收盘 TIMEOUT；`alpha_flip_risk_sizing` 仅有效
+    翻转根入场、止损取当时可见已确认前低/前高、无效跳过、`reward_multiple`/`risk_pct`/
+    `trail_start_r`/`trail_distance_r`/`max_hold_bars`/`initial_capital` 接线、
+    可配置关闭、默认持仓不超 500 根、`INDEPENDENT` 不限并发、截断无前视。
 
 ## 逐根回放设计（L4.10）
 

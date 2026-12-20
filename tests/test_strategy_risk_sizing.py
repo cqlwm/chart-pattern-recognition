@@ -27,6 +27,7 @@ from chart_pattern_recognition.strategy.contracts import (
     PyramidPlan,
     RiskSizingPlan,
     SignalFrame,
+    TrailingStop,
 )
 from chart_pattern_recognition.strategy.engine import run_backtest
 
@@ -68,6 +69,8 @@ def _signals(
     entry_short: list[int] | None = None,
     stops: dict[int, float] | None = None,
     targets: dict[int, float] | None = None,
+    deadlines: dict[int, int] | None = None,
+    trail: TrailingStop | None = None,
 ) -> SignalFrame:
     zeros = np.zeros(length, dtype=np.bool_)
     long_in = zeros.copy()
@@ -79,16 +82,19 @@ def _signals(
     barriers = Barriers.empty(length)
     stop = barriers.stop.copy()
     target = barriers.target.copy()
+    deadline = barriers.deadline.copy()
     for index, value in (stops or {}).items():
         stop[index] = value
     for index, value in (targets or {}).items():
         target[index] = value
+    for index, value in (deadlines or {}).items():
+        deadline[index] = value
     return SignalFrame(
         entry_long=long_in,
         entry_short=short_in,
         exit_long=zeros.copy(),
         exit_short=zeros.copy(),
-        barriers=Barriers(stop=stop, target=target, deadline=barriers.deadline),
+        barriers=Barriers(stop=stop, target=target, deadline=deadline, trail=trail),
         position=PositionPolicy.INDEPENDENT,
         frame_end=FrameEnd.DROP,
         sizing=sizing,
@@ -381,6 +387,47 @@ def test_sizing_without_reward_multiple_uses_barrier_target() -> None:
     assert trade.exit_kind is ExitKind.TARGET
     assert trade.exit_price == pytest.approx(110.0)
     assert trade.r_net == pytest.approx(1.0)
+
+
+def test_trailing_stop_uses_cost_inclusive_risk_basis() -> None:
+    frame = _frame([100.0, 100.0, 112.0, 106.0], highs={2: 112.0}, lows={3: 105.0})
+    plan = RiskSizingPlan(initial_capital=10_000.0, risk=0.01, reward_multiple=10.0)
+    signals = _signals(
+        4,
+        sizing=plan,
+        entry_long=[1],
+        stops={1: 90.0},
+        trail=TrailingStop(breakeven_r=1.0, trail_r=0.5),
+    )
+
+    outcome = run_backtest(frame, signals, _SPOT)
+    trade = outcome.trades[0]
+
+    expected_stop = 112.0 - 0.5 * (10.0 + 100.0 * _ROUND_TRIP)
+    assert trade.exit_kind is ExitKind.STOP
+    assert trade.exit_price == pytest.approx(expected_stop), (
+        "移动止损的 R 必须用含成本风险距离 d = 10.14，而不是价差 10"
+    )
+    assert expected_stop != pytest.approx(112.0 - 0.5 * 10.0)
+
+
+def test_deadline_exits_at_close_when_holding_limit_reached() -> None:
+    frame = _frame([100.0, 100.0, 100.0, 101.0, 102.0])
+    plan = RiskSizingPlan(initial_capital=10_000.0, risk=0.01, reward_multiple=10.0)
+    signals = _signals(
+        5,
+        sizing=plan,
+        entry_long=[1],
+        stops={1: 90.0},
+        deadlines={1: 3},
+    )
+
+    outcome = run_backtest(frame, signals, _SPOT)
+    trade = outcome.trades[0]
+
+    assert trade.exit_kind is ExitKind.TIMEOUT
+    assert trade.exit_index == 3
+    assert trade.exit_price == pytest.approx(101.0)
 
 
 def test_sizing_entry_without_stop_is_rejected() -> None:

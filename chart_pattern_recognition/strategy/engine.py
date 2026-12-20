@@ -645,7 +645,11 @@ def _advance_stop(
     trail = barriers.trail
     if trail is None:
         return
-    risk = abs(position.entry_price - position.initial_stop)
+    risk = (
+        float(position.risk_basis)
+        if np.isfinite(position.risk_basis) and position.risk_basis > 0.0
+        else abs(position.entry_price - position.initial_stop)
+    )
     if not np.isfinite(risk) or risk <= 0.0:
         return
 

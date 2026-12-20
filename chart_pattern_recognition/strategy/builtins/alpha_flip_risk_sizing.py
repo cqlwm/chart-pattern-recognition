@@ -14,8 +14,13 @@
 - 止盈：目标价距离 = `reward_multiple × d + 入场价 × round_trip`（默认 10 倍），
   使触发止盈时净利润恰为 `reward_multiple × 风险金额`；交易 R 口径以 d 为单位，
   止损为 -1R、止盈为 +`reward_multiple` R。目标价由引擎按实际成本模型计算。
-- 持仓：`INDEPENDENT`，不限并发、可多空同持；无反向平仓、无时间到期屏障，
-  仅止损/止盈离场。
+- 移动止损：浮盈达到 `trail_start_r`（默认 3R）后启用，止损先移至入场价，再按
+  `trail_distance_r`（默认 1R）追踪最有利价；R 以 d 为单位，同根止损优先于止盈。
+  设为 0 可关闭。
+- 时间屏障：入场后 `max_hold_bars` 根（默认 500，0=关闭）到期按收盘平仓；到期根
+  尚未触发止损则按收盘超时，不再判止盈。
+- 以上两条用于兜底「目标价 <= 0 的不可达空单」等极端止损过宽场景，避免无限期持仓。
+- 持仓：`INDEPENDENT`，不限并发、可多空同持；无反向信号平仓。
 - 信号只使用当根及以前的收盘价；撮合由 `engine.run_backtest` 完成。
 """
 
@@ -38,6 +43,7 @@ from ..contracts import (
     PositionPolicy,
     RiskSizingPlan,
     SignalFrame,
+    TrailingStop,
 )
 from ..levels import visible_pivot_series
 
@@ -124,9 +130,10 @@ class AlphaFlipRiskSizing:
         "AlphaTrend 翻转根收盘入场；止损取最近已确认前低/前高，无效则跳过；"
         "含成本风险距离 = 价差 + 入场价 × 往返成本，名义按风险金额反推使止损净亏恰为"
         "可用资金 risk_pct；止盈按含成本风险距离的 reward_multiple 倍并覆盖往返成本，"
-        "使净利润恰为风险金额的 10 倍；不限并发、可多空同持，仅止损/止盈离场。"
+        "使净利润恰为风险金额的 10 倍；浮盈 3R 启动 1R 移动止损、最多持仓 500 根超时，"
+        "兜底目标不可达的极端宽止损；不限并发、可多空同持。"
     )
-    version: str = "1.1.0"
+    version: str = "1.2.0"
     family: str = "strategy-alpha-flip-risk-sizing"
     hypothesis_id: str = "ALPHA_FLIP_RISK_SIZING"
     lifecycle: Lifecycle = Lifecycle.ACTIVE
@@ -171,6 +178,33 @@ class AlphaFlipRiskSizing:
             step=0.5,
         ),
         ParamSpec(
+            name="trail_start_r",
+            label="移动止损启动浮盈(R，0=关闭)",
+            kind="float",
+            default=3.0,
+            min=0.0,
+            max=50.0,
+            step=0.5,
+        ),
+        ParamSpec(
+            name="trail_distance_r",
+            label="移动止损回撤距离(R)",
+            kind="float",
+            default=1.0,
+            min=0.1,
+            max=20.0,
+            step=0.1,
+        ),
+        ParamSpec(
+            name="max_hold_bars",
+            label="最大持仓K线数(0=关闭)",
+            kind="int",
+            default=500,
+            min=0,
+            max=100_000,
+            step=1,
+        ),
+        ParamSpec(
             name="initial_capital",
             label="初始资金（U）",
             kind="float",
@@ -193,6 +227,9 @@ class AlphaFlipRiskSizing:
         multiple = float(params["atr_multiple"])
         risk_pct = float(params["risk_pct"])
         reward_multiple = float(params["reward_multiple"])
+        trail_start_r = float(params["trail_start_r"])
+        trail_distance_r = float(params["trail_distance_r"])
+        max_hold_bars = int(params["max_hold_bars"])
         initial_capital = float(params["initial_capital"])
 
         result = zigzag_indicator(frame, atr_multiple=multiple, period=period)
@@ -210,6 +247,14 @@ class AlphaFlipRiskSizing:
         )
         empty = np.zeros(length, dtype=np.bool_)
         deadline = Barriers.empty(length).deadline
+        entries = selection.entry_long | selection.entry_short
+        if max_hold_bars > 0:
+            deadline[entries] = np.flatnonzero(entries) + max_hold_bars
+        trail = (
+            TrailingStop(breakeven_r=trail_start_r, trail_r=trail_distance_r)
+            if trail_start_r > 0.0
+            else None
+        )
         return SignalFrame(
             entry_long=selection.entry_long,
             entry_short=selection.entry_short,
@@ -219,6 +264,7 @@ class AlphaFlipRiskSizing:
                 stop=selection.stop,
                 target=np.full(length, np.nan, dtype=np.float64),
                 deadline=deadline,
+                trail=trail,
             ),
             position=PositionPolicy.INDEPENDENT,
             frame_end=FrameEnd.DROP,

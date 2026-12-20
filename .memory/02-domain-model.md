@@ -1101,7 +1101,8 @@ stop_pct, take_profit_pct, target_net, max_loss_net)` 是逐层加仓的组合�
 并由引擎跳过该次入场，已有持仓不受影响。`risk` 必须在 (0, 1) 内、`initial_capital > 0`、
 `reward_multiple`（若给出）必须 > 0；与 `PyramidPlan` 互斥，启用时每个入场根必须有
 有效价格止损。`StrategyTrade.notional` 记录该笔实际名义（U），`StrategyTrade.pnl =
-notional × net`，`StrategyTrade.risk` 为含成本风险距离 d。
+notional × net`，`StrategyTrade.risk` 为含成本风险距离 d。`Barriers.trail`
+（`TrailingStop`）启用时，浮盈进度与回撤追踪的 R 在 `risk_basis` 非空时同样以 d 计。
 
 可选 `LimitFills(long, short, long_price, short_price)` 是**首触成交事件**，不是挂单簿：
 `long[i] = True` 表示第 i 根是某笔买单第一次触及限价的根，成交价 = `long_price[i]`；
