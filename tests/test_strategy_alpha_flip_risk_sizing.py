@@ -1,10 +1,12 @@
 """AlphaTrend 趋势翻转风险定仓策略（`alpha_flip_risk_sizing`）的单元与集成测试。
 
-口径：AlphaTrend 翻转根收盘入场（空转多开多、多转空开空）；止损取当时最近
-已确认的前低/前高，不在正确一侧或缺位则跳过；含成本风险距离 d = 价格止损距离 +
-入场价 × 往返成本率；名义 = 可用资金 × risk × 入场价 ÷ d（止损净亏恰为可用资金
-risk）；止盈目标由引擎按「10 × d + 入场价 × 往返成本率」计算，使止盈净赚恰为
-10 × 风险金额；不限并发、多空同持；仅止损/止盈离场。
+口径：AlphaTrend 翻转根收盘入场（空转多开多、多转空开空）；空头翻转要求当前
+已确认高点为 LH（低于上一个已确认高点），多头翻转要求当前已确认低点为 HL（高于
+上一个已确认低点），不满足或缺少上一个确认同向折点则跳过；止损取当时最近已确认的
+前低/前高，不在正确一侧或缺位则跳过；含成本风险距离 d = 价格止损距离 + 入场价 ×
+往返成本率；名义 = 可用资金 × risk × 入场价 ÷ d（止损净亏恰为可用资金 risk）；
+止盈目标由引擎按「10 × d + 入场价 × 往返成本率」计算，使止盈净赚恰为 10 × 风险金额；
+默认 3R 启动 1R 移动止损、最多 500 根超时；不限并发、多空同持。
 """
 
 from __future__ import annotations
@@ -32,7 +34,7 @@ from chart_pattern_recognition.strategy.contracts import (
     validate_exit_mode,
 )
 from chart_pattern_recognition.strategy.engine import BacktestStepper, run_backtest
-from chart_pattern_recognition.strategy.levels import visible_pivot_series
+from chart_pattern_recognition.strategy.levels import visible_pivot_pair_series
 from chart_pattern_recognition.strategy.registry import (
     get_strategy,
     param_defaults,
@@ -83,8 +85,12 @@ class _Context:
         self.close = close
         self.trend = result.df["trend"].to_numpy(dtype=np.int64)
         self.breakout = result.df["is_breakout"].to_numpy(dtype=np.bool_)
-        self.prior_low = visible_pivot_series(result.pivots, len(frame), PivotKind.LOW)
-        self.prior_high = visible_pivot_series(result.pivots, len(frame), PivotKind.HIGH)
+        self.prior_low, self.previous_low = visible_pivot_pair_series(
+            result.pivots, len(frame), PivotKind.LOW
+        )
+        self.prior_high, self.previous_high = visible_pivot_pair_series(
+            result.pivots, len(frame), PivotKind.HIGH
+        )
 
     @property
     def bull_flip(self) -> NDArray[np.bool_]:
@@ -108,13 +114,15 @@ def _signals(
 # ---------------------------------------------------------------------------
 
 
-def test_long_entry_uses_confirmed_prior_low_as_stop() -> None:
+def test_long_entry_uses_confirmed_prior_low_and_higher_low() -> None:
     length = 4
     selection = select_flip_risk_entries(
         bull_flip=_flags(length, [1]),
         bear_flip=np.zeros(length, dtype=np.bool_),
         prior_low=_levels(length, {1: 90.0}),
+        previous_low=_levels(length, {1: 85.0}),
         prior_high=np.full(length, np.nan, dtype=np.float64),
+        previous_high=np.full(length, np.nan, dtype=np.float64),
         close=np.array([99.0, 100.0, 101.0, 102.0]),
     )
 
@@ -125,13 +133,15 @@ def test_long_entry_uses_confirmed_prior_low_as_stop() -> None:
     assert np.isnan(selection.stop[2])
 
 
-def test_short_entry_uses_confirmed_prior_high_as_stop() -> None:
+def test_short_entry_uses_confirmed_prior_high_and_lower_high() -> None:
     length = 4
     selection = select_flip_risk_entries(
         bull_flip=np.zeros(length, dtype=np.bool_),
         bear_flip=_flags(length, [1]),
         prior_low=np.full(length, np.nan, dtype=np.float64),
+        previous_low=np.full(length, np.nan, dtype=np.float64),
         prior_high=_levels(length, {1: 105.0}),
+        previous_high=_levels(length, {1: 110.0}),
         close=np.array([101.0, 100.0, 99.0, 98.0]),
     )
 
@@ -148,7 +158,9 @@ def test_long_entry_skipped_when_prior_low_not_below_close(level: float) -> None
         bull_flip=_flags(length, [1]),
         bear_flip=np.zeros(length, dtype=np.bool_),
         prior_low=_levels(length, {1: level}),
+        previous_low=_levels(length, {1: 80.0}),
         prior_high=np.full(length, np.nan, dtype=np.float64),
+        previous_high=np.full(length, np.nan, dtype=np.float64),
         close=np.array([95.0, 100.0, 101.0]),
     )
 
@@ -163,11 +175,51 @@ def test_short_entry_skipped_when_prior_high_not_above_close(level: float) -> No
         bull_flip=np.zeros(length, dtype=np.bool_),
         bear_flip=_flags(length, [1]),
         prior_low=np.full(length, np.nan, dtype=np.float64),
+        previous_low=np.full(length, np.nan, dtype=np.float64),
         prior_high=_levels(length, {1: level}),
+        previous_high=_levels(length, {1: 120.0}),
         close=np.array([105.0, 100.0, 99.0]),
     )
 
     assert not selection.entry_short.any(), f"前高 {level} 不高于收盘 100.0，应跳过"
+    assert np.isnan(selection.stop[1])
+
+
+@pytest.mark.parametrize("previous", [91.0, 90.0, float("nan")])
+def test_long_entry_skipped_unless_prior_low_is_higher_low(previous: float) -> None:
+    length = 3
+    selection = select_flip_risk_entries(
+        bull_flip=_flags(length, [1]),
+        bear_flip=np.zeros(length, dtype=np.bool_),
+        prior_low=_levels(length, {1: 90.0}),
+        previous_low=_levels(length, {1: previous}),
+        prior_high=np.full(length, np.nan, dtype=np.float64),
+        previous_high=np.full(length, np.nan, dtype=np.float64),
+        close=np.array([98.0, 100.0, 101.0]),
+    )
+
+    assert not selection.entry_long.any(), (
+        f"当前确认低点 90 对上一个低点 {previous} 不是 HL，应跳过"
+    )
+    assert np.isnan(selection.stop[1])
+
+
+@pytest.mark.parametrize("previous", [104.0, 105.0, float("nan")])
+def test_short_entry_skipped_unless_prior_high_is_lower_high(previous: float) -> None:
+    length = 3
+    selection = select_flip_risk_entries(
+        bull_flip=np.zeros(length, dtype=np.bool_),
+        bear_flip=_flags(length, [1]),
+        prior_low=np.full(length, np.nan, dtype=np.float64),
+        previous_low=np.full(length, np.nan, dtype=np.float64),
+        prior_high=_levels(length, {1: 105.0}),
+        previous_high=_levels(length, {1: previous}),
+        close=np.array([102.0, 100.0, 99.0]),
+    )
+
+    assert not selection.entry_short.any(), (
+        f"当前确认高点 105 对上一个高点 {previous} 不是 LH，应跳过"
+    )
     assert np.isnan(selection.stop[1])
 
 
@@ -177,7 +229,9 @@ def test_selection_handles_long_and_short_on_separate_bars() -> None:
         bull_flip=_flags(length, [1]),
         bear_flip=_flags(length, [3]),
         prior_low=_levels(length, {1: 95.0, 3: 80.0}),
+        previous_low=_levels(length, {1: 90.0, 3: 95.0}),
         prior_high=_levels(length, {1: 130.0, 3: 110.0}),
+        previous_high=_levels(length, {1: 120.0, 3: 115.0}),
         close=np.array([98.0, 100.0, 102.0, 105.0, 104.0]),
     )
 
@@ -193,7 +247,9 @@ def test_selection_rejects_mismatched_lengths() -> None:
             bull_flip=np.zeros(3, dtype=np.bool_),
             bear_flip=np.zeros(3, dtype=np.bool_),
             prior_low=np.full(3, np.nan, dtype=np.float64),
+            previous_low=np.full(3, np.nan, dtype=np.float64),
             prior_high=np.full(3, np.nan, dtype=np.float64),
+            previous_high=np.full(3, np.nan, dtype=np.float64),
             close=np.zeros(4, dtype=np.float64),
         )
 
@@ -221,6 +277,9 @@ def test_signals_entries_match_confirmed_pivots_and_flip_direction() -> None:
         stop = float(barriers.stop[index])
         assert stop == pytest.approx(context.prior_low[index]), "止损必须是当时可见的已确认前低"
         assert stop < context.close[index]
+        previous = float(context.previous_low[index])
+        assert np.isfinite(previous), "入场时必须有上一个已确认低点才能判定 HL"
+        assert stop > previous, "多头入场要求确认低点是 HL（高于上一个确认低点）"
         assert int(barriers.deadline[index]) == index + 500, "默认 500 根时间屏障"
 
     for raw in entry_short:
@@ -229,6 +288,9 @@ def test_signals_entries_match_confirmed_pivots_and_flip_direction() -> None:
         stop = float(barriers.stop[index])
         assert stop == pytest.approx(context.prior_high[index]), "止损必须是当时可见的已确认前高"
         assert stop > context.close[index]
+        previous = float(context.previous_high[index])
+        assert np.isfinite(previous), "入场时必须有上一个已确认高点才能判定 LH"
+        assert stop < previous, "空头入场要求确认高点是 LH（低于上一个确认高点）"
         assert int(barriers.deadline[index]) == index + 500, "默认 500 根时间屏障"
 
 

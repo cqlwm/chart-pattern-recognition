@@ -1538,10 +1538,12 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
    报告 `.data/trade-review/ALPHA_FVG_BREAK_5M_1D.md/.json`，研究日志
    `R-ALPHA-FVG-BREAK-5M1D-001`。预注册主检验（1h/4h）仍未运行。
 23. **AlphaTrend 趋势翻转风险定仓（10R，含成本止损）**：`builtins/alpha_flip_risk_sizing.py`
-   —— `alpha_flip_risk_sizing` v1.2.0：AlphaTrend 翻转根（`is_breakout` 且
+   —— `alpha_flip_risk_sizing` v1.3.0：AlphaTrend 翻转根（`is_breakout` 且
    `trend` 变号）收盘顺向入场；多单止损取当时可见的最近已确认前低，空单取最近
-   已确认前高（`visible_pivot_series`，`confirm_index <= i`），不在入场价正确一侧
-   或缺失则跳过；参数 `atr_period=8` / `atr_multiple=1.0` / `risk_pct=1.0` /
+   已确认前高（`visible_pivot_pair_series`，`confirm_index <= i`），不在入场价正确
+   一侧或缺失则跳过；结构过滤（v1.3.0）：空头翻转要求当前确认高点低于上一个已确认
+   高点（LH），多头翻转要求当前确认低点高于上一个已确认低点（HL），缺少上一个确认
+   同向折点或不满足则跳过；参数 `atr_period=8` / `atr_multiple=1.0` / `risk_pct=1.0` /
    `reward_multiple=10.0` / `trail_start_r=3.0` / `trail_distance_r=1.0` /
    `max_hold_bars=500` / `initial_capital=100000` 全部可由面板调整并进入 `spec_hash`。
    `SignalFrame.sizing=RiskSizingPlan(initial_capital, risk_pct/100, reward_multiple)`：

@@ -15,24 +15,40 @@ from numpy.typing import NDArray
 from ..zigzag import PivotKind, ZigzagPivot
 
 
-def visible_pivot_series(
+def visible_pivot_pair_series(
     pivots: Sequence[ZigzagPivot], length: int, kind: PivotKind
-) -> NDArray[np.float64]:
-    """逐 bar 的「最近已确认同向折点」价格；`confirm_index <= i` 才可见，否则 NaN。"""
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """逐 bar 的「最近已确认同向折点」与「上一个已确认同向折点」价格。
+
+    两序列都只在 `confirm_index <= i` 时可见，未确认或不足时填 NaN；用于判定
+    当前确认折点相对上一个同向折点是 LH（高点更低）还是 HL（低点更高）。
+    """
     events: list[tuple[int, float]] = [
         (int(pivot.confirm_index), float(pivot.price))
         for pivot in pivots
         if pivot.kind is kind and pivot.confirm_index is not None
     ]
-    values = np.full(length, np.nan, dtype=np.float64)
-    current = np.nan
+    current_values = np.full(length, np.nan, dtype=np.float64)
+    previous_values = np.full(length, np.nan, dtype=np.float64)
+    latest = np.nan
+    previous = np.nan
     cursor = 0
     for i in range(length):
         while cursor < len(events) and events[cursor][0] <= i:
-            current = events[cursor][1]
+            previous = latest
+            latest = events[cursor][1]
             cursor += 1
-        values[i] = current
-    return values
+        current_values[i] = latest
+        previous_values[i] = previous
+    return current_values, previous_values
+
+
+def visible_pivot_series(
+    pivots: Sequence[ZigzagPivot], length: int, kind: PivotKind
+) -> NDArray[np.float64]:
+    """逐 bar 的「最近已确认同向折点」价格；`confirm_index <= i` 才可见，否则 NaN。"""
+    current, _ = visible_pivot_pair_series(pivots, length, kind)
+    return current
 
 
 def select_key_level_target(

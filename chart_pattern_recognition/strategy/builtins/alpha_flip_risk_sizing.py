@@ -4,6 +4,9 @@
 ----
 - 入场：AlphaTrend 趋势翻转根收盘——空转多（多头翻转）做多、多转空（空头翻转）
   做空，每个翻转独立开仓，不因已有持仓而跳过。
+- 结构过滤：翻转时已确认的最近同向折点必须符合结构方向——多头要求确认低点为
+  HL（高于上一个已确认低点），空头要求确认高点为 LH（低于上一个已确认高点）；
+  不满足或缺少上一个已确认同向折点则跳过该次入场。
 - 止损：入场时点已确认的最近同向折点——多头取前低、空头取前高；折点不在
   入场价正确一侧或尚无已确认折点则跳过该次入场。
 - 含成本风险距离：`d = |入场价 − 止损价| + 入场价 × round_trip`，即把往返
@@ -45,7 +48,7 @@ from ..contracts import (
     SignalFrame,
     TrailingStop,
 )
-from ..levels import visible_pivot_series
+from ..levels import visible_pivot_pair_series
 
 _TREND_COLUMN = "trend"
 _BREAKOUT_COLUMN = "is_breakout"
@@ -65,26 +68,34 @@ def select_flip_risk_entries(
     bull_flip: NDArray[np.bool_],
     bear_flip: NDArray[np.bool_],
     prior_low: NDArray[np.float64],
+    previous_low: NDArray[np.float64],
     prior_high: NDArray[np.float64],
+    previous_high: NDArray[np.float64],
     close: NDArray[np.float64],
 ) -> FlipRiskSelection:
     """选出有效翻转入场，并给出已确认折点止损。
 
+    多头要求当前已确认低点为 HL（高于上一个已确认低点），空头要求当前已确认
+    高点为 LH（低于上一个已确认高点）；不满足或缺少上一折点时跳过。
+
     Raises
     ------
     ValueError
-        五条序列长度不一致。
+        各序列长度不一致。
     """
     lengths = {
         bull_flip.shape[0],
         bear_flip.shape[0],
         prior_low.shape[0],
+        previous_low.shape[0],
         prior_high.shape[0],
+        previous_high.shape[0],
         close.shape[0],
     }
     if len(lengths) != 1:
         raise ValueError(
-            f"bull_flip/bear_flip/prior_low/prior_high/close 长度必须一致，实际 {sorted(lengths)}"
+            "bull_flip/bear_flip/prior_low/previous_low/prior_high/previous_high/close "
+            f"长度必须一致，实际 {sorted(lengths)}"
         )
 
     length = close.shape[0]
@@ -96,9 +107,12 @@ def select_flip_risk_entries(
         index = int(raw_index)
         price = float(close[index])
         level = float(prior_low[index])
+        previous = float(previous_low[index])
         if not np.isfinite(price) or price <= 0.0:
             continue
         if not np.isfinite(level) or level >= price:
+            continue
+        if not np.isfinite(previous) or level <= previous:
             continue
         entry_long[index] = True
         stop[index] = level
@@ -107,9 +121,12 @@ def select_flip_risk_entries(
         index = int(raw_index)
         price = float(close[index])
         level = float(prior_high[index])
+        previous = float(previous_high[index])
         if not np.isfinite(price) or price <= 0.0:
             continue
         if not np.isfinite(level) or level <= price:
+            continue
+        if not np.isfinite(previous) or level >= previous:
             continue
         entry_short[index] = True
         stop[index] = level
@@ -127,13 +144,14 @@ class AlphaFlipRiskSizing:
     id: str = "alpha_flip_risk_sizing"
     name: str = "AlphaTrend 翻转风险定仓（10R）"
     description: str = (
-        "AlphaTrend 翻转根收盘入场；止损取最近已确认前低/前高，无效则跳过；"
-        "含成本风险距离 = 价差 + 入场价 × 往返成本，名义按风险金额反推使止损净亏恰为"
-        "可用资金 risk_pct；止盈按含成本风险距离的 reward_multiple 倍并覆盖往返成本，"
-        "使净利润恰为风险金额的 10 倍；浮盈 3R 启动 1R 移动止损、最多持仓 500 根超时，"
-        "兜底目标不可达的极端宽止损；不限并发、可多空同持。"
+        "AlphaTrend 翻转根收盘入场；空头翻转要求确认高点为 LH（更低高点），"
+        "多头翻转要求确认低点为 HL（更高低点），否则跳过；止损取最近已确认前低/前高，"
+        "无效则跳过；含成本风险距离 = 价差 + 入场价 × 往返成本，名义按风险金额反推使"
+        "止损净亏恰为可用资金 risk_pct；止盈按含成本风险距离的 reward_multiple 倍并覆盖"
+        "往返成本，使净利润恰为风险金额的 10 倍；浮盈 3R 启动 1R 移动止损、最多持仓 500 根"
+        "超时，兜底目标不可达的极端宽止损；不限并发、可多空同持。"
     )
-    version: str = "1.2.0"
+    version: str = "1.3.0"
     family: str = "strategy-alpha-flip-risk-sizing"
     hypothesis_id: str = "ALPHA_FLIP_RISK_SIZING"
     lifecycle: Lifecycle = Lifecycle.ACTIVE
@@ -238,11 +256,19 @@ class AlphaFlipRiskSizing:
         close = frame["close"].to_numpy(dtype=np.float64)
         length = len(close)
 
+        prior_low, previous_low = visible_pivot_pair_series(
+            result.pivots, length, PivotKind.LOW
+        )
+        prior_high, previous_high = visible_pivot_pair_series(
+            result.pivots, length, PivotKind.HIGH
+        )
         selection = select_flip_risk_entries(
             bull_flip=breakout & (trend > 0),
             bear_flip=breakout & (trend < 0),
-            prior_low=visible_pivot_series(result.pivots, length, PivotKind.LOW),
-            prior_high=visible_pivot_series(result.pivots, length, PivotKind.HIGH),
+            prior_low=prior_low,
+            previous_low=previous_low,
+            prior_high=prior_high,
+            previous_high=previous_high,
             close=close,
         )
         empty = np.zeros(length, dtype=np.bool_)
