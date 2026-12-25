@@ -488,6 +488,21 @@ P2 不接 `/api/overview`、不改前端；它只回答“哪些 setup 有资格
   不能因为一条脏数据让整个宇宙拉取失败。
 - 本层只做结构标注与候选排序，不产生入场信号；4 点预警在策略层不得当作入场依据。
 
+- **历史回放与突破统计（evaluation/convergence_replay.py / convergence_breakout.py /
+  convergence_breakout_report.py）**：`convergence_replay.replay_frame` 逐 bar 镜像
+  `ConvergenceScanner._handle` 与 `ConvergenceStore`（`_allow_first_seen`、`known_at` 身份、
+  4→6 原地升级、新结构过期旧候选、`structure_state` 续判、折点突破等级）；折点确认或结构顶点
+  过期当根才重跑 `evaluate_convergence`（zigzag 与 ATR 前缀一致），其余 bar 只按当根收盘重算
+  状态；输出不可变 `ReplayEpisode`（`BreakoutEvent` 首次越界、`StageEvent` 折点突破、
+  `expired` / `invalidated` 终态）。不模拟人工处置、关注、归档。回放用全量历史、不截 500 根
+  窗口；与实时库的已知偏差来自宇宙轮换与 `known_at = 0` 旧行。
+  `convergence_breakout.py` 给单样本口径：主口径 = `source == "boundary"` 的收盘越界突破，
+  分组 `4pt / 6pt / 4to6`；固定窗口 1/3/5/10/20 根（带方向 % 与区间高度倍数）；20 根视界
+  事件指标（MFE/MAE、1× 区间高度、假突破、反向突破、stage 演进）；对照组 = 未突破即终结的
+  `expired / invalidated`（ATR 尺度）；基准 = 同周期全体 bar。`convergence_breakout_report.py`
+  是离线 CLI：只读 `.data/klines/{market}`，写 `.data/trade-review/CONVERGENCE_BREAKOUT_<market>.md/.json`，
+  不触网、不写候选库。
+
 ### research/evidence.py（L4.5c 统一证据）
 
 - `EvidenceTier` 是唯一结论词表（`REGISTERED/A/B/C/REJECTED/INSUFFICIENT`），
@@ -1164,6 +1179,9 @@ server/convergence.py ──→ analysis/{convergence,convergence_store}.py + se
 web/src/convergencePanel.ts ──→ convergenceApi.ts + convergenceModel.ts + instrument.ts
 convergence_jobs.py ──→ analysis/{convergence,convergence_store}.py + atr.py + zigzag.py + derivatives/universe.py + market/{binance,quotes}.py
 cli/commands.py ──→ convergence_jobs.py + analysis/convergence_store.py（`cpr scan`）
+evaluation/convergence_replay.py ──→ analysis/convergence.py + atr.py + zigzag.py + intervals.py
+evaluation/convergence_breakout.py ──→ evaluation/convergence_replay.py + analysis/convergence.py + atr.py
+evaluation/convergence_breakout_report.py ──→ evaluation/{convergence_breakout,convergence_replay}.py + instruments.py + analysis/convergence.py
 analysis/structure_stats.py ──→ zigzag.py（仅取 PivotKind / ZigzagPivot）
 analysis/time_patterns.py ──→ 无（纯时间桶与开收盘）
 analysis/barriers.py ──→ 无（纯屏障模拟）

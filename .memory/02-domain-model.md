@@ -2544,6 +2544,29 @@ width_start / width_end / score / bars_to_apex / known_at`。
   WAL 共享同一个库，任一方重启都不丢事件。
 - `disposition` 只写用户列，`state` 只写系统列；两者互不覆盖。
 
+### 收敛回放事件（evaluation/convergence_replay.py，2026-12-25）
+
+- `BreakoutEvent(bar, time, direction, close, upper, lower, level, source)`：候选首次进入
+  `broken_out` 的事件；`source == "boundary"` 为主口径（收盘越界），`"anchor_fallback"` 是
+  折点突破等级反向置位的兜底路径；`width = upper - lower` = 突破当根区间高度。
+- `StageEvent(stage, direction, bar, time, price, level_price)`：一次折点锚点突破（`level_price` 为被越过的锚点价）。
+- `ReplayEpisode(symbol, interval, known_at, created_bar, created_time, structure, level_initial,
+  level, upgraded_bar, upgraded_time, state, breakout, stage, stage_events, terminal_bar,
+  terminal_time, last_bar)`：一段候选的不可变终态快照；`state` 为数据末尾状态（`broken_out`
+  仍属跟踪中）；`terminal_*` 仅在 `expired` / `invalidated` 时有值。
+
+### 收敛突破样本口径（evaluation/convergence_breakout.py，2026-12-25）
+
+- `group`：`4pt`（突破时仍是 4 点，含之后才升级）、`6pt`（首发即 6 点）、`4to6`（4 点确认后
+  升级到 6 点、升级后突破）。
+- `WindowOutcome(bars, ret_pct, signed_ret_pct, unit_multiple, hit)`：`signed_*` 带突破方向符号；
+  突破组 `unit_multiple` = 带符号涨跌 / 区间高度，对照组 = 涨跌 / ATR（`hit` 为上涨）。
+- `BreakoutSample`：突破样本 + 20 根视界事件（`mfe_pct / mae_pct / mfe_width / mae_width`、
+  `reach_1x / bars_to_1x`、`false_breakout / bars_to_false`、`reverse_break`、
+  `stage_at_breakout / stage_at_horizon / stage_gain_at_horizon`）。
+- `ControlSample`：未突破即终结样本，以 `terminal_bar` 当根收盘为基准、无方向。
+- `FrameAnalysis`：单个 `(symbol, interval)` 的样本集合 + `BaselineSummary`（全体 bar 无方向前瞻）。
+
 ## SocialPost（发帖队列，落盘目录）
 
 路径：`.data/social/outbox/<post_id>/request.json + card.png`。一条请求一个目录，

@@ -90,6 +90,9 @@ chart_pattern_recognition/
     setup_samples.py            # L4.5c setup → 样本 + 方向匹配基线
     setup_registry.py           # L4.5c Tier / 证据 JSON 读写
     setup_report.py             # L4.5c 读取缓存并生成 setup 证据
+    convergence_replay.py       # 收敛扫描器生命周期历史回放（镜像 _handle / store 语义 → ReplayEpisode）
+    convergence_breakout.py     # 收敛 4/6 点确认后边界突破前瞻指标（窗口收益 / 区间倍数 / 事件指标 / 对照组 / 基准）
+    convergence_breakout_report.py  # 收敛突破前瞻统计：读缓存 → 回放 → 聚合 → Markdown + JSON
     zone_entry_report.py        # H3 证据：70/30 切分 + 状态判定 + JSON
     range_ablation.py           # L4.5c range shape/location 探索性分层报告
     trade_review.py             # L4.5c 逐笔复盘：结构重算 + 规则核对 + 盈亏归因
@@ -138,6 +141,9 @@ tests/
   test_convergence_store.py     # 收敛候选：幂等 upsert、事件、突破等级、排序、归档清理
   test_convergence_jobs.py      # 收敛调度：bar 收盘对齐、批次、失败隔离、设置热更新
   test_convergence_api.py       # 收敛 API：候选 DTO、排序、事件游标、设置、清理、心跳降级、SSE 帧
+  test_convergence_replay.py    # 收敛回放：镜像扫描器生命周期、首次发现约束、升级/过期、冻结快照
+  test_convergence_breakout.py  # 收敛突破样本：方向对称、窗口/事件指标、截断、对照组、基准
+  test_convergence_breakout_report.py # 收敛突破统计：聚合、加权基准、Markdown 渲染、缓存读取
   test_tickers.py               # 自选批量行情：解析、过滤、缓存、市场隔离
   test_ticker_api.py            # /api/ticker：参数校验、DTO、上游错误
   test_binance_ticker.py        # 24hr ticker：市场端点、限流观察、错误收敛
