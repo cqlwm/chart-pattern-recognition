@@ -217,6 +217,11 @@ class ConvergenceStore:
             connection, "convergence_candidates", "archived_at", "INTEGER"
         )
         _ensure_column(connection, "convergence_events", "stage", "INTEGER")
+        connection.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_convergence_candidate_identity "
+            "ON convergence_candidates (market, symbol, interval, known_at) "
+            "WHERE known_at > 0"
+        )
         # 旧版 broken_out 是终结状态、没有等级与 known_at；新语义下它会重新进入
         # 监控列表。一次性归档这些历史行，避免升级后旧突破刷满面板。
         _archive_legacy_breakouts(connection)
@@ -248,10 +253,12 @@ class ConvergenceStore:
         now: int,
         volume: float = 0.0,
     ) -> UpsertResult:
-        """按结构指纹幂等写入；`volume` 为 24h 报价成交额，用于面板排序。
+        """按 `(market, symbol, interval, known_at)` 幂等写入；`volume` 为 24h 报价成交额。
 
-        同一槽位出现更新的结构（首锚点晚于上一段末锚点）时，此前所有未终结的
-        旧候选（含已处理 / 已忽略 / 已关注 / 已归档）自动过期，再另起新行。
+        同一 `known_at` 视为同一段结构，原地更新（4 点只能升级为 6 点，不降级）；
+        `known_at` 更晚才是新结构，此前所有未终结旧候选（含已处理 / 已忽略 /
+        已关注 / 已归档）自动过期并另起新行；更早的旧结构直接忽略。
+        旧库 `known_at = 0` 的行回退到首锚点重叠判定，原地补写 `known_at`。
         """
         structure = evaluation.structure
         with self._lock:
@@ -260,12 +267,16 @@ class ConvergenceStore:
                 return self._create(
                     market, symbol, interval, evaluation, now, volume
                 )
-            if structure.first_anchor_time <= latest.structure.last_anchor_time:
+            if _same_structure(latest.structure, structure):
                 if latest.archived_at is not None or latest.state in TERMINAL_STATES:
+                    return UpsertResult(latest.id, ())
+                if _level_rank(structure.level) < _level_rank(latest.level):
                     return UpsertResult(latest.id, ())
                 return UpsertResult(
                     latest.id, self._update_active(latest, evaluation, now, volume)
                 )
+            if structure.known_at <= latest.structure.known_at:
+                return UpsertResult(latest.id, ())
             expired = self._expire_open_rows(market, symbol, interval, now)
             created = self._create(
                 market, symbol, interval, evaluation, now, volume
@@ -484,8 +495,9 @@ class ConvergenceStore:
     ) -> list[ConvergenceCandidate]:
         """关注置顶 → 活跃优先 → 排序键 → 活跃按距顶点升序 / 终结按更新时间倒序。
 
-        排序键由 `sort` 决定：`volume` 按 24h 成交额降序，`time` 按发现时间降序。
-        `active_only` 指监控中状态（含已突破但仍在跟踪的候选），不含已归档行。
+        排序键由 `sort` 决定：`volume` 按 24h 成交额降序，`time` 按 `known_at`
+        确认时间降序。`active_only` 指监控中状态（含已突破但仍在跟踪的候选），
+        不含已归档行。
         """
         clauses: list[str] = ["archived_at IS NULL"]
         params: list[object] = []
@@ -501,7 +513,7 @@ class ConvergenceStore:
             clauses.append(f"level IN ({placeholders})")
             params.extend(level.value for level in levels)
         sort_column = (
-            "created_at" if sort is ConvergenceSort.TIME else "volume"
+            "known_at" if sort is ConvergenceSort.TIME else "volume"
         )
         sql = "SELECT * FROM convergence_candidates WHERE " + " AND ".join(clauses)
         sql += (
@@ -736,7 +748,7 @@ class ConvergenceStore:
     ) -> ConvergenceCandidate | None:
         row = self._fetchone_locked(
             "SELECT * FROM convergence_candidates WHERE market = ? AND symbol = ? "
-            "AND interval = ? ORDER BY id DESC LIMIT 1",
+            "AND interval = ? ORDER BY known_at DESC, id DESC LIMIT 1",
             (market.value, symbol, interval),
         )
         return None if row is None else _candidate_from_row(row)
@@ -765,6 +777,19 @@ class ConvergenceStore:
         if self._conn is None:
             return None
         return self._conn.execute(sql, params).fetchone()
+
+
+def _same_structure(
+    latest: ConvergenceStructure, incoming: ConvergenceStructure
+) -> bool:
+    """`known_at` 是结构身份；旧库 `known_at = 0` 的行按首锚点重叠兜底。"""
+    if latest.known_at > 0:
+        return incoming.known_at == latest.known_at
+    return incoming.first_anchor_time <= latest.last_anchor_time
+
+
+def _level_rank(level: ConvergenceLevel) -> int:
+    return 1 if level is ConvergenceLevel.CONFIRMED_6PT else 0
 
 
 def _archive_legacy_breakouts(connection: sqlite3.Connection) -> None:

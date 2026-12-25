@@ -36,6 +36,7 @@ class ConvergenceCandidateDTO(_Model):
     bars_to_apex: int
     apex_time: int
     expires_at: int
+    known_at: int
     breakout_stage: int = 0
     breakout_at: int | None = None
     upper_price: float | None = None

@@ -447,12 +447,14 @@ P2 不接 `/api/overview`、不改前端；它只回答“哪些 setup 有资格
   `breakout_stage` 独立累计：从 `structure.known_at` 起扫描已收盘 bar，收盘越过
   尚未突破的折点价格就 +1，等级只升不降；事件时间取该 bar 的开盘时间。
 - `analysis/convergence_store.py`：SQLite。`convergence_candidates` 一行 = 一段结构
-  （episode），不是一次扫描；`convergence_events` append-only。同一
-  `(market, symbol, interval)` 的首锚点晚于上一段末锚点才另起一行；另起新行时同槽位
-  此前所有未终结的旧候选（含已处理 / 已忽略 / 已关注 / 已归档）自动写 `expired`
-  并追加 `expired` 事件。`invalidated` / `expired` 为终结状态，`broken_out` 可继续
-  更新突破等级。`archived_at` 为手动清理的软删除列：列表与计数排除，`latest` 仍可见
-  以防同一结构复活；事件不删除，SSE 游标单调。
+  （episode），不是一次扫描；`convergence_events` append-only。结构身份为
+  `(market, symbol, interval, known_at)`，数据库以部分唯一索引
+  `WHERE known_at > 0` 兜底（旧库 `known_at = 0` 行按首锚点重叠兜底并原地补写）。
+  同一 `known_at` 原地更新（4 点只能升级为 6 点，禁止降级）；`known_at` 更晚才是新
+  结构，同槽位此前所有未终结的旧候选（含已处理 / 已忽略 / 已关注 / 已归档）自动写
+  `expired` 并追加 `expired` 事件；更早的旧结构直接忽略。`invalidated` / `expired`
+  为终结状态，`broken_out` 可继续更新突破等级。`archived_at` 为手动清理的软删除列：
+  列表与计数排除，`latest` 仍可见以防同一结构复活；事件不删除，SSE 游标单调。
 - 结构状态与人工处置是两个正交字段：`state` ∈ forming / approaching / broken_out /
   invalidated / expired，`disposition` ∈ none / handled / ignored；用户点「已处理」
   不覆盖之后的失效事实。`invalidated` 表示结构不再被识别，`expired` 表示被同槽位
@@ -461,9 +463,10 @@ P2 不接 `/api/overview`、不改前端；它只回答“哪些 setup 有资格
   标的池数量变化立即失效宇宙缓存，周期变化保留已选周期进度、新增周期自动补扫。
 - 候选板排序：**关注置顶 → 活跃优先 → 排序键 → 距顶点升序（终结按更新时间倒序）**。
   排序键由 `GET /candidates?sort=` 选择：`volume`（默认，24h 报价成交额降序）或 `time`
-  （`created_at` 发现时间倒序）；前端与服务端使用同一顺序。成交额来自宇宙快照，
+  （`known_at` 确认时间倒序）；前端与服务端使用同一顺序。成交额来自宇宙快照，
   随 `upsert` 写入候选行；老库由 `_ensure_column` 补 `volume` / `favorite` 列。
   关注由 `PUT /candidates/{id}/favorite` 独立维护，写入处置时在存储层同一事务里清零。
+  候选 DTO 暴露 `known_at`，前端卡片事实行展示「确认 MM-DD HH:MM UTC」。
 - `POST /cleanup` 只归档 `handled / ignored` 的候选；不提供物理删除，避免事件孤儿与
   SSE 游标回退。
 - `convergence_jobs.py`：tick 调度器。到期条件是该对的最后一根已收盘 bar 比上次处理的
@@ -1000,11 +1003,31 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
   和前一个同类确认折点计算。选择周期后打开可拖动/缩放浮窗，
   显示目标周期 K 线 + Zigzag，并叠加主图周期已确认折点；浮窗先取 120 根 warmup
   计算指标，再用 `setVisibleRange` 锁定选区；选区过短时至少展示 6 根目标周期 K 线
-- 收敛监控：右侧图标栏「收敛监控」打开后台扫描候选板。工具栏可在 `成交额` / `时间`
-  两种排序间切换（关注置顶 → 活跃优先 → 成交额或发现时间降序 → 距顶点升序），
-  `4 点预警` 与 `6 点确认` 用徽章区分；点击卡片把图表切到该
-  `symbol + interval`，卡片内「已处理 / 忽略」只写 `disposition`，不改变结构状态。
-  面板打开时订阅 `/api/convergence/stream`，关闭即断开；候选列表另有 15s 兜底轮询。
+- 收敛监控：右侧图标栏「收敛监控」打开后台扫描候选表格（抽屉宽 520px，`table-layout: fixed`，
+  7 列：标的 / 状态 / 距顶点 / 评分 / 成交额 / 确认 / 展开，表头 sticky）。一行 = 一个「市场 + 原始
+  symbol」标的（`market:symbol` 分组，spot 与 usdm 同代码不合并）；同一 symbol 被扫到多个周期时
+  合并为同一行，symbol 单元格两行展示：第一行别名（+ 关注 ★），第二行命中周期 chips（按
+  1d → 4h → 1h → 30m → 15m → 5m，代表候选周期高亮 `is-active`）+ 代表候选级别短标签（6点 / 4点）；
+  行其余列（状态 / 距顶点 / 评分 / 成交额 / 确认时间）与列排序均取该组「代表候选」=
+  当前筛选结果内按综合排序第一的候选。顶部两行筛选栏：
+  搜索（标的别名或原始 symbol）、结构完整度分段（全部 / 6 点 / 4 点预警）、状态、周期（选项来自
+  当前候选集合）、处置（默认全部）、仅关注、清除筛选、清理。状态默认「监控中」，只有状态筛选变化
+  （含清除筛选导致的状态变化）才重新请求：`active → activeOnly + limit 100`，
+  `broken_out / closed → activeOnly=false + states + limit 500`，`all → activeOnly=false + limit 500`；
+  摘要显示 `显示 N 个标的 · M 个周期 · 已达上限 L（命中 limit 时） · 监控中 / 已突破 / 总 / 事件 #id`。
+  表头点击按列排序：升序 → 降序 → 回到综合排序（关注置顶 → 活跃优先 → 成交额降序 →
+  距顶点升序 / 终结按更新时间降序 → 评分降序 → id 降序）；显式列排序只按代表候选的该列 + id 兜底，
+  不再关注置顶。点击整行（或行尾按钮 / Enter / Space）手风琴展开详情行：顶部为横向时间周期 tab
+  （`role=tablist`，每 tab 含周期 label、状态色点、6点/4点级别；同一标的同一周期并存多条结构时
+  label 加序号 `1h·1` / `1h·2`，未终结的排前），**默认选中 tab 与行内代表候选一致**；点击 tab 或
+  ←/→/Home/End 切换（焦点跟随选中 tab，只本地重渲染不发请求）。tab 下复用 12 项事实（级别、状态、
+  突破等级、收缩比、边界区间、距顶点、顶点 / 确认 / 过期 / 突破时间、当前处置、市场）+ 高 / 低锚点 +
+  「在图表查看 / 关注 / 已处理 / 忽略」动作（作用于当前选中 tab 的候选）；「在图表查看」把图表切到
+  该 `symbol + interval`，关注与处置只写人工字段，不改变结构状态。列表刷新沿用 15s 兜底轮询与
+  `/api/convergence/stream` 订阅（300ms 防抖）；刷新按分组键复用 `<tr>` 与详情行，保留展开分组、
+  选中 tab（失效则回落代表候选）与键盘焦点，筛选/排序决定哪些周期进入 tab 与行顺序；组内任一
+  候选为新 id / 突破等级提升时行用 4s 闪烁提示。筛选、分组、代表候选、组排序、详情视图与查询映射
+  纯函数在 `convergenceModel.ts`，`convergencePanel.ts` 只负责 DOM 与交互。
   只做注意力管理，不产生交易信号
 - 右侧图标栏提供「自选 / 行情概览 / 收敛监控 / 趋势速度 / 形态」五个抽屉，默认收起；研究页、审计页已退役。
   自选列表按市场分组批量调用 `/api/ticker`（24hr ticker 全量快照，服务端 5s 缓存），

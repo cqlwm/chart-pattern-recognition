@@ -58,7 +58,7 @@ chart_pattern_recognition/
     invariance.py               # L4.6 未来污染与 as-of 不变性审计
     decision_log.py             # L4.5e 决策记录与 JSONL 日志
     convergence.py              # L4.5b 区间收敛：4 点预警 / 6 点确认 + 突破等级 + known_at
-    convergence_store.py        # L4.5b 收敛候选、事件与设置（SQLite，幂等 upsert + append-only + 归档）
+    convergence_store.py        # L4.5b 收敛候选、事件与设置（SQLite，known_at 唯一身份 + 幂等 upsert + append-only + 归档）
     chanlun/
       __init__.py               # 导出 ChanlunResult 与 pipeline 入口
       model.py                  # 领域对象与枚举（frozen dataclass）
@@ -1946,6 +1946,28 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
   不要用默认值填充。
 - 形态列表仍展示 `/api/chart` 的 confirmed + forming；它是“结构图”，不是交易建议。
   概览只引用快照中的 confirmed 形态数量，不把 `score` 当胜率。
+- 收敛监控是「筛选栏 + 按 symbol 分组的可展开表格」：`convergenceModel.ts` 负责
+  `ConvergenceFilter` 默认值（状态监控中 / 级别全部 / 周期全部 / 处置全部 / 非仅关注 / 空搜索）、
+  `filterCandidates`、`symbolGroupKey` / `groupCandidates`（按 `market:symbol` 分桶，spot/usdm
+  不合并；组内周期按 `INTERVAL_DISPLAY_ORDER` 1d→4h→1h→30m→15m→5m 排序，未知周期字典序附后；
+  同周期并存多条结构时未终结的排前、再按综合排序；代表候选取组内 `compareCandidates` 第一）、
+  `toggleConvergenceSort` / `sortGroups`（按代表候选比较，显式列只看代表候选 + id 兜底）、
+  `buildDetailView` 与 `buildCandidatesQuery`（仅状态筛选映射到服务端 `activeOnly / states / limit`，
+  其余筛选、分组与排序在本地完成），由 Node 测试覆盖；`convergencePanel.ts` 只做 DOM 与交互：
+  按分组键复用 `<tr>`（`data-group-key`，`data-id` = 代表候选 id），保留展开分组、选中 tab 与焦点；
+  筛选/刷新后分组不可见则折叠，选中候选不在组内（或不在筛选结果内）则回落到代表候选；
+  单行手风琴详情（`tr.convergence-detail-row`，id `convergence-detail-<domToken(groupKey)>`，
+  `colspan=7`），整行点击与行尾按钮（`aria-expanded` / `aria-controls`）等价；详情内是周期 tab 栏
+  （`.convergence-tabs[role=tablist]` + `.convergence-tab[role=tab]`，DOM id 与 `data-focus-key`
+  按候选 id 生成 `convergence-tab-<token>-<candidateId>` / `tab:<groupKey>:<candidateId>`，
+  同周期并存时 label 加序号 `1h·1`）+ 单个 `role=tabpanel` 面板；tab 点击/方向键/Home/End 切换
+  时用 `focusOverride` 把焦点落到新选中 tab 并整块重绘详情（不发请求）；「在图表查看 / 关注 /
+  已处理 / 忽略」作用于当前选中 tab 候选，关注 / 处置成功后只更新本地候选后重渲染；
+  视觉状态（state、is-favorite、is-expanded、new / breakout 闪烁）用 `classList` 逐类切换，
+  禁止整串覆盖 `className`。样式 `.side-drawer.convergence-active` 宽 520px，
+  表格 `table-layout: fixed`、单元格 `vertical-align: middle`、表头 sticky；symbol 单元格两行
+  （`.convergence-symbol-line` / `.convergence-symbol-meta` + `.convergence-interval-chip[.is-active]`），
+  tab 含 `.convergence-tab-dot.<state>` 状态色点与 `.convergence-tab-level`。
 
 ### 多图工作区（2026-12-02）
 

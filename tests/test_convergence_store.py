@@ -1,13 +1,14 @@
 """收敛候选存储：幂等 upsert、事件追加与人工处置。
 
 存储层的核心约束：
-- 同一 (market, symbol, interval) 的同一段结构只占一行，随扫描原地更新；
-- 首锚点晚于旧结构末锚点才算新一段结构；
+- 同一 (market, symbol, interval, known_at) 的同一段结构只占一行，随扫描原地更新；
+- known_at 更晚才是新一段结构，更早的旧结构忽略；
 - 人工处置与结构状态是两个正交字段，互不覆盖。
 """
 
 from __future__ import annotations
 
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -66,9 +67,14 @@ def _evaluation(
     first: int = 1_000,
     last: int = 2_000,
     bars_to_apex: int = 12,
+    known_at: int | None = None,
 ) -> ConvergenceEvaluation:
     structure = _structure(
-        level=level, first=first, last=last, bars_to_apex=bars_to_apex
+        level=level,
+        first=first,
+        last=last,
+        bars_to_apex=bars_to_apex,
+        known_at=known_at,
     )
     return ConvergenceEvaluation(
         state=state,
@@ -76,6 +82,41 @@ def _evaluation(
         direction=None,
         upper_price=105.0,
         lower_price=95.0,
+    )
+
+
+def _raw_insert_candidate(
+    connection: sqlite3.Connection,
+    *,
+    symbol: str,
+    interval: str,
+    known_at: int,
+) -> None:
+    connection.execute(
+        "INSERT INTO convergence_candidates ("
+        "market, symbol, interval, state, level, score, anchors, "
+        "upper_slope, lower_slope, apex_time, known_at, expires_at, "
+        "bars_to_apex, width_start, width_end, created_at, updated_at"
+        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            Market.USDM.value,
+            symbol,
+            interval,
+            ConvergenceState.FORMING.value,
+            ConvergenceLevel.WARNING_4PT.value,
+            0.5,
+            "[]",
+            -0.001,
+            0.001,
+            5_000,
+            known_at,
+            6_000,
+            12,
+            20.0,
+            10.0,
+            1_000,
+            1_000,
+        ),
     )
 
 
@@ -589,6 +630,157 @@ def test_new_structure_expires_all_open_rows_in_slot(
     assert active_row.state is ConvergenceState.EXPIRED
 
 
+def test_overlapping_structure_with_later_known_at_creates_new_row(
+    store: ConvergenceStore,
+) -> None:
+    old = store.upsert(
+        market=Market.USDM,
+        symbol="ETHUSDT",
+        interval="1h",
+        evaluation=_evaluation(first=1_000, last=2_000),
+        now=1_100,
+    )
+    fresh = store.upsert(
+        market=Market.USDM,
+        symbol="ETHUSDT",
+        interval="1h",
+        evaluation=_evaluation(first=1_500, last=3_000),
+        now=1_200,
+    )
+
+    assert fresh.candidate_id != old.candidate_id, "known_at 更新即视为新结构"
+    assert fresh.events == (
+        ConvergenceEventKind.EXPIRED,
+        ConvergenceEventKind.CREATED,
+    )
+    old_row = store.get(old.candidate_id)
+    assert old_row is not None
+    assert old_row.state is ConvergenceState.EXPIRED
+    fresh_row = store.get(fresh.candidate_id)
+    assert fresh_row is not None
+    assert fresh_row.structure.known_at == 3_100
+
+
+def test_older_structure_with_earlier_known_at_is_ignored(
+    store: ConvergenceStore,
+) -> None:
+    current = store.upsert(
+        market=Market.USDM,
+        symbol="ETHUSDT",
+        interval="1h",
+        evaluation=_evaluation(first=3_000, last=4_000),
+        now=1_200,
+    )
+    stale = store.upsert(
+        market=Market.USDM,
+        symbol="ETHUSDT",
+        interval="1h",
+        evaluation=_evaluation(first=1_000, last=2_000),
+        now=1_300,
+    )
+
+    assert stale.candidate_id == current.candidate_id
+    assert stale.events == ()
+    rows = store.list_candidates(active_only=False)
+    assert [row.id for row in rows] == [current.candidate_id]
+    assert rows[0].structure.known_at == 4_100, "旧结构不得覆盖最新结构"
+
+
+def test_same_known_at_lower_level_does_not_downgrade(
+    store: ConvergenceStore,
+) -> None:
+    created = store.upsert(
+        market=Market.USDM,
+        symbol="ETHUSDT",
+        interval="1h",
+        evaluation=_evaluation(level=ConvergenceLevel.CONFIRMED_6PT),
+        now=1_100,
+    )
+    downgraded = store.upsert(
+        market=Market.USDM,
+        symbol="ETHUSDT",
+        interval="1h",
+        evaluation=_evaluation(level=ConvergenceLevel.WARNING_4PT),
+        now=1_200,
+    )
+
+    assert downgraded.candidate_id == created.candidate_id
+    assert downgraded.events == ()
+    candidate = store.get(created.candidate_id)
+    assert candidate is not None
+    assert candidate.level is ConvergenceLevel.CONFIRMED_6PT
+
+
+def test_legacy_known_at_zero_row_updates_in_place_when_overlapping(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "convergence.db"
+    first = ConvergenceStore(path)
+    created = first.upsert(
+        market=Market.USDM,
+        symbol="ETHUSDT",
+        interval="1h",
+        evaluation=_evaluation(),
+        now=1_100,
+    )
+    first.close()
+    connection = sqlite3.connect(path)
+    connection.execute(
+        "UPDATE convergence_candidates SET known_at = 0 WHERE id = ?",
+        (created.candidate_id,),
+    )
+    connection.commit()
+    connection.close()
+
+    second = ConvergenceStore(path)
+    try:
+        updated = second.upsert(
+            market=Market.USDM,
+            symbol="ETHUSDT",
+            interval="1h",
+            evaluation=_evaluation(bars_to_apex=6),
+            now=1_200,
+        )
+        candidate = second.get(updated.candidate_id)
+    finally:
+        second.close()
+
+    assert updated.candidate_id == created.candidate_id
+    assert updated.events == ()
+    assert candidate is not None
+    assert candidate.structure.known_at == 2_100, "旧行原地补写 known_at"
+
+
+def test_unique_index_enforces_known_at_identity(tmp_path: Path) -> None:
+    path = tmp_path / "convergence.db"
+    store = ConvergenceStore(path)
+    store.upsert(
+        market=Market.USDM,
+        symbol="ETHUSDT",
+        interval="1h",
+        evaluation=_evaluation(),
+        now=1_100,
+    )
+    store.close()
+    connection = sqlite3.connect(path, isolation_level=None)
+    try:
+        with pytest.raises(sqlite3.IntegrityError):
+            _raw_insert_candidate(
+                connection,
+                symbol="ETHUSDT",
+                interval="1h",
+                known_at=2_100,
+            )
+        _raw_insert_candidate(
+            connection, symbol="ETHUSDT", interval="1h", known_at=0
+        )
+        _raw_insert_candidate(
+            connection, symbol="ETHUSDT", interval="1h", known_at=0
+        )
+    finally:
+        connection.close()
+
+
 def test_archived_candidate_rejects_breakouts(store: ConvergenceStore) -> None:
     candidate_id = _insert(store, "AAAUSDT")
     store.set_disposition(
@@ -633,8 +825,6 @@ def test_settings_persist_and_normalize(store: ConvergenceStore) -> None:
 
 
 def test_legacy_broken_out_rows_are_archived_on_open(tmp_path: Path) -> None:
-    import sqlite3
-
     path = tmp_path / "convergence.db"
     first = ConvergenceStore(path)
     candidate_id = _insert(first, "AAAUSDT")
@@ -780,22 +970,22 @@ def test_list_candidates_orders_by_volume(store: ConvergenceStore) -> None:
     ]
 
 
-def test_list_candidates_orders_by_discovery_time(
+def test_list_candidates_orders_by_known_at(
     store: ConvergenceStore,
 ) -> None:
     store.upsert(
         market=Market.USDM,
         symbol="OLDERUSDT",
         interval="1h",
-        evaluation=_evaluation(),
-        now=1_100,
+        evaluation=_evaluation(first=1_000, last=2_000, known_at=2_100),
+        now=1_300,
         volume=9e8,
     )
     store.upsert(
         market=Market.USDM,
         symbol="NEWERUSDT",
         interval="1h",
-        evaluation=_evaluation(),
+        evaluation=_evaluation(first=3_000, last=4_000, known_at=4_100),
         now=1_200,
         volume=1e7,
     )
@@ -807,7 +997,7 @@ def test_list_candidates_orders_by_discovery_time(
     assert [candidate.symbol for candidate in candidates] == [
         "NEWERUSDT",
         "OLDERUSDT",
-    ], "按发现时间倒序，成交额不影响顺序"
+    ], "按 known_at 确认时间倒序，成交额与落库时间不影响顺序"
 
 
 def test_list_candidates_time_sort_keeps_favorite_and_active_first(
@@ -817,21 +1007,21 @@ def test_list_candidates_time_sort_keeps_favorite_and_active_first(
         market=Market.USDM,
         symbol="STARUSDT",
         interval="1h",
-        evaluation=_evaluation(),
+        evaluation=_evaluation(known_at=1_000),
         now=1_100,
     ).candidate_id
     active = store.upsert(
         market=Market.USDM,
         symbol="ACTIVEUSDT",
         interval="1h",
-        evaluation=_evaluation(),
+        evaluation=_evaluation(known_at=3_000),
         now=1_200,
     ).candidate_id
     broken = store.upsert(
         market=Market.USDM,
         symbol="BROKENUSDT",
         interval="1h",
-        evaluation=_evaluation(),
+        evaluation=_evaluation(known_at=2_000),
         now=1_300,
     ).candidate_id
     store.set_favorite(starred, True, now=1_350)

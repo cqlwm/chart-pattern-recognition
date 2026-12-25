@@ -815,17 +815,26 @@
             </header>
 
             <div class="convergence-toolbar">
-              <div class="convergence-toolbar-group">
+              <div class="convergence-toolbar-row">
+                <input
+                  id="convergence-search"
+                  class="convergence-search"
+                  type="search"
+                  placeholder="搜索标的…"
+                  aria-label="搜索标的"
+                  autocomplete="off"
+                />
                 <div
                   id="convergence-filters"
                   class="convergence-filters"
-                  role="tablist"
+                  role="group"
                   aria-label="按结构完整度过滤"
                 >
                   <button
                     class="ghost-btn active"
                     type="button"
                     data-level="all"
+                    aria-pressed="true"
                   >
                     全部
                   </button>
@@ -833,6 +842,7 @@
                     class="ghost-btn"
                     type="button"
                     data-level="confirmed_6pt"
+                    aria-pressed="false"
                   >
                     6 点
                   </button>
@@ -840,42 +850,60 @@
                     class="ghost-btn"
                     type="button"
                     data-level="warning_4pt"
+                    aria-pressed="false"
                   >
                     4 点预警
                   </button>
                 </div>
-                <div
-                  id="convergence-sort"
-                  class="convergence-filters"
-                  role="group"
-                  aria-label="排序方式"
-                >
-                  <button
-                    class="ghost-btn active"
-                    type="button"
-                    data-sort="volume"
-                    title="按 24h 成交额降序"
-                  >
-                    成交额
-                  </button>
-                  <button
-                    class="ghost-btn"
-                    type="button"
-                    data-sort="time"
-                    title="按发现时间倒序"
-                  >
-                    时间
-                  </button>
-                </div>
               </div>
-              <div class="convergence-toolbar-actions">
+              <div class="convergence-toolbar-row">
+                <label class="convergence-select-field">
+                  <span>状态</span>
+                  <select id="convergence-status-filter" aria-label="按状态过滤">
+                    <option value="active" selected>监控中</option>
+                    <option value="broken_out">已突破</option>
+                    <option value="closed">已失效/过期</option>
+                    <option value="all">全部</option>
+                  </select>
+                </label>
+                <label class="convergence-select-field">
+                  <span>周期</span>
+                  <select id="convergence-interval-filter" aria-label="按周期过滤">
+                    <option value="all" selected>全部</option>
+                    <option value="1d">1d</option>
+                    <option value="4h">4h</option>
+                    <option value="1h">1h</option>
+                    <option value="30m">30m</option>
+                    <option value="15m">15m</option>
+                  </select>
+                </label>
+                <label class="convergence-select-field">
+                  <span>处置</span>
+                  <select
+                    id="convergence-disposition-filter"
+                    aria-label="按处置过滤"
+                  >
+                    <option value="all" selected>全部</option>
+                    <option value="none">待处理</option>
+                    <option value="handled">已处理</option>
+                    <option value="ignored">已忽略</option>
+                  </select>
+                </label>
                 <label class="convergence-toggle">
-                  <input id="convergence-active-only" type="checkbox" checked />
-                  <span>只看监控中</span>
+                  <input id="convergence-favorites-only" type="checkbox" />
+                  <span>仅关注</span>
                 </label>
                 <button
-                  id="convergence-cleanup"
+                  id="convergence-clear-filters"
                   class="ghost-btn"
+                  type="button"
+                  hidden
+                >
+                  清除筛选
+                </button>
+                <button
+                  id="convergence-cleanup"
+                  class="ghost-btn convergence-cleanup"
                   type="button"
                   title="清理已处理/已忽略的候选"
                 >
@@ -888,7 +916,101 @@
               等待扫描…
             </div>
             <div id="convergence-summary" class="convergence-summary"></div>
-            <ul id="convergence-list" class="convergence-list"></ul>
+
+            <div class="convergence-table-wrap">
+              <table class="convergence-table">
+                <thead>
+                  <tr>
+                    <th scope="col" data-sort-header aria-sort="none">
+                      <button
+                        type="button"
+                        class="convergence-sort"
+                        data-sort-key="symbol"
+                      >
+                        标的<span
+                          class="convergence-sort-icon"
+                          aria-hidden="true"
+                        ></span>
+                      </button>
+                    </th>
+                    <th scope="col" data-sort-header aria-sort="none">
+                      <button
+                        type="button"
+                        class="convergence-sort"
+                        data-sort-key="state"
+                      >
+                        状态<span
+                          class="convergence-sort-icon"
+                          aria-hidden="true"
+                        ></span>
+                      </button>
+                    </th>
+                    <th scope="col" data-sort-header aria-sort="none">
+                      <button
+                        type="button"
+                        class="convergence-sort"
+                        data-sort-key="distance"
+                      >
+                        距顶点<span
+                          class="convergence-sort-icon"
+                          aria-hidden="true"
+                        ></span>
+                      </button>
+                    </th>
+                    <th
+                      scope="col"
+                      class="convergence-col-num"
+                      data-sort-header
+                      aria-sort="none"
+                    >
+                      <button
+                        type="button"
+                        class="convergence-sort"
+                        data-sort-key="score"
+                      >
+                        评分<span
+                          class="convergence-sort-icon"
+                          aria-hidden="true"
+                        ></span>
+                      </button>
+                    </th>
+                    <th
+                      scope="col"
+                      class="convergence-col-num"
+                      data-sort-header
+                      aria-sort="none"
+                    >
+                      <button
+                        type="button"
+                        class="convergence-sort"
+                        data-sort-key="volume"
+                      >
+                        成交额<span
+                          class="convergence-sort-icon"
+                          aria-hidden="true"
+                        ></span>
+                      </button>
+                    </th>
+                    <th scope="col" data-sort-header aria-sort="none">
+                      <button
+                        type="button"
+                        class="convergence-sort"
+                        data-sort-key="known_at"
+                      >
+                        确认<span
+                          class="convergence-sort-icon"
+                          aria-hidden="true"
+                        ></span>
+                      </button>
+                    </th>
+                    <th scope="col" class="convergence-expand-col">
+                      <span class="convergence-visually-hidden">展开</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody id="convergence-rows"></tbody>
+              </table>
+            </div>
             <p id="convergence-empty" class="pattern-empty" hidden>
               暂无收敛候选
             </p>

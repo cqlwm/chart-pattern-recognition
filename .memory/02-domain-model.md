@@ -2427,8 +2427,9 @@ width_start / width_end / score / bars_to_apex / known_at`。
 - 结构跨度上限 `max_span_bars = 400` 根（含首末锚点）；5m 约 33 小时，
   覆盖 12-11 21:00 → 12-12 22:25 的 305 根示例。
 - `bars_to_apex`：决策根到顶点所在根的剩余根数；`<= 0` 只表示顶点已过，**不再**触发过期。
-- `known_at`：末锚点 `confirm_index` 所在 bar 的开盘时间；结构最早可知时点，
-  突破扫描只能从这里开始，禁止回填到更早的 bar（未来函数）。
+- `known_at`：末锚点 `confirm_index` 所在 bar 的开盘时间（4 点取第 4 点、6 点取
+  第 6 点）；结构最早可知时点、候选唯一键与时间排序键。突破扫描只能从这里开始，
+  禁止回填到更早的 bar（未来函数）。
 - 全部时间字段是绝对时间，**禁止**用窗口下标：扫描窗口每 tick 滑动，下标不可复用。
 
 ### ConvergenceEvaluation
@@ -2459,12 +2460,13 @@ width_start / width_end / score / bars_to_apex / known_at`。
 ### ConvergenceSort（排序方式）
 
 `volume / time`：候选板排序键。`volume` 按 24h 报价成交额降序；`time` 按
-`created_at` 发现时间倒序。关注置顶、活跃优先、终结按更新时间倒序在两种模式下不变。
+`known_at` 确认时间倒序。关注置顶、活跃优先、终结按更新时间倒序在两种模式下不变。
 
 ### 候选表 `convergence_candidates`
 
 一行 = **一段结构**（episode），不是一次扫描。主键 `id`；唯一性由
-`(market, symbol, interval)` + 首锚点时间在应用层保证。
+`(market, symbol, interval, known_at)` 保证，并由部分唯一索引
+`WHERE known_at > 0` 在数据库层兜底（旧库 `known_at = 0` 行不参与唯一约束）。
 
 | 字段 | 含义 |
 | --- | --- |
@@ -2473,7 +2475,7 @@ width_start / width_end / score / bars_to_apex / known_at`。
 | `favorite` | 关注标记（0/1）：用户认为值得交易但时机未到；置顶排序，做出处置时自动清零 |
 | `anchors` | JSON `[[time, price, kind], ...]`，绝对时间 |
 | `upper_slope / lower_slope / apex_time` | 边界线与顶点 |
-| `known_at` | 结构可知时点；突破扫描下界 |
+| `known_at` | 结构可知时点；结构身份唯一键、突破扫描下界与时间排序键 |
 | `breakout_stage / breakout_at` | 累计突破等级与最近一次突破的 bar 开盘时间 |
 | `expires_at` | 顶点所在 bar 的收盘时刻；仅展示/排序参考，不再触发状态变更 |
 | `bars_to_apex` | 最近一次判定时的剩余根数，用于紧急度排序 |
@@ -2483,7 +2485,8 @@ width_start / width_end / score / bars_to_apex / known_at`。
 
 规则：
 
-1. 同一槽位的同一段结构原地更新；首锚点晚于上一段末锚点才另起一行。
+1. 同一槽位的同一 `known_at` 原地更新；`known_at` 更晚才另起一行，更早的旧结构忽略。
+   同一 `known_at` 的 4 点结构只允许升级为 6 点（写一次 `upgraded`），禁止 6 点降级。
 2. `broken_out` 可继续更新突破等级；`invalidated` / `expired` 为终结状态，
    不会被重叠扫描复活。
 3. `superseded` 不是独立状态：新结构出现时，同槽位此前所有未终结的旧候选
@@ -2492,8 +2495,8 @@ width_start / width_end / score / bars_to_apex / known_at`。
 4. 不按顶点或时间自动过期清扫；`bars_to_apex <= 0` 只影响展示，自动过期只由
    同槽位新结构触发。
 5. 面板排序：**关注置顶 → 活跃优先 → 排序键 → 距顶点升序（终结按更新时间倒序）**。
-   排序键由 `ConvergenceSort` 选择：`volume`（默认，成交额降序）或 `time`（`created_at`
-   发现时间倒序）；人工处置与突破等级只作为徽章展示，不参与排序。成交额来自扫描时的
+   排序键由 `ConvergenceSort` 选择：`volume`（默认，成交额降序）或 `time`（`known_at`
+   确认时间倒序）；人工处置与突破等级只作为徽章展示，不参与排序。成交额来自扫描时的
    宇宙快照，随每根 bar 的 upsert 刷新。
 6. 关注与处置的关系：关注由用户独立设置；一旦写入 `handled` / `ignored`，关注在同一事务里清零，
    撤销处置不会恢复关注。扫描器的 `_update_active` 不触碰 `favorite`，结构演化不会丢标记。

@@ -30,6 +30,7 @@ def _evaluation(
     level: ConvergenceLevel = ConvergenceLevel.CONFIRMED_6PT,
     *,
     apex: int = 4_000_000_000,
+    known_at: int | None = None,
 ) -> ConvergenceEvaluation:
     structure = ConvergenceStructure(
         level=level,
@@ -46,7 +47,7 @@ def _evaluation(
         width_end=10.0,
         score=0.8,
         bars_to_apex=12,
-        known_at=_NOW - 1_000,
+        known_at=_NOW - 1_000 if known_at is None else known_at,
     )
     return ConvergenceEvaluation(
         state=ConvergenceState.FORMING,
@@ -80,12 +81,13 @@ def _create(
     interval: str = "1h",
     volume: float = 0.0,
     now: int = _NOW,
+    known_at: int | None = None,
 ) -> int:
     result = store.upsert(
         market=Market.USDM,
         symbol=symbol,
         interval=interval,
-        evaluation=_evaluation(level),
+        evaluation=_evaluation(level, known_at=known_at),
         now=now,
         volume=volume,
     )
@@ -119,6 +121,7 @@ def test_candidates_return_geometry(
     assert row["state"] == "forming"
     assert row["level"] == "confirmed_6pt"
     assert row["disposition"] == "none"
+    assert row["known_at"] == _NOW - 1_000
     assert row["volume"] == 0.0
     assert row["favorite"] is False
     assert row["breakout_stage"] == 0
@@ -184,8 +187,20 @@ def test_candidates_sort_volume_or_time(
     api: tuple[TestClient, ConvergenceStore],
 ) -> None:
     client, store = api
-    _create(store, "OLDERUSDT", volume=9e8, now=_NOW)
-    _create(store, "NEWERUSDT", volume=1e7, now=_NOW + 60)
+    _create(
+        store,
+        "OLDERUSDT",
+        volume=9e8,
+        now=_NOW + 60,
+        known_at=_NOW - 1_000,
+    )
+    _create(
+        store,
+        "NEWERUSDT",
+        volume=1e7,
+        now=_NOW,
+        known_at=_NOW - 500,
+    )
 
     by_volume = client.get("/api/convergence/candidates").json()
     by_time = client.get(
@@ -199,7 +214,7 @@ def test_candidates_sort_volume_or_time(
     assert [row["symbol"] for row in by_time["candidates"]] == [
         "NEWERUSDT",
         "OLDERUSDT",
-    ], "sort=time 按发现时间倒序"
+    ], "sort=time 按 known_at 确认时间倒序，落库时间不影响"
 
 
 def test_candidates_reject_unknown_sort(

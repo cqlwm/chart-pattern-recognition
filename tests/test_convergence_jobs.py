@@ -15,6 +15,7 @@ from pandas import DataFrame
 from chart_pattern_recognition.analysis.convergence import (
     ConvergenceAnchor,
     ConvergenceDirection,
+    ConvergenceDisposition,
     ConvergenceEvaluation,
     ConvergenceLevel,
     ConvergenceState,
@@ -431,6 +432,63 @@ def test_recent_broken_out_structure_is_created_with_backfill() -> None:
     assert candidate.breakout_stage == 1
     assert candidate.breakout_at == _NOW - 3 * _STEP
     assert candidate.direction is ConvergenceDirection.DOWN
+
+
+def test_archived_slot_allows_overlapping_structure_with_newer_known_at() -> None:
+    store = ConvergenceStore(None)
+    old = store.upsert(
+        market=Market.USDM,
+        symbol="AAAUSDT",
+        interval="1h",
+        evaluation=_evaluation(),
+        now=_NOW - 10 * _STEP,
+    )
+    store.set_disposition(
+        old.candidate_id, ConvergenceDisposition.HANDLED, now=_NOW - 9 * _STEP
+    )
+    store.archive_disposed(now=_NOW - 8 * _STEP)
+    structure = _structure(
+        first=_NOW - 15 * _STEP,
+        last=_NOW - 3 * _STEP,
+    )
+    frame = _frame_with_closes([100.0, 100.0, 90.0], start=_NOW - 4 * _STEP)
+
+    def detect(_: DataFrame, __: str, ___: int) -> Detection:
+        return Detection(
+            close=90.0,
+            evaluation=ConvergenceEvaluation(
+                state=ConvergenceState.BROKEN_OUT,
+                structure=structure,
+                direction=ConvergenceDirection.DOWN,
+                upper_price=102.0,
+                lower_price=98.0,
+            ),
+        )
+
+    def fetch(
+        instrument: Instrument, interval: str, limit: int
+    ) -> OhlcvResult:
+        del interval, limit
+        return OhlcvResult(instrument, frame)
+
+    scanner = _scanner(
+        store,
+        fetch=fetch,
+        detect=detect,
+        universe=lambda: [_entry("AAAUSDT")],
+    )
+
+    report = scanner.tick(_NOW)
+
+    assert report.created == 1, "known_at 更晚的重叠结构应重新进入监控"
+    rows = store.list_candidates(active_only=True)
+    assert len(rows) == 1
+    assert rows[0].id != old.candidate_id
+    assert rows[0].structure.known_at == structure.known_at
+    old_row = store.get(old.candidate_id)
+    assert old_row is not None
+    assert old_row.state is ConvergenceState.EXPIRED
+    assert old_row.archived_at is not None
 
 
 def test_tick_does_not_expire_candidates() -> None:

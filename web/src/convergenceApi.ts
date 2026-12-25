@@ -45,6 +45,8 @@ export interface ConvergenceCandidate {
   bars_to_apex: number;
   apex_time: number;
   expires_at: number;
+  /** 末锚点确认 K 线开盘时间（UTC epoch 秒）；结构身份与时间排序键。 */
+  known_at: number;
   /** 累计折点突破等级；0 表示尚未突破。 */
   breakout_stage: number;
   /** 最近一次突破的 bar 开盘时间（UTC epoch 秒）。 */
@@ -103,8 +105,10 @@ export interface ConvergenceSettings {
 
 export interface ConvergenceQuery {
   activeOnly: boolean;
-  sort: ConvergenceSort;
-  level?: ConvergenceLevel;
+  /** 不传由服务端按默认排序（成交额降序）；面板本地排序不传。 */
+  sort?: ConvergenceSort;
+  /** 服务端状态过滤（重复的 state 查询参数）。 */
+  states?: readonly ConvergenceState[];
   limit?: number;
 }
 
@@ -114,11 +118,13 @@ export async function fetchConvergenceCandidates(
 ): Promise<ConvergenceCandidate[]> {
   const params = new URLSearchParams({
     active_only: String(query.activeOnly),
-    sort: query.sort,
     limit: String(query.limit ?? 100),
   });
-  if (query.level !== undefined) {
-    params.append("level", query.level);
+  if (query.sort !== undefined) {
+    params.append("sort", query.sort);
+  }
+  for (const state of query.states ?? []) {
+    params.append("state", state);
   }
   const payload = await requestJson<{ candidates: ConvergenceCandidate[] }>(
     `/api/convergence/candidates?${params.toString()}`,

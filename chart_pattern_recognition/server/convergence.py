@@ -328,6 +328,7 @@ def _candidate_dto(
         ),
         apex_time=candidate.structure.apex_time,
         expires_at=candidate.expires_at,
+        known_at=candidate.structure.known_at,
         breakout_stage=candidate.breakout_stage,
         breakout_at=candidate.breakout_at,
         upper_price=upper,

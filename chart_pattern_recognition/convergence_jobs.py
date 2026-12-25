@@ -598,11 +598,8 @@ class ConvergenceScanner:
         if existing is not None:
             if existing.archived_at is None:
                 return True
-            # 已归档的同一段结构不复活；更晚的新结构仍可重新进入监控。
-            return (
-                evaluation.structure.first_anchor_time
-                > existing.structure.last_anchor_time
-            )
+            # 已归档的同一段结构不复活；known_at 更晚的新结构仍可重新进入监控。
+            return evaluation.structure.known_at > existing.structure.known_at
         if "time" not in frame.columns or "close" not in frame.columns:
             return False
         events = track_breakouts(
