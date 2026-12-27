@@ -2567,6 +2567,30 @@ width_start / width_end / score / bars_to_apex / known_at`。
 - `ControlSample`：未突破即终结样本，以 `terminal_bar` 当根收盘为基准、无方向。
 - `FrameAnalysis`：单个 `(symbol, interval)` 的样本集合 + `BaselineSummary`（全体 bar 无方向前瞻）。
 
+### 收敛反向突破样本口径（evaluation/convergence_reverse_break.py，2026-12-27）
+
+- 触发：`ReplayEpisode.stage_events[0]`（`stage 1` 首次折点突破；`trigger_bar = event.bar`，
+  `trigger_level = event.level_price`，`trigger_close = close[trigger_bar]`）；无 `stage_events` 的
+  episode 不产生样本。
+- 反向目标 `target_price`：向上触发 = 结构 LOW 锚点价的最大值（最近内部低点）；向下触发 =
+  结构 HIGH 锚点价的最小值（最近内部高点）。
+- 反向腿：Zigzag 折点序列中，腿首根（前一折点 `confirm_index`）`>= trigger_bar` 的第一根反向腿
+  及其同向隔一根的第二根（向上触发数 `LOW` 折点收尾的下降腿，向下触发数 `HIGH` 折点收尾的上升腿）；
+  需 `confirmed` 且 `confirm_index` 非空。
+- `ReverseOutcome`：`success`（两根反向腿任一腿的 `[leg_start, leg_end]` 内收盘价严格越过
+  `target_price`），`failed`（两腿走完未越过），`censored`（数据末不足两根已确认反向腿）。
+- `ReverseBreakSample(symbol, interval, group, direction, trigger_bar, trigger_time, trigger_close,
+  trigger_level, target_price, outcome, hit_leg, hit_bar, bars_to_hit, first_leg_start_bar,
+  window_end_bar)`：`hit_leg` 1/2，`bars_to_hit = hit_bar - trigger_bar`，`window_end_bar` =
+  第二根反向腿确认前一根；删失时 `hit_*` / `bars_to_hit` / `window_end_bar` 为 None。
+- 去重（`samples_from_episodes` 返回 `(样本, 重复剔除数)`）：按 `trigger_bar` 排序，同方向、
+  `trigger_level` 近似相等（`math.isclose` 1e-9）且 `trigger_bar <= 已采纳样本 window_end_bar`
+  （删失样本取数据末根）的触发视为重复记录剔除。
+- `group`：`6pt`（`level_initial == confirmed_6pt`）、`4to6`（最终 `level == confirmed_6pt`）、
+  其余 `4pt`。
+- `ReverseFrameAnalysis(symbol, interval, bars, first_time, last_time, episodes, triggers, samples,
+  skipped_duplicate)`：`triggers` = 有 `stage_events` 的 episode 数。
+
 ## SocialPost（发帖队列，落盘目录）
 
 路径：`.data/social/outbox/<post_id>/request.json + card.png`。一条请求一个目录，

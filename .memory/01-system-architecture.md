@@ -502,6 +502,17 @@ P2 不接 `/api/overview`、不改前端；它只回答“哪些 setup 有资格
   `expired / invalidated`（ATR 尺度）；基准 = 同周期全体 bar。`convergence_breakout_report.py`
   是离线 CLI：只读 `.data/klines/{market}`，写 `.data/trade-review/CONVERGENCE_BREAKOUT_<market>.md/.json`，
   不触网、不写候选库。
+- **反向突破统计（evaluation/convergence_reverse_break.py / convergence_reverse_break_report.py）**：
+  口径 = 收敛结构第一次折点突破（`stage_events[0]`，`stage 1`）后，触发根起第一、第二根反向
+  Zigzag 线段（腿首根 `>=` 触发根；向上突破数下降腿，向下突破数上升腿）各自 bar 区间内
+  收盘价是否严格越过对侧内部顶点（向上突破看低点锚点最高价，向下突破看高点锚点最低价）。
+  `ReverseOutcome` 三态：`success`（第 1/2 根任一根内达成）、`failed`（两根走完未越过）、
+  `censored`（数据末不足两根已确认反向腿，不计入成功率分母）；中间回抽腿与窗外 bar 不算。
+  去重 = 同方向、同内部顶点价且落在已采纳样本观察窗（触发根 → 第二根反向腿确认前一根）内的
+  触发视为被相邻/升级结构重复记录而剔除；不同顶点/方向各自独立。`convergence_reverse_break_report.py`
+  离线 CLI 按 `all / 4pt / 6pt / 4to6` × 方向聚合 + 全周期合计，写
+  `.data/trade-review/CONVERGENCE_REVERSE_BREAK_<market>.md/.json`；`--workers` 用进程池按文件并行，
+  不触网、不写候选库。
 
 ### research/evidence.py（L4.5c 统一证据）
 
@@ -1182,6 +1193,8 @@ cli/commands.py ──→ convergence_jobs.py + analysis/convergence_store.py（
 evaluation/convergence_replay.py ──→ analysis/convergence.py + atr.py + zigzag.py + intervals.py
 evaluation/convergence_breakout.py ──→ evaluation/convergence_replay.py + analysis/convergence.py + atr.py
 evaluation/convergence_breakout_report.py ──→ evaluation/{convergence_breakout,convergence_replay}.py + instruments.py + analysis/convergence.py
+evaluation/convergence_reverse_break.py ──→ evaluation/{convergence_replay,convergence_breakout}.py + analysis/convergence.py + zigzag.py
+evaluation/convergence_reverse_break_report.py ──→ evaluation/convergence_reverse_break.py + instruments.py + analysis/convergence.py
 analysis/structure_stats.py ──→ zigzag.py（仅取 PivotKind / ZigzagPivot）
 analysis/time_patterns.py ──→ 无（纯时间桶与开收盘）
 analysis/barriers.py ──→ 无（纯屏障模拟）
