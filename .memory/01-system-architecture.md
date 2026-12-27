@@ -513,6 +513,16 @@ P2 不接 `/api/overview`、不改前端；它只回答“哪些 setup 有资格
   离线 CLI 按 `all / 4pt / 6pt / 4to6` × 方向聚合 + 全周期合计，写
   `.data/trade-review/CONVERGENCE_REVERSE_BREAK_<market>.md/.json`；`--workers` 用进程池按文件并行，
   不触网、不写候选库。
+- **顺势三笔结构统计（evaluation/convergence_follow_structure.py / convergence_follow_structure_report.py）**：
+  同一触发（`stage_events[0]`）下，取「突破内部极点的那一笔」为第 1 笔、加之后两笔共 3 笔
+  （4 个折点）：腿 k 覆盖 `[pivots[k-1].confirm_index, pivots[k].confirm_index - 1]`，包含
+  触发根的腿即突破腿（与 `ZigzagSegment` 的段区间一致），窗口 = `pivots[k-1 : k+3]`；分类直接
+  复用 `structure_stats.classify_window`（上升 / 下降 / 收敛 / 扩散 / 持平无结构）。向上突破后
+  为上升、向下突破后为下降 → `FollowOutcome.SUCCESS`，其余 `FAILED`；第 3 笔终点折点未确认
+  或触发根早于第一段 / 落在未确认末腿内 → `CENSORED`（不进成功率分母）。去重规则同反向突破
+  统计（同方向同顶点价且 `trigger_bar <= 观察窗末根`）。报告按 `all / 4pt / 6pt / 4to6` × 方向
+  给出顺势率与上升 / 下降 / 收敛 / 扩散 / 无结构分布 + 全周期合计，写
+  `.data/trade-review/CONVERGENCE_FOLLOW_STRUCTURE_<market>.md/.json`；`--workers` 进程池并行。
 
 ### research/evidence.py（L4.5c 统一证据）
 
@@ -1195,6 +1205,8 @@ evaluation/convergence_breakout.py ──→ evaluation/convergence_replay.py + 
 evaluation/convergence_breakout_report.py ──→ evaluation/{convergence_breakout,convergence_replay}.py + instruments.py + analysis/convergence.py
 evaluation/convergence_reverse_break.py ──→ evaluation/{convergence_replay,convergence_breakout}.py + analysis/convergence.py + zigzag.py
 evaluation/convergence_reverse_break_report.py ──→ evaluation/convergence_reverse_break.py + instruments.py + analysis/convergence.py
+evaluation/convergence_follow_structure.py ──→ evaluation/{convergence_replay,convergence_reverse_break}.py + analysis/structure_stats.py + zigzag.py
+evaluation/convergence_follow_structure_report.py ──→ evaluation/convergence_follow_structure.py + instruments.py + analysis/{convergence,structure_stats}.py
 analysis/structure_stats.py ──→ zigzag.py（仅取 PivotKind / ZigzagPivot）
 analysis/time_patterns.py ──→ 无（纯时间桶与开收盘）
 analysis/barriers.py ──→ 无（纯屏障模拟）

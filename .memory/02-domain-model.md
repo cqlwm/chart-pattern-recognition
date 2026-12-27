@@ -2591,6 +2591,25 @@ width_start / width_end / score / bars_to_apex / known_at`。
 - `ReverseFrameAnalysis(symbol, interval, bars, first_time, last_time, episodes, triggers, samples,
   skipped_duplicate)`：`triggers` = 有 `stage_events` 的 episode 数。
 
+### 收敛顺势三笔结构样本口径（evaluation/convergence_follow_structure.py，2026-12-27）
+
+- 触发同反向突破统计：`ReplayEpisode.stage_events[0]`（`stage 1`）；无 `stage_events` 不产样本。
+- 突破腿定位：腿 k 覆盖 `[pivots[k-1].confirm_index, pivots[k].confirm_index - 1]`（与
+  `ZigzagSegment` 段区间一致；未闭合末腿延伸到数据末），包含 `trigger_bar` 的腿即突破腿；
+  触发根早于第一段起点或无腿可落 → `censored`。
+- 三笔窗口 = `pivots[k-1 : k+3]`（突破腿 + 后两笔，4 个折点）；第 3 笔终点折点
+  `confirm_index` 即 `confirm_bar`，`window_end_bar = confirm_bar - 1`，
+  `bars_to_confirm = confirm_bar - trigger_bar`；缺 confirm → `censored`。
+- 分类：复用 `structure_stats.classify_window` → `WindowShape.RISING / FALLING /
+  CONVERGING / EXPANDING`，持平 / 不交替返回 `None`（无结构）。
+- `FollowOutcome`：`success`（向上触发且 `shape == rising`，或向下触发且 `shape == falling`）、
+  `failed`（其余已判定情形）、`censored`（数据末不足三笔）。
+- `FollowSample(symbol, interval, group, direction, trigger_bar, trigger_time, trigger_close,
+  trigger_level, outcome, shape, breakout_leg_start_bar, window_end_bar, confirm_bar,
+  bars_to_confirm)`；`FollowFrameAnalysis` 字段同 `ReverseFrameAnalysis`。
+- 去重规则、group 口径与反向突破统计完全一致（同方向、同 `trigger_level`、`trigger_bar <=
+  已采纳样本 window_end_bar` 或数据末根）。
+
 ## SocialPost（发帖队列，落盘目录）
 
 路径：`.data/social/outbox/<post_id>/request.json + card.png`。一条请求一个目录，
