@@ -523,6 +523,17 @@ P2 不接 `/api/overview`、不改前端；它只回答“哪些 setup 有资格
   统计（同方向同顶点价且 `trigger_bar <= 观察窗末根`）。报告按 `all / 4pt / 6pt / 4to6` × 方向
   给出顺势率与上升 / 下降 / 收敛 / 扩散 / 无结构分布 + 全周期合计，写
   `.data/trade-review/CONVERGENCE_FOLLOW_STRUCTURE_<market>.md/.json`；`--workers` 进程池并行。
+- **收敛候选交易模式探索（evaluation/convergence_setups.py / convergence_setups_report.py）**：
+  在 stage 1 内部顶点突破（触发根）、顺势三笔确认根（`follow_confirm`）、反向突破命中根
+  （`reverse_confirm`）与边界突破根（`boundary_break`）上展开 8 个候选臂（4 对同入场根反向
+  对照：`stage_break/stage_fade`、`follow_confirm/follow_fade`、`reverse_confirm/reverse_cont`、
+  `boundary_break/boundary_fade`）。统一屏障模型：信号根收盘入场，1×ATR(8) 止损，rr×ATR(8)
+  目标（rr = 2/3），72 根时间屏障，同根先止损，往返 14bp 成本；`simulate_barrier` 单笔模拟、
+  `build_trades` 展开、`analyze_frame` 回放（含 `convergence_breakout` 的边界突破样本）。
+  `convergence_setups_report.py` 离线 CLI 按周期 × 臂 × rr 聚合（n / 胜率 / 止损 / 超时 /
+  净均值 R / 30 天块 bootstrap 95% CI / 平均根数）+ 全周期合计 + 分突破方向，写
+  `.data/trade-review/CONVERGENCE_SETUPS_<market>.md/.json`；`--workers` 进程池并行。
+  纯描述性探索，不写 evidence。
 
 ### research/evidence.py（L4.5c 统一证据）
 
@@ -1207,6 +1218,8 @@ evaluation/convergence_reverse_break.py ──→ evaluation/{convergence_replay
 evaluation/convergence_reverse_break_report.py ──→ evaluation/convergence_reverse_break.py + instruments.py + analysis/convergence.py
 evaluation/convergence_follow_structure.py ──→ evaluation/{convergence_replay,convergence_reverse_break}.py + analysis/structure_stats.py + zigzag.py
 evaluation/convergence_follow_structure_report.py ──→ evaluation/convergence_follow_structure.py + instruments.py + analysis/{convergence,structure_stats}.py
+evaluation/convergence_setups.py ──→ evaluation/{convergence_replay,convergence_follow_structure,convergence_reverse_break,convergence_breakout}.py + atr.py + zigzag.py
+evaluation/convergence_setups_report.py ──→ evaluation/convergence_setups.py + research/stats.py + instruments.py
 analysis/structure_stats.py ──→ zigzag.py（仅取 PivotKind / ZigzagPivot）
 analysis/time_patterns.py ──→ 无（纯时间桶与开收盘）
 analysis/barriers.py ──→ 无（纯屏障模拟）

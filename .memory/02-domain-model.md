@@ -2610,6 +2610,29 @@ width_start / width_end / score / bars_to_apex / known_at`。
 - 去重规则、group 口径与反向突破统计完全一致（同方向、同 `trigger_level`、`trigger_bar <=
   已采纳样本 window_end_bar` 或数据末根）。
 
+### 收敛候选交易模式样本口径（evaluation/convergence_setups.py，2026-12-28）
+
+- 8 个候选臂（`SetupArm`，4 对同入场根反向对照）：
+  `stage_break/stage_fade`（触发根 = `FollowSample.trigger_bar` 收盘，沿 / 反突破方向）、
+  `follow_confirm/follow_fade`（`FollowOutcome.SUCCESS` 且 `confirm_bar` 非空的确认根收盘）、
+  `reverse_confirm/reverse_cont`（`ReverseOutcome.SUCCESS` 且 `hit_bar` 非空，沿反转 / 原方向）、
+  `boundary_break/boundary_fade`（`BreakoutSample.breakout_bar` 收盘，沿 / 反突破方向）。
+- `simulate_barrier`：入场根收盘入场、止损 = 入场价 ∓ 1×ATR(8)、目标 = 入场价 ± rr×ATR(8)，
+  从入场根后一根起逐根扫描，同根先止损，最长 72 根，到期按收盘价出场；
+  `r_gross = direction × (exit − entry) / atr`，`r_net = r_gross − entry × (2fee + 2slip) / atr`。
+  入场根之后没有 K 线、ATR 非有限或 ≤ 0 → 不可交易，`simulate_barrier` 返回 None、`build_trades`
+  按信号计入 `skipped`。
+- `SetupTrade(symbol, interval, group, arm, breakout_direction, direction, rr, entry_bar,
+  entry_time, entry, atr, exit_reason, bars_held, r_gross, r_net)`：`exit_reason ∈ target / stop /
+  timeout`，`direction = +1 / -1`，`rr ∈ {2.0, 3.0}`（`DEFAULT_RR`）。
+- `SetupFrameAnalysis(symbol, interval, bars, first_time, last_time, episodes, follow_triggers,
+  follow_success, reverse_success, trades, skipped)`：`follow_triggers/success` 取顺势三笔样本集，
+  `reverse_success` 取反向突破样本集。
+- 报告 `SetupRow(arm, rr, n, hits, hit_rate, stops, timeouts, mean_r_net, ci_low, ci_high,
+  mean_bars)`、`DirectionRow(arm, rr, breakout_direction, n, hit_rate, mean_r_net, ci_low, ci_high)`；
+  CI 用 `research.stats.block_bootstrap_ci`（30 天块，2000 次，seed=0）。空白组合输出 n=0 行、
+  指标为 None；分方向表不为 0 样本组合出行。
+
 ## SocialPost（发帖队列，落盘目录）
 
 路径：`.data/social/outbox/<post_id>/request.json + card.png`。一条请求一个目录，

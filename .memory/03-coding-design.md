@@ -97,6 +97,8 @@ chart_pattern_recognition/
     convergence_reverse_break_report.py  # 收敛反破统计：读缓存（可进程池并行）→ 聚合 → Markdown + JSON
     convergence_follow_structure.py     # 收敛突破内部首个顶点后三笔 Zigzag 结构是否顺势（复用 classify_window）
     convergence_follow_structure_report.py  # 收敛顺势三笔结构统计：读缓存（可进程池并行）→ 聚合 → Markdown + JSON
+    convergence_setups.py               # 收敛候选交易模式：8 个候选臂 × 1ATR 止损 / rr×ATR 目标 / 72 根屏障 / 14bp 的屏障模拟
+    convergence_setups_report.py        # 收敛候选交易模式探索：读缓存（可进程池并行）→ 聚合（臂 × rr / 分周期 / 分方向）→ Markdown + JSON
     zone_entry_report.py        # H3 证据：70/30 切分 + 状态判定 + JSON
     range_ablation.py           # L4.5c range shape/location 探索性分层报告
     trade_review.py             # L4.5c 逐笔复盘：结构重算 + 规则核对 + 盈亏归因
@@ -152,6 +154,8 @@ tests/
   test_convergence_reverse_break_report.py # 收敛反破统计：聚合（删失不进分母）、全周期合计、4to6 分组、Markdown、缓存读取
   test_convergence_follow_structure.py # 收敛顺势三笔结构：突破腿定位（含边界）、上升/下降/逆势/收敛/扩散/无结构、删失、去重
   test_convergence_follow_structure_report.py # 收敛顺势统计：聚合（删失不进分母）、形态分布、全周期合计、4to6 分组、Markdown、缓存读取
+  test_convergence_setups.py          # 收敛候选交易模式：屏障模拟（目标/止损/同根先止损/超时/截断/非法输入）、8 臂展开与方向、跳过、analyze_frame 冒烟
+  test_convergence_setups_report.py   # 收敛候选交易模式报告：聚合（空行/CI/全周期/分方向）、Markdown 渲染、JSON 序列化、缓存读取
   test_tickers.py               # 自选批量行情：解析、过滤、缓存、市场隔离
   test_ticker_api.py            # /api/ticker：参数校验、DTO、上游错误
   test_binance_ticker.py        # 24hr ticker：市场端点、限流观察、错误收敛

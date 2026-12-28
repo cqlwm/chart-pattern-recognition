@@ -4437,3 +4437,49 @@ uv run python -m chart_pattern_recognition.strategy.alpha_fvg_break_report
 
 
 
+## 2026-12-28 · R-CONVERGENCE-SETUPS-001 收敛区间候选交易模式探索（描述性，NO EDGE）
+
+**目的**：基于收敛结构（4/6 点）已有的三类样本（stage 1 内部顶点突破触发、顺势三笔确认、
+反向突破命中），加上边界突破样本，检验 8 个最直接候选臂是否有概率优势。
+
+**口径**：4 对同入场根反向对照臂：`stage_break/stage_fade`（触发根收盘）、
+`follow_confirm/follow_fade`（顺势三笔确认根收盘）、`reverse_confirm/reverse_cont`
+（反向突破命中根收盘）、`boundary_break/boundary_fade`（区间边界突破根收盘）。
+统一屏障模型：信号根收盘入场，1×ATR(8) 止损，rr×ATR(8) 目标（rr=2/3），72 根时间屏障，
+同根先止损，14bp 成本；30 天块 bootstrap 95% CI。5 个周期（1d/4h/1h/30m/15m，USDM，
+`min_bars=300`），共 114,156 笔交易（1d 2,012 ｜ 4h 63,580 ｜ 1h 20,760 ｜ 30m 4,340 ｜ 15m 23,464）。
+代码 `evaluation/convergence_setups.py` + `convergence_setups_report.py`，产物
+`.data/trade-review/CONVERGENCE_SETUPS_usdm.md/.json`。
+
+**主结果**（全周期合计，两方向合并，净均值 R）：
+`stage_break` −0.087（2R）/ −0.033（3R）；`stage_fade` −0.261 / −0.258；
+`follow_confirm` −0.162 / −0.190；`follow_fade` −0.163 / −0.175；
+`reverse_confirm` −0.064 / −0.042；`reverse_cont` −0.243 / −0.276；
+`boundary_break` −0.109 / −0.071；`boundary_fade` −0.248 / −0.233。
+
+**格子扫描**：5 周期 × 8 臂 × 2 rr = 80 格，CI 下界 > 0 的只有 2 格，且是同一份样本
+（1h `reverse_confirm`，n=694：2R +0.200 [+0.071,+0.320]、3R +0.269 [+0.111,+0.424]）；
+CI 上界 < 0 的有 36 格。4h 接近 0 的格：`stage_break` 2R +0.072 [−0.041,+0.194] / 3R +0.140
+[−0.011,+0.305]，`boundary_break` 2R +0.061 [−0.036,+0.160] / 3R +0.121 [−0.011,+0.262]。
+
+**分方向**：`stage_break` 向上 2R −0.178 [−0.262,−0.077] 显著为负、向下 ~0；
+`boundary_break` 向上 3R −0.152 [−0.263,−0.024]、向下 +0.013 [−0.132,+0.187]。
+同根正向臂普遍优于反向臂（4h `stage_break` +0.072 vs `stage_fade` −0.222），
+说明突破方向有相对方向信息，但绝对期望不覆盖 14bp 成本。
+
+**1h `reverse_confirm` 追查**（唯一正格）：两方向均为正（up n=388 +0.226 [+0.032,+0.401]，
+down n=306 +0.167 [+0.008,+0.352]，2R）；分年 2022–2026 皆正，但 91% 样本在 2025–2026
+（186/446）；n≥3 的 48 个品种 26 个（54%）为正；剔除最大品种后 +0.184（n=627）。
+跨周期不一致：4h −0.024、30m −0.201、15m −0.378、1d −0.304；4h 同期（2025 −0.089、
+2026 −0.114）为负。80 格中挑出的单格 + 广度一般 + 样本集中近期 → 视为待验证线索，不是优势。
+
+**判读**：8 个最直接候选臂在 14bp 成本 + 1ATR 止损 / 2–3R 目标下没有稳健的正期望；
+与既有结论一致（R-RETEST-001 回抽无增量、R-COMPRESSION-001 压缩无增量、
+R-VOLUME-BREAKOUT-001 无优势）。不得据此在本样本上调参或加过滤来救活任何臂；
+若继续，只能把 1h `reverse_confirm` 作为独立假设，在新数据上预注册后验证。
+
+**复现**：
+
+```bash
+uv run python -m chart_pattern_recognition.evaluation.convergence_setups_report --intervals 4h,1d,1h,30m,15m --workers 8
+```
