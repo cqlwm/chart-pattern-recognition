@@ -1743,3 +1743,24 @@ BH 校正 p<0.05；entry 效应（e1x0−e0x0）不得为负。任一不满足�
   平均持续时间与最大/平均/当前幅度在全部段上计算，返回的 `segments` 采样 ≤300。
 - **不变式**：空帧返回空分析；空成交返回零值/空桶/`None`；同输入重复计算逐位一致；
   帧末 `open_positions` 不进入任何分析。
+
+## 三十五、横截面评估口径（XS，2026-12-28）
+
+契约见 `.memory/86-cross-section-domain.md`；首个落地 spec 见
+`.memory/87-preregistration-xs-weekly-momentum.md`。
+
+- **样本单位**：调仓期（期级），不是 Episode；不写三重屏障、不报 R。
+- **收益口径**：`gross = mean(forward_long) − mean(forward_short)`；
+  `net = gross − 2 × cost_per_leg`（每腿 14bp 往返）；
+  资金费单列，覆盖不全时只做描述（不得冒充全样本净收益）。
+- **对照**：同合格池、同等权、同成本的随机多空组合（每期 `control_draws` 组均值）；
+  `excess = net − control_net`，仅描述，不参与判定。
+- **切分**：按入场时间，`train < 2024-01-01 ≤ holdout`；同一 spec 的 holdout 只消费一次
+  （重跑幂等写台账）。
+- **CI 与 p**：时间块 bootstrap（块长 30 天，`n_boot=2000`，固定 seed）；p 为块单侧比例；
+  BH 校正的 M 取该 `xs-*` family 的累计 distinct spec 数。
+- **三态判定**（只看 holdout）：`SURVIVES` = 净均值 > 0 且 95% CI 下界 > 0 且 train 同号
+  且 holdout 正年份 ≥ 2/3；`KILLED` = 其余；`INSUFFICIENT` = train 或 holdout 期数 < 100。
+  映射：`SURVIVES→C`、`KILLED→REJECTED`、`INSUFFICIENT→INSUFFICIENT`。
+- **报告必写**：`survivor-conditional`、资金费覆盖、成本拆解、分年表。
+- **入口**：`evaluation/xs_weekly_report.py`（`WeeklyXsSpec` 指纹 `681810cfd7a73af9`）。

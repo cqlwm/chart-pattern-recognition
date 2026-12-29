@@ -57,6 +57,7 @@
 | L4.5c 压缩增量检验 | 破位前 10/40 区间宽度比 × tight/loose；分层标签置换 + 时间块 bootstrap + 双三态 | `evaluation/compression_report.py` |
 | L4.5c BOS 方向审计 | 4h level BOS 多空拆分；多头/空头各自 6 条判据 + 时间块 bootstrap + 四态 | `evaluation/level_bos_direction_report.py` |
 | L4.5c 永续资金费审计 | USDT-M 4h BOS 多空 × 毛利/手续费/真实资金费/净 R；覆盖门槛 + 6 条判据 | `evaluation/perp_bos_funding_report.py` |
+| L4.5c 永续 BOS 独立品种复核 | 冻结 40 号规则搬到 19 个未参与品种（2023-11 → 2026-10）；6 条判据 + 三态（SURVIVES/FAILS/INCONCLUSIVE），M=1；结果 INCONCLUSIVE | `evaluation/perp_bos_indep_report.py` |
 | L4.5c 前向 paper 台账 | 冻结后只记录新信号；已收盘 4h bar、1 ATR/2 ATR/60 根、真实资金费；JSONL 追加与幂等 | `evaluation/perp_bos_forward.py` |
 | L4.5c 扫单证据 | 8 品种 1h/4h × 三档 target × 同几何对照组；写 `evidence/liquidity_sweep.json` | `evaluation/liquidity_sweep_report.py` |
 | L4.5c 订单块证据 | 8 品种 1h/4h × pool/2R × 同腿同色对照；写 `evidence/order_block.json` | `evaluation/order_block_report.py` |
@@ -87,6 +88,7 @@
 | L4.8 审计 | 案件注册、产物指纹、校验状态、人工审计记录 | `research/manifest.py`、`research/reviews.py`、`server/audit.py` |
 | L4.1 执行成本 | 盘口快照点差 + 止损 gap/盘中极值 + 三场景重定价；审计，不进台账 | `evaluation/execution_cost.py` |
 | L5.0 组合 paper | 信号流 → 账户曲线：单笔风险、并发/同向/总风险上限、名义上限、回撤节流；已实现复利 | `evaluation/portfolio_paper.py` |
+| L5.4 横截面研究 | 4h × 100 COIN 宽面板 → 周频横截面动量（做多赢家/做空输家）十等分多空；train/holdout、时间块 bootstrap、随机对照、资金费敏感度；预注册/台账 | `evaluation/xs_weekly_report.py` |
 | L5.0 滚仓前沿 | 单仓位复利 × 四臂（风险恒定加仓/浮盈加仓/单层/随机对照）；首达概率与已实现回撤；描述性、不产候选 | `evaluation/roll_pyramid.py` |
 | L4.10 逐根回放 | TradingView 式 K 线回放：市场视图（as-of 快照一次预计算 + 帧缓存）与持仓视图（步进器，手动/策略两种模式）合成逐帧输出 | `replay/` |
 | L5 展示 | 行情获取、HTTP API、图表页面 | `server/`、`web/` |
@@ -157,6 +159,33 @@ long-short / taker / aggTrades / forceOrders；`probe()` 发一次小样本请�
   跳过原因。不改信号、不写台账、不接 live。
 - 口径：`.memory/44-trading-system.md` 第五节；对象见 `.memory/02-domain-model.md`
   的 PortfolioSpec 段。
+
+### 横截面研究域（L5.4，2026-12-28）
+
+- 契约：`.memory/86-cross-section-domain.md`；评估口径：`.memory/04-evaluation.md` 第三十五节；
+  首个预注册：`.memory/87-preregistration-xs-weekly-momentum.md`。
+- `evaluation/xs_weekly_report.py`：预注册 `xs-weekly-momentum-v1`（指纹 `681810cfd7a73af9`）——
+  `load_panel`（复用 `coin_xs_report`）+ `eligibility`（`coin_panel_report`）→ 每 42 根 4h
+  （7d）不重叠调仓；按过去 7d 收益做多 top 10%、做空 bottom 10%，等权美元中性；
+  每腿 14bp 往返；同期随机 5+5 对照；train（<2024-01-01）/ holdout 分开；
+  时间块 bootstrap CI 与三态判定；资金费仅 40/100 有缓存子集做描述性敏感度。
+- 只读 `.data/panels/`、`.data/funding/`；写 `.data/trade-review/XS_WEEKLY_MOMENTUM.md/.json`、
+  `evidence/xs_weekly_momentum.json`，追加 `evidence/trials.jsonl`（幂等）。
+- 不 import `server/`、`strategy/`、`trading/`；不共用 Episode / R 语义。
+
+### 永续 BOS 独立品种复核（L4.5c，2026-12-28）
+
+- 预注册：`.memory/88-preregistration-perp-bos-independent-symbols.md`（指纹 `a4c075dc607d19e8`）。
+- `evaluation/perp_bos_indep_report.py`：`IndepSpec`（19 品种、2023-11-01 → 2026-10-31、
+  split 2025-05-01、6 条判据）→ `load_samples`（只读 `.data/klines/usdm/{symbol}_4h.parquet`
+  与 `.data/funding/{symbol}.parquet`，缺缓存跳过、不联网）→ `side_stats` / `side_criteria` /
+  `side_verdict`（SURVIVES→C / FAILS→REJECTED / INCONCLUSIVE→INSUFFICIENT）→
+  `render_markdown` / `write_report` / `build_evidence` / `append_trial`
+  （family `perp-bos-indep-symbols`，M=1）。
+- 复用 `perp_bos_funding_report` 的 `Sample`、`simulate_trade`、`DirectionRow`；
+  不改原 8 品种的 `perp_bos_funding_report.py`。
+- 结果（2026-12-28）：空头 n=281 净 +0.008R、CI [−0.255,+0.262]，3/6 判据 FAIL →
+  INCONCLUSIVE（`.memory/88` 第九节）。
 
 ### MSF v1（L3.4/L3.5b，已落地）
 
@@ -534,6 +563,60 @@ P2 不接 `/api/overview`、不改前端；它只回答“哪些 setup 有资格
   净均值 R / 30 天块 bootstrap 95% CI / 平均根数）+ 全周期合计 + 分突破方向，写
   `.data/trade-review/CONVERGENCE_SETUPS_<market>.md/.json`；`--workers` 进程池并行。
   纯描述性探索，不写 evidence。
+
+### research/base_rates.py + evaluation/base_rate_report.py（Phase 0 基率池，2026-12-29）
+
+契约 `.memory/89-base-rate-pool.md`（`base-rate-v3`）。描述性事实层：把各评估报告里已经
+算过的条件频率统一成「情况 × 结果 × 测量窗 → 计数/频率/CI/基线」的格，供假设雷达与候选
+排序使用；**不是策略、不是信号**。
+
+- `research/base_rates.py`：`BaseRateSpec(version="base-rate-v3", min_samples=30)`、
+  `BaseRateFamily`（`structure_containment / convergence_follow / convergence_reverse_break /
+  convergence_breakout / volume_breakout / structure_atlas`）、
+  `BaseRateStatus`（`ok / insufficient`）、`BaseRateCell(family, market, interval, condition,
+  outcome, window, n, successes, baseline_n, baseline_rate, breadth=None,
+  leave_one_out_lift=None, discovery_lift=None, holdout_lift=None, source="")`、`BaseRatePool`；
+  `cell_id` = sha256(family/market/interval/condition/outcome/window)[:16]（不含计数、诊断字段与来源）；
+  派生 `rate / wilson / lift / lift_ci / status / probability`，`n < min_samples` 拒绝出概率；
+  `rank_candidates(pool, min_breadth=0.5)` → `BaseRateCandidate(cell, lift_ci_low, lift_ci_high,
+  unchecked)`（n≥30 且 lift 的 Wald 95% 下限 > 0；广度已知须 ≥ 0.5，广度不可测（None）时
+  用 `leave_one_out_lift > 0` 替代核验，两者都缺记 unchecked；分段 lift 反号排除）；
+  `STRATEGY_FIELDS` + `assert_no_strategy_fields` 拒绝止损/目标/持有期/成本/仓位等策略字段；
+  `cell_to_dict/from_dict`、`pool_to_dict/from_dict`、`candidate_to_dict`；只依赖 `research/stats.py`
+  （`wilson_interval`）与标准库，不 import 行情/evaluation/server。
+- `evaluation/base_rate_report.py`：只读 `.data/trade-review/` 下既有报告 JSON（不重算行情、
+  不触网）适配 6 类源报告：`STRUCTURE_CONTAINMENT_{market}_{interval}.json` → 包含结构族 3 个
+  结果（顺势结构带广度，前两者带同端点基线），`CONVERGENCE_FOLLOW_STRUCTURE_{market}.json`
+  → 收敛顺势「顺势三笔」，`CONVERGENCE_REVERSE_BREAK_{market}.json` → 收敛反破「反向突破对侧
+  内部顶点」，`CONVERGENCE_BREAKOUT_{market}.json` → 收敛边界突破（方向化 hit + 全 bar 方向化基线），
+  `VOLUME_BREAKOUT_{market}_{interval}.json` → 放量/非放量突破（放量格以同键非放量格为基线），
+  `STRUCTURE_ATLAS_{market}_{interval}.json` → 结构图谱（只收 n≥30；基线 n 按同组全格聚合校验；
+  带广度与 discovery/holdout 分段 lift）；写 `.data/trade-review/BASE_RATES.md/.json`
+  （口径 → 候选表（JSON 顶层 `candidates`）→ 按 family 分组表，大家族截断前 30 格）。
+- `evaluation/base_rate_checks.py`（核验 sidecar，2026-12-29）：读 `.data/klines/{market}` 重算
+  `convergence_breakout` 的品种广度、留一品种 lift 下限与 2025/2026 分段 lift（基线口径与
+  `baseline_summary` 一致，`tally_frame` 按 UTC 年 / 品种切分；没有任何品种达到
+  `breadth_min_n=10` 时广度记 None，`eligible_symbols=0`；`leave_one_out_lift` 为逐个剔除
+  一个有事件的品种（事件与同窗口 bar 同步扣除）后 lift 的最小值）；写
+  `.data/trade-review/BASE_RATES_CHECKS_{market}.json`（`base-rate-checks-v2`）。
+  `base_rate_report.build_pool` 只在 sidecar 行的 `n` / `hit_rate` 与池格完全一致时回填
+  （`_checks_match_cell`，防后台采集导致的快照漂移）；sidecar 不是来源报告，不进 `sources`。
+- `research/base_rate_gate.py` + `evaluation/base_rate_prereg.py`（唯一出口，Step 3）：
+  `Preregistration(hypothesis_id, cell, frozen_at, min_forward_n, min_breadth, min_lift_ci_low)`，
+  `spec_hash = spec_hash_of(spec)`（六元组 + 前向判据，改判据即新指纹）；只接受
+  `rank_candidates` 且 `unchecked == ()` 的候选（`CandidateRequiredError` /
+  `UncheckedCandidateError`）。`declare_preregistration` 查重 registry（同 `cell_id`）与
+  `evidence/trials.jsonl`（同 `spec_hash`）、过 `TrialLedger.guard_new_attempt` 预算后原子追加
+  `.data/trade-review/BASE_RATES_PREREGS.json`。首个预注册 `R-BASE-ATLAS-5M-001`
+  （cell `40b4cfd15097454e`，spec `b216904687b6873e`，`.memory/90-preregistration-base-rate-atlas-5m-staircase.md`）。
+- `evaluation/base_rate_forward.py`（前向采样与判据，`base-rate-forward-v1`）：读 registry 的
+  `Preregistration` → `parse_frozen_definition` → 8 品种 5m klines 按 `structure-atlas-v1` 口径回放
+  → `ForwardSample` 写 `.data/forward/base_rate_{hypothesis_id}.jsonl`（append-only，按
+  `(symbol, confirm_time)` 去重；同品种结果窗重叠跳过）→ `evaluate_forward`（n / 冻结基线 lift 的
+  Wald 95% CI 下界 / 广度）→ `.data/trade-review/BASE_RATE_FORWARD_{hypothesis_id}.md/.json`；
+  终态（passed→C，killed→REJECTED）写 `evidence/base_rate_forward_*.json` 并追加 `trials.jsonl`。
+- 池不写 `evidence/`、不入 `trials.jsonl`、不占多重检验 M、不做 Tier 判定、不碰 holdout；
+  进入策略必须走「预注册 → evidence/trials」唯一出口。
 
 ### research/evidence.py（L4.5c 统一证据）
 
@@ -1220,6 +1303,12 @@ evaluation/convergence_follow_structure.py ──→ evaluation/{convergence_rep
 evaluation/convergence_follow_structure_report.py ──→ evaluation/convergence_follow_structure.py + instruments.py + analysis/{convergence,structure_stats}.py
 evaluation/convergence_setups.py ──→ evaluation/{convergence_replay,convergence_follow_structure,convergence_reverse_break,convergence_breakout}.py + atr.py + zigzag.py
 evaluation/convergence_setups_report.py ──→ evaluation/convergence_setups.py + research/stats.py + instruments.py
+research/base_rates.py ──→ research/stats.py（仅 wilson_interval）
+research/base_rate_gate.py ──→ research/base_rates.py + research/evidence.py（spec_hash_of）+ research/ledger.py
+evaluation/base_rate_report.py ──→ research/base_rates.py（只读 trade-review 既有报告 JSON + 核验 sidecar）
+evaluation/base_rate_checks.py ──→ evaluation/convergence_breakout.py + analysis/convergence.py + instruments.py
+evaluation/base_rate_prereg.py ──→ research/base_rate_gate.py + evaluation/base_rate_report.py
+evaluation/base_rate_forward.py ──→ research/base_rate_gate.py + research/base_rates.py + research/evidence.py + research/ledger.py + analysis/structure_atlas.py + zigzag.py + atr.py + instruments.py
 analysis/structure_stats.py ──→ zigzag.py（仅取 PivotKind / ZigzagPivot）
 analysis/time_patterns.py ──→ 无（纯时间桶与开收盘）
 analysis/barriers.py ──→ 无（纯屏障模拟）

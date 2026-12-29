@@ -84,6 +84,9 @@ chart_pattern_recognition/
     plotext_chart.py            # 可选 plotext 彩色蜡烛图后端（惰性导入）
     commands.py                 # 子命令编排：data/analyze/chart/episode/patterns
     triangle.py                 # 对称三角形跌破统计（纯函数）
+  research/
+    base_rates.py               # Phase 0 基率池契约：情况 × 结果 × 测量窗 → 计数/频率/CI/基线/lift 区间/候选排序（base-rate-v3，禁策略字段）
+    base_rate_gate.py           # Phase 0 唯一出口：候选 → 冻结预注册 Preregistration + registry / 台账 / 预算守卫
   evaluation/
     episodes.py                 # L4.0 段 → Episode 表（纯函数）
     stats.py                    # L4.0 基线 / lift / CI / 置换检验（纯函数）
@@ -99,6 +102,10 @@ chart_pattern_recognition/
     convergence_follow_structure_report.py  # 收敛顺势三笔结构统计：读缓存（可进程池并行）→ 聚合 → Markdown + JSON
     convergence_setups.py               # 收敛候选交易模式：8 个候选臂 × 1ATR 止损 / rr×ATR 目标 / 72 根屏障 / 14bp 的屏障模拟
     convergence_setups_report.py        # 收敛候选交易模式探索：读缓存（可进程池并行）→ 聚合（臂 × rr / 分周期 / 分方向）→ Markdown + JSON
+    base_rate_report.py                 # Phase 0 基率池：读 trade-review 六类既有报告 JSON → BaseRateCell 池 + 候选排序 → BASE_RATES.md/.json（读核验 sidecar 回填广度/分段，事件集不一致则忽略）
+    base_rate_checks.py                 # Phase 0 基率池核验：读本地 klines 重算 convergence_breakout 的广度与分年分段 → BASE_RATES_CHECKS_{market}.json
+    base_rate_prereg.py                 # Phase 0 唯一出口 CLI：候选 → base_rate_gate.declare_preregistration → BASE_RATES_PREREGS.json
+    base_rate_forward.py                # Phase 0 前向采样与判据：预注册 → 5m klines 回放 → ForwardSample JSONL → pending/passed/killed → BASE_RATE_FORWARD_*.md/.json；终态写 evidence + 台账
     zone_entry_report.py        # H3 证据：70/30 切分 + 状态判定 + JSON
     range_ablation.py           # L4.5c range shape/location 探索性分层报告
     trade_review.py             # L4.5c 逐笔复盘：结构重算 + 规则核对 + 盈亏归因
@@ -156,6 +163,12 @@ tests/
   test_convergence_follow_structure_report.py # 收敛顺势统计：聚合（删失不进分母）、形态分布、全周期合计、4to6 分组、Markdown、缓存读取
   test_convergence_setups.py          # 收敛候选交易模式：屏障模拟（目标/止损/同根先止损/超时/截断/非法输入）、8 臂展开与方向、跳过、analyze_frame 冒烟
   test_convergence_setups_report.py   # 收敛候选交易模式报告：聚合（空行/CI/全周期/分方向）、Markdown 渲染、JSON 序列化、缓存读取
+  test_base_rates.py            # 基率池契约：门槛/校验/策略字段拒绝/cell_id/序列化 round-trip/去重/lift 区间/候选排序
+  test_base_rate_report.py      # 基率池报告：六类源报告适配对拍、候选写出、大家族截断、Markdown 渲染、CLI 幂等、sidecar 回填与快照漂移忽略
+  test_base_rate_checks.py      # 基率池核验：全 bar 基线同口径、UTC 年切分、广度（不可测为 None）、分年分段 lift、payload 形状
+  test_base_rate_gate.py        # 基率池出口：非候选/未核验/重复/台账/预算校验、spec_hash 稳定性、registry round-trip 与指纹校验
+  test_base_rate_prereg.py      # 基率池出口 CLI：声明一次、重复拒绝、未知格拒绝
+  test_base_rate_forward.py     # 基率池前向采样与判据：定义解析、合成折点样本、非重叠、pending/passed/killed、证据/台账幂等、CLI 端到端
   test_tickers.py               # 自选批量行情：解析、过滤、缓存、市场隔离
   test_ticker_api.py            # /api/ticker：参数校验、DTO、上游错误
   test_binance_ticker.py        # 24hr ticker：市场端点、限流观察、错误收敛

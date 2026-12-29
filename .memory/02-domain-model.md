@@ -2700,3 +2700,111 @@ width_start / width_end / score / bars_to_apex / known_at`。
 - live 引擎口径：1m 已收盘 tick；市价单下一 tick 开盘 ±0.02% 滑点 + taker 0.05%；限价单 high/low 触达按 maker 0.02%；
   逐仓、杠杆 1–5x、维持保证金率 0.5%；同根止损优先于止盈；强平/破产/资金费/打工结算见 `.memory/58-game-arena.md`。
 
+## 横截面周频研究对象（XS，2026-12-28）
+
+契约 `.memory/86-cross-section-domain.md`；实现 `evaluation/xs_weekly_report.py`。
+全部为内存派生对象，不落库；报告 JSON 落 `.data/trade-review/XS_WEEKLY_MOMENTUM.json`。
+
+- `WeeklyXsSpec`：冻结的调仓规则（`every_bars=42`、`lookback=42`、`hold=42`、`min_per_side=5`、
+  `quantile=0.10`、`cost_per_leg=0.0014`、`block_days=30`、`split_ts=1704067200`、
+  `n_boot=2000`、`seed=7`、`control_draws=20`）；`fingerprint()` 用 `spec_hash_of` 取
+  16 位哈希（`xs-weekly-momentum-v1` → `681810cfd7a73af9`）。
+- `PeriodResult`（期级）：`time / segment(train|holdout) / n_eligible / long_n / short_n /
+  long_return / short_return / gross / net / control_net / excess`。
+- `YearResult`：`year / periods / mean_gross / mean_net / mean_excess / mean_long / mean_short`。
+- `SegmentStats`：`n / mean_gross / mean_net / ci_low / ci_high / mean_control / mean_excess /
+  t_stat / win_rate / mean_long / mean_short / avg_eligible / p_value`。
+- `Verdict`：`state ∈ {SURVIVES, KILLED, INSUFFICIENT}` + `reason`。
+- `FundingRates`：`symbol / times / rates`（秒级时间戳，正数=多头付费）；`FundingDiagnostic`：
+  覆盖子集的 `n_symbols / n_periods / mean_gross / mean_funding / mean_net_cost /
+  mean_net_funding / ci_low / ci_high`，只描述。
+- `WeeklyXsReport`：`spec / data_start / data_end / n_periods / all / train / holdout / yearly /
+  periods / verdict / funding / generated_at`；`data_start/data_end` 是面板首末根时间（ISO UTC）。
+
+## 永续 BOS 独立品种复核对象（2026-12-28）
+
+预注册 `.memory/88-preregistration-perp-bos-independent-symbols.md`；实现
+`evaluation/perp_bos_indep_report.py`。全部为内存派生对象，不落库；报告 JSON 落
+`.data/trade-review/PERP_BOS_INDEP.json`。
+
+- `IndepSpec`（frozen）：`symbols`（19 个非原 8 品种）、`interval="4h"`、`start=1698796800`、
+  `end=1793491199`、`split_ts=1746057600`、`zigzag_period=8`、`atr_multiple=1.0`、
+  `stop_atr=1.0`、`target_atr=2.0`、`horizon_bars=60`、`cost_round_trip=0.0014`、
+  `min_funding_coverage=0.99`、`min_n=200`、`min_symbol_n=10`、`breadth=10`、`drop_top=5`、
+  `n_boot=2000`、`seed=20261220`；`spec_payload` / `fingerprint()`（`a4c075dc607d19e8`）。
+  `horizon_bars`/`cost_round_trip`/`min_funding_coverage` 为冻结常量，改动抛 ValueError。
+- `SideStats`：`direction / n / net / gross / fee / funding / low / high / p_value /
+  drop_top_net / median / win_rate / mean_bars / mean_funding_pct`；空样本全 0、p=0.5。
+- `SideVerdict`：`state ∈ IndepState {SURVIVES, FAILS, INCONCLUSIVE}` + `note`；
+  `tier_for_state` 映射 C / REJECTED / INSUFFICIENT。
+- `SampleSet`：`samples / candidates / symbols_used / symbols_missing`（`load_samples` 产物；
+  缺缓存或窗口内不足 500 根的品种进 `symbols_missing`）。
+- `Criterion`（复用 `msf_break_report`）：空头 6 条 `n>=200` / `net>0` / `CI low>0` /
+  `both halves>0` / `breadth>=10` / `drop top5>0`，多头镜像只作对照。
+- `IndepReport`：`spec / symbols_used / symbols_missing / short / long / short_checks /
+  long_checks / short_verdict / long_verdict / symbol_rows / half_rows / year_rows /
+  funding_coverage / n_candidates / data_start / data_end / generated_at`；
+  `symbol_rows/half_rows/year_rows` 为 `DirectionRow`。
+
+## 基率池对象（Phase 0 描述性统计，2026-12-29）
+
+契约 `.memory/89-base-rate-pool.md`（`base-rate-v3`）；实现 `research/base_rates.py`，
+适配/汇总 `evaluation/base_rate_report.py`。全部为内存派生对象，不落库；报告 JSON 落
+`.data/trade-review/BASE_RATES.json`。池只描述历史频率，不含策略参数，不写 `evidence/`、
+不入 `trials.jsonl`、不做 Tier 判定。
+
+- `BaseRateSpec`：`version="base-rate-v3"`、`min_samples=30`；建池后冻结。
+- `BaseRateFamily`（StrEnum）：`structure_containment` / `convergence_follow` /
+  `convergence_reverse_break` / `convergence_breakout` / `volume_breakout` /
+  `structure_atlas`；新族只能加进枚举。
+- `BaseRateStatus`（StrEnum）：`ok`（`n >= min_samples`）/ `insufficient`（只报计数）。
+- `BaseRateCell`：`family / market / interval / condition（情况定义）/ outcome（结果定义）/
+  window（测量窗，非持有期）/ n / successes / baseline_n / baseline_rate / breadth（可选，
+  品种广度 [0,1]）/ leave_one_out_lift（可选，稀疏事件族留一品种 lift 下限）/ discovery_lift /
+  holdout_lift（可选，分段 lift）/ source`；可选诊断字段不进
+  `cell_id`、不参与概率计算。派生 `cell_id`（sha256(family/market/interval/condition/outcome/window)[:16]，
+  不含计数与来源）、`rate`（`successes/n`，`n=0` 为 None）、`wilson`（95% Wilson）、`lift`
+  （`rate - baseline_rate`）、`lift_ci()`（lift 的 Wald 95% 区间，无基线为 None）、
+  `status(min_samples)`、`probability(spec)`（不足门槛为 None）。
+  不变式：`n >= 0`、`0 <= successes <= n`、`baseline_n` 与 `baseline_rate` 同给或同缺、
+  `baseline_rate ∈ [0, 1]`、`breadth ∈ [0, 1]`、`leave_one_out_lift ∈ [-1, 1]`、`lift ∈ [-1, 1]`、
+  五个定义字段非空。
+- `STRATEGY_FIELDS` / `assert_no_strategy_fields`：拒绝止损、目标、持有期、成本、仓位、
+  入场/出场价等策略字段（`StrategyFieldError`）；`cell_to_dict/from_dict`（v1 字典缺诊断字段
+  时视为 None）、`pool_to_dict/from_dict` 逐层校验。
+- `BaseRatePool`：`spec + cells`；`cell_id` 不得重复；`sorted_cells()` 稳定排序；
+  `pool_to_dict` 写 `version / min_samples / generated_at / cells`，每格附派生
+  `status / rate / ci_low / ci_high / lift / lift_ci_low / lift_ci_high`（`insufficient` 时派生值为 null）。
+- `BaseRateCandidate` / `rank_candidates`：候选 = n 达门槛、有基线且 `lift_ci_low > 0`；
+  广度已知须 ≥ 0.5，广度不可测（None）时有 `leave_one_out_lift` 则须 > 0（稀疏事件族替代核验），
+  两者都缺记入 `unchecked`；分段 lift 已知须同为正，缺失写入 `unchecked`；排序 `lift_ci_low` 降序 →
+  `n` 降序 → `cell_id` 升序。候选只是「值得写预注册」的雷达项，不是信号。
+- 报告 `BASE_RATES.md`：口径 → 候选表（前 50；JSON 顶层 `candidates` 为全量）→ 按 family
+  分组，列：市场 / 周期 / 情况 / 测量窗 / 结果 / n / 成功 / 概率 / 95% CI / 基线 / lift / 状态
+  （大家族 >120 格仅列 lift 下限最高的前 30 格）。
+- 核验 sidecar（`evaluation/base_rate_checks.py`）：`FrameTally / WindowTally`（一个
+  (symbol, interval) 全 bar 前瞻方向计数，按 UTC 年切分）、`CheckCell(interval, group,
+  direction, bars, n, hit_rate, baseline_n, baseline_rate, lift, breadth, leave_one_out_lift,
+  positive_symbols, eligible_symbols, symbols, discovery_lift, discovery_n, holdout_lift,
+  holdout_n)`。
+  `breadth = 正品种数 / 格内品种数`；`eligible_symbols == 0` 时 `breadth = None`（不可测，
+  不是 0）。`CheckDiagnostics(n, hit_rate, breadth, leave_one_out_lift, discovery_lift,
+  holdout_lift)` 是
+  `load_checks` 读进 `base_rate_report` 的回填视图，`n / hit_rate` 必须与池格一致才生效。
+- 预注册对象（`research/base_rate_gate.py`）：`Preregistration(hypothesis_id, cell,
+  frozen_at, min_forward_n, min_breadth, min_lift_ci_low)`；`cell` 是冻结时的 `BaseRateCell`
+  快照；`spec` = protocol + hypothesis_id + 六元组 + frozen_at + 三个判据字段，
+  `spec_hash = sha256(spec)[:16]`（`research.evidence.spec_hash_of`）；`cell_id` 仍是 definition
+  指纹（同 definition 只允许一次预注册）。registry `.data/trade-review/BASE_RATES_PREREGS.json`
+  = `{version: "base-rate-prereg-v1", generated_at, preregistrations: [record...]}`，
+  append-only；`load_registry` 校验版本与每条 `spec_hash` 可重算一致。
+  错误层级：`GateError` → `CandidateRequiredError`（非候选）/ `UncheckedCandidateError`
+  （候选仍有未核验项）/ `DuplicatePreregistrationError`（同 `cell_id` 或同 `spec_hash` 已注册）。
+- 前向对象（`evaluation/base_rate_forward.py`）：`FrozenPattern(anchor_kind, leg_count, pattern,
+  horizon)`（从冻结格文本解析）、`ForwardSample(symbol, confirm_time, anchor_index,
+  confirm_index, entry_close, atr, end_time, end_price, net_atr, up)`（一条前向已结算非重叠
+  样本）、`SymbolScan(symbol, samples, group_observed, group_up, skipped_overlap, bars, data_end)`
+  （同 group 全部 patterns 的前向基线计数）、`SymbolRow(symbol, n, up, up_rate, baseline_n,
+  baseline_rate, positive)` 与 `ForwardVerdict(status, n, up, up_rate, lift, lift_ci_low,
+  lift_ci_high, baseline_rate_forward, baseline_n_forward, positive_symbols, eligible_symbols,
+  breadth, symbol_rows)`；`ForwardStatus = pending / passed / killed`。

@@ -4483,3 +4483,870 @@ R-VOLUME-BREAKOUT-001 无优势）。不得据此在本样本上调参或加过�
 ```bash
 uv run python -m chart_pattern_recognition.evaluation.convergence_setups_report --intervals 4h,1d,1h,30m,15m --workers 8
 ```
+
+## 2026-12-28 · R-NOTES-DAILY-BIAS-001 交易心得 C01/C65/C66 每日偏向延续（REJECTED ×3）
+
+**目的**：把《交易心得》“前日涨跌定今日偏向、默认延续”拆成三个可机械执行的臂，检验扣除 14bp 后的净期望与相对同换手漂移基线的 lift。预注册：`.memory/62-preregistration-notes-daily-bias.md`（2026-12-28 冻结，指纹 `839c2d47bcb42760` / `103a535c6fe474dc` / `078d5a932d49c423`）。
+
+**口径**：USDM 永续，BTC/ETH/SOL/DOGE，1d；交易日 2024-01-02→2026-12-17；交易日 UTC 00:00 切分；`open` 入场、`close` 出场；往返成本 14bp；不计资金费；每笔 1 单位名义本金。样本单位：`own_body`/`own_close` 为品种×日（池化），`vote4_basket` 为四品种等权篮子日。置换检验为按品种循环平移信号 2000 次；CI 为 30 日历日块 bootstrap；BH-FDR `M=3`。
+
+**结果**：
+
+| 臂 | n | 净均值 | 胜率 | 95% CI | 净基线 | lift（毛） | p | p_adj | train / holdout | 正品种 | Tier |
+| --- | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: | --- | ---: | --- |
+| `own_body` | 4,322 | −0.0372% | 46.6% | [−0.2119%, +0.1322%] | −0.1411% | +0.1039% | 0.0780 | 0.1169 | −0.0564% / +0.0025% | 1/4 | REJECTED |
+| `own_close` | 4,317 | −0.0370% | 46.6% | [−0.2122%, +0.1322%] | −0.1413% | +0.1043% | 0.0715 | 0.1169 | −0.0543% / −0.0010% | 1/4 | REJECTED |
+| `vote4_basket` | 963 | −0.0631% | 47.6% | [−0.2743%, +0.1325%] | −0.1412% | +0.0781% | 0.4613 | 0.4613 | −0.0887% / −0.0111% | 1/4 | REJECTED |
+
+- 分品种：`own_body` 仅 DOGE 为正（+0.1941%/日，n=1,080），BTC −0.1326%、ETH −0.1886%、SOL −0.0217%；`own_close` 结论相同。低于 A 级要求的 ≥2/4 广度。
+- 12 个臂×品种格子中 9 个净均值为负；没有“持续正”的品种组合。
+
+**判读**：
+
+1. 方向信息在毛层面存在但很弱：`own_body` 的 lift +0.104%/日，相对同换手随机方向只有约 10bp 的择时增益，原始 p=0.078，经 M=3 的 BH-FDR 后 p_adj=0.117，未达 0.05（也未达 B 级的 0.10）。
+2. 成本 14bp/日大于可识别的毛 lift，净期望三臂全负；CI 下界约 −0.21%，无法支持“扣成本后可交易”。
+3. `train/holdout` 暗示 2026 年样本内延续性进一步衰减（`own_body` train −0.0564%、holdout +0.0025%；`vote4_basket` 两段均负），不支持稳定优势。
+4. C01/C65/C66 按预注册判据全部 `REJECTED`，进入 kill list；不得在同一数据上改用 4h/1h 过滤（C67）或换阈值救活，若要继续只能作为新假设在独立样本上重测。
+
+**产物**：`.data/trade-review/NOTES_DAILY_BIAS.md/.json`；`evidence/notes_daily_bias.json`；`evidence/trials.jsonl` 新增 3 行（family `notes-daily-bias`）。
+
+## 2026-12-28 · R-NOTES-SESSION-001 交易心得 C31/C48 伦敦-纽约交集时段（REJECTED ×3；波动扩张成立）
+
+**目的**：检验“欧美开盘是行情扩张节点”（C31）与“伦敦-纽约交集时间前后的信号大概率盈利”（C48）的可机械代理。预注册：`.memory/63-preregistration-notes-session-overlap.md`（v1.1，指纹 `abda574da0b86649` / `d31311c930bd4ba8` / `8688270c38303682`）。
+
+**口径**：USDM 永续，四品种，5m；交易日 2025-02-01→2026-12-18；伦敦 08:00–16:30 `Europe/London` 与纽约 09:30–16:00 `America/New_York` 的交集（DST 动态；通常 2h，美英 DST 错位期 3h）；扩展窗口为交集前后各 60 分钟。首根 `open` 入场、末根 `close` 出场；14bp 往返；篮子四腿等权。对照为同日同长度、30 分钟步长滑动、不与处理窗口相交的窗口均值；配对差做 7 日块 bootstrap 单侧 p；BH-FDR `M=3`。
+
+> 运行前修订：v1 误设交集恒为 2h，实现时发现 DST 错位期为 3h（对照窗口无法整除日长）；v1 未产生任何 session 观测，改为 v1.1 后重新冻结指纹。变更记录见预注册文末。
+
+**结果**：
+
+| 臂 | n | 净均值 | 胜率 | 95% CI | 对照均值 | lift | p | p_adj | train / holdout | 正品种 | Tier |
+| --- | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: | --- | ---: | --- |
+| `overlap_long` | 686 | −0.1759% | 44.2% | [−0.2862%, −0.0669%] | −0.1414% | −0.0346% | 0.7155 | 0.7940 | −0.1817% / −0.1647% | 0/4 | REJECTED |
+| `overlap_bias` | 684 | −0.1465% | 38.5% | [−0.2245%, −0.0660%] | −0.1327% | −0.0138% | 0.6335 | 0.7940 | −0.1928% / −0.0562% | 0/4 | REJECTED |
+| `extended_long` | 686 | −0.2115% | 43.1% | [−0.3544%, −0.0613%] | −0.1409% | −0.0706% | 0.7940 | 0.7940 | −0.2274% / −0.1803% | 0/4 | REJECTED |
+
+- 描述性 H2（交集/同日非交集，n=2,744 品种-日）：5m 振幅比中位数 **1.605**（IQR 1.258–1.933），`>1` 占比 **90.6%**；绝对收益比中位数 **1.531**。C31 的“行情扩张”在波动率维度成立。
+
+**判读**：
+
+1. 三个交易臂净均值全部为负，95% CI 上界也低于 0；0/4 品种为正；lift 为负（交集样本内的方向漂移不优于同日其他时段），p_adj 0.79。C48 的“交集信号大概率盈利”用无条件/顺前日偏向的代理检验不成立。
+2. 对照窗口净均值约 −0.141%，几乎等于 −14bp 成本，说明样本期内其他时段 2h 漂移接近 0；交集做多毛收益约 −0.036%/2h，成本使之进一步恶化。
+3. 波动扩张与方向漂移是两件事：交集时段更“大”，但不更“偏向多头”；高波动本身不是可交易优势。
+4. 本结论只覆盖无信号漂移代理；带具体触发条件的信号（如 C50 kill zone）仍是独立假设，但不得用本样本调参来宣称交集信号有效。
+
+**产物**：`.data/trade-review/NOTES_SESSION.md/.json`；`evidence/notes_session.json`；`evidence/trials.jsonl` 新增 3 行（family `notes-session`）。
+
+**复现**：
+
+```bash
+uv run python -m chart_pattern_recognition.evaluation.notes_claims_report --study all
+```
+
+## 2026-12-28 · 统计实现修正：lift 与置换检验的双乘方向 bug
+
+**问题**：`DailyObs.gross` 存的是 `s * r`（已乘方向），但 `analyze_daily` 与
+`_daily_perm_p` 在算 `baseline_gross = mean(s) * mean(gross)` 和置换统计量
+`mean(s_shift * gross) - mean(s_shift) * mean(gross)` 时，把已含方向的 `gross`
+当作原始收益 `r` 再乘了一次方向。等效于用 `r` 替换 `s*r`，导致：
+- 池化 `baseline_gross` 与 `lift` 偏差（均值方向越偏离 0，偏差越大）；
+- 分品种 `lift` 完全错误（`mean(s*gross) = mean(r)`）；
+- 循环移位置换 `p` 值被污染。
+
+**发现方式**：EMA200 报告里 `daily_ema200_dual` 的池化 `lift=+0.1606%` 与四个分品种
+lift 按样本量加权后为负，数值不自洽 → 回溯定位到 `analyze_daily` 与 `_leg_stats`。
+
+**修复**：`raw = gross * direction` 还原原始收益；`baseline_gross = mean(s) * mean(raw)`；
+置换检验改为 `mean(s_shift * raw) - mean(s_shift) * mean(raw)`；两个 report 的分品种
+`lift` 同步修正。新增回归测试 `test_analyze_daily_lift_uses_raw_return_not_gross`
+（方向非零均值样本，旧实现会给出 +0.0025 而正确值是 −0.0075）。
+30 个旧测试中没有一个能抓住该 bug，说明此前的 lift 测试全部构造在 `mean(s)=0` 或全多头上，
+属于测试盲区。
+
+**影响与重跑**：
+- `R-NOTES-DAILY-BIAS-001`：`own_body` lift +0.1039% → **+0.1031%**，p_adj 0.1169 →
+  **0.1184**；`own_close` lift +0.1043% → **+0.1033%**，p_adj 0.1169 → **0.1184**；
+  `vote4_basket` lift +0.0781% → **+0.0768%**，p_adj 0.4613 → **0.4873**。净均值与
+  `REJECTED` 结论不变。
+- `R-NOTES-EMA200-001:daily_ema200_dual`：lift +0.1606% → **+0.1373%**，p_adj 0.0465 →
+  **0.2429**，Tier **B → C**。净均值不变（+0.0027%）。
+- 其他臂只做 5m 配对检验，不经过 `analyze_daily`，数值与 Tier 不变。
+- `evidence/trials.jsonl` 中受影响的 4 行（daily-bias 3 行、ema200 daily 1 行）已用脚本
+  修正 `p_adjusted` / `tier`，原文件备份为 `evidence/trials.jsonl.bak-20261228t120000z`；
+  `spec_hash`、`trial_id`、M 均未变化，未增删尝试次数。证据文件、报告已重写。
+
+## 2026-12-28 · R-NOTES-SIZING-001 交易心得 C80 亏损减半 / 盈利加仓（REJECTED）
+
+**目的**：检验“每次亏损后仓位减半、盈利后增加 1/2（上限 100）”是否在相同平均敞口下
+改善几何增长。预注册：`.memory/64-preregistration-notes-sizing.md`（指纹 `ff8ed54e07a5e3d8`）。
+
+**口径**：USDM 四品种 1d，2024-01-02→2026-12-17；标的收益 `r_t = close_t/close_{t-1}-1`
+单倍多头；规则 A `m0=1`，`r>0 → min(1,1.5m)`，`r<0 → 0.5m`，`r=0` 不变；
+主检验 `d_t = log(1+m_t r_t) - log(1+mbar r_t)`，`mbar` 为每个品种窗口内平均敞口（事后 oracle）；
+30 日块 bootstrap 单侧 p；不计调仓成本与资金费（对所有政策同口径且对高换手 A 有利）。
+
+**结果**：
+
+| 指标 | 值 |
+| --- | ---: |
+| n（品种×日） | 4,320 |
+| mean(d_t) | **−0.007748%/日** |
+| 95% CI | [−0.024116%, +0.001138%] |
+| p / p_adj | 0.893 / 0.893 |
+| train / holdout | −0.012090% / +0.001268% |
+| 正品种 | 0/4 |
+| Tier | **REJECTED** |
+
+分品种（规则 A 最终倍数 / 平均敞口 / 低敞口占比 / 匹配恒定基准最终倍数）：
+BTC 0.9746 / 0.0098 / 99.0% / 1.0033；ETH 0.9497 / 0.0119 / 98.4% / 1.0020；
+SOL 0.8839 / 0.0052 / 99.5% / 1.0013；DOGE 0.8821 / 0.0039 / 99.6% / 1.0019。
+标的日胜率仅 46.9%–50.6%，远低于乘数不衰减所需 `p > ln2/ln3 = 63.1%`。
+
+**判读**：
+1. 规则 A 的乘数在样本内衰减到近零：平均敞口 0.4%–1.2%，98%–99.6% 的交易日敞口 <0.25。
+   它不是“更好的风险管理”，而是**绝大多数时间停止交易**。表面回撤小（4.7%–12.0%）
+   来自敞口归零，而非时机选择。
+2. 同平均敞口匹配基准在四个品种上全部优于 A（最终倍数 1.0013–1.0033 vs 0.8821–0.9746），
+   主统计量 `mean(d_t) < 0`，p=0.893，0/4 品种为正 → `REJECTED`。
+3. 与 C90“单笔固定风险 1%”互斥的 X3 矛盾在数据上表现为：C80 的亏损减半会持续缩仓，
+   与固定风险预算不可同时成立。
+4. 产物：`.data/trade-review/NOTES_SIZING.md/.json`、`evidence/notes_sizing.json`；
+   台账 `notes-sizing` 新增 1 行（M=1）。
+
+## 2026-12-28 · R-NOTES-EMA200-001 交易心得 C99 / C56 EMA200（daily C；5m 两臂 REJECTED）
+
+**目的**：检验 C99“1d + 4h 200EMA 定方向”与 C56“5m EMA200 逆势跌破及时离场”。
+预注册：`.memory/65-preregistration-notes-ema200.md`（指纹 `4612da5898a1c27a` /
+`a3e5681801a7ef81` / `d1ca7e379d51d933`）。数值为 lift/置换 bug 修正后的结果。
+
+**结果**：
+
+| 臂 | 窗口 | n | 净均值 | 基线 | lift | 95% CI(net) | p_adj | train / holdout | 正品种 | Tier |
+| --- | --- | ---: | ---: | ---: | ---: | --- | ---: | --- | ---: | --- |
+| `daily_ema200_dual` | 1d 2024-01→2026-12 | 2,851 | +0.0027% | −0.1346% | +0.1373% | [−0.2375%, +0.2543%] | 0.2429 | −0.0651% / +0.1324% | 2/4 | **C** |
+| `ema200_break_long` | 5m 2025-02→2026-12 | 686 | −0.1814% | −0.2532% | +0.0718% | [−0.3047%, −0.0591%] | 0.3480 | −0.1908% / −0.1629% | 0/4 | **REJECTED** |
+| `ema200_break_short` | 5m 2025-02→2026-12 | 686 | −0.0893% | −0.0268% | −0.0625% | [−0.2148%, +0.0389%] | 0.7315 | −0.0818% / −0.1039% | 0/4 | **REJECTED** |
+
+- `daily_ema200_dual` 分品种 lift 全为正（BTC +0.1091%、ETH +0.1652%、SOL +0.1371%、
+  DOGE +0.0918%），但净均值只有 ETH（+0.0308%）与 DOGE（+0.0107%）微正，BTC −0.0313%、
+  SOL −0.0027%；CI 极宽跨 0；train 负、holdout 正，方向不稳定。p_adj=0.243，未过 0.10。
+- `ema200_break_long`：配对差 CI [−0.1031%, +0.2370%]，p_adj=0.348，触发占比 98.7%
+  篮子日（分品种 92%–93%）。离场规则把日净亏损从 −0.2532% 收窄到 −0.1814%（+0.0718%），
+  但差异不显著，且净期望仍显著为负。
+- `ema200_break_short`：配对差 CI [−0.2309%, +0.1123%]，触发占比 98.1%；做空侧离场
+  使结果由 −0.0268% 恶化到 −0.0893%（lift −0.0625%），规则方向性不对称。
+- 触发率高（~93% 分品种日）说明“5m 跌破 EMA200”在 5m 尺度极常见，几乎每日都触发，
+  规则退化为“尾盘前大多数时候都在均线下方就离场”，不是稀疏事件。
+
+**判读**：
+1. C99 的方向信息值约 +0.14%/日（毛），几乎正好等于 14bp 往返成本，扣完成本净期望
+   +0.003%，CI 跨 0 且经多重检验校正后 p_adj=0.243；train/holdout 反号、广度 2/4。
+   结论 `C`：**不可交易、也不是候选**；不得据此调 EMA 周期或加过滤再在同一数据上测。
+2. C56 双侧均不支持“跌破即离场”：多头侧只是小幅减少亏损（不显著、仍为负），空头侧
+   反而更差；远近端都不足以进入 paper。
+3. 产物：`.data/trade-review/NOTES_EMA200.md/.json`、`evidence/notes_ema200.json`；
+   台账 `notes-ema200` 新增 3 行（M=3）。
+
+**复现**：
+
+```bash
+uv run python -m chart_pattern_recognition.evaluation.notes_sizing_report
+uv run python -m chart_pattern_recognition.evaluation.notes_ema_report
+```
+
+## 2026-12-28 · R-NOTES-BRACKET-001 交易心得 C74/C75 3% 括号 + 24h 时间屏障（REJECTED ×3）
+
+**目的**：检验“3% 止盈、3% 止损”（C74）与“持仓不超过 24 小时”（C75）。两者是出场规则，
+按预注册挂在 **5m AlphaTrend `is_breakout` 翻转** 这一统一入场载体上（单仓、不叠加每日偏向、
+不测分批加仓）。预注册：`.memory/66-preregistration-notes-bracket.md`（指纹 `263b45816df7540d` /
+`a0eaac1dce413ca2` / `43869b423b971de4`）。
+
+**口径**：USDM 四品种 5m，2025-02-01→2026-12-18；AlphaTrend `period=8, atr_multiple=1.0`；
+信号根收盘入场；3% 括号按 `high/low` 触碰成交，同根双触发按止损，屏障价成交；时间屏障
+288 根（24h）；单仓；14bp 往返；同一根出场后不当根反手；30 日块 bootstrap，BH `M=3`。
+
+**结果**：
+
+| 臂 | n | 未平仓 | 净均值 | 中位 | 胜率 | 95% CI | p_adj | train / holdout | 正品种 | Tier | 出场分布 |
+| --- | ---: | ---: | ---: | ---: | ---: | --- | ---: | --- | ---: | --- | --- |
+| `bracket_3_3_24h` | 3,665 | 2 | −0.2407% | −0.2786% | 46.5% | [−0.3343%, −0.1409%] | 1.000 | −0.1892% / −0.3577% | 0/4 | **REJECTED** | sl 34.1% / tp 30.6% / time 35.4% |
+| `bracket_3_3_no_timeout` | 2,642 | 2 | −0.2354% | −3.1400% | 48.4% | [−0.3806%, −0.0675%] | 1.000 | −0.2093% / −0.3083% | 0/4 | **REJECTED** | sl 51.6% / tp 48.4% |
+| `time_24h_only` | 2,464 | 2 | −0.0673% | −0.0971% | 48.4% | [−0.2248%, +0.1083%] | 1.000 | +0.0236% / −0.2462% | 1/4 | **REJECTED** | time 100% |
+
+**判读**：
+1. 三个臂净均值全负，CI 上界均 < 0（`time_24h_only` 的 CI 跨 0 但点估计为负），正品种
+   0/4（时间臂 1/4 为 DOGE +0.160%）。C74/C75 按预注册判据 `REJECTED`。
+2. 3% 括号并非“宽到不触发”：合并臂中 tp 30.6%、sl 34.1%、time 35.4%；去掉时间屏障后
+   51.6% 止损 / 48.4% 止盈，胜率不到 50%，14bp 成本 + 略负的赔率使净期望 −0.235%/笔。
+3. 24h 时间屏障单独也救不回来：`time_24h_only` 中位 −0.097%，train 微正、holdout −0.246%，
+   方向不稳；在 5m AlphaTrend 翻转这种高频入场下，24h 持仓与 14bp 成本仍为负期望。
+4. 去掉时间屏障后持仓更久，单仓阻塞导致样本从 3,665 降到 2,642；这本身不是“更好”，
+   中位数 −3.14% 说明多数交易以止损收场。
+5. 未测 C73 分批加仓；结论只覆盖单仓 5m AlphaTrend 载体下的括号/时间出场。
+6. 产物：`.data/trade-review/NOTES_BRACKET.md/.json`、`evidence/notes_bracket.json`；
+   台账 `notes-bracket` 新增 3 行（M=3）。
+
+## 2026-12-28 · R-NOTES-SAR-001 交易心得 C07–C10 AlphaValue + SAR（REJECTED ×4）
+
+**目的**：检验四种组合——C07 `alpha_break_sar_ok`（AlphaValue 突破 + SAR 支持）、
+C08 `sar_break_alpha_ok`（SAR 突破 + AlphaValue 支持），各配 `plain_sar_flip` 与
+`doc_c09_c10`（C09 盈利时以 AlphaValue 为目标不止损 + C10 新方向确认则退出）两种出场。
+预注册：`.memory/67-preregistration-notes-sar.md`（指纹 `d8ac83270c703608` /
+`04f3df0b07f461d3` / `539ebb5570424448` / `b722eaa3a27cf731`）。
+
+**口径**：USDM 四品种 5m，2025-02-01→2026-12-18；AlphaTrend `period=8, atr_multiple=1.0`；
+自实现 Wilder PSAR `step=0.02, max=0.2`（SMA 种子与翻转判定见预注册 2.2）；信号根收盘入场；
+单仓；最长 288 根；14bp 往返；30 日块 bootstrap，BH `M=4`。
+
+**结果**：
+
+| 臂 | n | 未平仓 | 净均值 | 中位 | 胜率 | 95% CI | p_adj | train / holdout | 正品种 | Tier | 出场分布 |
+| --- | ---: | ---: | ---: | ---: | ---: | --- | ---: | --- | ---: | --- | --- |
+| `alpha_break_plain` | 31,035 | 3 | −0.1509% | −0.2418% | 26.7% | [−0.1612%, −0.1399%] | 1.000 | −0.1502% / −0.1521% | 0/4 | **REJECTED** | sar_flip 100% |
+| `alpha_break_doc_exit` | 24,910 | 3 | −0.1385% | −0.2400% | 23.8% | [−0.1519%, −0.1243%] | 1.000 | −0.1348% / −0.1461% | 0/4 | **REJECTED** | sar_flip 77.7% / alpha_target 21.2% / time 1.1% |
+| `sar_break_plain` | 28,319 | 1 | −0.1309% | −0.2626% | 27.9% | [−0.1411%, −0.1185%] | 1.000 | −0.1260% / −0.1408% | 0/4 | **REJECTED** | sar_flip 100% |
+| `sar_break_doc_exit` | 23,168 | 2 | −0.1279% | −0.2567% | 25.6% | [−0.1397%, −0.1135%] | 1.000 | −0.1241% / −0.1355% | 0/4 | **REJECTED** | sar_flip 77.2% / alpha_target 21.7% / time 1.1% |
+
+- 分品种四臂全部 4/4 为负，区间 −0.119% ～ −0.155%/笔；未平仓每臂 1–3 笔，已排除。
+- 增量（同入场，描述性）：`doc_exit − plain`：alpha_break +0.0123%/笔、sar_break +0.0030%/笔。
+  doc_exit 确实比朴素 SAR 反转离场略好，但仅 0.3–1.2bp，远不足以把 −0.13%～−0.15% 翻正。
+
+**判读**：
+1. 四个臂 CI 上界全部 < 0，train/holdout 同负，0/4 品种为正；C07、C08 两个入场规则与
+   C09+C10 组合出场均 `REJECTED`。
+2. 这是项目里交易频率最高的一类：31,035 笔 / 4 品种 / 686 天 ≈ 每品种每日 11 笔，单仓下
+   平均持有不到 2 小时；14bp 成本对每笔是硬负担，而 SAR 反转出场的胜率仅 24%–28%，
+   中位每笔 −0.24% 左右，典型的“高频翻转 + 成本吸血”结构，与既有 5m AlphaTrend 结论一致。
+3. C09 的“盈利时用 AlphaValue 当止盈”确实让 alpha_break 少亏 1.2bp/笔，但 alpha_target
+   只占出场 21%，其余 78% 仍是 SAR 反转；在胜率 24% 的结构下，省下的那点尾部不够填
+   成本与负赔率。C10（新方向确认则退出）没有扭转结果。
+4. 结论为 `REJECTED`，不得在同一数据上改 SAR 参数、改“平台”定义或换周期再宣称有效；
+   若继续，只能作为新假设在独立样本上重测。
+5. 产物：`.data/trade-review/NOTES_SAR.md/.json`、`evidence/notes_sar.json`；
+   台账 `notes-sar` 新增 4 行（M=4）。
+
+**复现**：
+
+```bash
+uv run python -m chart_pattern_recognition.evaluation.notes_bracket_report
+uv run python -m chart_pattern_recognition.evaluation.notes_sar_report
+```
+
+## 2026-12-28 · R-NOTES-BREAKOUT-TIME-001 交易心得 C42 突破时间的胜率（24 桶全 REJECTED）
+
+**目的**：把“统计突破时间的胜率”操作化为 5m AlphaTrend `is_breakout` 的 UTC 小时桶
+扫描，检验是否存在某小时的首个突破信号在 1 小时前向窗口上、扣 14bp 后为正期望。
+预注册：`.memory/68-preregistration-notes-breakout-time.md`（24 个桶指纹见表；M=24）。
+
+**口径**：USDM 四品种 5m，2025-02-01→2026-12-18；每 `(symbol, UTC 日, UTC 小时)` 只取
+第一根 `is_breakout` 信号；方向 `sign(trend)`；信号根收盘入场、之后第 12 根（1h）收盘
+出场；14bp 往返；24 个桶预注册，BH-FDR `M=24`；30 日块 bootstrap；train/holdout 按
+2026-05-01 切分。
+
+**结果**：
+
+- 24 个桶 **全部 `REJECTED`**：`mean_net > 0` 的桶 0 个，Tier A/B 0 个；每桶 n = 647–933。
+- 净均值范围：**−0.1973%**（01 UTC）～ **−0.0266%**（15 UTC）；24 个桶全部为负。
+- 净均值最高桶 15 UTC：n=691、mean=−0.0266%、CI [−0.1489%, +0.1170%]、
+  train +0.0093% / holdout −0.1014%、正品种 2/4、p_adj=1.0000 → `REJECTED`。
+- 24 桶中有 21 桶的 95% CI 上界 < 0；其余 3 桶（02、13、15）CI 跨 0 但点估计为负。
+- 15 UTC 恰落在伦敦-纽约交集时段内（冬令 14:30–16:30 / 夏令 13:30–15:30），
+  其净均值是 24 桶中最不差的，但仍为负且 train/holdout 反号；与
+  `R-NOTES-SESSION-001` “交集时段高波动但无正漂移”一致，不构成候选。
+
+**判读**：
+1. “按突破时间统计胜率”在 5m AlphaTrend 突破 + 1 小时窗口口径下没有任何小时桶通过
+   多重检验；24 次扫描本身就是充分多地测试，不能从“最不差的一小时”造出结论。
+2. 1 小时窗口平均收益为负且 14bp 成本相当于每笔的固定门槛；所有小时的胜率都在
+   29.5%–42.0% 之间（净收益口径），没有“某时段胜率显著高”的证据。
+3. 24 个 spec 进入 `notes-breakout-time` 族，M 已消耗 24/30；剩下 6 个预算不得用于
+   在本数据上试窗口长度（12/24/48 根）或换突破定义，只能在新数据/新族上重来。
+4. 产物：`.data/trade-review/NOTES_BREAKOUT_TIME.md/.json`、`evidence/notes_breakout_time.json`；
+   台账新增 24 行。
+
+## 2026-12-28 · R-NOTES-LIMIT-TP-001 交易心得 C34 限价止盈 vs 收盘确认（REJECTED）
+
+**目的**：检验“一定要设置限价止盈，加密市场喜欢插针”——在同一 3% 止盈/3% 止损/24h
+时间屏障下，限价止盈（`high/low` 触价成交）是否优于收盘确认止盈（必须收盘越过 TP）。
+预注册：`.memory/69-preregistration-notes-limit-tp.md`（指纹 `97abe4dfe03e5c76`）。
+
+**口径**：USDM 四品种 5m，2025-02-01→2026-12-18；全部 `is_breakout` 信号事件（不做单仓
+阻塞），事件级配对，按 symbol-day 聚合均值后做 30 日块 bootstrap；14bp 往返；
+同根双触发按止损；M=1。
+
+**结果**：
+
+| 指标 | 值 |
+| --- | ---: |
+| 日聚合样本 n（symbol-day） | 2,740 |
+| 信号事件数 | 20,739 |
+| 限价臂均值 / 笔 | **−0.0807%** |
+| 收盘确认臂均值 / 笔 | **−0.0755%** |
+| 配对差 mean(limit − close) | **−0.0052%** |
+| 95% CI(diff) | [−0.0156%, +0.0052%] |
+| p / p_adj | 0.8205 / 0.8205 |
+| train / holdout(diff) | −0.0010% / −0.0133% |
+| 正品种 | 1/4（仅 SOL +0.0041%） |
+| Tier | **REJECTED** |
+
+- 事件级出场分布：限价臂 tp 5,837 / sl 5,707 / time 9,195；收盘确认臂 tp 5,278 /
+  sl 5,794 / time 9,667。限价臂确实多成交 **+559 次 TP**（约 +2.7% 的事件），
+  但绝对收益并没有变好。
+
+**判读**：
+1. “插针让限价单多成交”这一事实成立（TP 成交数多 559 次），但**成交更多 ≠ 净收益更高**：
+   两臂绝对均值均为负，限价臂还略差 0.5bp/笔，CI 跨 0，train/holdout 同负，1/4 品种
+   为正 → 按预注册 `REJECTED`。C34 的“一定要设限价止盈”在 3%/3%/24h 框架下不成立。
+2. 原因拆解：限价臂在正好 3% 离场，收盘确认臂在收盘越过 3% 时以更好的价格离场（或
+   继续持有至时间/止损）；多成交的插针单并不能补偿少赚的价格与后续时间价值。
+3. 两臂自身净均值仍为负（−0.08%/−0.075%），与 `R-NOTES-BRACKET-001`（同一 3%/3%/24h
+   框架的合并臂 −0.2407%/笔、单仓口径）方向一致：问题在入场与成本结构，不在止盈挂单方式。
+4. 产物：`.data/trade-review/NOTES_LIMIT_TP.md/.json`、`evidence/notes_limit_tp.json`；
+   台账 `notes-limit-tp` 新增 1 行（M=1）。
+
+**复现**：
+
+```bash
+uv run python -m chart_pattern_recognition.evaluation.notes_breakout_time_report
+uv run python -m chart_pattern_recognition.evaluation.notes_limit_tp_report
+```
+
+## 2026-12-28 · R-NOTES-VOL-RANGE-001 交易心得 C70/C92 日线波动率定日内边界（REJECTED ×3；C92 描述性部分成立）
+
+**目的**：检验 C70“按昨日波动率定今日止盈率（衰竭取 50%，否则 3%–4%）”与 C92“日线 ATR
+划定日内大致交易范围”。预注册：`.memory/70-preregistration-notes-vol-range.md`
+（指纹 `3da55ccfdf6e2020` / `33e115d6b8c4ce68` / `44371a1e5cab89c6`）。
+
+**口径**：USDM 四品种 5m，2025-02-01→2026-12-18；5m AlphaTrend `is_breakout` 入场、单仓、
+24h 时间屏障、14bp 往返；对称括号 TP=SL=rate（原文只给止盈率，止损同幅为冻结操作化）。
+日线特征只用 `D-1` 及更早：`range_pct=(high-low)/close`，`atr_pct=ATR14/close`。
+- `fixed_3_3`：rate=3%（同框架基线）
+- `vol_rule_c70`：若 `range_pct_{D-1} < range_pct_{D-2}` → `0.5*range_pct_{D-1}`，否则 3%
+- `atr_rule_c92`：rate=`atr_pct_{D-1}`
+无上下限；特征缺失/非正跳过信号。
+
+**结果**：
+
+| 臂 | n | 未平仓 | 净均值 | 中位 | 胜率 | 95% CI | p_adj | train / holdout | 正品种 | Tier | rate 中位 (IQR) | 出场分布 |
+| --- | ---: | ---: | ---: | ---: | ---: | --- | ---: | --- | ---: | --- | --- | --- |
+| `fixed_3_3` | 3,665 | 2 | −0.2407% | −0.2786% | 46.5% | [−0.3343%, −0.1409%] | 1.000 | −0.1892% / −0.3577% | 0/4 | REJECTED | 3.00% | sl 34.1% / tp 30.6% / time 35.4% |
+| `vol_rule_c70` | 4,371 | 2 | −0.2024% | −0.2077% | 48.2% | [−0.2805%, −0.1211%] | 1.000 | −0.1612% / −0.2878% | 0/4 | **REJECTED** | 3.00% (2.19%–3.00%) | sl 40.0% / tp 36.9% / time 23.1% |
+| `atr_rule_c92` | 2,708 | 2 | −0.0540% | −0.0697% | 48.5% | [−0.1919%, +0.0890%] | 1.000 | −0.0266% / −0.1069% | 1/4 | **REJECTED** | 6.42% (5.45%–7.95%) | sl 13.0% / tp 11.5% / time 75.5% |
+
+- 基线 `fixed_3_3` 与 `R-NOTES-BRACKET-001:bracket_3_3_24h` 的 n=3,665、mean=−0.2407%、
+  出场计数（time 1,297 / sl 1,248 / tp 1,120）完全一致 → 两个独立模拟器互相校验一致。
+- C70：rate 范围 0.61%–8.13%，中位 3%（衰竭日约 1/4 落在 2.19% 以下）。相对固定 3%
+  少亏约 3.8bp/笔，但仍为负；CI 全负、train/holdout 同负、0/4 为正 → `REJECTED`。
+- C92：rate 范围 2.78%–14.47%、中位 6.42%，±ATR 对单日日内交易过宽，75.5% 的交易
+  只能拖到 24h 时间平仓；n 因持仓更久而降到 2,708。净均值 −0.0540%，CI 跨 0，
+  train −0.0266% / holdout −0.1069%，仅 ETH +0.0578% 为正 → `REJECTED`。
+
+**描述性 H3（C92 的“大致划定”）**：
+
+- 窗口内 2,744 个 symbol-day：`当日(high-low) / 前日ATR14` 中位数 **0.858**，
+  IQR [0.622, 1.180]，落在 [0.5,1.5] 的占比 **74.2%**。
+- 判读：前日 ATR14 对次日波幅是一个尚可的“量级”估计（中位数略高估约 16%）；
+  **但“估算范围准”不等于“把范围当对称括号能赚钱”**——C92 的预报部分成立，
+  交易部分不成立。
+
+**发生器备注**：本族 3 个 spec 已写入 `notes-vol-range`（M=3/15）；不得在本数据上
+改 C70 收缩阈值（如连续 2 日收缩）、把 3% 换成 4%、或把 C92 从 ±1×ATR 改成 ±0.5×ATR
+再宣称通过；这些属于未检验替代假设。产物：`.data/trade-review/NOTES_VOL_RANGE.md/.json`、
+`evidence/notes_vol_range.json`，台账新增 3 行。
+
+**复现**：
+
+```bash
+uv run python -m chart_pattern_recognition.evaluation.notes_vol_range_report
+```
+
+## 2026-12-28 · R-NOTES-VOL-PULLBACK-001 交易心得 C45 放量回落时入场（REJECTED / C）
+
+**目的**：检验作者自标“待验证：出现放量回落时，入场更好”。预注册：
+`.memory/71-preregistration-notes-vol-pullback.md`（指纹 `3661588ff02493ff` / `86b06a673958e474`）。
+
+**口径**：USDM 四品种 5m，2025-02-01→2026-12-18；事件 = 5m 阴线（`close<open`）且成交量
+≥ 前 20 根均量的 2.0 倍（不含当前根）；只做多；事件根收盘入场、12 根（1h）后收盘出场；
+同品种事件不重叠（接受后从 `i+12` 再扫）；14bp 往返；两个臂：不限趋势 / 加 5m EMA200
+上方过滤。基线 = 窗口内全部 5m 根同样做多 12 根同成本（n=790,224，mean=−0.1447%）。
+
+**结果**：
+
+| 臂 | 事件 n | 事件均值 | 胜率 | 基线 | lift | 95% CI(lift) | p_adj | train / holdout (lift) | 正品种 | Tier |
+| --- | ---: | ---: | ---: | ---: | ---: | --- | ---: | --- | ---: | --- |
+| `vol_pullback_all` | 21,409 | −0.1462% | 38.2% | −0.1447% | −0.0015% | [−0.0219%, +0.0169%] | 0.5460 | −0.0016% / −0.0014% | 2/4 | **REJECTED** |
+| `vol_pullback_uptrend` | 8,989 | −0.1391% | 35.4% | −0.1447% | +0.0056% | [−0.0121%, +0.0211%] | 0.5180 | +0.0087% / −0.0004% | 3/4 | **C** |
+
+- 分品种：`all` 臂 lift 2 正 2 负；`uptrend` 臂 3 正 1 负（BTC +0.0063%、DOGE +0.0161%），
+  但事件绝对均值仍为 −0.129%～−0.145%，与基线 −0.145% 几乎重合。
+- 事件频率：all 臂约 7.6–8.0 次/活跃日/品种；uptrend 臂约 3.7–3.9 次/活跃日/品种。
+
+**判读**：
+1. 放量回落事件的条件收益与无条件基线差异在 0.6bp 以内，CI 跨 0、p_adj≈0.52；
+   `all` 臂按均值 ≤0 直接 `REJECTED`，`uptrend` 臂为 `C`（不显著、train/holdout 反号，
+   且绝对均值为负 → 不是候选）。
+2. “放量回落时入场更好”在 5m 阴线 + 2× 量能 + 1h 持有 + 做多口径下不成立；
+   事件均值 −0.14% 几乎等于无条件基线 −0.1447%，说明该事件对方向无预测增量。
+3. C45 记为未验证通过；不得在同一数据上改量能倍数（1.5×/3×）、改 20 根窗口、
+   改成累计回落或换成做空来“救活”。
+4. 产物：`.data/trade-review/NOTES_VOL_PULLBACK.md/.json`、`evidence/notes_vol_pullback.json`；
+   台账 `notes-vol-pullback` 新增 2 行（M=2）。
+
+**复现**：
+
+```bash
+uv run python -m chart_pattern_recognition.evaluation.notes_vol_pullback_report
+```
+
+## 2026-12-28 · R-NOTES-TRADE-FREQUENCY-001 交易心得 C63 频繁交易与手续费（机制对比 A）
+
+**目的**：检验“短线最容易亏钱：频繁交易 + 频繁支付手续费 + 价格随机”。预注册：
+`.memory/72-preregistration-notes-trade-frequency.md`（指纹 `19d970ca72aa340e`）。
+
+**口径**：同一入场（5m AlphaTrend `is_breakout`、方向 `sign(trend)`、信号根收盘、单仓、
+每笔 1 单位名义、14bp），只改固定持有期：`frequent` 持有 6 根（30m）vs `sparse` 持有
+288 根（24h）。每 `(symbol, UTC 日)` 把当日入场交易的净收益直接相加得日盈亏（无交易记 0），
+配对差 `d = pnl_sparse − pnl_frequent`；n=4×686=2,744 symbol-days；30 日块 bootstrap。
+
+**结果**：
+
+| 组 | 持有根数 | 交易数 | 笔/品种日 | 每笔毛均值 [95% CI] | 每笔净均值 [95% CI] | 日均净收益 |
+| --- | ---: | ---: | ---: | --- | --- | ---: |
+| `frequent_30m` | 6 | 20,146 | 7.34 | −0.0026% [−0.0105%, +0.0067%] | −0.1426% [−0.1505%, −0.1333%] | **−1.0470%** |
+| `sparse_24h` | 288 | 2,464 | 0.90 | +0.0727% [−0.0848%, +0.2483%] | −0.0673% [−0.2248%, +0.1083%] | **−0.0604%** |
+
+主检验：`mean(d) = +0.9866%/日`，95% CI [+0.8340%, +1.1510%]，p=0.0000，p_adj=0.0000；
+train +1.1008% / holdout +0.7632%；4/4 品种为正（BTC +1.172%、ETH +0.991%、SOL +0.638%、
+DOGE +1.145%）；日级别 sparse 更优占比 67.3%；**Tier A**（针对 `d` 的假说）。
+
+**判读**：
+1. 机制成立且量级清晰：两组每笔**毛均值**的 95% CI 都包含 0（frequent −0.0026%、
+   sparse +0.0727%），没有证据表明 5m AlphaTrend 突破有可积累的方向信息；14bp 成本下，
+   frequent 每笔净 −0.1426% 几乎正好等于 −成本，日均 7.34 笔 → 日亏 −1.047%；
+   sparse 0.90 笔/日 → 日亏仅 −0.060%。**亏损 ≈ 交易笔数 × 14bp**。
+2. 因此 C63 的“频繁交易 + 手续费是短线亏损主因”被支持；但 **Tier A 是对比假说
+   （sparse 比 frequent 少亏），不是可交易策略**：sparse 臂自身日均仍 −0.060%，
+   单笔净均值 CI 跨 0，不可交易；不得把本条的 A 写成“稀疏组盈利”或“可上线”。
+3. 该 A 不改变“可交易 alpha A/B = 0”的结论；台账计入 `notes-trade-frequency` M=1。
+4. 产物：`.data/trade-review/NOTES_TRADE_FREQUENCY.md/.json`、`evidence/notes_trade_frequency.json`；
+   台账新增 1 行。
+
+**复现**：
+
+```bash
+uv run python -m chart_pattern_recognition.evaluation.notes_trade_frequency_report
+```
+
+## 2026-12-28 · R-NOTES-TIME-LOSS-CUT-001 交易心得 C52 被套 24h 平仓（v1 无约束；v2 为 C）
+
+**来源**：C52“被套时，持仓 24 小时后平仓”。预注册：v1 `.memory/73-preregistration-notes-time-loss-cut.md`
+（`e1ccee8a29addd3a`）；v2 `.memory/75-preregistration-notes-time-loss-cut-v2.md`（`06429aa77854b28e`）。
+
+**v1（基准=持有到反向 AlphaTrend 翻转）—— 规则从未触发**：
+5m AlphaTrend 翻转极频繁（中位持有约 23 根 = 2 小时），20,771 个配对事件中基准
+`flip` 20,768、`time_cap` 3；24h 时点**从未有持仓**，C52 触发 0 次，两臂逐事件相同，
+`mean(diff) ≡ 0`（n_days=2,744，CI [0,0]，p_adj=1.0，Tier REJECTED）。这是**不具约束力
+(non-binding)** 测试，不能作为对 C52 有效性的否证。
+
+> 实现修正：首版 `simulate_event_pair` 在 24h 时点未检查“基准是否已在 24h 前翻转离场”，
+> 把已平仓交易按 24h 价格重复覆盖，曾错误产出 mean −1.11%/笔。自查定位后修复，
+> 新增回归测试 `test_no_cut_when_base_flip_already_exited_before_24h`；v1 重跑得 0 触发；
+> `evidence/trials.jsonl` 中 v1 行同步修正（原文件备份 `trials.jsonl.bak-20261228t130000z`）。
+
+**v2（基准=固定持满 30 天）—— 规则生效但结果不显著**：
+
+| 臂 | n_days | 事件数 | 基准均值 | C52 均值 | 配对差 | 95% CI(diff) | p_adj | train / holdout | 正品种 | Tier |
+| --- | ---: | ---: | ---: | ---: | ---: | --- | ---: | --- | ---: | --- |
+| `v2_fixed_30d` | 2,744 | 20,771 | −0.0853% | **+0.0645%** | **+0.1498%** | [−0.3041%, +0.6065%] | 0.5660 | −0.1090% / +0.6563% | 3/4 | **C** |
+
+- 出场分布：基准全部 `time_cap`（20,771）；C52 臂 `time_loss` 10,485（50.5%）、`time_cap` 10,286。
+- 分品种 diff：BTC +0.2415%、ETH +0.4465%、SOL +0.1058%、DOGE −0.1946%。
+- 判读：点估计显示“24h 砍浮亏仓”相对“死扛 30 天”每笔好约 +0.15%，C52 绝对均值也由负转正
+  （+0.0645%）；但 CI 极宽跨 0、p_adj=0.566、train 为负而 holdout 为正，**不显著、不稳定**，
+  判 `C`，不得当候选或进入 paper。逻辑上也不意外：30 天不设任何止损的基准本就吃亏，
+  cut 只是少亏；不能推出在正常交易系统里加这条规则有用。
+- 台账 `notes-time-loss-cut` 2 行（v1、v2），M=2。
+
+## 2026-12-28 · R-NOTES-RR-BRACKET-001 交易心得 C90 盈亏比 5:1 + 单笔 1% 风险（REJECTED）
+
+**来源**：C90“极值盈亏比 > 5；亏损金额等于本金的 1%”。预注册：
+`.memory/74-preregistration-notes-rr-bracket.md`（`ce5a3992ba01193f`）。
+
+**口径**：USDM 四品种 5m，2025-02-01→2026-12-18；5m AlphaTrend `is_breakout` 入场、单仓；
+止损 1×ATR14、目标 5×ATR14（极值盈亏比取 >5 的下界 5）、24h 时间屏障、同根止损优先、
+屏障价成交；成本 14bp 按 `entry*0.0014/ATR` 转为 R。
+
+**结果**：
+
+| 指标 | 值 |
+| --- | ---: |
+| n / 未平仓 | 17,776 / 1 |
+| mean r_net | **−0.7893R** |
+| median r_net | −1.5374R |
+| 胜率 | 16.7% |
+| 95% CI | [−0.8803R, −0.6972R] |
+| p / p_adj | 1.0 / 1.0 |
+| train / holdout | −0.7329R / −0.8993R |
+| 正品种 | 0/4 |
+| Tier | **REJECTED** |
+| 出场分布 | sl 14,790（83.2%）/ tp 2,959（16.6%）/ time 27 |
+| 每笔成本中位 | **0.6239R** |
+| 止损距离中位 | 0.22% |
+| 平均持有 | 14.1 根 |
+
+- 1% 风险资金曲线：四品种最终倍数均趋 0.0000（最大回撤 100%），即连续 1% 风险复利下
+  权益被磨到爆仓。
+
+**判读**：
+1. 5:1 赔率的**毛盈亏平衡命中率 = 1/6 ≈ 16.7%**；实测 TP 命中率 16.6%，**毛期望≈0**。
+   而每笔成本 0.62R（5m ATR 仅占价格 0.22%，14bp 成本相当于 0.62R），要求命中率
+   提升到约 27% 才能净打平；实际远达不到 → 净均值 −0.789R，CI 全负，0/4 品种为正。
+2. “极值盈亏比>5”本身不产生优势：高赔率只是把命中率压到接近盈亏平衡线，成本把它推入负区。
+3. “单笔亏损 = 本金 1%”只缩放 R，不改变负期望；在 −0.79R 的期望下复利 1% 会走向归零，
+   1% 不是保护，是慢放血。
+4. 产物：`.data/trade-review/NOTES_RR_BRACKET.md/.json`、`evidence/notes_rr_bracket.json`；
+   台账 `notes-rr-bracket` 新增 1 行（M=1）。
+
+**复现**：
+
+```bash
+uv run python -m chart_pattern_recognition.evaluation.notes_time_loss_cut_report
+uv run python -m chart_pattern_recognition.evaluation.notes_rr_bracket_report
+```
+
+## 2026-12-28 · R-NOTES-PYRAMID-001 交易心得 C73 5m AlphaTrend 分批入场（REJECTED）
+
+**来源**：C73“参考 5 分钟级别 Alpha Trend 指标信号，分批入场，无论多空都视为加仓信号，都根据每日持仓方向加仓”。共享 5m AlphaTrend 数据与趋势段工具：`evaluation/notes_alpha_shared.py`。预注册：`.memory/76-preregistration-notes-pyramid.md`（指纹 `2619bd67868d7b5e`）。
+
+**口径**：USDM 四品种 5m，2025-02-01→2026-12-18；首信号 `is_breakout` 建 campaign，方向 `sign(trend)`，固定 288 根（24h）收盘全平；campaign 不重叠。加仓信号 = `(首根, 出场根)` 内前两根 `is_breakout`（方向忽略，多空都算），各 1/3 等权；未成交 tranche 记 0 收益。对比 `single`（首根 1 单位满仓）。每 tranche 14bp。
+
+**结果**：
+
+| 指标 | 值 |
+| --- | ---: |
+| n_days / campaigns | 2,464 / 2,464 |
+| single 均值 | −0.0673% / campaign |
+| split 均值 | −0.0832% / campaign |
+| 配对差 mean(split − single) | **−0.0160%** |
+| 95% CI(diff) | [−0.0611%, +0.0281%] |
+| p / p_adj | 0.754 / 0.754 |
+| train / holdout(diff) | −0.0283% / +0.0083% |
+| 正品种 | 0/4 |
+| tranche 成交分布 | 1:0 / 2:2 / 3:2,462 |
+| Tier | **REJECTED** |
+
+**判读**：
+1. 几乎每个 campaign（2,462/2,464）都能在 24h 内凑满 3 个 tranche，分批与一次性的总名义敞口和总成本相同；差别只在后两笔的成本价。
+2. 分批均值 −0.0832% 比一次性 −0.0673% 差 1.6bp/笔，CI 跨 0、train/holdout 反号、0/4 为正 → `REJECTED`。没有“分批入场更好”的证据；在 5m AlphaTrend 翻转上，后续信号平均并不是更好的加仓价。
+3. 方向忽略、按首信号方向加仓，与原文“每日持仓方向”读法对齐但未叠加每日偏向（C01 已被否决）。产物：`.data/trade-review/NOTES_PYRAMID.md/.json`、`evidence/notes_pyramid.json`；台账 `notes-pyramid` 1 行（M=1）。
+
+## 2026-12-28 · R-NOTES-REBREAK-001 交易心得 C37 趋势段 AlphaValue 再突破次数（REJECTED / C）
+
+**来源**：C37“趋势段中价格回调次数（即价格突破 AlphaValue 的次数），一般 ≥2 次为最佳，尤其是两次突破间隔非常短”。共享同一份 5m AlphaTrend 趋势段数据。预注册：`.memory/77-preregistration-notes-rebreak.md`（指纹 `73669fdc6a78e515` / `ef760f050269bf91`）。
+
+**口径**：趋势段=`sign(trend)` 连续同号区间（`build_segments`）；再突破 = 段内严格晚于起点、close 按趋势方向穿越 alpha_value；事件根收盘入场、方向=段方向、出场=首个反向 trend 翻转或 288 根时间上限；14bp。两对比臂：
+- 臂1 `rebreak2_minus_rebreak1`：同段第 2 次 vs 第 1 次再突破配对差，按 symbol-day 聚合（t2 所属日）。
+- 臂2 `rebreak2_fast_minus_slow`：第 2 次再突破中，gap=t2−t1 ≤6 根为 fast、>6 为 slow；只保留同日同时有 fast 与 slow 的 symbol-day，diff_day=mean(fast)−mean(slow)。
+
+**结果**：
+
+| 对比臂 | n_days | mean_diff | 95% CI | p_adj | train / holdout | 正品种 | Tier |
+| --- | ---: | ---: | --- | ---: | --- | ---: | --- |
+| `rebreak2_minus_rebreak1` | 2,740 | **−0.2346%** | [−0.2674%, −0.2058%] | 1.000 | −0.2597% / −0.1854% | 0/4 | **REJECTED** |
+| `rebreak2_fast_minus_slow` | 1,970 | +0.0150% | [−0.0631%, +0.0877%] | 0.622 | +0.0249% / −0.0043% | 3/4 | **C** |
+
+- 事件层：有再突破的趋势段 13,976 个；前两次再突破均可解析的配对段 9,175 个；
+  配对段 `mean(net1)=+0.0715%`、`mean(net2)=−0.1412%`。
+- 第 2 次再突破可解析事件：fast n=4,198，mean=−0.1506%；slow n=4,977，mean=−0.1333%；
+  间隔中位数 7 根（≈35 分钟）。
+
+**判读**：
+1. **“≥2 次为最佳”被反向证伪**：在同段配对里，第 2 次再突破入场的每笔净收益比第 1 次低
+   **23.5bp**（CI 全负、0/4 品种为正、train/holdout 同负）。在本口径下，第 1 次再突破
+   反而更好（配对子集 net1 +0.07%），第 2 次明显转负（−0.14%）。
+2. “间隔非常短更好”不成立：fast 比 slow 仅 +1.5bp/笔，CI 跨 0、p_adj=0.622、
+   train +0.025% / holdout −0.004%，3/4 正（SOL 负），且 fast/slow 绝对均值均为负 → `C`。
+3. C37 记为未验证通过；不得在本数据上换回调定义（改 low/high 穿越、改 alpha 平台）
+   或换 fast 阈值（3/12/24 根）来救活。
+4. 产物：`.data/trade-review/NOTES_REBREAK.md/.json`、`evidence/notes_rebreak.json`；
+   台账 `notes-rebreak` 2 行（M=2）。
+
+**复现**：
+
+```bash
+uv run python -m chart_pattern_recognition.evaluation.notes_pyramid_report
+uv run python -m chart_pattern_recognition.evaluation.notes_rebreak_report
+```
+
+## 2026-12-28 · R-NOTES-ALPHA-PULLBACK-001 交易心得 C24 / C25 AlphaValue 回调状态机（REJECTED ×2）
+
+**来源**：C24“趋势延续失败，回调破 AlphaValue 可入场”；C25“回调破 AlphaValue，反弹未突破该点，重新回调破 AlphaValue 可入场”。共享 5m AlphaTrend 数据（`notes_alpha_shared.load_alpha_5m`）。预注册：`.memory/78-preregistration-notes-alpha-pullback-entry.md`（指纹 `77e2da4a91f1cf35` / `1f65cf8b7082ce0a`）。
+
+**冻结操作化**（原文未给方向/定义，双向镜像）：
+- 首破：`sign(trend[i-1]) = d`（±1）、`close[i]` 反方向穿越 `alpha_value` → 方向 `-d`；收盘入场；
+- C24 臂：首破根立即入场；
+- C25 臂：首破根参考点 `L = alpha_value[b]`；288 根内反弹必须**没有收盘越过 L**，否则失效；
+  随后再次朝 `-d` 方向穿越 `alpha_value` 的根入场；过期失效则重新找首破；
+- 出场：首个 `sign(trend) != 方向` 的根收盘（`flip`），或 288 根时间上限；单仓；14bp。
+- 方向语义声明：按“趋势延续失败→反转”读法做 `-d`；顺势读法属未检验替代假设。
+
+**结果**：
+
+| 臂 | n | 未平仓 | 净均值 | 中位 | 胜率 | 95% CI | train / holdout | 正品种 | 多/空事件 | Tier |
+| --- | ---: | ---: | ---: | ---: | ---: | --- | --- | ---: | ---: | --- |
+| `c24_trend_fail_alpha_break` | 57,423 | 0 | **−0.1393%** | −0.1452% | 14.9% | [−0.1418%, −0.1366%] | −0.1378% / −0.1424% | 0/4 | 30,495 / 30,504 | **REJECTED** |
+| `c25_bounce_fail_rebreak` | 11,765 | 3 | **−0.1324%** | −0.3246% | 22.9% | [−0.1570%, −0.1056%] | −0.1226% / −0.1518% | 0/4 | 5,942 / 5,826 | **REJECTED** |
+
+- C24 出场全部 `flip`（57,423/57,423）；C25 为 flip 11,763 / time_cap 2；分品种全负
+  （C24 −0.1377%～−0.1410%，C25 −0.1155%～−0.1480%）。
+- 两臂净均值 ≈ −14bp 成本，CI 上界均为负，train/holdout 同负 → 反向破 AlphaValue 的
+  “趋势延续失败”反转入场没有可交易优势；C24 频率极高（约 21 笔/品种/日），成本主导。
+- C25 的反弹/再破过滤把频率降到约 4.3 笔/品种/日、胜率升到 22.9%，但净期望仍 −0.13%，
+  相对 C24 只差 0.7bp，不改变结论。
+- 不得在本数据上改方向为顺势、改 H/L 穿越、改 `该点=close[b]` 或改 288 根窗口后再宣称通过。
+
+**复现**：
+
+```bash
+uv run python -m chart_pattern_recognition.evaluation.notes_alpha_pullback_report
+```
+
+## 2026-12-28 · R-NOTES-TRAILING-TP-001 交易心得 C23 多头趋势下跟踪止盈（对比 Tier A，非可交易）
+
+**来源**：C23“多头趋势下，做多，需要跟踪止盈”。预注册：`.memory/79-preregistration-notes-trailing-tp.md`（指纹 `f7c4875fe148e047`）。
+
+**口径**：4h 多头状态 = 4h 收盘 > 4h EMA200（最近已收盘 4h K）；5m AlphaTrend `is_breakout & trend>0` 入场（独立事件配对），信号根收盘价；初始止损 1×ATR14(5m)；固定臂 TP=+2×ATR；跟踪臂止损=max(SL0, 前高−1×ATR)（前一根及之前高点）；两臂均 288 根（24h）时间平仓；14bp。
+
+**结果**：
+
+| 指标 | 值 |
+| --- | ---: |
+| n_days / 事件数 | 1,142 / 4,059 |
+| fixed 均值 | −0.1378% / 笔 |
+| trail 均值 | −0.1263% / 笔 |
+| 配对差 mean(trail − fixed) | **+0.0115%** |
+| 95% CI(diff) | [+0.0030%, +0.0203%] |
+| p / p_adj | 0.0025 / 0.0025 |
+| train / holdout(diff) | +0.0134% / +0.0079% |
+| 正品种 | 3/4（SOL −0.0086%） |
+| 出场分布 | fixed: sl 2,702 / tp 1,356 / time 1；trail: trail 4,059 |
+| Tier | **A**（对 diff 的对比，非可交易） |
+
+**判读**：
+1. 跟踪止盈相对固定 2R 止盈在每笔上稳定多 +1.15bp（CI 正、train/holdout 同正、3/4 品种正）——方向与原文一致，跟踪确实比固定 2R 略好。
+2. **但两臂绝对均值均为负**（−0.138% vs −0.126%），本质是成本主导下的“相对少亏”；A 只针对相对差值，**不是可交易策略**，可交易 alpha A/B 仍为 0。
+3. 跟踪臂 100% 在 24h 内被 1×ATR 跟踪止损打出（5m ATR 仅 0.2% 左右，1ATR 跟踪非常紧）；改善幅度仅 1bp 级，不具备可执行性。
+4. 台账 `notes-trailing-tp` 1 行（M=1）。产物：`.data/trade-review/NOTES_TRAILING_TP.md/.json`、`evidence/notes_trailing_tp.json`。
+
+## 2026-12-28 · R-NOTES-OPEN8-001 交易心得 C76 8 点入场（v1 样本不足；v2 REJECTED）
+
+**来源**：C76“8 点入场逻辑（TEST）：顺势（4 小时看多、1 小时反转即将出现多头信号）可以买入看涨”。预注册：v1 `.memory/80-preregistration-notes-open8-entry.md`（`32c7284ec4f93e4b` / `21fe93ee1960e0c7`）；v2 `.memory/81-preregistration-notes-open8-entry-v2.md`（`208babacf9870557` / `a7da2f1dd86a5645`）。
+
+**口径**：入场 = 每个 UTC 日 08:00（时区两读法：Asia/Shanghai 08:00=00:00 UTC / UTC 08:00）的 5m 开盘价；条件 = 最近已收盘 4h 根 `trend>0`；v1 要求最近已收盘 1h 根恰为看多突破根（`is_breakout & trend>0`）；v2 放宽为最近 12 根已收盘 1h 根内至少 1 根看多突破且当前 1h `trend>0`；持有 288 根（24h）收盘平；只做多；14bp。无条件参照（全根做多 288 根同成本）：−0.2565%，n=789,120。
+
+**结果**：
+
+| 臂 | n | 净均值 | 中位 | 胜率 | 95% CI | p_adj | train / holdout | 正品种 | Tier |
+| --- | ---: | ---: | ---: | ---: | --- | ---: | --- | ---: | --- |
+| `open8_shanghai` (v1) | 3 | +5.2095% | +6.622% | 100% | [+2.315%, +6.692%] | — | +2.315% / +6.657% | 1/4 | **INSUFFICIENT** |
+| `open8_utc` (v1) | 7 | −0.5616% | −0.613% | 42.9% | [−4.213%, +2.242%] | — | −0.795% / +0.021% | 1/4 | **INSUFFICIENT** |
+| `open8_shanghai_v2` | 116 | −0.1973% | −0.691% | 43.1% | [−1.512%, +0.976%] | 0.656 | −0.553% / +0.696% | 1/4 | **REJECTED** |
+| `open8_utc_v2` | 93 | −0.0693% | −0.647% | 43.0% | [−1.256%, +0.996%] | 0.656 | −0.354% / +0.627% | 2/4 | **REJECTED** |
+
+**判读**：
+1. v1 按“1h 恰好在整点为看多突破根”操作化，1h AlphaTrend 突破仅占约 1% 的 1h 根，事件数只有 3/7 <30 → `INSUFFICIENT`（不能作结论）。v1 保留在案并计入 M。
+2. v2 把“1h 反转”放宽为最近 12 根 1h 内出现看多突破且当前 1h 多头：事件数 116/93，两时区净均值均为负（−0.197% / −0.069%），CI 跨 0、train 负 holdout 正、正品种 1/4 与 2/4 → 均 `REJECTED`。相对无条件基线（−0.2565%）略好，但绝对为负且不显著。
+3. C76 未获支持；两时区臂均入台账（`notes-open8-entry` 共 4 行，M=4）。不得在本数据上再改 lookback（3/6/24）或换 4h 定义（EMA200）来救活。
+4. 产物：`.data/trade-review/NOTES_OPEN8.md/.json`、`evidence/notes_open8.json`。
+
+**复现**：
+
+```bash
+uv run python -m chart_pattern_recognition.evaluation.notes_trailing_tp_report
+uv run python -m chart_pattern_recognition.evaluation.notes_open8_report
+```
+
+## 2026-12-28 · R-NOTES-TIME-STATS-001 交易心得 C41 每日极值/突破时间统计（描述性 C）
+
+**来源**：C41“时间统计，包括极值时间和突破时间”。预注册：`.memory/82-preregistration-notes-time-stats.md`（4 个指纹 `aee3f039b020693f` / `9fe8638feedd2777` / `ad7cf5542ea6e722` / `b02ee199b71ecd98`）。
+
+**口径**：USDM 四品种 5m，窗口 2025-02-01→2026-12-18；仅完整 UTC 日（288 根）；UTC 24 小时桶；四类事件：当日最高/最低价所在小时、首次上破/下破前日日线高/低点的 5m 根小时；零假设 = 均匀 multinomial(1/24)；Monte Carlo 2000 次；BH `M=4`。只做描述性判定（C 或 REJECTED），永不给 A/B。
+
+**结果**：
+
+| 事件 | n | top 小时 (UTC) | top 占比 | 相对均匀 | Wilson 95% CI | top-3 小时 | p_adj | train / holdout top-3 | 交集 | Tier |
+| --- | ---: | ---: | ---: | ---: | --- | --- | ---: | --- | ---: | --- |
+| `high_time` | 2,744 | 00 | 12.50% | 3.00x | [11.31%, 13.79%] | [0,1,23] | 0.0005 | [0,1,23] / [0,15,1] | 2/3 | **C** |
+| `low_time` | 2,744 | 00 | 13.37% | 3.21x | [12.15%, 14.70%] | [0,23,14] | 0.0005 | [0,23,1] / [0,23,14] | 2/3 | **C** |
+| `up_break_time` | 1,191 | 00 | 15.87% | 3.81x | [13.90%, 18.05%] | [0,1,2] | 0.0005 | [0,2,1] / [1,0,2] | 3/3 | **C** |
+| `down_break_time` | 1,296 | 00 | 14.12% | 3.39x | [12.33%, 16.12%] | [0,1,14] | 0.0005 | [0,1,14] / [1,0,14] | 3/3 | **C** |
+
+**判读**：
+1. 四类事件都高度集中在 **UTC 00 点（日切首根 5m）**：top 占比 12.5%–15.9%，是均匀 4.17% 的 3.0–3.8 倍，p_adj 全为 0.0005，train/holdout top-3 交集 2–3/3 → 按预注册判 `C`（描述性时间集中规律存在）。
+2. 这主要是**日界效应/首根效应**：UTC 00:00 第一根 5m 的 open/high/low 与日线 open 重合，日高/日低与突破常发生在日切后第一根（或随后 1–2 小时）。它是关于“UTC 日切与 5m 第一根”的结构事实，不构成交易优势；C42 已显示 24 个突破小时桶净期望全负。
+3. 结论仅 `C`（描述性），不进入 A/B、不产生交易授权。台账 `notes-time-stats` 4 行（M=4）。产物：`.data/trade-review/NOTES_TIME_STATS.md/.json`、`evidence/notes_time_stats.json`。
+
+## 2026-12-28 · R-NOTES-MTF-RESONANCE-001 交易心得 C44 多周期共振与最大周期（C ×2）
+
+**来源**：C44“多周期共振应该多关注最大共振周期”。预注册：`.memory/83-preregistration-notes-mtf-resonance.md`（指纹 `2b5668c620db30e0` / `fca520bde707d56d`）。
+
+**口径**：USDM 四品种，窗口 2025-02-01→2026-12-18；在每日 00:00 UTC 取最近已收盘 1d/4h/1h AlphaTrend `sign(trend)`；有效 symbol-day 2,744（分歧 1d/1h 1,289；三者共振 1,018；其它 437）；当日 00:00 开盘入场、23:55 收盘出场，`r=close/open−1`，14bp；完整 288 根 5m 日才纳入。无条件日均收益 −0.1132%。
+
+**结果**：
+
+| 臂 | n_days | primary 均值 | 中位 | 95% CI | p_adj | train / holdout | 正品种 | Tier |
+| --- | ---: | ---: | ---: | --- | ---: | --- | ---: | --- |
+| `discord_big_minus_small` | 1,289 | **+0.3282%** | +0.1918% | [−0.0994%, +0.8815%] | 0.159 | +0.2378% / +0.5221% | 4/4 | **C** |
+| `resonance_follow` | 1,018 | +0.0220% | −0.1510% | [−0.4056%, +0.3808%] | 0.466 | −0.1261% / +0.2759% | 3/4 | **C** |
+
+- 分歧臂：`big`（按 1d 方向）+0.0241%/日，`small`（按 1h 方向）−0.3041%/日；差值 +0.33%/日，4/4 品种为正、train/holdout 同正，但 CI 跨 0、p_adj=0.159 → 不显著。
+- 共振臂：三者同向时按共振方向做当日，+0.022%/日，CI 跨 0、p_adj=0.466、train 负 holdout 正 → 无证据。
+
+**判读**：
+1. 方向性上与原文一致：1d 与 1h 分歧时，跟最大周期（1d）比跟最小周期（1h）好约 33bp/日，且 4 品种、两段样本同号；但 95% CI 宽跨 0（日收益方差大、n≈1,289），p_adj=0.159 未达 0.10，按预注册只能判 `C`（待验证线索，不是候选）。
+2. 三者完全共振时按共振方向做多/做空的绝对净期望 +0.022%，不显著且不稳定 → 无证据。
+3. 不得在本数据上把显著性不足的“最大周期优先”包装成策略；若继续，只能作为独立假设在更长样本/新数据上验证。台账 `notes-mtf-resonance` 2 行（M=2）。产物：`.data/trade-review/NOTES_MTF_RESONANCE.md/.json`、`evidence/notes_mtf_resonance.json`。
+
+**复现**：
+
+```bash
+uv run python -m chart_pattern_recognition.evaluation.notes_time_stats_report
+uv run python -m chart_pattern_recognition.evaluation.notes_mtf_resonance_report
+```
+
+## 2026-12-28 · R-NOTES-MINOR-HIGH-HOLD-001 交易心得 C17 / C18 站稳/未站稳回调入场（REJECTED ×2）
+
+**来源**：C17“突破小高点之后，未站稳，回调做空”；C18“站稳，回调做多”。预注册：
+`.memory/84-preregistration-notes-minor-high-hold.md`（指纹 `d615bf195e3a9ce2` /
+`625214fd7df63c11`）。
+
+**冻结口径**：USDM 四品种 5m，2025-02-01→2026-12-18；
+- 小高点：3 根左右分形 pivot high（左严格大于、右大于等于），于 `p+3` 收盘确认，水平 `H=high[p]`；
+- 突破：确认后 60 根内首次 `close > H` 的根 `b`；
+- 站稳/未站稳：检查 `b+1..b+5`：任一 `close <= H` → 未站稳（首个为 `f`）；5 根全部 `>H` → 站稳（`s=b+5`）；
+- 回调入场（60 根内，收盘确认）：
+  - C17 做空：`f` 后首次 `high >= H` 的根，若 `close <= H` → 收盘做空；若 `close > H` 失效；
+  - C18 做多：`s` 后首次 `low <= H` 的根，若 `close >= H` → 收盘做多；若 `close < H` 失效；
+- 单仓；出场=首个 5m AlphaTrend 反向翻转收盘或 288 根（24h）收盘；14bp；BH M=2。
+
+**结果**：
+
+| 臂 | n | 未平仓 | 净均值 | 中位 | 胜率 | 95% CI | train / holdout | 正品种 | 出场分布 | Tier |
+| --- | ---: | ---: | ---: | ---: | ---: | --- | --- | ---: | --- | --- |
+| `c17_failed_breakout_short` | 12,182 | 0 | **−0.1338%** | −0.1529% | 16.5% | [−0.1437%, −0.1222%] | −0.1305% / −0.1402% | 0/4 | flip 12,182 | **REJECTED** |
+| `c18_held_breakout_long` | 5,380 | 2 | **−0.1405%** | −0.2478% | 20.7% | [−0.1715%, −0.1095%] | −0.1352% / −0.1505% | 0/4 | flip 5,379 / time 1 | **REJECTED** |
+
+- 事件漏斗（四品种合计）：
+  - C17：pivots 77,657 → breakouts 54,218 → 未站稳 32,553 → 回调入场事件 15,391
+    （invalidated 14,930、expired 25,671）→ 单仓成交 12,182；
+  - C18：pivots 77,657 → breakouts 54,218 → 站稳 21,665 → 回调入场事件 8,544
+    （invalidated 7,704、expired 28,856）→ 单仓成交 5,380。
+- 分品种全负：C17 −0.1287%～−0.1439%；C18 −0.1041%～−0.1559%。
+
+**判读**：
+1. 两臂均值 ≈ −14bp 成本（−0.1338% / −0.1405%），CI 上界全为负，train/holdout 同负，
+   0/4 品种为正 → C17、C18 均 `REJECTED`。“站稳/未站稳”这一冻结定义下的分歧
+   （21,665 站稳 vs 32,553 未站稳）对回调后的方向没有可利用的区分力。
+2. 胜率仅 16.5% / 20.7%，绝大多数交易很快被 5m AlphaTrend 反向翻转打出（flip 100% / 99.98%），
+   说明回调入场点之后价格随机/反向居多；成本成为主导。
+3. 不得在本数据上改 pivot 级别（如 5 根/15 分钟折点）、改站稳 5 根为 3/8 根、或把回调
+   改成限价成交再宣称通过；这些属未检验替代假设。
+4. 台账 `notes-minor-high-hold` 2 行（M=2）。产物：`.data/trade-review/NOTES_MINOR_HIGH_HOLD.md/.json`、
+   `evidence/notes_minor_high_hold.json`。
+
+**复现**：
+
+```bash
+uv run python -m chart_pattern_recognition.evaluation.notes_minor_high_hold_report
+```
+
+## 2026-12-28 · R-NOTES-FVG-OB-001 交易心得 C95/C96 FVG/OB 共振（REJECTED ×3，共振反而更差）
+
+**来源**：C95“FVG 共振：高时间框架 FVG 与低时间框架 OB 共振”；C96“OB 共振：高时间框架 OB 与低时间框架 OB 共振”。预注册：`.memory/85-preregistration-notes-fvg-ob.md`（指纹 `510550f9bb79dae6` / `64689ff79f561282` / `3f38e62970704851`）。
+
+**冻结口径**：HTF=4h、LTF=1h；FVG 用项目 `analysis.fvg.detect_fvgs(min_gap_atr=0.25, max_age_bars=100)`；OB 用项目 `analysis.order_block.detect_order_block_events(..., spec=DEFAULT_ORDER_BLOCK_SPEC)`（`smc-ob-v1` 全参数沿用，只取 block）；ATR14 Wilder；4h FVG 有效区间 `[t4[formed]+4h, t4[expires]+4h)`；4h OB 有效区间 `[t4[break]+4h, min(首个收盘失效, break+100根))`；1h OB 触发窗口 2025-02-01→2026-12-18；共振 = 同方向 + 区间闭区间重叠；入场 = 1h 触发根收盘；单仓；出场 = 1h AlphaTrend 反向翻转或 24 根（24h）收盘；14bp；BH M=3。
+
+**结果**：
+
+| 臂 | 过滤 | 事件数 | 成交数 | 净均值 | 中位 | 胜率 | 95% CI | train / holdout | 正品种 | 出场分布 | Tier |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- | --- | ---: | --- | --- |
+| `ltf_ob_all` | 无（基线） | 2,799 | 1,907 | −0.0524% | −0.2692% | 37.9% | [−0.1851%, +0.0864%] | −0.0819% / +0.0056% | 1/4 | flip 1,305 / time 602 | REJECTED |
+| `c95_htf_fvg_ltf_ob` | 4h FVG 同向重叠 | 587 | 526 | **−0.2235%** | −0.3089% | 37.5% | [−0.4201%, −0.0210%] | −0.2203% / −0.2306% | 0/4 | flip 425 / time 101 | **REJECTED** |
+| `c96_htf_ob_ltf_ob` | 4h OB 同向重叠 | 557 | 518 | **−0.2561%** | −0.2631% | 33.0% | [−0.4201%, −0.0693%] | −0.2822% / −0.1998% | 0/4 | flip 438 / time 80 | **REJECTED** |
+
+- 漏斗：1h OB 事件（窗口内）2,799（BTC 698 / ETH 711 / SOL 695 / DOGE 695）；4h FVG zone 数 1,162–1,503/品种；4h OB zone 数 600–637/品种；C95 保留 587 个事件、C96 保留 557 个事件。
+- 分品种：C95 四品种全负（−0.1481%～−0.3266%）；C96 四品种全负（−0.0567%～−0.3894%）；基线仅 DOGE +0.0696% 为正。
+
+**判读**：
+1. C95、C96 两个共振臂绝对净均值都显著为负（CI 上界 < 0），0/4 品种为正、train/holdout 同负 → 均 `REJECTED`。
+2. **共振过滤不仅没提升，反而比不过滤的 LTF OB 基线更差**（−0.2235% / −0.2561% vs −0.0524%）：在同向 + 区间重叠的条件下，4h FVG / OB 重叠把样本从 1,907 笔筛到约 520 笔，但选中的入场平均更差（可能是“共振区已被回踩/拥挤”的逆向选择）。
+3. 不得在本数据上改 HTF/LTF 组合（1d+4h、4h+5m）、改重叠规则（距离≤x ATR）或改 OB 规格后再宣称通过；这些属未检验替代假设。
+4. 台账 `notes-fvg-ob-resonance` 3 行（M=3）。产物：`.data/trade-review/NOTES_FVG_OB.md/.json`、`evidence/notes_fvg_ob.json`。
+
+**复现**：
+
+```bash
+uv run python -m chart_pattern_recognition.evaluation.notes_fvg_ob_report
+```
+
+## 2026-12-28 · R-XS-WEEKLY-MOMENTUM-001 横截面周频动量（KILLED，CI 跨 0）
+
+**来源**：47 总纲下一步第 2 条“周频横截面：把 24h 动量改 7d 持有，单条预注册”。预注册：`.memory/87-preregistration-xs-weekly-momentum.md`（指纹 `681810cfd7a73af9`）；横截面域契约：`.memory/86-cross-section-domain.md`。
+
+**冻结口径**：`coin_4h_close.parquet` / `coin_4h_quote_volume.parquet` 100 COIN 面板（2020-01-01T00:00Z → 2026-12-07T12:00Z，15,196 根；2026-12-07 top-100 快照，survivor-conditional）；`eligibility(panel)` 默认；每 42 根（7d）不重叠调仓，回看 42 根（7d）、持有 42 根（7d）；按过去 7d 收益做多 top 10%（赢家）、做空 bottom 10%（输家），每边 `max(5, floor(合格数×10%))`；等权美元中性；`forward=close[i+42]/close[i]−1`，`gross=多头腿−空头腿`，`net=gross−2×14bp`；入场时间 < 2024-01-01 为 train；holdout 净价差时间块 bootstrap CI（块长 30 天、2,000 次、seed 7）；对照 = 同期同池随机抽同数量多空、20 组/期取均值（只描述）；主判据不含资金费，`.data/funding/` 40 币子集只做描述性敏感度。
+
+**结果**：
+
+| 段 | n | 毛均值 | 净均值 | 净 95% CI | t | 净胜率 | 多头腿 | 空头腿 | 对照净 | 超额 |
+| --- | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 全样本 | 352 | +1.500% | +1.220% | [−0.495%, +2.834%] | +1.69 | 54.0% | +2.380% | +0.881% | −0.436% | +1.655% |
+| train | 200 | +0.809% | +0.529% | [−0.707%, +1.822%] | +0.75 | 54.0% | +2.161% | +1.352% | −0.487% | +1.017% |
+| holdout | 152 | +2.408% | +2.128% | [−1.306%, +5.398%] | +1.53 | 53.9% | +2.669% | +0.260% | −0.367% | +2.496% |
+
+- 分年净均值：2020 −0.289%、2021 +0.134%、2022 +1.086%、2023 +1.059%、2024 +2.108%、2025 +2.725%、2026 +1.478%。
+- 资金费敏感度（40 币、156 期，描述）：毛 +0.195%、资金费拖累 −0.065%、仅成本净 −0.085%、扣资金费净 −0.020%（CI [−1.594%, +1.528%]）。
+- 判定：`KILLED`（holdout 净均值 +2.128% > 0、train 同号、正年份 3/3，但 holdout 净 95% CI 下界 −1.306% <= 0，p=0.1225）→ `REJECTED`。
+
+**判读**：
+1. 7d 横截面动量在 holdout 的点估计不小（+2.13%/周，对照仅 −0.37%/周，超额 +2.50%/周），但与 24h 时一样被时间块 CI 吞掉：周收益标准差 17.1%、t=1.53、p=0.12，跨 0 → 按预注册判据 `KILLED`，不能把点估计为正说成“接近通过”。
+2. 与 24h 横截面（毛 −0.194%、净 −0.474%）对比：拉长到 7d 后毛由负转正（全样本毛 +1.50%），但持有期拉长使期数从 2,469 降到 352、单期方差放大，统计上仍不足以支撑可交易结论。
+3. 资金费子集（40 币、156 期）毛仅 +0.195%、扣资金费 −0.020%——与主样本差异大，说明主样本的正毛主要来自小币/新币，不能当成全市场可执行 edge。
+4. 不得在本数据上改 lookback/hold/quantile/split/成本或换排序方向重试；holdout 已消费。若未来再做横截面动量，只能新 family + 独立数据窗口/品种池。
+5. 台账 `xs-weekly-momentum` 1 行（M=1，`trial_id` `33572d34e03ab61a`）。产物：`.data/trade-review/XS_WEEKLY_MOMENTUM.md/.json`、`evidence/xs_weekly_momentum.json`。
+
+**复现**：
+
+```bash
+uv run python -m chart_pattern_recognition.evaluation.xs_weekly_report
+```
+
+## 2026-12-28 · R-PERP-BOS-INDEP-001 永续 4h BOS 空边 · 独立品种样本复核（INCONCLUSIVE，未外推）
+
+**来源**：47 总纲下一步第 1 条“独立窗口复核空边：换未参与品种，检验 +0.288R 是否还在”。预注册：`.memory/88-preregistration-perp-bos-independent-symbols.md`（指纹 `a4c075dc607d19e8`）。
+
+**冻结口径**：与 `.memory/40-preregistration-perp-bos-funding.md` 的规则完全一致（Zigzag 8/1.0、BOS、1 ATR 止损 / 2 ATR 目标 / 60 根屏障、14bp 往返、真实资金费、`FundingSeries.coverage >= 0.99`）；只换样本与阈值：19 个非原 8 品种的 USDT-M 永续（AAVE/APT/ARB/AVAX/BCH/DOT/FIL/HOT/INJ/LTC/QNT/RUNE/SUI/TIA/TRX/UNI/WLD/XLM/XMR），窗口 2023-11-01 → 2026-10-31，分半 2025-05-01（各 18 个月），判据 `n>=200`、`net>0`、CI 下界>0、两半同正、广度≥10/19（`n>=10 且净>0`）、去 top5 后>0；时间块 bootstrap 60 根块、2000 次、seed 20261220；多头镜像 6 条只作对照。**不是时间独立 OOS**（窗口与原样本重叠，只换品种）。
+
+**结果**：
+
+| 方向 | n | 毛 R | 手续费 | 资金费 | 净 R | 95% CI | 单侧 p | 去尾 5 | 胜率 | 平均持仓 |
+| --- | ---: | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: |
+| 空（主） | 281 | +0.062 | 0.049 | +0.005 | **+0.008** | [−0.255, +0.262] | 0.484 | −0.028 | 35.6% | 6.5 |
+| 多（对照） | 269 | +0.048 | 0.060 | +0.009 | **−0.021** | [−0.247, +0.200] | 0.583 | −0.059 | 34.9% | 4.3 |
+
+- 样本漏斗：19/19 品种加载；BOS 候选 551（空 282 / 多 269）→ 进入统计 550（覆盖率 99.82%，1 笔空头未结算）；空 281 / 多 269。
+- 空头判据：PASS `n>=200`（281）、`net>0`（+0.008）、`breadth>=10`（12/19）；FAIL `CI low>0`（−0.255）、`both halves>0`（+0.231 / −0.190）、`drop top5>0`（−0.028）。
+- 多头判据：仅 `n>=200` PASS；其余 5 条全 FAIL（net −0.021、low −0.247、halves −0.161/+0.120、breadth 8/19、drop −0.059）。
+- 分半（空）：H1 n=132 净 +0.231；H2 n=149 净 −0.190。分年（空）：2023 n=3 −1.075、2024 n=65 +0.201、2025 n=144 +0.046、2026 n=69 −0.207。
+- 判定：`INCONCLUSIVE` → `EvidenceTier.INSUFFICIENT`（未全满足 6 条，但 CI 上界 +0.262 不为负，不构成 FAILS）。
+
+**判读**：
+1. 原候选的 +0.288R（CI [+0.015, +0.540]，n=207，原 8 品种）**没有在 19 个未参与选择的品种上复现**：净 +0.008R ≈ 0，CI 对称跨 0（±0.26），p=0.484；去 top5 后 −0.028、H2 −0.190、2026 −0.207 → 点估计靠少数大赢家与前半段，不稳健。
+2. 多头对照无镜像正边（净 −0.021、广度 8/19），不能把空头的 +0.008 解释为“空边相对更强”。
+3. 按预注册三态：不升级、不加仓、不能改阈值/区间/换品种重试；4h BOS 空边从“唯一候选”下调为“仅在原 8 品种样本内观察到、跨品种未复现的候选”。前向 paper（41，冻结后 0 条信号）仍是唯一能把候选往前推的路径（需 100 笔）。
+4. 台账 `perp-bos-indep-symbols` 1 行（M=1，`trial_id` `326b10064ca98a6c`，tier `INSUFFICIENT`）。产物：`.data/trade-review/PERP_BOS_INDEP.md/.json`、`evidence/perp_bos_indep_symbols.json`。
+
+**复现**：
+
+```bash
+uv run python -m chart_pattern_recognition.evaluation.perp_bos_indep_report
+```

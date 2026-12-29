@@ -89,21 +89,28 @@ c_R = 往返成本% / 止损%
 | MSF 27 格证伪 | 0 格存活 | 最小 p_adj 0.72；global M 22→49 | `.memory/42-preregistration-msf-falsification-atlas.md` |
 | 4h level BOS 方向 | 多弱空强 | 多 +0.093（CI 跨 0）、空 +0.339 | `.memory/39-preregistration-level-bos-direction.md` |
 | **永续 4h BOS 空边** | **唯一候选** | 净 +0.288R，CI [+0.015,+0.540]，2026 −0.301 | `.memory/40-preregistration-perp-bos-funding.md` |
+| 永续 4h BOS 空边 · 独立品种复核 | 未外推（INCONCLUSIVE / INSUFFICIENT） | 19 品种 n=281，净 +0.008R，CI [−0.255,+0.262]，p=0.484；分半 +0.231/−0.190，去尾 5 −0.028，广度 12/19 | `.memory/88-preregistration-perp-bos-independent-symbols.md`、`PERP_BOS_INDEP.md` |
 | 24h 横截面动量 | 毛 > 0 但低于成本 | 每腿 9.7bp/日 vs 14bp；6/7 年为正 | `.memory/05-research-log.md` R-COIN-XS-001 |
+| 周频横截面动量（7d） | holdout 点估计为正但 CI 跨 0，按预注册 KILLED | 净 +2.13%/周，CI [−1.31%, +5.40%]，t=1.53；train +0.53%；对照 −0.37% | `.memory/87-preregistration-xs-weekly-momentum.md`、`XS_WEEKLY_MOMENTUM.md` |
 | 成本前沿 | 成本不是该族约束 | 1 ATR 时 `c_R`=0.06R；35/40 格净正；0.5 ATR 是死区 | `.memory/45-cost-frontier.md` |
 | L5 组合 paper | 仓位层可用 | 1% 风险 ≈ 14% 回撤；同向上限先于并发上限 | `.memory/05-research-log.md` R-PORTFOLIO-PAPER-001 |
 | L4 执行成本 | 14bp 对主流币够用 | 点差中位 1.31bp；95 次止损 gap 全 0 | `.memory/46-execution-cost.md` |
 | ORB-NY 开盘区间 | 无绝对 edge，仅优于更差的安慰剂 | 2R 净 −0.095R，CI [−0.205,+0.013]，广度 2/8；90.7% 突破被 3 ATR 上限拒绝 | `.memory/54-preregistration-orb-ny.md` |
 
-### 唯一候选的三条弱点
+### 唯一候选的弱点与现状
 
 `perp-bos-short-forward-v1`（预注册 41，`162388c84f89876e`）：
 
 1. **CI 下界只有 +0.015**，统计上只是刚过线。
 2. **2026 为 −0.301R**，跨期一致性依赖 2018/2022/2025。
 3. **没有独立 OOS**：永续与 spot 共用同一价格历史；前向 paper 冻结后 0 条信号。
+4. **跨品种未复现**（2026-12-28，`perp-bos-indep-symbols-v1`，INCONCLUSIVE）：
+   19 个未参与选择的品种、2023-11 → 2026-10 上 n=281 净 +0.008R、CI [−0.255,+0.262]、
+   p=0.484，去尾 5 笔 −0.028，H2 −0.190；原 8 品种的 +0.288R 没有外推。
 
-结论：它是候选，不是 edge；唯一能往前推的是独立窗口或前向 paper，不是再加过滤器。
+结论：4h BOS 空边只是“原 8 品种、2020–2026 样本内观察到的候选”，不是 edge；
+跨品种复核未通过也未判失败（INSUFFICIENT）；唯一能往前推的只剩前向 paper（41，需 100 笔），
+不是再加过滤器、换品种或换窗口重试。
 
 ## 六、已关闭的方向（不要重开）
 
@@ -114,6 +121,7 @@ c_R = 往返成本% / 止损%
 | 5m/15m 高频形态 | 毛 ≈ 0，净 = 成本；47k 笔已证 |
 | 股票/商品/外汇合约历史回测 | 全部上市 <1 年（`.memory/43-universe-census.md`） |
 | 24h 涨幅榜轮动 | 每腿 9.7bp < 14bp；方向虽稳，幅度不够 |
+| 24h 改 7d 的周频横截面动量 | holdout 净 +2.13%/周但 95% CI 下界 −1.31%（p=0.12），按预注册 KILLED；holdout 已消费 |
 | 0.5 ATR 以下的止损 | 落进噪声；成本 0.13R 且 b≤3 全负 |
 | “调 R 倍数救策略” | 成本前沿已扫；只能改幅度，不能改符号 |
 | Fib 回撤深度当入场过滤器 | 描述统计 85% vs 31%，但确认滞后 1.5–2.2 ATR；留出超额 +0.068R 不显著 |
@@ -130,7 +138,7 @@ c_R = 往返成本% / 止损%
 **数据**：spot/usdm 4h 缓存 8 个主流品种 + 100 个 COIN 面板；
 TradFi 只能前向观测。
 
-**台账**：`evidence/trials.jsonl`，global distinct spec 49；每族预算默认 50。
+**台账**：`evidence/trials.jsonl`（2026-12-28 共 124 行、124 个 distinct spec）；每族预算默认 50。
 
 ## 八、常见误解（都已被本项目的数据否定）
 
@@ -154,9 +162,11 @@ TradFi 只能前向观测。
 
 ## 十、下一步（按优先级）
 
-1. **独立窗口复核空边**：换未参与品种（1000PEPE/TIA/WLD 等有足够历史的永续），
-   检验 +0.288R 是否还在。这是唯一能把候选往前推的动作。
-2. **周频横截面**：唯一毛 > 0 的新线索；把 24h 动量改 7d 持有，单条预注册。
+1. ~~独立窗口复核空边~~（2026-12-28 已执行：`perp-bos-indep-symbols-v1` **INCONCLUSIVE**
+   ——19 品种 n=281 净 +0.008R、CI [−0.255,+0.262]、去尾 5 −0.028、H2 −0.190，
+   原 +0.288R 未外推；见 `.memory/88` 与 R-PERP-BOS-INDEP-001。空边降级为“仅原样本内候选”，
+   不再换品种/窗口重试）。
+2. ~~周频横截面~~（2026-12-28 已执行：`xs-weekly-momentum-v1` **KILLED**——holdout +2.13%/周但 CI 下界 −1.31%，见 `.memory/87` 与 R-XS-WEEKLY-MOMENTUM-001；横截面动量线关闭）。
 3. L6 强平模型：只在 1 或 2 出正结果后才有意义。
 
 ## 十一、阅读顺序
