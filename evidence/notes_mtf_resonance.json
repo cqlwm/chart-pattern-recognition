@@ -1,0 +1,216 @@
+{
+  "config": {
+    "day_type_counts": {
+      "discord_1d_1h": 1289,
+      "other": 437,
+      "resonance_all_three": 1018,
+      "total_valid_days": 2744
+    },
+    "exploratory": false,
+    "m": 2
+  },
+  "data_end": "2026-12-19T00:00:00+00:00",
+  "data_start": "2025-02-01T00:00:00+00:00",
+  "generated_at": "2026-12-28T14:04:45.036827+00:00",
+  "records": [
+    {
+      "baseline_mean": 0.0,
+      "baseline_n": 1289,
+      "ci_high": 0.008814819154069516,
+      "ci_low": -0.0009944484179284585,
+      "data_end": "2026-12-19T00:00:00+00:00",
+      "data_start": "2025-02-01T00:00:00+00:00",
+      "direction_hit": null,
+      "extras": {
+        "by_symbol": {
+          "BTCUSDT": {
+            "mean_primary": 0.0010270915644574447,
+            "n_days": 318,
+            "win_rate": 0.5251572327044025
+          },
+          "DOGEUSDT": {
+            "mean_primary": 0.0035946357264844387,
+            "n_days": 332,
+            "win_rate": 0.5512048192771084
+          },
+          "ETHUSDT": {
+            "mean_primary": 0.005419594107470635,
+            "n_days": 314,
+            "win_rate": 0.5286624203821656
+          },
+          "SOLUSDT": {
+            "mean_primary": 0.0031044816832882676,
+            "n_days": 325,
+            "win_rate": 0.5046153846153846
+          }
+        },
+        "cost_round_trip": 0.0014,
+        "day_type_counts": {
+          "discord_1d_1h": 1289,
+          "other": 437,
+          "resonance_all_three": 1018,
+          "total_valid_days": 2744
+        },
+        "mean_big": 0.00024109514177842037,
+        "mean_small": -0.0030410951417784203,
+        "mean_unconditional_day_ret": -0.0011320653562912418,
+        "n_days": 1289,
+        "share_days_primary_positive": 0.5275407292474786,
+        "spec": {
+          "alpha_period": 8,
+          "arm": "discord_big_minus_small",
+          "atr_multiple": 1.0,
+          "block_days": 30,
+          "condition": "1d_and_1h_signs_disagree",
+          "contrast": "1d_direction_minus_1h_direction",
+          "cost_round_trip": 0.0014,
+          "entry_price": "utc_day_open",
+          "exit_price": "utc_day_close",
+          "family": "notes-mtf-resonance",
+          "fee_side": 0.0005,
+          "indicator": "alpha_trend_sign",
+          "interval": "1d_decision_5m_window",
+          "market": "usdm",
+          "min_samples": 30,
+          "n_boot": 2000,
+          "seed": 0,
+          "slippage_side": 0.0002,
+          "split_date": "2026-05-01T00:00:00+00:00",
+          "symbols": [
+            "BTCUSDT",
+            "ETHUSDT",
+            "SOLUSDT",
+            "DOGEUSDT"
+          ],
+          "timeframes": [
+            "1d",
+            "4h",
+            "1h"
+          ],
+          "version": "notes-mtf-resonance-v1",
+          "window_end": "2026-12-18T23:59:59+00:00",
+          "window_start": "2025-02-01T00:00:00+00:00"
+        }
+      },
+      "family": "notes-mtf-resonance",
+      "holdout_mean": 0.005221156659553099,
+      "hypothesis_id": "R-NOTES-MTF-RESONANCE-001:discord_big_minus_small",
+      "lift": 0.0032821902835568407,
+      "market": "usdm",
+      "mean": 0.0032821902835568407,
+      "median": 0.001918084727124736,
+      "n": 1289,
+      "p_adjusted": 0.159,
+      "p_value": 0.0795,
+      "positive_symbols": 4,
+      "reason": "n_days=1289; primary_mean=+0.3282%; CI=[-0.0994%,+0.8815%]; p_adj=0.1590; train=+0.2378%; holdout=+0.5221%; pos=4/4; big=+0.0241%; small=-0.3041%",
+      "spec_hash": "2b5668c620db30e0",
+      "tier": "C",
+      "timeframe_consistent": null,
+      "total_symbols": 4,
+      "train_mean": 0.002377780483604091,
+      "version": "notes-mtf-resonance-v1",
+      "win_rate": 0.5275407292474786
+    },
+    {
+      "baseline_mean": 0.0,
+      "baseline_n": 1018,
+      "ci_high": 0.003807940434073068,
+      "ci_low": -0.004056429542705561,
+      "data_end": "2026-12-19T00:00:00+00:00",
+      "data_start": "2025-02-01T00:00:00+00:00",
+      "direction_hit": null,
+      "extras": {
+        "by_symbol": {
+          "BTCUSDT": {
+            "mean_primary": 0.0011967193104589326,
+            "n_days": 242,
+            "win_rate": 0.45454545454545453
+          },
+          "DOGEUSDT": {
+            "mean_primary": -0.0007426155228332771,
+            "n_days": 260,
+            "win_rate": 0.4653846153846154
+          },
+          "ETHUSDT": {
+            "mean_primary": 0.0002317880588095813,
+            "n_days": 268,
+            "win_rate": 0.4701492537313433
+          },
+          "SOLUSDT": {
+            "mean_primary": 0.0002618477998941747,
+            "n_days": 248,
+            "win_rate": 0.4959677419354839
+          }
+        },
+        "cost_round_trip": 0.0014,
+        "day_type_counts": {
+          "discord_1d_1h": 1289,
+          "other": 437,
+          "resonance_all_three": 1018,
+          "total_valid_days": 2744
+        },
+        "mean_big": 0.00021963014865337228,
+        "mean_small": 0.00021963014865337228,
+        "mean_unconditional_day_ret": -0.0011320653562912418,
+        "n_days": 1018,
+        "share_days_primary_positive": 0.4715127701375246,
+        "spec": {
+          "alpha_period": 8,
+          "arm": "resonance_follow",
+          "atr_multiple": 1.0,
+          "block_days": 30,
+          "condition": "1d_4h_1h_signs_all_agree",
+          "cost_round_trip": 0.0014,
+          "direction": "common_resonance_sign",
+          "entry_price": "utc_day_open",
+          "exit_price": "utc_day_close",
+          "family": "notes-mtf-resonance",
+          "fee_side": 0.0005,
+          "indicator": "alpha_trend_sign",
+          "interval": "1d_decision_5m_window",
+          "market": "usdm",
+          "min_samples": 30,
+          "n_boot": 2000,
+          "seed": 0,
+          "slippage_side": 0.0002,
+          "split_date": "2026-05-01T00:00:00+00:00",
+          "symbols": [
+            "BTCUSDT",
+            "ETHUSDT",
+            "SOLUSDT",
+            "DOGEUSDT"
+          ],
+          "timeframes": [
+            "1d",
+            "4h",
+            "1h"
+          ],
+          "version": "notes-mtf-resonance-v1",
+          "window_end": "2026-12-18T23:59:59+00:00",
+          "window_start": "2025-02-01T00:00:00+00:00"
+        }
+      },
+      "family": "notes-mtf-resonance",
+      "holdout_mean": 0.0027589212685120686,
+      "hypothesis_id": "R-NOTES-MTF-RESONANCE-001:resonance_follow",
+      "lift": 0.00021963014865337228,
+      "market": "usdm",
+      "mean": 0.00021963014865337228,
+      "median": -0.0015097642967037293,
+      "n": 1018,
+      "p_adjusted": 0.466,
+      "p_value": 0.466,
+      "positive_symbols": 3,
+      "reason": "n_days=1018; primary_mean=+0.0220%; CI=[-0.4056%,+0.3808%]; p_adj=0.4660; train=-0.1261%; holdout=+0.2759%; pos=3/4; big=+0.0220%; small=+0.0220%",
+      "spec_hash": "fca520bde707d56d",
+      "tier": "C",
+      "timeframe_consistent": null,
+      "total_symbols": 4,
+      "train_mean": -0.0012612939103621955,
+      "version": "notes-mtf-resonance-v1",
+      "win_rate": 0.4715127701375246
+    }
+  ],
+  "schema_version": 3
+}

@@ -1,0 +1,336 @@
+{
+  "config": {
+    "exploratory": false,
+    "m": 3,
+    "volatility_ratio": {
+      "by_symbol": {
+        "BTCUSDT": {
+          "median_abs_ratio": 1.6657748919155295,
+          "median_range_ratio": 1.7526804561568037,
+          "n": 686,
+          "share_gt_one": 0.902332361516035
+        },
+        "DOGEUSDT": {
+          "median_abs_ratio": 1.4515740116795377,
+          "median_range_ratio": 1.5073000855954337,
+          "n": 686,
+          "share_gt_one": 0.9052478134110787
+        },
+        "ETHUSDT": {
+          "median_abs_ratio": 1.5711329376316394,
+          "median_range_ratio": 1.6397705090034194,
+          "n": 686,
+          "share_gt_one": 0.9081632653061225
+        },
+        "SOLUSDT": {
+          "median_abs_ratio": 1.4714683194621443,
+          "median_range_ratio": 1.5284949343415342,
+          "n": 686,
+          "share_gt_one": 0.9096209912536443
+        }
+      },
+      "iqr_range_ratio": [
+        1.2580500237052843,
+        1.9333135019188772
+      ],
+      "median_abs_ratio": 1.531435803566171,
+      "median_range_ratio": 1.605286661194112,
+      "n": 2744,
+      "share_gt_one": 0.9063411078717201
+    }
+  },
+  "data_end": "2026-12-19T00:00:00+00:00",
+  "data_start": "2025-02-01T00:00:00+00:00",
+  "generated_at": "2026-12-28T11:23:37.939407+00:00",
+  "records": [
+    {
+      "baseline_mean": -0.0014135328453462426,
+      "baseline_n": 686,
+      "ci_high": -0.0006686288065249767,
+      "ci_low": -0.0028618621742182047,
+      "data_end": "2026-12-19T00:00:00+00:00",
+      "data_start": "2025-02-01T00:00:00+00:00",
+      "direction_hit": null,
+      "extras": {
+        "by_symbol": {
+          "BTCUSDT": {
+            "lift": -0.00023180115206919617,
+            "mean_net": -0.0016324295925162124,
+            "n": 686,
+            "win_rate": 0.41545189504373176
+          },
+          "DOGEUSDT": {
+            "lift": -0.0001402812369517193,
+            "mean_net": -0.0016384404930011465,
+            "n": 686,
+            "win_rate": 0.45043731778425655
+          },
+          "ETHUSDT": {
+            "lift": -0.0007956725650297091,
+            "mean_net": -0.0021120889067958617,
+            "n": 686,
+            "win_rate": 0.42857142857142855
+          },
+          "SOLUSDT": {
+            "lift": -0.0002156735846584936,
+            "mean_net": -0.0016546009277808656,
+            "n": 686,
+            "win_rate": 0.43440233236151604
+          }
+        },
+        "ci_high_diff": 0.0008073027128070992,
+        "ci_low_diff": -0.0014672156411643586,
+        "cost_round_trip": 0.0014,
+        "mean_control": -0.0014135328453462426,
+        "spec": {
+          "arm": "overlap_long",
+          "block_days": 7,
+          "control_scheme": "same_length_non_overlapping_sliding",
+          "control_step_minutes": 30,
+          "cost_round_trip": 0.0014,
+          "entry": "first_bar_open",
+          "exit": "last_bar_close",
+          "extended_minutes": 60,
+          "family": "notes-session",
+          "fee_side": 0.0005,
+          "interval": "5m",
+          "london_end": "16:30",
+          "london_start": "08:00",
+          "london_tz": "Europe/London",
+          "market": "usdm",
+          "min_day_coverage": 0.9,
+          "min_samples": 30,
+          "n_boot": 2000,
+          "n_perm": 2000,
+          "ny_end": "16:00",
+          "ny_start": "09:30",
+          "ny_tz": "America/New_York",
+          "seed": 0,
+          "slippage_side": 0.0002,
+          "split_date": "2026-05-01T00:00:00+00:00",
+          "symbols": [
+            "BTCUSDT",
+            "ETHUSDT",
+            "SOLUSDT",
+            "DOGEUSDT"
+          ],
+          "version": "notes-session-v1.1",
+          "window_end": "2026-12-18T23:59:59+00:00",
+          "window_start": "2025-02-01T00:00:00+00:00"
+        }
+      },
+      "family": "notes-session",
+      "holdout_mean": -0.0016470207077678406,
+      "hypothesis_id": "R-NOTES-SESSION-001:overlap_long",
+      "lift": -0.0003458571346772792,
+      "market": "usdm",
+      "mean": -0.0017593899800235212,
+      "median": -0.0010590981187992444,
+      "n": 686,
+      "p_adjusted": 0.794,
+      "p_value": 0.7155,
+      "positive_symbols": 0,
+      "reason": "n=686; net=-0.1759%; CI=[-0.2862%,-0.0669%]; lift=-0.0346%; p_adj=0.7940; train=-0.1817%; holdout=-0.1647%; pos=0/4",
+      "spec_hash": "abda574da0b86649",
+      "tier": "REJECTED",
+      "timeframe_consistent": null,
+      "total_symbols": 4,
+      "train_mean": -0.0018168121632026358,
+      "version": "notes-session-v1",
+      "win_rate": 0.44169096209912534
+    },
+    {
+      "baseline_mean": -0.0013271231200663292,
+      "baseline_n": 684,
+      "ci_high": -0.0006602655468316638,
+      "ci_low": -0.00224480727116598,
+      "data_end": "2026-12-19T00:00:00+00:00",
+      "data_start": "2025-02-01T00:00:00+00:00",
+      "direction_hit": null,
+      "extras": {
+        "by_symbol": {
+          "BTCUSDT": {
+            "lift": 0.00017340139200760124,
+            "mean_net": -0.0012543363630329713,
+            "n": 686,
+            "win_rate": 0.39212827988338195
+          },
+          "DOGEUSDT": {
+            "lift": 8.660805152263128e-05,
+            "mean_net": -0.0011229503186398458,
+            "n": 685,
+            "win_rate": 0.4335766423357664
+          },
+          "ETHUSDT": {
+            "lift": 8.871403108823895e-05,
+            "mean_net": -0.0012685604920029507,
+            "n": 686,
+            "win_rate": 0.42419825072886297
+          },
+          "SOLUSDT": {
+            "lift": -0.0008640662373087917,
+            "mean_net": -0.0021807495557980188,
+            "n": 685,
+            "win_rate": 0.40145985401459855
+          }
+        },
+        "ci_high_diff": 0.0006879196728937326,
+        "ci_low_diff": -0.0009672010050037481,
+        "cost_round_trip": 0.0014,
+        "mean_control": -0.0013271231200663292,
+        "spec": {
+          "arm": "overlap_bias",
+          "block_days": 7,
+          "control_scheme": "same_length_non_overlapping_sliding",
+          "control_step_minutes": 30,
+          "cost_round_trip": 0.0014,
+          "entry": "first_bar_open",
+          "exit": "last_bar_close",
+          "extended_minutes": 60,
+          "family": "notes-session",
+          "fee_side": 0.0005,
+          "interval": "5m",
+          "london_end": "16:30",
+          "london_start": "08:00",
+          "london_tz": "Europe/London",
+          "market": "usdm",
+          "min_day_coverage": 0.9,
+          "min_samples": 30,
+          "n_boot": 2000,
+          "n_perm": 2000,
+          "ny_end": "16:00",
+          "ny_start": "09:30",
+          "ny_tz": "America/New_York",
+          "seed": 0,
+          "slippage_side": 0.0002,
+          "split_date": "2026-05-01T00:00:00+00:00",
+          "symbols": [
+            "BTCUSDT",
+            "ETHUSDT",
+            "SOLUSDT",
+            "DOGEUSDT"
+          ],
+          "version": "notes-session-v1.1",
+          "window_end": "2026-12-18T23:59:59+00:00",
+          "window_start": "2025-02-01T00:00:00+00:00"
+        }
+      },
+      "family": "notes-session",
+      "holdout_mean": -0.0005618218634451065,
+      "hypothesis_id": "R-NOTES-SESSION-001:overlap_bias",
+      "lift": -0.00013780954975359404,
+      "market": "usdm",
+      "mean": -0.001464932669819923,
+      "median": -0.001879314929635863,
+      "n": 684,
+      "p_adjusted": 0.794,
+      "p_value": 0.6335,
+      "positive_symbols": 0,
+      "reason": "n=684; net=-0.1465%; CI=[-0.2245%,-0.0660%]; lift=-0.0138%; p_adj=0.7940; train=-0.1928%; holdout=-0.0562%; pos=0/4",
+      "spec_hash": "d31311c930bd4ba8",
+      "tier": "REJECTED",
+      "timeframe_consistent": null,
+      "total_symbols": 4,
+      "train_mean": -0.0019284762695521292,
+      "version": "notes-session-v1",
+      "win_rate": 0.3845029239766082
+    },
+    {
+      "baseline_mean": -0.0014090137344773947,
+      "baseline_n": 686,
+      "ci_high": -0.0006126918320191188,
+      "ci_low": -0.003543814510597598,
+      "data_end": "2026-12-19T00:00:00+00:00",
+      "data_start": "2025-02-01T00:00:00+00:00",
+      "direction_hit": null,
+      "extras": {
+        "by_symbol": {
+          "BTCUSDT": {
+            "lift": -0.0006251749781431165,
+            "mean_net": -0.001964304995053344,
+            "n": 686,
+            "win_rate": 0.40524781341107874
+          },
+          "DOGEUSDT": {
+            "lift": -0.00039216728586589797,
+            "mean_net": -0.0020333251968956516,
+            "n": 686,
+            "win_rate": 0.4314868804664723
+          },
+          "ETHUSDT": {
+            "lift": -0.001191142616041831,
+            "mean_net": -0.002351217354483293,
+            "n": 686,
+            "win_rate": 0.41836734693877553
+          },
+          "SOLUSDT": {
+            "lift": -0.0006140539734609707,
+            "mean_net": -0.0021097462449891054,
+            "n": 686,
+            "win_rate": 0.4271137026239067
+          }
+        },
+        "ci_high_diff": 0.0009595121864260994,
+        "ci_low_diff": -0.002289584812498477,
+        "cost_round_trip": 0.0014,
+        "mean_control": -0.0014090137344773947,
+        "spec": {
+          "arm": "extended_long",
+          "block_days": 7,
+          "control_scheme": "same_length_non_overlapping_sliding",
+          "control_step_minutes": 30,
+          "cost_round_trip": 0.0014,
+          "entry": "first_bar_open",
+          "exit": "last_bar_close",
+          "extended_minutes": 60,
+          "family": "notes-session",
+          "fee_side": 0.0005,
+          "interval": "5m",
+          "london_end": "16:30",
+          "london_start": "08:00",
+          "london_tz": "Europe/London",
+          "market": "usdm",
+          "min_day_coverage": 0.9,
+          "min_samples": 30,
+          "n_boot": 2000,
+          "n_perm": 2000,
+          "ny_end": "16:00",
+          "ny_start": "09:30",
+          "ny_tz": "America/New_York",
+          "seed": 0,
+          "slippage_side": 0.0002,
+          "split_date": "2026-05-01T00:00:00+00:00",
+          "symbols": [
+            "BTCUSDT",
+            "ETHUSDT",
+            "SOLUSDT",
+            "DOGEUSDT"
+          ],
+          "version": "notes-session-v1.1",
+          "window_end": "2026-12-18T23:59:59+00:00",
+          "window_start": "2025-02-01T00:00:00+00:00"
+        }
+      },
+      "family": "notes-session",
+      "holdout_mean": -0.0018025313646572905,
+      "hypothesis_id": "R-NOTES-SESSION-001:extended_long",
+      "lift": -0.0007056347133779539,
+      "market": "usdm",
+      "mean": -0.002114648447855348,
+      "median": -0.0019604286927613086,
+      "n": 686,
+      "p_adjusted": 0.794,
+      "p_value": 0.794,
+      "positive_symbols": 0,
+      "reason": "n=686; net=-0.2115%; CI=[-0.3544%,-0.0613%]; lift=-0.0706%; p_adj=0.7940; train=-0.2274%; holdout=-0.1803%; pos=0/4",
+      "spec_hash": "8688270c38303682",
+      "tier": "REJECTED",
+      "timeframe_consistent": null,
+      "total_symbols": 4,
+      "train_mean": -0.0022741444022649285,
+      "version": "notes-session-v1",
+      "win_rate": 0.4314868804664723
+    }
+  ],
+  "schema_version": 3
+}

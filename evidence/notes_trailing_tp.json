@@ -1,0 +1,160 @@
+{
+  "config": {
+    "exploratory": false,
+    "m": 1,
+    "spec": {
+      "arm": "trailing_vs_fixed_2r_bull_regime",
+      "atr_period": 14,
+      "block_days": 30,
+      "cost_round_trip": 0.0014,
+      "ema_period": 200,
+      "ema_timeframe": "4h",
+      "entry_price": "signal_bar_close",
+      "entry_signal": "alpha_trend_is_breakout_long",
+      "family": "notes-trailing-tp",
+      "fee_side": 0.0005,
+      "fixed_tp_r": 2.0,
+      "interval": "5m",
+      "market": "usdm",
+      "max_hold_bars": 288,
+      "min_samples": 30,
+      "n_boot": 2000,
+      "paired_events": true,
+      "regime_filter": "4h_close_above_ema200",
+      "same_bar_rule": "stop_first",
+      "seed": 0,
+      "slippage_side": 0.0002,
+      "split_date": "2026-05-01T00:00:00+00:00",
+      "stop_atr": 1.0,
+      "symbols": [
+        "BTCUSDT",
+        "ETHUSDT",
+        "SOLUSDT",
+        "DOGEUSDT"
+      ],
+      "trail_atr": 1.0,
+      "version": "notes-trailing-tp-v1",
+      "window_end": "2026-12-18T23:59:59+00:00",
+      "window_start": "2025-02-01T00:00:00+00:00"
+    }
+  },
+  "data_end": "2026-12-19T00:00:00+00:00",
+  "data_start": "2025-02-01T00:00:00+00:00",
+  "generated_at": "2026-12-28T13:43:30.160905+00:00",
+  "records": [
+    {
+      "baseline_mean": 0.0,
+      "baseline_n": 1142,
+      "ci_high": 0.00020311453887908413,
+      "ci_low": 2.963597390538543e-05,
+      "data_end": "2026-12-19T00:00:00+00:00",
+      "data_start": "2025-02-01T00:00:00+00:00",
+      "direction_hit": null,
+      "extras": {
+        "by_symbol": [
+          {
+            "diff_mean": 0.00017872060869042553,
+            "fixed_mean": -0.0014841781625823801,
+            "n_days": 327,
+            "n_events": 1266,
+            "symbol": "BTCUSDT",
+            "trail_mean": -0.0013054575538919545
+          },
+          {
+            "diff_mean": 0.00021161159406173855,
+            "fixed_mean": -0.001368256899351011,
+            "n_days": 328,
+            "n_events": 1141,
+            "symbol": "ETHUSDT",
+            "trail_mean": -0.0011566453052892726
+          },
+          {
+            "diff_mean": -8.632937948405268e-05,
+            "fixed_mean": -0.0013375864773681571,
+            "n_days": 280,
+            "n_events": 962,
+            "symbol": "SOLUSDT",
+            "trail_mean": -0.00142391585685221
+          },
+          {
+            "diff_mean": 0.0001352325281842237,
+            "fixed_mean": -0.0012794999426525484,
+            "n_days": 207,
+            "n_events": 690,
+            "symbol": "DOGEUSDT",
+            "trail_mean": -0.001144267414468325
+          }
+        ],
+        "cost_round_trip": 0.0014,
+        "fixed_exits": {
+          "sl": 2702,
+          "time": 1,
+          "tp": 1356
+        },
+        "mean_fixed": -0.0013778417022274356,
+        "mean_trail": -0.0012625429728293455,
+        "n_days": 1142,
+        "n_events": 4059,
+        "share_days_trail_better": 0.5735551663747811,
+        "spec": {
+          "arm": "trailing_vs_fixed_2r_bull_regime",
+          "atr_period": 14,
+          "block_days": 30,
+          "cost_round_trip": 0.0014,
+          "ema_period": 200,
+          "ema_timeframe": "4h",
+          "entry_price": "signal_bar_close",
+          "entry_signal": "alpha_trend_is_breakout_long",
+          "family": "notes-trailing-tp",
+          "fee_side": 0.0005,
+          "fixed_tp_r": 2.0,
+          "interval": "5m",
+          "market": "usdm",
+          "max_hold_bars": 288,
+          "min_samples": 30,
+          "n_boot": 2000,
+          "paired_events": true,
+          "regime_filter": "4h_close_above_ema200",
+          "same_bar_rule": "stop_first",
+          "seed": 0,
+          "slippage_side": 0.0002,
+          "split_date": "2026-05-01T00:00:00+00:00",
+          "stop_atr": 1.0,
+          "symbols": [
+            "BTCUSDT",
+            "ETHUSDT",
+            "SOLUSDT",
+            "DOGEUSDT"
+          ],
+          "trail_atr": 1.0,
+          "version": "notes-trailing-tp-v1",
+          "window_end": "2026-12-18T23:59:59+00:00",
+          "window_start": "2025-02-01T00:00:00+00:00"
+        },
+        "trail_exits": {
+          "trail": 4059
+        }
+      },
+      "family": "notes-trailing-tp",
+      "holdout_mean": 7.881046775327884e-05,
+      "hypothesis_id": "R-NOTES-TRAILING-TP-001:trailing_vs_fixed_2r_bull_regime",
+      "lift": 0.00011529872939809012,
+      "market": "usdm",
+      "mean": 0.00011529872939809012,
+      "median": 0.0001944904228678879,
+      "n": 1142,
+      "p_adjusted": 0.0025,
+      "p_value": 0.0025,
+      "positive_symbols": 3,
+      "reason": "n_days=1142; events=4059; fixed=-0.1378%; trail=-0.1263%; diff=+0.0115%; CI_diff=[+0.0030%,+0.0203%]; p_adj=0.0025; train=+0.0134%; holdout=+0.0079%; pos=3/4; fixed_exits={'sl': 2702, 'tp': 1356, 'time': 1}; trail_exits={'trail': 4059}",
+      "spec_hash": "f7c4875fe148e047",
+      "tier": "A",
+      "timeframe_consistent": null,
+      "total_symbols": 4,
+      "train_mean": 0.00013392897939134036,
+      "version": "notes-trailing-tp-v1",
+      "win_rate": 0.5735551663747811
+    }
+  ],
+  "schema_version": 3
+}

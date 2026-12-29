@@ -1,0 +1,242 @@
+{
+  "config": {
+    "exploratory": false,
+    "m": 2
+  },
+  "data_end": "2026-12-19T00:00:00+00:00",
+  "data_start": "2025-02-01T00:00:00+00:00",
+  "generated_at": "2026-12-28T14:10:00.727129+00:00",
+  "records": [
+    {
+      "baseline_mean": 0.0,
+      "baseline_n": 12182,
+      "ci_high": -0.001221503136878035,
+      "ci_low": -0.0014372941239307988,
+      "data_end": "2026-12-19T00:00:00+00:00",
+      "data_start": "2025-02-01T00:00:00+00:00",
+      "direction_hit": null,
+      "extras": {
+        "by_symbol": {
+          "BTCUSDT": {
+            "exit_reasons": {
+              "flip": 2795
+            },
+            "mean_net": -0.0014389513645689184,
+            "n": 2795,
+            "win_rate": 0.10483005366726297
+          },
+          "DOGEUSDT": {
+            "exit_reasons": {
+              "flip": 3136
+            },
+            "mean_net": -0.0012942251333775974,
+            "n": 3136,
+            "win_rate": 0.19451530612244897
+          },
+          "ETHUSDT": {
+            "exit_reasons": {
+              "flip": 3036
+            },
+            "mean_net": -0.0013448158168159394,
+            "n": 3036,
+            "win_rate": 0.15349143610013175
+          },
+          "SOLUSDT": {
+            "exit_reasons": {
+              "flip": 3215
+            },
+            "mean_net": -0.0012865906633945897,
+            "n": 3215,
+            "win_rate": 0.20031104199066874
+          }
+        },
+        "cost_round_trip": 0.0014,
+        "exit_counts": {
+          "flip": 12182
+        },
+        "funnel": {
+          "breakouts": 54218,
+          "entries": 15391,
+          "expired": 25671,
+          "failed": 32553,
+          "held": 0,
+          "invalidated": 14930,
+          "pivots": 77657,
+          "skipped_short_data": 0
+        },
+        "spec": {
+          "arm": "c17_failed_breakout_short",
+          "block_days": 30,
+          "breakout_definition": "first_close_above_pivot_high",
+          "breakout_window_bars": 60,
+          "cost_round_trip": 0.0014,
+          "entry_price": "pullback_bar_close",
+          "entry_rule": "after_failure_first_bounce_high_ge_level_and_close_le_level",
+          "exit_rule": "first_trend_sign_flip_or_288_bars",
+          "family": "notes-minor-high-hold",
+          "fee_side": 0.0005,
+          "hold_check_bars": 5,
+          "hold_definition": "any_close_back_at_or_below_level_within_5_bars",
+          "interval": "5m",
+          "market": "usdm",
+          "max_hold_bars": 288,
+          "min_samples": 30,
+          "n_boot": 2000,
+          "pivot_confirm_lag_bars": 3,
+          "pivot_side_bars": 3,
+          "pullback_window_bars": 60,
+          "seed": 0,
+          "single_position": true,
+          "slippage_side": 0.0002,
+          "split_date": "2026-05-01T00:00:00+00:00",
+          "symbols": [
+            "BTCUSDT",
+            "ETHUSDT",
+            "SOLUSDT",
+            "DOGEUSDT"
+          ],
+          "version": "notes-minor-high-hold-v1",
+          "window_end": "2026-12-18T23:59:59+00:00",
+          "window_start": "2025-02-01T00:00:00+00:00"
+        },
+        "unresolved": 0
+      },
+      "family": "notes-minor-high-hold",
+      "holdout_mean": -0.001402240864654943,
+      "hypothesis_id": "R-NOTES-MINOR-HIGH-HOLD-001:c17_failed_breakout_short",
+      "lift": -0.0013380240424322007,
+      "market": "usdm",
+      "mean": -0.0013380240424322007,
+      "median": -0.0015289737765541865,
+      "n": 12182,
+      "p_adjusted": 1.0,
+      "p_value": 1.0,
+      "positive_symbols": 0,
+      "reason": "n=12182; unresolved=0; net=-0.1338%; CI=[-0.1437%,-0.1222%]; p_adj=1.0000; train=-0.1305%; holdout=-0.1402%; pos=0/4; exits={'flip': 12182}; funnel={'pivots': 77657, 'breakouts': 54218, 'held': 0, 'failed': 32553, 'entries': 15391, 'invalidated': 14930, 'expired': 25671, 'skipped_short_data': 0}",
+      "spec_hash": "d615bf195e3a9ce2",
+      "tier": "REJECTED",
+      "timeframe_consistent": null,
+      "total_symbols": 4,
+      "train_mean": -0.00130472287309206,
+      "version": "notes-minor-high-hold-v1",
+      "win_rate": 0.16524380233130848
+    },
+    {
+      "baseline_mean": 0.0,
+      "baseline_n": 5380,
+      "ci_high": -0.0010946917433817078,
+      "ci_low": -0.001715131530699997,
+      "data_end": "2026-12-19T00:00:00+00:00",
+      "data_start": "2025-02-01T00:00:00+00:00",
+      "direction_hit": null,
+      "extras": {
+        "by_symbol": {
+          "BTCUSDT": {
+            "exit_reasons": {
+              "flip": 1315
+            },
+            "mean_net": -0.0015594208096831872,
+            "n": 1315,
+            "win_rate": 0.1703422053231939
+          },
+          "DOGEUSDT": {
+            "exit_reasons": {
+              "flip": 1353
+            },
+            "mean_net": -0.0015140617143536525,
+            "n": 1353,
+            "win_rate": 0.2261640798226164
+          },
+          "ETHUSDT": {
+            "exit_reasons": {
+              "flip": 1359,
+              "time_cap": 1
+            },
+            "mean_net": -0.0010412833009176732,
+            "n": 1360,
+            "win_rate": 0.21176470588235294
+          },
+          "SOLUSDT": {
+            "exit_reasons": {
+              "flip": 1352
+            },
+            "mean_net": -0.0015102568428424735,
+            "n": 1352,
+            "win_rate": 0.21893491124260356
+          }
+        },
+        "cost_round_trip": 0.0014,
+        "exit_counts": {
+          "flip": 5379,
+          "time_cap": 1
+        },
+        "funnel": {
+          "breakouts": 54218,
+          "entries": 8544,
+          "expired": 28856,
+          "failed": 0,
+          "held": 21665,
+          "invalidated": 7704,
+          "pivots": 77657,
+          "skipped_short_data": 0
+        },
+        "spec": {
+          "arm": "c18_held_breakout_long",
+          "block_days": 30,
+          "breakout_definition": "first_close_above_pivot_high",
+          "breakout_window_bars": 60,
+          "cost_round_trip": 0.0014,
+          "entry_price": "pullback_bar_close",
+          "entry_rule": "after_hold_first_pullback_low_le_level_and_close_ge_level",
+          "exit_rule": "first_trend_sign_flip_or_288_bars",
+          "family": "notes-minor-high-hold",
+          "fee_side": 0.0005,
+          "hold_check_bars": 5,
+          "hold_definition": "all_next_5_closes_above_level",
+          "interval": "5m",
+          "market": "usdm",
+          "max_hold_bars": 288,
+          "min_samples": 30,
+          "n_boot": 2000,
+          "pivot_confirm_lag_bars": 3,
+          "pivot_side_bars": 3,
+          "pullback_window_bars": 60,
+          "seed": 0,
+          "single_position": true,
+          "slippage_side": 0.0002,
+          "split_date": "2026-05-01T00:00:00+00:00",
+          "symbols": [
+            "BTCUSDT",
+            "ETHUSDT",
+            "SOLUSDT",
+            "DOGEUSDT"
+          ],
+          "version": "notes-minor-high-hold-v1",
+          "window_end": "2026-12-18T23:59:59+00:00",
+          "window_start": "2025-02-01T00:00:00+00:00"
+        },
+        "unresolved": 2
+      },
+      "family": "notes-minor-high-hold",
+      "holdout_mean": -0.0015053650505087014,
+      "hypothesis_id": "R-NOTES-MINOR-HIGH-HOLD-001:c18_held_breakout_long",
+      "lift": -0.0014046796291867923,
+      "market": "usdm",
+      "mean": -0.0014046796291867923,
+      "median": -0.002477700843680585,
+      "n": 5380,
+      "p_adjusted": 1.0,
+      "p_value": 1.0,
+      "positive_symbols": 0,
+      "reason": "n=5380; unresolved=2; net=-0.1405%; CI=[-0.1715%,-0.1095%]; p_adj=1.0000; train=-0.1352%; holdout=-0.1505%; pos=0/4; exits={'flip': 5379, 'time_cap': 1}; funnel={'pivots': 77657, 'breakouts': 54218, 'held': 21665, 'failed': 0, 'entries': 8544, 'invalidated': 7704, 'expired': 28856, 'skipped_short_data': 0}",
+      "spec_hash": "625214fd7df63c11",
+      "tier": "REJECTED",
+      "timeframe_consistent": null,
+      "total_symbols": 4,
+      "train_mean": -0.0013516512120547081,
+      "version": "notes-minor-high-hold-v1",
+      "win_rate": 0.2070631970260223
+    }
+  ],
+  "schema_version": 3
+}

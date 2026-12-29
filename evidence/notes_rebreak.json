@@ -1,0 +1,218 @@
+{
+  "config": {
+    "event_stats": {
+      "gap_median": 7.0,
+      "mean_net1_paired": 0.0007154119841729602,
+      "mean_net2_fast": -0.0015062190097969257,
+      "mean_net2_paired": -0.001412392114295576,
+      "mean_net2_slow": -0.0013332510037240134,
+      "n_fast": 4198,
+      "n_paired_segments_both_resolved": 9175,
+      "n_second_resolved": 9175,
+      "n_segments_with_recross": 13976,
+      "n_slow": 4977
+    },
+    "exploratory": false,
+    "m": 2
+  },
+  "data_end": "2026-12-19T00:00:00+00:00",
+  "data_start": "2025-02-01T00:00:00+00:00",
+  "generated_at": "2026-12-28T13:22:35.171467+00:00",
+  "records": [
+    {
+      "baseline_mean": 0.0,
+      "baseline_n": 2740,
+      "ci_high": -0.002058074479289443,
+      "ci_low": -0.002674484090691273,
+      "data_end": "2026-12-19T00:00:00+00:00",
+      "data_start": "2025-02-01T00:00:00+00:00",
+      "direction_hit": null,
+      "extras": {
+        "cost_round_trip": 0.0014,
+        "events": {
+          "by_symbol": {
+            "BTCUSDT": {
+              "mean_diff": -0.001512837471211827,
+              "n_days": 685,
+              "n_items": 2414
+            },
+            "DOGEUSDT": {
+              "mean_diff": -0.0027830044988693824,
+              "n_days": 684,
+              "n_items": 2250
+            },
+            "ETHUSDT": {
+              "mean_diff": -0.0024132851460978533,
+              "n_days": 685,
+              "n_items": 2266
+            },
+            "SOLUSDT": {
+              "mean_diff": -0.0026753243339131725,
+              "n_days": 686,
+              "n_items": 2245
+            }
+          },
+          "mean_net1_paired": 0.0007154119841729602,
+          "mean_net2_fast": -0.0015062190097969257,
+          "mean_net2_paired": -0.001412392114295576,
+          "mean_net2_slow": -0.0013332510037240134,
+          "n_days": 2740,
+          "n_fast": 4198,
+          "n_slow": 4977,
+          "paired_segments": 9175
+        },
+        "share_days_diff_positive": 0.1635036496350365,
+        "spec": {
+          "alpha_period": 8,
+          "arm": "rebreak2_minus_rebreak1",
+          "atr_multiple": 1.0,
+          "block_days": 30,
+          "cost_round_trip": 0.0014,
+          "entry_price": "recross_bar_close",
+          "exit_rule": "first_trend_sign_flip_or_288_bars",
+          "family": "notes-rebreak",
+          "fast_interval_bars": 6,
+          "fee_side": 0.0005,
+          "interval": "5m",
+          "market": "usdm",
+          "max_hold_bars": 288,
+          "min_samples": 30,
+          "n_boot": 2000,
+          "pairing": "same_segment_2nd_vs_1st",
+          "recross_definition": "close_crosses_alpha_in_trend_direction",
+          "sample_unit": "symbol_day_mean_paired_diff",
+          "seed": 0,
+          "segment_definition": "sign(alpha_trend_trend)",
+          "slippage_side": 0.0002,
+          "split_date": "2026-05-01T00:00:00+00:00",
+          "symbols": [
+            "BTCUSDT",
+            "ETHUSDT",
+            "SOLUSDT",
+            "DOGEUSDT"
+          ],
+          "version": "notes-rebreak-v1",
+          "window_end": "2026-12-18T23:59:59+00:00",
+          "window_start": "2025-02-01T00:00:00+00:00"
+        }
+      },
+      "family": "notes-rebreak",
+      "holdout_mean": -0.001853669802858237,
+      "hypothesis_id": "R-NOTES-REBREAK-001:rebreak2_minus_rebreak1",
+      "lift": -0.002346073563192783,
+      "market": "usdm",
+      "mean": -0.002346073563192783,
+      "median": -0.001061066632910923,
+      "n": 2740,
+      "p_adjusted": 1.0,
+      "p_value": 1.0,
+      "positive_symbols": 0,
+      "reason": "n_days=2740; mean_diff=-0.2346%; CI=[-0.2674%,-0.2058%]; p_adj=1.0000; train=-0.2597%; holdout=-0.1854%; pos=0/4",
+      "spec_hash": "73669fdc6a78e515",
+      "tier": "REJECTED",
+      "timeframe_consistent": null,
+      "total_symbols": 4,
+      "train_mean": -0.002597432924863009,
+      "version": "notes-rebreak-v1",
+      "win_rate": 0.1635036496350365
+    },
+    {
+      "baseline_mean": 0.0,
+      "baseline_n": 1970,
+      "ci_high": 0.0008769181046787118,
+      "ci_low": -0.0006314465060020786,
+      "data_end": "2026-12-19T00:00:00+00:00",
+      "data_start": "2025-02-01T00:00:00+00:00",
+      "direction_hit": null,
+      "extras": {
+        "cost_round_trip": 0.0014,
+        "events": {
+          "by_symbol": {
+            "BTCUSDT": {
+              "mean_diff": 5.207720710915209e-05,
+              "n_days": 511,
+              "n_items": 1931
+            },
+            "DOGEUSDT": {
+              "mean_diff": 0.0007310151999851902,
+              "n_days": 485,
+              "n_items": 1758
+            },
+            "ETHUSDT": {
+              "mean_diff": 0.0005382902802220198,
+              "n_days": 486,
+              "n_items": 1774
+            },
+            "SOLUSDT": {
+              "mean_diff": -0.0007099755213884067,
+              "n_days": 488,
+              "n_items": 1755
+            }
+          },
+          "mean_net1_paired": 0.0007154119841729602,
+          "mean_net2_fast": -0.0015062190097969257,
+          "mean_net2_paired": -0.001412392114295576,
+          "mean_net2_slow": -0.0013332510037240134,
+          "n_days": 1970,
+          "n_fast": 4198,
+          "n_slow": 4977,
+          "paired_segments": 9175
+        },
+        "share_days_diff_positive": 0.49441624365482234,
+        "spec": {
+          "alpha_period": 8,
+          "arm": "rebreak2_fast_minus_slow",
+          "atr_multiple": 1.0,
+          "block_days": 30,
+          "cost_round_trip": 0.0014,
+          "entry_price": "recross_bar_close",
+          "exit_rule": "first_trend_sign_flip_or_288_bars",
+          "family": "notes-rebreak",
+          "fast_definition": "interval_1_to_2_le_6_bars",
+          "fast_interval_bars": 6,
+          "fee_side": 0.0005,
+          "interval": "5m",
+          "market": "usdm",
+          "max_hold_bars": 288,
+          "min_samples": 30,
+          "n_boot": 2000,
+          "recross_definition": "close_crosses_alpha_in_trend_direction",
+          "sample_unit": "symbol_day_both_groups_present_mean_diff",
+          "seed": 0,
+          "segment_definition": "sign(alpha_trend_trend)",
+          "slippage_side": 0.0002,
+          "split_date": "2026-05-01T00:00:00+00:00",
+          "symbols": [
+            "BTCUSDT",
+            "ETHUSDT",
+            "SOLUSDT",
+            "DOGEUSDT"
+          ],
+          "version": "notes-rebreak-v1",
+          "window_end": "2026-12-18T23:59:59+00:00",
+          "window_start": "2025-02-01T00:00:00+00:00"
+        }
+      },
+      "family": "notes-rebreak",
+      "holdout_mean": -4.348828134029278e-05,
+      "hypothesis_id": "R-NOTES-REBREAK-001:rebreak2_fast_minus_slow",
+      "lift": 0.00015040347541926558,
+      "market": "usdm",
+      "mean": 0.00015040347541926558,
+      "median": -3.9053290355546945e-05,
+      "n": 1970,
+      "p_adjusted": 0.622,
+      "p_value": 0.311,
+      "positive_symbols": 3,
+      "reason": "n_days=1970; mean_diff=+0.0150%; CI=[-0.0631%,+0.0877%]; p_adj=0.6220; train=+0.0249%; holdout=-0.0043%; pos=3/4",
+      "spec_hash": "ef760f050269bf91",
+      "tier": "C",
+      "timeframe_consistent": null,
+      "total_symbols": 4,
+      "train_mean": 0.0002487586664916354,
+      "version": "notes-rebreak-v1",
+      "win_rate": 0.49441624365482234
+    }
+  ],
+  "schema_version": 3
+}

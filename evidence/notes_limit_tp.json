@@ -1,0 +1,158 @@
+{
+  "config": {
+    "exploratory": false,
+    "m": 1,
+    "spec": {
+      "alpha_period": 8,
+      "arm": "limit_vs_close_confirm_tp",
+      "atr_multiple": 1.0,
+      "block_days": 30,
+      "cost_round_trip": 0.0014,
+      "family": "notes-limit-tp",
+      "fee_side": 0.0005,
+      "interval": "5m",
+      "limit_arm": "tp_fill_on_high_low_touch",
+      "market": "usdm",
+      "market_arm": "tp_fill_on_close_beyond_level",
+      "min_samples": 30,
+      "n_boot": 2000,
+      "same_bar_rule": "stop_first",
+      "sample_unit": "symbol_day_mean_of_signal_diffs",
+      "seed": 0,
+      "signal": "alpha_trend_is_breakout",
+      "sl_pct": 0.03,
+      "slippage_side": 0.0002,
+      "split_date": "2026-05-01T00:00:00+00:00",
+      "symbols": [
+        "BTCUSDT",
+        "ETHUSDT",
+        "SOLUSDT",
+        "DOGEUSDT"
+      ],
+      "time_stop_bars": 288,
+      "tp_pct": 0.03,
+      "version": "notes-limit-tp-v1",
+      "window_end": "2026-12-18T23:59:59+00:00",
+      "window_start": "2025-02-01T00:00:00+00:00"
+    }
+  },
+  "data_end": "2026-12-19T00:00:00+00:00",
+  "data_start": "2025-02-01T00:00:00+00:00",
+  "generated_at": "2026-12-28T12:31:37.555431+00:00",
+  "records": [
+    {
+      "baseline_mean": 0.0,
+      "baseline_n": 2740,
+      "ci_high": 5.2036175046313796e-05,
+      "ci_low": -0.00015599104270755087,
+      "data_end": "2026-12-19T00:00:00+00:00",
+      "data_start": "2025-02-01T00:00:00+00:00",
+      "direction_hit": null,
+      "extras": {
+        "by_symbol": [
+          {
+            "events": 5669,
+            "mean_close": -0.0010704338361009979,
+            "mean_diff": -3.130063555281932e-05,
+            "mean_limit": -0.0011017344716538172,
+            "n_days": 685,
+            "symbol": "BTCUSDT"
+          },
+          {
+            "events": 4994,
+            "mean_close": -0.0005170127484477909,
+            "mean_diff": -0.00017467672507370148,
+            "mean_limit": -0.0006916894735214924,
+            "n_days": 685,
+            "symbol": "ETHUSDT"
+          },
+          {
+            "events": 5025,
+            "mean_close": -0.0009029690358612731,
+            "mean_diff": 4.10498673337217e-05,
+            "mean_limit": -0.0008619191685275511,
+            "n_days": 685,
+            "symbol": "SOLUSDT"
+          },
+          {
+            "events": 5051,
+            "mean_close": -0.0005313092686487091,
+            "mean_diff": -4.2149742541092896e-05,
+            "mean_limit": -0.0005734590111898019,
+            "n_days": 685,
+            "symbol": "DOGEUSDT"
+          }
+        ],
+        "close_reasons": {
+          "sl": 5794,
+          "time": 9667,
+          "tp": 5278
+        },
+        "cost_round_trip": 0.0014,
+        "limit_reasons": {
+          "sl": 5707,
+          "time": 9195,
+          "tp": 5837
+        },
+        "mean_close": -0.0007554312222646926,
+        "mean_limit": -0.0008072005312231657,
+        "n_days": 2740,
+        "n_events": 20739,
+        "share_days_limit_better": 0.16021897810218977,
+        "spec": {
+          "alpha_period": 8,
+          "arm": "limit_vs_close_confirm_tp",
+          "atr_multiple": 1.0,
+          "block_days": 30,
+          "cost_round_trip": 0.0014,
+          "family": "notes-limit-tp",
+          "fee_side": 0.0005,
+          "interval": "5m",
+          "limit_arm": "tp_fill_on_high_low_touch",
+          "market": "usdm",
+          "market_arm": "tp_fill_on_close_beyond_level",
+          "min_samples": 30,
+          "n_boot": 2000,
+          "same_bar_rule": "stop_first",
+          "sample_unit": "symbol_day_mean_of_signal_diffs",
+          "seed": 0,
+          "signal": "alpha_trend_is_breakout",
+          "sl_pct": 0.03,
+          "slippage_side": 0.0002,
+          "split_date": "2026-05-01T00:00:00+00:00",
+          "symbols": [
+            "BTCUSDT",
+            "ETHUSDT",
+            "SOLUSDT",
+            "DOGEUSDT"
+          ],
+          "time_stop_bars": 288,
+          "tp_pct": 0.03,
+          "version": "notes-limit-tp-v1",
+          "window_end": "2026-12-18T23:59:59+00:00",
+          "window_start": "2025-02-01T00:00:00+00:00"
+        }
+      },
+      "family": "notes-limit-tp",
+      "holdout_mean": -0.0001331646682671303,
+      "hypothesis_id": "R-NOTES-LIMIT-TP-001:limit_vs_close_confirm_tp",
+      "lift": -5.176930895847301e-05,
+      "market": "usdm",
+      "mean": -5.176930895847301e-05,
+      "median": -0.00020946826038626548,
+      "n": 2740,
+      "p_adjusted": 0.8205,
+      "p_value": 0.8205,
+      "positive_symbols": 1,
+      "reason": "n_days=2740; events=20739; limit=-0.0807%; close=-0.0755%; diff=-0.0052%; CI_diff=[-0.0156%,+0.0052%]; p_adj=0.8205; train=-0.0010%; holdout=-0.0133%; pos=1/4",
+      "spec_hash": "97abe4dfe03e5c76",
+      "tier": "REJECTED",
+      "timeframe_consistent": null,
+      "total_symbols": 4,
+      "train_mean": -1.0354489574552652e-05,
+      "version": "notes-limit-tp-v1",
+      "win_rate": 0.16021897810218977
+    }
+  ],
+  "schema_version": 3
+}

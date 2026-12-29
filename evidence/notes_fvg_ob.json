@@ -1,0 +1,444 @@
+{
+  "config": {
+    "exploratory": false,
+    "htf_fvg_zone_counts": {
+      "BTCUSDT": 1430,
+      "DOGEUSDT": 1162,
+      "ETHUSDT": 1503,
+      "SOLUSDT": 1336
+    },
+    "htf_ob_zone_counts": {
+      "BTCUSDT": 637,
+      "DOGEUSDT": 619,
+      "ETHUSDT": 637,
+      "SOLUSDT": 600
+    },
+    "m": 3,
+    "raw_ltf_ob_counts": {
+      "BTCUSDT": 698,
+      "DOGEUSDT": 695,
+      "ETHUSDT": 711,
+      "SOLUSDT": 695
+    }
+  },
+  "data_end": "2026-12-19T00:00:00+00:00",
+  "data_start": "2025-02-01T00:00:00+00:00",
+  "generated_at": "2026-12-28T14:21:11.656416+00:00",
+  "records": [
+    {
+      "baseline_mean": 0.0,
+      "baseline_n": 1907,
+      "ci_high": 0.0008635997283267832,
+      "ci_low": -0.001851318845818189,
+      "data_end": "2026-12-19T00:00:00+00:00",
+      "data_start": "2025-02-01T00:00:00+00:00",
+      "direction_hit": null,
+      "extras": {
+        "by_symbol": {
+          "BTCUSDT": {
+            "exit_reasons": {
+              "flip": 337,
+              "time_cap": 148
+            },
+            "mean_net": -0.0017297454180849863,
+            "n": 485,
+            "win_rate": 0.3443298969072165
+          },
+          "DOGEUSDT": {
+            "exit_reasons": {
+              "flip": 323,
+              "time_cap": 150
+            },
+            "mean_net": 0.0006959620373627574,
+            "n": 473,
+            "win_rate": 0.39112050739957716
+          },
+          "ETHUSDT": {
+            "exit_reasons": {
+              "flip": 320,
+              "time_cap": 164
+            },
+            "mean_net": -0.00017594731402298245,
+            "n": 484,
+            "win_rate": 0.384297520661157
+          },
+          "SOLUSDT": {
+            "exit_reasons": {
+              "flip": 325,
+              "time_cap": 140
+            },
+            "mean_net": -0.0008702313541999575,
+            "n": 465,
+            "win_rate": 0.3978494623655914
+          }
+        },
+        "cost_round_trip": 0.0014,
+        "events_by_symbol": {
+          "BTCUSDT": 698,
+          "DOGEUSDT": 695,
+          "ETHUSDT": 711,
+          "SOLUSDT": 695
+        },
+        "exit_counts": {
+          "flip": 1305,
+          "time_cap": 602
+        },
+        "htf_fvg_zone_counts": {
+          "BTCUSDT": 1430,
+          "DOGEUSDT": 1162,
+          "ETHUSDT": 1503,
+          "SOLUSDT": 1336
+        },
+        "htf_ob_zone_counts": {
+          "BTCUSDT": 637,
+          "DOGEUSDT": 619,
+          "ETHUSDT": 637,
+          "SOLUSDT": 600
+        },
+        "n_events": 2799,
+        "raw_ltf_ob_counts": {
+          "BTCUSDT": 698,
+          "DOGEUSDT": 695,
+          "ETHUSDT": 711,
+          "SOLUSDT": 695
+        },
+        "spec": {
+          "arm": "ltf_ob_all",
+          "atr_period": 14,
+          "block_days": 30,
+          "cost_round_trip": 0.0014,
+          "entry": "ltf_ob_trigger_bar_close",
+          "exit_rule": "first_ltf_alpha_trend_sign_flip_or_24_bars",
+          "family": "notes-fvg-ob-resonance",
+          "fee_side": 0.0005,
+          "filter": "none",
+          "fvg_detector": "analysis.fvg.detect_fvgs",
+          "fvg_max_age_bars": 100,
+          "fvg_min_gap_atr": 0.25,
+          "htf_interval": "4h",
+          "htf_zone_active_bars": 100,
+          "interval": "ltf_1h_htf_4h",
+          "ltf_interval": "1h",
+          "market": "usdm",
+          "max_hold_bars": 24,
+          "min_samples": 30,
+          "n_boot": 2000,
+          "ob_detector": "analysis.order_block.detect_order_block_events",
+          "ob_spec": "DEFAULT_ORDER_BLOCK_SPEC",
+          "ob_spec_version": "smc-ob-v1",
+          "resonance_overlap_rule": "zones_overlap_inclusive",
+          "seed": 0,
+          "single_position": true,
+          "slippage_side": 0.0002,
+          "split_date": "2026-05-01T00:00:00+00:00",
+          "symbols": [
+            "BTCUSDT",
+            "ETHUSDT",
+            "SOLUSDT",
+            "DOGEUSDT"
+          ],
+          "version": "notes-fvg-ob-v1",
+          "window_end": "2026-12-18T23:59:59+00:00",
+          "window_start": "2025-02-01T00:00:00+00:00"
+        },
+        "unresolved": 1
+      },
+      "family": "notes-fvg-ob-resonance",
+      "holdout_mean": 5.625285500464334e-05,
+      "hypothesis_id": "R-NOTES-FVG-OB-001:ltf_ob_all",
+      "lift": -0.0005241492206548178,
+      "market": "usdm",
+      "mean": -0.0005241492206548178,
+      "median": -0.0026919761176641844,
+      "n": 1907,
+      "p_adjusted": 0.993,
+      "p_value": 0.7715,
+      "positive_symbols": 1,
+      "reason": "n_trades=1907; n_events=2799; unresolved=1; net=-0.0524%; CI=[-0.1851%,+0.0864%]; p_adj=0.9930; train=-0.0819%; holdout=+0.0056%; pos=1/4; exits={'flip': 1305, 'time_cap': 602}",
+      "spec_hash": "510550f9bb79dae6",
+      "tier": "REJECTED",
+      "timeframe_consistent": null,
+      "total_symbols": 4,
+      "train_mean": -0.0008187090092503701,
+      "version": "notes-fvg-ob-v1",
+      "win_rate": 0.37912952281069745
+    },
+    {
+      "baseline_mean": 0.0,
+      "baseline_n": 526,
+      "ci_high": -0.00020965766502455612,
+      "ci_low": -0.004200579997754906,
+      "data_end": "2026-12-19T00:00:00+00:00",
+      "data_start": "2025-02-01T00:00:00+00:00",
+      "direction_hit": null,
+      "extras": {
+        "by_symbol": {
+          "BTCUSDT": {
+            "exit_reasons": {
+              "flip": 110,
+              "time_cap": 28
+            },
+            "mean_net": -0.0032662361538199312,
+            "n": 138,
+            "win_rate": 0.3333333333333333
+          },
+          "DOGEUSDT": {
+            "exit_reasons": {
+              "flip": 110,
+              "time_cap": 26
+            },
+            "mean_net": -0.0014813054776383894,
+            "n": 136,
+            "win_rate": 0.36764705882352944
+          },
+          "ETHUSDT": {
+            "exit_reasons": {
+              "flip": 97,
+              "time_cap": 20
+            },
+            "mean_net": -0.0027244130407800536,
+            "n": 117,
+            "win_rate": 0.41025641025641024
+          },
+          "SOLUSDT": {
+            "exit_reasons": {
+              "flip": 108,
+              "time_cap": 27
+            },
+            "mean_net": -0.0015153557598828575,
+            "n": 135,
+            "win_rate": 0.3925925925925926
+          }
+        },
+        "cost_round_trip": 0.0014,
+        "events_by_symbol": {
+          "BTCUSDT": 162,
+          "DOGEUSDT": 147,
+          "ETHUSDT": 130,
+          "SOLUSDT": 148
+        },
+        "exit_counts": {
+          "flip": 425,
+          "time_cap": 101
+        },
+        "htf_fvg_zone_counts": {
+          "BTCUSDT": 1430,
+          "DOGEUSDT": 1162,
+          "ETHUSDT": 1503,
+          "SOLUSDT": 1336
+        },
+        "htf_ob_zone_counts": {
+          "BTCUSDT": 637,
+          "DOGEUSDT": 619,
+          "ETHUSDT": 637,
+          "SOLUSDT": 600
+        },
+        "n_events": 587,
+        "raw_ltf_ob_counts": {
+          "BTCUSDT": 698,
+          "DOGEUSDT": 695,
+          "ETHUSDT": 711,
+          "SOLUSDT": 695
+        },
+        "spec": {
+          "arm": "c95_htf_fvg_ltf_ob",
+          "atr_period": 14,
+          "block_days": 30,
+          "cost_round_trip": 0.0014,
+          "entry": "ltf_ob_trigger_bar_close",
+          "exit_rule": "first_ltf_alpha_trend_sign_flip_or_24_bars",
+          "family": "notes-fvg-ob-resonance",
+          "fee_side": 0.0005,
+          "filter": "active_htf_4h_fvg_same_side_overlap",
+          "fvg_detector": "analysis.fvg.detect_fvgs",
+          "fvg_max_age_bars": 100,
+          "fvg_min_gap_atr": 0.25,
+          "htf_interval": "4h",
+          "htf_zone_active_bars": 100,
+          "interval": "ltf_1h_htf_4h",
+          "ltf_interval": "1h",
+          "market": "usdm",
+          "max_hold_bars": 24,
+          "min_samples": 30,
+          "n_boot": 2000,
+          "ob_detector": "analysis.order_block.detect_order_block_events",
+          "ob_spec": "DEFAULT_ORDER_BLOCK_SPEC",
+          "ob_spec_version": "smc-ob-v1",
+          "resonance_overlap_rule": "zones_overlap_inclusive",
+          "seed": 0,
+          "single_position": true,
+          "slippage_side": 0.0002,
+          "split_date": "2026-05-01T00:00:00+00:00",
+          "symbols": [
+            "BTCUSDT",
+            "ETHUSDT",
+            "SOLUSDT",
+            "DOGEUSDT"
+          ],
+          "version": "notes-fvg-ob-v1",
+          "window_end": "2026-12-18T23:59:59+00:00",
+          "window_start": "2025-02-01T00:00:00+00:00"
+        },
+        "unresolved": 0
+      },
+      "family": "notes-fvg-ob-resonance",
+      "holdout_mean": -0.0023057983536904545,
+      "hypothesis_id": "R-NOTES-FVG-OB-001:c95_htf_fvg_ltf_ob",
+      "lift": -0.0022348431322080295,
+      "market": "usdm",
+      "mean": -0.0022348431322080295,
+      "median": -0.003088770939639539,
+      "n": 526,
+      "p_adjusted": 0.993,
+      "p_value": 0.985,
+      "positive_symbols": 0,
+      "reason": "n_trades=526; n_events=587; unresolved=0; net=-0.2235%; CI=[-0.4201%,-0.0210%]; p_adj=0.9930; train=-0.2203%; holdout=-0.2306%; pos=0/4; exits={'flip': 425, 'time_cap': 101}",
+      "spec_hash": "64689ff79f561282",
+      "tier": "REJECTED",
+      "timeframe_consistent": null,
+      "total_symbols": 4,
+      "train_mean": -0.002203264160009808,
+      "version": "notes-fvg-ob-v1",
+      "win_rate": 0.3745247148288973
+    },
+    {
+      "baseline_mean": 0.0,
+      "baseline_n": 518,
+      "ci_high": -0.0006931803213699984,
+      "ci_low": -0.004200806773387947,
+      "data_end": "2026-12-19T00:00:00+00:00",
+      "data_start": "2025-02-01T00:00:00+00:00",
+      "direction_hit": null,
+      "extras": {
+        "by_symbol": {
+          "BTCUSDT": {
+            "exit_reasons": {
+              "flip": 114,
+              "time_cap": 14
+            },
+            "mean_net": -0.0027892611870705157,
+            "n": 128,
+            "win_rate": 0.296875
+          },
+          "DOGEUSDT": {
+            "exit_reasons": {
+              "flip": 99,
+              "time_cap": 27
+            },
+            "mean_net": -0.000567276789286444,
+            "n": 126,
+            "win_rate": 0.40476190476190477
+          },
+          "ETHUSDT": {
+            "exit_reasons": {
+              "flip": 113,
+              "time_cap": 21
+            },
+            "mean_net": -0.0029235899911250313,
+            "n": 134,
+            "win_rate": 0.3283582089552239
+          },
+          "SOLUSDT": {
+            "exit_reasons": {
+              "flip": 112,
+              "time_cap": 18
+            },
+            "mean_net": -0.0038940816599321213,
+            "n": 130,
+            "win_rate": 0.2923076923076923
+          }
+        },
+        "cost_round_trip": 0.0014,
+        "events_by_symbol": {
+          "BTCUSDT": 136,
+          "DOGEUSDT": 135,
+          "ETHUSDT": 148,
+          "SOLUSDT": 138
+        },
+        "exit_counts": {
+          "flip": 438,
+          "time_cap": 80
+        },
+        "htf_fvg_zone_counts": {
+          "BTCUSDT": 1430,
+          "DOGEUSDT": 1162,
+          "ETHUSDT": 1503,
+          "SOLUSDT": 1336
+        },
+        "htf_ob_zone_counts": {
+          "BTCUSDT": 637,
+          "DOGEUSDT": 619,
+          "ETHUSDT": 637,
+          "SOLUSDT": 600
+        },
+        "n_events": 557,
+        "raw_ltf_ob_counts": {
+          "BTCUSDT": 698,
+          "DOGEUSDT": 695,
+          "ETHUSDT": 711,
+          "SOLUSDT": 695
+        },
+        "spec": {
+          "arm": "c96_htf_ob_ltf_ob",
+          "atr_period": 14,
+          "block_days": 30,
+          "cost_round_trip": 0.0014,
+          "entry": "ltf_ob_trigger_bar_close",
+          "exit_rule": "first_ltf_alpha_trend_sign_flip_or_24_bars",
+          "family": "notes-fvg-ob-resonance",
+          "fee_side": 0.0005,
+          "filter": "active_htf_4h_ob_same_side_overlap",
+          "fvg_detector": "analysis.fvg.detect_fvgs",
+          "fvg_max_age_bars": 100,
+          "fvg_min_gap_atr": 0.25,
+          "htf_interval": "4h",
+          "htf_zone_active_bars": 100,
+          "interval": "ltf_1h_htf_4h",
+          "ltf_interval": "1h",
+          "market": "usdm",
+          "max_hold_bars": 24,
+          "min_samples": 30,
+          "n_boot": 2000,
+          "ob_detector": "analysis.order_block.detect_order_block_events",
+          "ob_spec": "DEFAULT_ORDER_BLOCK_SPEC",
+          "ob_spec_version": "smc-ob-v1",
+          "resonance_overlap_rule": "zones_overlap_inclusive",
+          "seed": 0,
+          "single_position": true,
+          "slippage_side": 0.0002,
+          "split_date": "2026-05-01T00:00:00+00:00",
+          "symbols": [
+            "BTCUSDT",
+            "ETHUSDT",
+            "SOLUSDT",
+            "DOGEUSDT"
+          ],
+          "version": "notes-fvg-ob-v1",
+          "window_end": "2026-12-18T23:59:59+00:00",
+          "window_start": "2025-02-01T00:00:00+00:00"
+        },
+        "unresolved": 0
+      },
+      "family": "notes-fvg-ob-resonance",
+      "holdout_mean": -0.0019976090952011356,
+      "hypothesis_id": "R-NOTES-FVG-OB-001:c96_htf_ob_ltf_ob",
+      "lift": -0.0025607991930444948,
+      "market": "usdm",
+      "mean": -0.0025607991930444948,
+      "median": -0.0026313963368211225,
+      "n": 518,
+      "p_adjusted": 0.993,
+      "p_value": 0.993,
+      "positive_symbols": 0,
+      "reason": "n_trades=518; n_events=557; unresolved=0; net=-0.2561%; CI=[-0.4201%,-0.0693%]; p_adj=0.9930; train=-0.2822%; holdout=-0.1998%; pos=0/4; exits={'flip': 438, 'time_cap': 80}",
+      "spec_hash": "3f38e62970704851",
+      "tier": "REJECTED",
+      "timeframe_consistent": null,
+      "total_symbols": 4,
+      "train_mean": -0.0028217121197289872,
+      "version": "notes-fvg-ob-v1",
+      "win_rate": 0.3301158301158301
+    }
+  ],
+  "schema_version": 3
+}

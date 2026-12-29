@@ -1,0 +1,284 @@
+{
+  "config": {
+    "exploratory": false,
+    "m": 3
+  },
+  "data_end": "2026-12-18T00:00:00+00:00",
+  "data_start": "2024-01-01T00:00:00+00:00",
+  "generated_at": "2026-12-28T11:52:03.885812+00:00",
+  "records": [
+    {
+      "baseline_mean": -0.0013456304584440206,
+      "baseline_n": 2851,
+      "ci_high": 0.00254300297435931,
+      "ci_low": -0.00237467996923711,
+      "data_end": "2026-12-18T00:00:00+00:00",
+      "data_start": "2024-01-01T00:00:00+00:00",
+      "direction_hit": 0.5173623290073658,
+      "extras": {
+        "baseline_gross": 5.436954155597928e-05,
+        "by_symbol": {
+          "BTCUSDT": {
+            "lift": 0.001091072452736817,
+            "mean_net": -0.0003127367399906715,
+            "n": 653,
+            "win_rate": 0.46248085758039814
+          },
+          "DOGEUSDT": {
+            "lift": 0.0009175620846453564,
+            "mean_net": 0.0001074689538472568,
+            "n": 684,
+            "win_rate": 0.5029239766081871
+          },
+          "ETHUSDT": {
+            "lift": 0.0016515358852636317,
+            "mean_net": 0.0003080794488029437,
+            "n": 742,
+            "win_rate": 0.48787061994609165
+          },
+          "SOLUSDT": {
+            "lift": 0.0013708546701554744,
+            "mean_net": -2.7364298317901758e-05,
+            "n": 772,
+            "win_rate": 0.4948186528497409
+          }
+        },
+        "gross_mean": 0.0014269243724756152,
+        "spec": {
+          "arm": "daily_ema200_dual",
+          "block_days": 30,
+          "cost_round_trip": 0.0014,
+          "ema_period": 200,
+          "ema_seed": "sma",
+          "entry": "open",
+          "exit": "close",
+          "family": "notes-ema200",
+          "fee_side": 0.0005,
+          "htf_interval": "4h",
+          "interval": "1d",
+          "market": "usdm",
+          "min_samples": 30,
+          "n_boot": 2000,
+          "n_perm": 2000,
+          "seed": 0,
+          "signal": "previous_closed_1d_and_4h_close_vs_ema200_agree",
+          "slippage_side": 0.0002,
+          "split_date": "2026-01-01T00:00:00+00:00",
+          "symbols": [
+            "BTCUSDT",
+            "ETHUSDT",
+            "SOLUSDT",
+            "DOGEUSDT"
+          ],
+          "version": "notes-ema200-v1",
+          "window_end": "2026-12-17T23:59:59+00:00",
+          "window_start": "2024-01-02T00:00:00+00:00"
+        }
+      },
+      "family": "notes-ema200",
+      "holdout_mean": 0.001323562527799062,
+      "hypothesis_id": "R-NOTES-EMA200-001:daily_ema200_dual",
+      "lift": 0.0013725548309196358,
+      "market": "usdm",
+      "mean": 2.692437247561545e-05,
+      "median": -0.0005867037880706181,
+      "n": 2851,
+      "p_adjusted": 0.24287856071964015,
+      "p_value": 0.08095952023988005,
+      "positive_symbols": 2,
+      "reason": "n=2851; net=+0.0027%; CI=[-0.2375%,+0.2543%]; lift=+0.1373%; p_adj=0.2429; train=-0.0651%; holdout=+0.1324%; pos=2/4",
+      "spec_hash": "4612da5898a1c27a",
+      "tier": "C",
+      "timeframe_consistent": null,
+      "total_symbols": 4,
+      "train_mean": -0.0006511785944376626,
+      "version": "notes-ema200-v1",
+      "win_rate": 0.4875482286916871
+    },
+    {
+      "baseline_mean": -0.002532065356291241,
+      "baseline_n": 686,
+      "ci_high": -0.0005905431507840267,
+      "ci_low": -0.0030470934983902707,
+      "data_end": "2026-12-19T00:00:00+00:00",
+      "data_start": "2025-01-23T00:00:00+00:00",
+      "direction_hit": null,
+      "extras": {
+        "by_symbol": {
+          "BTCUSDT": {
+            "lift": 0.0004556706954163915,
+            "mean_net": -0.001830776316004375,
+            "n": 686,
+            "trigger_share": 0.934402332361516,
+            "win_rate": 0.3338192419825073
+          },
+          "DOGEUSDT": {
+            "lift": 0.0013562542268879345,
+            "mean_net": -0.0019582323333283435,
+            "n": 686,
+            "trigger_share": 0.9314868804664723,
+            "win_rate": 0.3979591836734694
+          },
+          "ETHUSDT": {
+            "lift": 0.00033426076206144803,
+            "mean_net": -0.0015439124964288686,
+            "n": 686,
+            "trigger_share": 0.922740524781341,
+            "win_rate": 0.39067055393586003
+          },
+          "SOLUSDT": {
+            "lift": 0.0007276689197172307,
+            "mean_net": -0.0019214856753203742,
+            "n": 686,
+            "trigger_share": 0.9300291545189504,
+            "win_rate": 0.39941690962099125
+          }
+        },
+        "ci_high_diff": 0.0023704931427563306,
+        "ci_low_diff": -0.0010307796398933188,
+        "spec": {
+          "arm": "ema200_break_long",
+          "baseline_exit": "last_bar_close",
+          "block_days": 7,
+          "cost_round_trip": 0.0014,
+          "ema_period": 200,
+          "ema_seed": "sma",
+          "entry": "first_bar_open",
+          "exit_rule": "first_bar_close_crossing_ema200_against_position",
+          "family": "notes-ema200",
+          "fee_side": 0.0005,
+          "interval": "5m",
+          "market": "usdm",
+          "min_samples": 30,
+          "n_boot": 2000,
+          "seed": 0,
+          "slippage_side": 0.0002,
+          "split_date": "2026-05-01T00:00:00+00:00",
+          "symbols": [
+            "BTCUSDT",
+            "ETHUSDT",
+            "SOLUSDT",
+            "DOGEUSDT"
+          ],
+          "version": "notes-ema200-v1",
+          "window_end": "2026-12-18T23:59:59+00:00",
+          "window_start": "2025-02-01T00:00:00+00:00"
+        },
+        "trigger_share": 0.9868804664723032,
+        "triggered_n": 677
+      },
+      "family": "notes-ema200",
+      "holdout_mean": -0.001629211830940442,
+      "hypothesis_id": "R-NOTES-EMA200-001:ema200_break_long",
+      "lift": 0.0007184636510207511,
+      "market": "usdm",
+      "mean": -0.00181360170527049,
+      "median": -0.0017470227850223691,
+      "n": 686,
+      "p_adjusted": 0.34800000000000003,
+      "p_value": 0.232,
+      "positive_symbols": 0,
+      "reason": "n=686; net=-0.1814%; CI=[-0.3047%,-0.0591%]; lift=+0.0718%; p_adj=0.3480; train=-0.1908%; holdout=-0.1629%; pos=0/4",
+      "spec_hash": "a3e5681801a7ef81",
+      "tier": "REJECTED",
+      "timeframe_consistent": null,
+      "total_symbols": 4,
+      "train_mean": -0.00190782736792373,
+      "version": "notes-ema200-v1",
+      "win_rate": 0.39212827988338195
+    },
+    {
+      "baseline_mean": -0.00026793464370875774,
+      "baseline_n": 686,
+      "ci_high": 0.0003891487124886181,
+      "ci_low": -0.002147578155636156,
+      "data_end": "2026-12-19T00:00:00+00:00",
+      "data_start": "2025-01-23T00:00:00+00:00",
+      "direction_hit": null,
+      "extras": {
+        "by_symbol": {
+          "BTCUSDT": {
+            "lift": -0.00038230110918685117,
+            "mean_net": -0.0008958540977660843,
+            "n": 686,
+            "trigger_share": 0.9329446064139941,
+            "win_rate": 0.3338192419825073
+          },
+          "DOGEUSDT": {
+            "lift": -0.0014829795714181556,
+            "mean_net": -0.0009684930112018774,
+            "n": 686,
+            "trigger_share": 0.9329446064139941,
+            "win_rate": 0.39941690962099125
+          },
+          "ETHUSDT": {
+            "lift": 0.00018512127165898695,
+            "mean_net": -0.0007367054698506954,
+            "n": 686,
+            "trigger_share": 0.9256559766763849,
+            "win_rate": 0.36005830903790087
+          },
+          "SOLUSDT": {
+            "lift": -0.0008187280245183197,
+            "mean_net": -0.0009695734294807141,
+            "n": 686,
+            "trigger_share": 0.924198250728863,
+            "win_rate": 0.3673469387755102
+          }
+        },
+        "ci_high_diff": 0.0011234860628148195,
+        "ci_low_diff": -0.0023090775677604303,
+        "spec": {
+          "arm": "ema200_break_short",
+          "baseline_exit": "last_bar_close",
+          "block_days": 7,
+          "cost_round_trip": 0.0014,
+          "ema_period": 200,
+          "ema_seed": "sma",
+          "entry": "first_bar_open",
+          "exit_rule": "first_bar_close_crossing_ema200_against_position",
+          "family": "notes-ema200",
+          "fee_side": 0.0005,
+          "interval": "5m",
+          "market": "usdm",
+          "min_samples": 30,
+          "n_boot": 2000,
+          "seed": 0,
+          "slippage_side": 0.0002,
+          "split_date": "2026-05-01T00:00:00+00:00",
+          "symbols": [
+            "BTCUSDT",
+            "ETHUSDT",
+            "SOLUSDT",
+            "DOGEUSDT"
+          ],
+          "version": "notes-ema200-v1",
+          "window_end": "2026-12-18T23:59:59+00:00",
+          "window_start": "2025-02-01T00:00:00+00:00"
+        },
+        "trigger_share": 0.9810495626822158,
+        "triggered_n": 673
+      },
+      "family": "notes-ema200",
+      "holdout_mean": -0.0010393243690843981,
+      "hypothesis_id": "R-NOTES-EMA200-001:ema200_break_short",
+      "lift": -0.000624721858366085,
+      "market": "usdm",
+      "mean": -0.0008926565020748424,
+      "median": -0.0020726141253347725,
+      "n": 686,
+      "p_adjusted": 0.7315,
+      "p_value": 0.7315,
+      "positive_symbols": 0,
+      "reason": "n=686; net=-0.0893%; CI=[-0.2148%,+0.0389%]; lift=-0.0625%; p_adj=0.7315; train=-0.0818%; holdout=-0.1039%; pos=0/4",
+      "spec_hash": "d1ca7e379d51d933",
+      "tier": "REJECTED",
+      "timeframe_consistent": null,
+      "total_symbols": 4,
+      "train_mean": -0.0008177072836911044,
+      "version": "notes-ema200-v1",
+      "win_rate": 0.3688046647230321
+    }
+  ],
+  "schema_version": 3
+}

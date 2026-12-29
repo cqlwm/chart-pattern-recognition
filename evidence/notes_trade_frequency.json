@@ -1,0 +1,173 @@
+{
+  "config": {
+    "exploratory": false,
+    "m": 1,
+    "spec": {
+      "alpha_period": 8,
+      "arm": "sparse_24h_minus_frequent_30m_daily_pnl",
+      "atr_multiple": 1.0,
+      "block_days": 30,
+      "cost_round_trip": 0.0014,
+      "entry_price": "signal_bar_close",
+      "exit_price": "close_at_entry_plus_horizon",
+      "family": "notes-trade-frequency",
+      "fee_side": 0.0005,
+      "frequent_horizon_bars": 6,
+      "interval": "5m",
+      "market": "usdm",
+      "min_samples": 30,
+      "n_boot": 2000,
+      "sample_unit": "symbol_day_sum_net_1unit_per_trade",
+      "seed": 0,
+      "signal": "alpha_trend_is_breakout",
+      "slippage_side": 0.0002,
+      "sparse_horizon_bars": 288,
+      "split_date": "2026-05-01T00:00:00+00:00",
+      "symbols": [
+        "BTCUSDT",
+        "ETHUSDT",
+        "SOLUSDT",
+        "DOGEUSDT"
+      ],
+      "version": "notes-trade-frequency-v1",
+      "window_end": "2026-12-18T23:59:59+00:00",
+      "window_start": "2025-02-01T00:00:00+00:00"
+    }
+  },
+  "data_end": "2026-12-19T00:00:00+00:00",
+  "data_start": "2025-02-01T00:00:00+00:00",
+  "generated_at": "2026-12-28T12:47:25.033058+00:00",
+  "records": [
+    {
+      "baseline_mean": 0.0,
+      "baseline_n": 2744,
+      "ci_high": 0.011509952390162084,
+      "ci_low": 0.008339712305439418,
+      "data_end": "2026-12-19T00:00:00+00:00",
+      "data_start": "2025-02-01T00:00:00+00:00",
+      "direction_hit": null,
+      "extras": {
+        "by_symbol": [
+          {
+            "mean_diff": 0.011722810010381212,
+            "mean_frequent": -0.011805214694113355,
+            "mean_sparse": -8.240468373214408e-05,
+            "n_days": 686,
+            "symbol": "BTCUSDT"
+          },
+          {
+            "mean_diff": 0.009907024672315683,
+            "mean_frequent": -0.01021019274166707,
+            "mean_sparse": -0.00030316806935138746,
+            "n_days": 686,
+            "symbol": "ETHUSDT"
+          },
+          {
+            "mean_diff": 0.006383972450787381,
+            "mean_frequent": -0.009847355624683224,
+            "mean_sparse": -0.003463383173895842,
+            "n_days": 686,
+            "symbol": "SOLUSDT"
+          },
+          {
+            "mean_diff": 0.011450573705739077,
+            "mean_frequent": -0.010018110843477946,
+            "mean_sparse": 0.0014324628622611293,
+            "n_days": 686,
+            "symbol": "DOGEUSDT"
+          }
+        ],
+        "cost_round_trip": 0.0014,
+        "frequent": {
+          "horizon_bars": 6,
+          "label": "frequent_30m",
+          "summary": {
+            "active_day_share": 1.0,
+            "daily_gross_mean": -0.00019164704741397038,
+            "daily_net_mean": -0.010470218475985324,
+            "gross_ci_high": 6.708940562124506e-05,
+            "gross_ci_low": -0.00010534297981666721,
+            "n_trades": 20146,
+            "net_ci_high": -0.0013329105943787548,
+            "net_ci_low": -0.001505342979816667,
+            "per_trade_gross_mean": -2.6103419939637386e-05,
+            "per_trade_net_mean": -0.0014261034199396373,
+            "total_symbol_days": 2744,
+            "trades_per_symbol_day": 7.341836734693878
+          },
+          "unresolved": 1
+        },
+        "sparse": {
+          "horizon_bars": 288,
+          "label": "sparse_24h",
+          "summary": {
+            "active_day_share": 0.8979591836734694,
+            "daily_gross_mean": 0.0006530195909632945,
+            "daily_net_mean": -0.0006041232661795691,
+            "gross_ci_high": 0.0024830958894828197,
+            "gross_ci_low": -0.0008482028617744571,
+            "n_trades": 2464,
+            "net_ci_high": 0.00108309588948282,
+            "net_ci_low": -0.002248202861774457,
+            "per_trade_gross_mean": 0.0007272263626636706,
+            "per_trade_net_mean": -0.0006727736373363295,
+            "total_symbol_days": 2744,
+            "trades_per_symbol_day": 0.8979591836734694
+          },
+          "unresolved": 2
+        },
+        "spec": {
+          "alpha_period": 8,
+          "arm": "sparse_24h_minus_frequent_30m_daily_pnl",
+          "atr_multiple": 1.0,
+          "block_days": 30,
+          "cost_round_trip": 0.0014,
+          "entry_price": "signal_bar_close",
+          "exit_price": "close_at_entry_plus_horizon",
+          "family": "notes-trade-frequency",
+          "fee_side": 0.0005,
+          "frequent_horizon_bars": 6,
+          "interval": "5m",
+          "market": "usdm",
+          "min_samples": 30,
+          "n_boot": 2000,
+          "sample_unit": "symbol_day_sum_net_1unit_per_trade",
+          "seed": 0,
+          "signal": "alpha_trend_is_breakout",
+          "slippage_side": 0.0002,
+          "sparse_horizon_bars": 288,
+          "split_date": "2026-05-01T00:00:00+00:00",
+          "symbols": [
+            "BTCUSDT",
+            "ETHUSDT",
+            "SOLUSDT",
+            "DOGEUSDT"
+          ],
+          "version": "notes-trade-frequency-v1",
+          "window_end": "2026-12-18T23:59:59+00:00",
+          "window_start": "2025-02-01T00:00:00+00:00"
+        }
+      },
+      "family": "notes-trade-frequency",
+      "holdout_mean": 0.007632092963564306,
+      "hypothesis_id": "R-NOTES-TRADE-FREQUENCY-001:sparse_24h_minus_frequent_30m_daily_pnl",
+      "lift": 0.009866095209805838,
+      "market": "usdm",
+      "mean": 0.009866095209805838,
+      "median": 0.010125852537461956,
+      "n": 2744,
+      "p_adjusted": 0.0,
+      "p_value": 0.0,
+      "positive_symbols": 4,
+      "reason": "n_symbol_days=2744; mean_diff=+0.9866%/day; CI=[+0.8340%,+1.1510%]; p_adj=0.0000; train=+1.1008%; holdout=+0.7632%; pos=4/4; frequent_net=-1.0470%/day; sparse_net=-0.0604%/day",
+      "spec_hash": "19d970ca72aa340e",
+      "tier": "A",
+      "timeframe_consistent": null,
+      "total_symbols": 4,
+      "train_mean": 0.011007699881894024,
+      "version": "notes-trade-frequency-v1",
+      "win_rate": 0.673469387755102
+    }
+  ],
+  "schema_version": 3
+}

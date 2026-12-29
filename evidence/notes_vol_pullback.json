@@ -1,0 +1,230 @@
+{
+  "config": {
+    "baseline_mean": -0.0014470843693967547,
+    "baseline_n": 790224,
+    "exploratory": false,
+    "m": 2
+  },
+  "data_end": "2026-12-19T00:00:00+00:00",
+  "data_start": "2025-02-01T00:00:00+00:00",
+  "generated_at": "2026-12-28T12:45:36.129893+00:00",
+  "records": [
+    {
+      "baseline_mean": 0.0,
+      "baseline_n": 790224,
+      "ci_high": 0.0001686189509189856,
+      "ci_low": -0.00021895472745516305,
+      "data_end": "2026-12-19T00:00:00+00:00",
+      "data_start": "2025-02-01T00:00:00+00:00",
+      "direction_hit": null,
+      "extras": {
+        "baseline_mean": -0.0014470843693967547,
+        "baseline_n": 790224,
+        "by_symbol": {
+          "BTCUSDT": {
+            "active_days": 686,
+            "event_mean": -0.001379413653136228,
+            "events_per_active_day": 7.793002915451895,
+            "mean_lift": 6.767071626052659e-05,
+            "n": 5346,
+            "win_rate": 0.32940516273849607
+          },
+          "DOGEUSDT": {
+            "active_days": 686,
+            "event_mean": -0.0014362434654311646,
+            "events_per_active_day": 7.855685131195335,
+            "mean_lift": 1.0840903965589618e-05,
+            "n": 5389,
+            "win_rate": 0.4084245685655966
+          },
+          "ETHUSDT": {
+            "active_days": 686,
+            "event_mean": -0.001562968709037713,
+            "events_per_active_day": 7.979591836734694,
+            "mean_lift": -0.0001158843396409583,
+            "n": 5474,
+            "win_rate": 0.38819875776397517
+          },
+          "SOLUSDT": {
+            "active_days": 686,
+            "event_mean": -0.0014686717627887145,
+            "events_per_active_day": 7.580174927113703,
+            "mean_lift": -2.158739339196013e-05,
+            "n": 5200,
+            "win_rate": 0.40134615384615385
+          }
+        },
+        "cost_round_trip": 0.0014,
+        "event_ci": [
+          -0.0016660390968519171,
+          -0.0012784654184777688
+        ],
+        "event_mean": -0.0014623310432364228,
+        "event_median": -0.0012535705768900605,
+        "spec": {
+          "arm": "vol_pullback_all",
+          "baseline": "all_bars_long_same_horizon_same_cost",
+          "block_days": 30,
+          "cost_round_trip": 0.0014,
+          "down_bar": "close < open",
+          "ema_period": 200,
+          "entry_price": "event_bar_close",
+          "event_definition": "down_bar_and_volume_spike",
+          "exit_price": "close_of_entry_plus_horizon",
+          "family": "notes-vol-pullback",
+          "fee_side": 0.0005,
+          "horizon_bars": 12,
+          "interval": "5m",
+          "market": "usdm",
+          "min_samples": 30,
+          "n_boot": 2000,
+          "n_perm": 2000,
+          "non_overlapping_events": true,
+          "seed": 0,
+          "slippage_side": 0.0002,
+          "split_date": "2026-05-01T00:00:00+00:00",
+          "symbols": [
+            "BTCUSDT",
+            "ETHUSDT",
+            "SOLUSDT",
+            "DOGEUSDT"
+          ],
+          "trend_filter": "none",
+          "version": "notes-vol-pullback-v1",
+          "volume_ratio_min": 2.0,
+          "volume_window": 20,
+          "window_end": "2026-12-18T23:59:59+00:00",
+          "window_start": "2025-02-01T00:00:00+00:00"
+        }
+      },
+      "family": "notes-vol-pullback",
+      "holdout_mean": -1.4448522517126443e-05,
+      "hypothesis_id": "R-NOTES-VOL-PULLBACK-001:vol_pullback_all",
+      "lift": -1.5246673839668437e-05,
+      "market": "usdm",
+      "mean": -1.5246673839668437e-05,
+      "median": 0.00019351379250669414,
+      "n": 21409,
+      "p_adjusted": 0.546,
+      "p_value": 0.546,
+      "positive_symbols": 2,
+      "reason": "n_events=21409; event_mean=-0.1462%; baseline=-0.1447%; lift=-0.0015%; CI_lift=[-0.0219%,+0.0169%]; p_adj=0.5460; train_lift=-0.0016%; holdout_lift=-0.0014%; pos=2/4",
+      "spec_hash": "3661588ff02493ff",
+      "tier": "REJECTED",
+      "timeframe_consistent": null,
+      "total_symbols": 4,
+      "train_mean": -1.566732577420935e-05,
+      "version": "notes-vol-pullback-v1",
+      "win_rate": 0.3818020458685599
+    },
+    {
+      "baseline_mean": 0.0,
+      "baseline_n": 790224,
+      "ci_high": 0.00021054114560108722,
+      "ci_low": -0.00012104676978402692,
+      "data_end": "2026-12-19T00:00:00+00:00",
+      "data_start": "2025-02-01T00:00:00+00:00",
+      "direction_hit": null,
+      "extras": {
+        "baseline_mean": -0.0014470843693967547,
+        "baseline_n": 790224,
+        "by_symbol": {
+          "BTCUSDT": {
+            "active_days": 600,
+            "event_mean": -0.0013839607308736084,
+            "events_per_active_day": 3.8433333333333333,
+            "mean_lift": 6.31236385231463e-05,
+            "n": 2306,
+            "win_rate": 0.30138768430182133
+          },
+          "DOGEUSDT": {
+            "active_days": 578,
+            "event_mean": -0.0012859195608350797,
+            "events_per_active_day": 3.7941176470588234,
+            "mean_lift": 0.0001611648085616748,
+            "n": 2193,
+            "win_rate": 0.38394892840857275
+          },
+          "ETHUSDT": {
+            "active_days": 598,
+            "event_mean": -0.0014530203402047758,
+            "events_per_active_day": 3.9096989966555182,
+            "mean_lift": -5.935970808021107e-06,
+            "n": 2338,
+            "win_rate": 0.35714285714285715
+          },
+          "SOLUSDT": {
+            "active_days": 589,
+            "event_mean": -0.0014375655245681624,
+            "events_per_active_day": 3.6536502546689302,
+            "mean_lift": 9.51884482859183e-06,
+            "n": 2152,
+            "win_rate": 0.37592936802973975
+          }
+        },
+        "cost_round_trip": 0.0014,
+        "event_ci": [
+          -0.0015681311391807812,
+          -0.0012365432237956672
+        ],
+        "event_mean": -0.001390837424249118,
+        "event_median": -0.0014903832248734249,
+        "spec": {
+          "arm": "vol_pullback_uptrend",
+          "baseline": "all_bars_long_same_horizon_same_cost",
+          "block_days": 30,
+          "cost_round_trip": 0.0014,
+          "down_bar": "close < open",
+          "ema_period": 200,
+          "entry_price": "event_bar_close",
+          "event_definition": "down_bar_and_volume_spike",
+          "exit_price": "close_of_entry_plus_horizon",
+          "family": "notes-vol-pullback",
+          "fee_side": 0.0005,
+          "horizon_bars": 12,
+          "interval": "5m",
+          "market": "usdm",
+          "min_samples": 30,
+          "n_boot": 2000,
+          "n_perm": 2000,
+          "non_overlapping_events": true,
+          "seed": 0,
+          "slippage_side": 0.0002,
+          "split_date": "2026-05-01T00:00:00+00:00",
+          "symbols": [
+            "BTCUSDT",
+            "ETHUSDT",
+            "SOLUSDT",
+            "DOGEUSDT"
+          ],
+          "trend_filter": "close_above_ema200",
+          "version": "notes-vol-pullback-v1",
+          "volume_ratio_min": 2.0,
+          "volume_window": 20,
+          "window_end": "2026-12-18T23:59:59+00:00",
+          "window_start": "2025-02-01T00:00:00+00:00"
+        }
+      },
+      "family": "notes-vol-pullback",
+      "holdout_mean": -3.5496285838752327e-06,
+      "hypothesis_id": "R-NOTES-VOL-PULLBACK-001:vol_pullback_uptrend",
+      "lift": 5.624694514763649e-05,
+      "market": "usdm",
+      "mean": 5.624694514763649e-05,
+      "median": -4.329885547667018e-05,
+      "n": 8989,
+      "p_adjusted": 0.518,
+      "p_value": 0.259,
+      "positive_symbols": 3,
+      "reason": "n_events=8989; event_mean=-0.1391%; baseline=-0.1447%; lift=+0.0056%; CI_lift=[-0.0121%,+0.0211%]; p_adj=0.5180; train_lift=+0.0087%; holdout_lift=-0.0004%; pos=3/4",
+      "spec_hash": "86b06a673958e474",
+      "tier": "C",
+      "timeframe_consistent": null,
+      "total_symbols": 4,
+      "train_mean": 8.715428658192952e-05,
+      "version": "notes-vol-pullback-v1",
+      "win_rate": 0.35387696072978087
+    }
+  ],
+  "schema_version": 3
+}

@@ -1,0 +1,221 @@
+{
+  "config": {
+    "exploratory": false,
+    "m": 2
+  },
+  "data_end": "2026-12-19T00:00:00+00:00",
+  "data_start": "2025-02-01T00:00:00+00:00",
+  "generated_at": "2026-12-28T12:56:51.535944+00:00",
+  "records": [
+    {
+      "baseline_mean": 0.0,
+      "baseline_n": 2744,
+      "ci_high": 0.0,
+      "ci_low": 0.0,
+      "data_end": "2026-12-19T00:00:00+00:00",
+      "data_start": "2025-02-01T00:00:00+00:00",
+      "direction_hit": null,
+      "extras": {
+        "base_exit": "opposite_flip",
+        "base_reasons": {
+          "flip": 20768,
+          "time_cap": 3
+        },
+        "by_symbol": [
+          {
+            "mean_base": -0.0009435192833288857,
+            "mean_cut": -0.0009435192833288857,
+            "mean_diff": 0.0,
+            "n_days": 686,
+            "symbol": "BTCUSDT"
+          },
+          {
+            "mean_base": 8.774846815247721e-05,
+            "mean_cut": 8.774846815247721e-05,
+            "mean_diff": 0.0,
+            "n_days": 686,
+            "symbol": "ETHUSDT"
+          },
+          {
+            "mean_base": -0.00020911848057292138,
+            "mean_cut": -0.00020911848057292138,
+            "mean_diff": 0.0,
+            "n_days": 686,
+            "symbol": "SOLUSDT"
+          },
+          {
+            "mean_base": -1.4121224478564976e-05,
+            "mean_cut": -1.4121224478564976e-05,
+            "mean_diff": 0.0,
+            "n_days": 686,
+            "symbol": "DOGEUSDT"
+          }
+        ],
+        "cost_round_trip": 0.0014,
+        "cut_reasons": {
+          "flip": 20768,
+          "time_cap": 3
+        },
+        "mean_base": -0.0002697526300569737,
+        "mean_cut": -0.0002697526300569737,
+        "n_days": 2744,
+        "n_events": 20771,
+        "share_days_cut_better": 0.0,
+        "spec": {
+          "arm": "cut_losers_at_24h",
+          "base_exit": "opposite_is_breakout_flip_at_close",
+          "block_days": 30,
+          "cost_round_trip": 0.0014,
+          "cut_condition": "mark_to_market_underwater_at_time_cut",
+          "entry_price": "signal_bar_close",
+          "entry_signal": "alpha_trend_is_breakout",
+          "family": "notes-time-loss-cut",
+          "fee_side": 0.0005,
+          "interval": "5m",
+          "market": "usdm",
+          "max_eval_bars": 8640,
+          "min_samples": 30,
+          "n_boot": 2000,
+          "seed": 0,
+          "slippage_side": 0.0002,
+          "split_date": "2026-05-01T00:00:00+00:00",
+          "symbols": [
+            "BTCUSDT",
+            "ETHUSDT",
+            "SOLUSDT",
+            "DOGEUSDT"
+          ],
+          "time_cut_bars": 288,
+          "version": "notes-time-loss-cut-v1",
+          "window_end": "2026-12-18T23:59:59+00:00",
+          "window_start": "2025-02-01T00:00:00+00:00"
+        },
+        "variant": "v1_opposite_flip"
+      },
+      "family": "notes-time-loss-cut",
+      "holdout_mean": 0.0,
+      "hypothesis_id": "R-NOTES-TIME-LOSS-CUT-001:v1_opposite_flip",
+      "lift": 0.0,
+      "market": "usdm",
+      "mean": 0.0,
+      "median": 0.0,
+      "n": 2744,
+      "p_adjusted": 1.0,
+      "p_value": 1.0,
+      "positive_symbols": 0,
+      "reason": "n_days=2744; events=20771; base=-0.0270%; cut=-0.0270%; diff=+0.0000%; CI_diff=[+0.0000%,+0.0000%]; p_adj=1.0000; train=+0.0000%; holdout=+0.0000%; pos=0/4",
+      "spec_hash": "e1ccee8a29addd3a",
+      "tier": "REJECTED",
+      "timeframe_consistent": null,
+      "total_symbols": 4,
+      "train_mean": 0.0,
+      "version": "notes-time-loss-cut-v1",
+      "win_rate": 0.0
+    },
+    {
+      "baseline_mean": 0.0,
+      "baseline_n": 2744,
+      "ci_high": 0.006064620090524661,
+      "ci_low": -0.003041263540538718,
+      "data_end": "2026-12-19T00:00:00+00:00",
+      "data_start": "2025-02-01T00:00:00+00:00",
+      "direction_hit": null,
+      "extras": {
+        "base_exit": "fixed_30d_hold_at_close",
+        "base_reasons": {
+          "time_cap": 20771
+        },
+        "by_symbol": [
+          {
+            "mean_base": -0.0013680066965214234,
+            "mean_cut": 0.001046938618419936,
+            "mean_diff": 0.0024149453149413585,
+            "n_days": 686,
+            "symbol": "BTCUSDT"
+          },
+          {
+            "mean_base": -0.00039465041994167385,
+            "mean_cut": 0.004070207020531353,
+            "mean_diff": 0.004464857440473026,
+            "n_days": 686,
+            "symbol": "ETHUSDT"
+          },
+          {
+            "mean_base": -0.000593112208479177,
+            "mean_cut": 0.0004653282771291619,
+            "mean_diff": 0.0010584404856083397,
+            "n_days": 686,
+            "symbol": "SOLUSDT"
+          },
+          {
+            "mean_base": -0.001057844374047178,
+            "mean_cut": -0.0030039267086790435,
+            "mean_diff": -0.0019460823346318672,
+            "n_days": 686,
+            "symbol": "DOGEUSDT"
+          }
+        ],
+        "cost_round_trip": 0.0014,
+        "cut_reasons": {
+          "time_cap": 10286,
+          "time_loss": 10485
+        },
+        "mean_base": -0.0008534034247473629,
+        "mean_cut": 0.0006446368018503519,
+        "n_days": 2744,
+        "n_events": 20771,
+        "share_days_cut_better": 0.46902332361516036,
+        "spec": {
+          "arm": "cut_losers_at_24h_vs_fixed_30d",
+          "base_exit": "fixed_30d_hold_at_close",
+          "block_days": 30,
+          "cost_round_trip": 0.0014,
+          "cut_condition": "mark_to_market_underwater_at_time_cut",
+          "entry_price": "signal_bar_close",
+          "entry_signal": "alpha_trend_is_breakout",
+          "family": "notes-time-loss-cut",
+          "fee_side": 0.0005,
+          "interval": "5m",
+          "market": "usdm",
+          "max_eval_bars": 8640,
+          "min_samples": 30,
+          "n_boot": 2000,
+          "seed": 0,
+          "slippage_side": 0.0002,
+          "split_date": "2026-05-01T00:00:00+00:00",
+          "symbols": [
+            "BTCUSDT",
+            "ETHUSDT",
+            "SOLUSDT",
+            "DOGEUSDT"
+          ],
+          "time_cut_bars": 288,
+          "version": "notes-time-loss-cut-v2",
+          "window_end": "2026-12-18T23:59:59+00:00",
+          "window_start": "2025-02-01T00:00:00+00:00"
+        },
+        "variant": "v2_fixed_30d"
+      },
+      "family": "notes-time-loss-cut",
+      "holdout_mean": 0.006562882163096001,
+      "hypothesis_id": "R-NOTES-TIME-LOSS-CUT-001:v2_fixed_30d",
+      "lift": 0.001498040226597714,
+      "market": "usdm",
+      "mean": 0.001498040226597714,
+      "median": -0.0016427761277502811,
+      "n": 2744,
+      "p_adjusted": 0.566,
+      "p_value": 0.283,
+      "positive_symbols": 3,
+      "reason": "n_days=2744; events=20771; base=-0.0853%; cut=+0.0645%; diff=+0.1498%; CI_diff=[-0.3041%,+0.6065%]; p_adj=0.5660; train=-0.1090%; holdout=+0.6563%; pos=3/4",
+      "spec_hash": "06429aa77854b28e",
+      "tier": "C",
+      "timeframe_consistent": null,
+      "total_symbols": 4,
+      "train_mean": -0.001090160939189957,
+      "version": "notes-time-loss-cut-v1",
+      "win_rate": 0.46902332361516036
+    }
+  ],
+  "schema_version": 3
+}

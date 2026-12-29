@@ -1,0 +1,153 @@
+{
+  "config": {
+    "exploratory": false,
+    "m": 1,
+    "spec": {
+      "add_rule": "any_subsequent_is_breakout_before_exit",
+      "alpha_period": 8,
+      "arm": "split_entry_24h_vs_single",
+      "atr_multiple": 1.0,
+      "block_days": 30,
+      "campaign_horizon_bars": 288,
+      "cost_round_trip": 0.0014,
+      "direction_rule": "first_signal_direction",
+      "equal_weight": true,
+      "family": "notes-pyramid",
+      "fee_side": 0.0005,
+      "interval": "5m",
+      "market": "usdm",
+      "min_samples": 30,
+      "n_boot": 2000,
+      "non_overlapping_campaigns": true,
+      "seed": 0,
+      "signal": "alpha_trend_is_breakout",
+      "single_position": true,
+      "slippage_side": 0.0002,
+      "split_date": "2026-05-01T00:00:00+00:00",
+      "symbols": [
+        "BTCUSDT",
+        "ETHUSDT",
+        "SOLUSDT",
+        "DOGEUSDT"
+      ],
+      "tranche_count": 3,
+      "version": "notes-pyramid-v1",
+      "window_end": "2026-12-18T23:59:59+00:00",
+      "window_start": "2025-02-01T00:00:00+00:00"
+    }
+  },
+  "data_end": "2026-12-19T00:00:00+00:00",
+  "data_start": "2025-02-01T00:00:00+00:00",
+  "generated_at": "2026-12-28T13:20:51.672770+00:00",
+  "records": [
+    {
+      "baseline_mean": 0.0,
+      "baseline_n": 2464,
+      "ci_high": 0.0002805533096372356,
+      "ci_low": -0.0006113020288615204,
+      "data_end": "2026-12-19T00:00:00+00:00",
+      "data_start": "2025-02-01T00:00:00+00:00",
+      "direction_hit": null,
+      "extras": {
+        "by_symbol": [
+          {
+            "diff_mean": -0.00012867071315979497,
+            "n_campaigns": 623,
+            "n_days": 623,
+            "single_mean": -9.073774163764205e-05,
+            "split_mean": -0.000219408454797437,
+            "symbol": "BTCUSDT"
+          },
+          {
+            "diff_mean": -9.89123839004881e-05,
+            "n_campaigns": 613,
+            "n_days": 613,
+            "single_mean": -0.0003392712815253696,
+            "split_mean": -0.0004381836654258577,
+            "symbol": "ETHUSDT"
+          },
+          {
+            "diff_mean": -6.155317913240875e-05,
+            "n_campaigns": 614,
+            "n_days": 614,
+            "single_mean": -0.0038695127968934,
+            "split_mean": -0.003931065976025808,
+            "symbol": "SOLUSDT"
+          },
+          {
+            "diff_mean": -0.0003495718734635666,
+            "n_campaigns": 614,
+            "n_days": 614,
+            "single_mean": 0.0016004389633731838,
+            "split_mean": 0.0012508670899096185,
+            "symbol": "DOGEUSDT"
+          }
+        ],
+        "cost_round_trip": 0.0014,
+        "mean_single": -0.0006727736373363295,
+        "mean_split": -0.0008323620821104687,
+        "n_campaigns": 2464,
+        "n_days": 2464,
+        "share_days_split_better": 0.5969967532467533,
+        "spec": {
+          "add_rule": "any_subsequent_is_breakout_before_exit",
+          "alpha_period": 8,
+          "arm": "split_entry_24h_vs_single",
+          "atr_multiple": 1.0,
+          "block_days": 30,
+          "campaign_horizon_bars": 288,
+          "cost_round_trip": 0.0014,
+          "direction_rule": "first_signal_direction",
+          "equal_weight": true,
+          "family": "notes-pyramid",
+          "fee_side": 0.0005,
+          "interval": "5m",
+          "market": "usdm",
+          "min_samples": 30,
+          "n_boot": 2000,
+          "non_overlapping_campaigns": true,
+          "seed": 0,
+          "signal": "alpha_trend_is_breakout",
+          "single_position": true,
+          "slippage_side": 0.0002,
+          "split_date": "2026-05-01T00:00:00+00:00",
+          "symbols": [
+            "BTCUSDT",
+            "ETHUSDT",
+            "SOLUSDT",
+            "DOGEUSDT"
+          ],
+          "tranche_count": 3,
+          "version": "notes-pyramid-v1",
+          "window_end": "2026-12-18T23:59:59+00:00",
+          "window_start": "2025-02-01T00:00:00+00:00"
+        },
+        "tranche_fill_counts": {
+          "1": 0,
+          "2": 2,
+          "3": 2462
+        }
+      },
+      "family": "notes-pyramid",
+      "holdout_mean": 8.319809580819497e-05,
+      "hypothesis_id": "R-NOTES-PYRAMID-001:split_entry_24h_vs_single",
+      "lift": -0.00015958844477413975,
+      "market": "usdm",
+      "mean": -0.00015958844477413975,
+      "median": 0.0008915298697979215,
+      "n": 2464,
+      "p_adjusted": 0.754,
+      "p_value": 0.754,
+      "positive_symbols": 0,
+      "reason": "n_days=2464; campaigns=2464; single=-0.0673%; split=-0.0832%; diff=-0.0160%; CI_diff=[-0.0611%,+0.0281%]; p_adj=0.7540; train=-0.0283%; holdout=+0.0083%; pos=0/4; tranche_fill={1: 0, 2: 2, 3: 2462}",
+      "spec_hash": "2619bd67868d7b5e",
+      "tier": "REJECTED",
+      "timeframe_consistent": null,
+      "total_symbols": 4,
+      "train_mean": -0.00028291330932942604,
+      "version": "notes-pyramid-v1",
+      "win_rate": 0.5969967532467533
+    }
+  ],
+  "schema_version": 3
+}

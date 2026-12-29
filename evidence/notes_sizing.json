@@ -1,0 +1,249 @@
+{
+  "config": {
+    "exploratory": false,
+    "m": 1,
+    "spec": {
+      "arm": "adaptive_vs_matched_constant",
+      "benchmark": "constant_mean_multiplier_ex_post",
+      "block_days": 30,
+      "cost_round_trip": 0.0,
+      "family": "notes-sizing",
+      "fee_side": 0.0005,
+      "floor_multiplier": 0.0,
+      "initial_multiplier": 1.0,
+      "interval": "1d",
+      "loss_factor": 0.5,
+      "market": "usdm",
+      "max_multiplier": 1.0,
+      "metric": "daily_log_growth_diff",
+      "min_samples": 30,
+      "n_boot": 2000,
+      "n_perm": 0,
+      "return_definition": "close_to_close_long_only",
+      "seed": 0,
+      "slippage_side": 0.0002,
+      "split_date": "2026-01-01T00:00:00+00:00",
+      "symbols": [
+        "BTCUSDT",
+        "ETHUSDT",
+        "SOLUSDT",
+        "DOGEUSDT"
+      ],
+      "version": "notes-sizing-v1",
+      "win_factor": 1.5,
+      "window_end": "2026-12-17T23:59:59+00:00",
+      "window_start": "2024-01-02T00:00:00+00:00"
+    }
+  },
+  "data_end": "2026-12-18T00:00:00+00:00",
+  "data_start": "2024-01-01T00:00:00+00:00",
+  "generated_at": "2026-12-28T11:49:13.705901+00:00",
+  "records": [
+    {
+      "baseline_mean": 0.0,
+      "baseline_n": 4320,
+      "ci_high": 1.138034800334625e-05,
+      "ci_low": -0.00024116255167316687,
+      "data_end": "2026-12-18T00:00:00+00:00",
+      "data_start": "2024-01-01T00:00:00+00:00",
+      "direction_hit": null,
+      "extras": {
+        "by_symbol": [
+          {
+            "adaptive": {
+              "final_multiple": 0.974608099752327,
+              "max_drawdown": 0.047361259943352385,
+              "mean_multiplier": 0.009767263901343996,
+              "n": 1080,
+              "share_below_quarter": 0.9898148148148148
+            },
+            "fixed_0_5": {
+              "final_multiple": 1.0882932808195374,
+              "max_drawdown": 0.39249533796367153,
+              "mean_multiplier": 0.5,
+              "n": 1080,
+              "share_below_quarter": 0.0
+            },
+            "fixed_1_0": {
+              "final_multiple": 0.9964517405590984,
+              "max_drawdown": 0.6544819202670331,
+              "mean_multiplier": 1.0,
+              "n": 1080,
+              "share_below_quarter": 0.0
+            },
+            "matched_constant": {
+              "final_multiple": 1.003311024265816,
+              "max_drawdown": 0.009074031492848467,
+              "mean_multiplier": 0.009767263901343996,
+              "n": 1080,
+              "share_below_quarter": 1.0
+            },
+            "mean_diff": -2.6875363568392652e-05,
+            "mean_multiplier": 0.009767263901343996,
+            "n": 1080,
+            "symbol": "BTCUSDT",
+            "win_rate_underlying": 0.5055555555555555
+          },
+          {
+            "adaptive": {
+              "final_multiple": 0.9497101097944657,
+              "max_drawdown": 0.06847008499600471,
+              "mean_multiplier": 0.01193838414317417,
+              "n": 1080,
+              "share_below_quarter": 0.9842592592592593
+            },
+            "fixed_0_5": {
+              "final_multiple": 0.9234042268544954,
+              "max_drawdown": 0.44119321018545843,
+              "mean_multiplier": 0.5,
+              "n": 1080,
+              "share_below_quarter": 0.0
+            },
+            "fixed_1_0": {
+              "final_multiple": 0.6096914206191947,
+              "max_drawdown": 0.7248927100822504,
+              "mean_multiplier": 1.0,
+              "n": 1080,
+              "share_below_quarter": 0.0
+            },
+            "matched_constant": {
+              "final_multiple": 1.002034508758761,
+              "max_drawdown": 0.012352165334124643,
+              "mean_multiplier": 0.01193838414317417,
+              "n": 1080,
+              "share_below_quarter": 1.0
+            },
+            "mean_diff": -4.9658268970333397e-05,
+            "mean_multiplier": 0.01193838414317417,
+            "n": 1080,
+            "symbol": "ETHUSDT",
+            "win_rate_underlying": 0.5064814814814815
+          },
+          {
+            "adaptive": {
+              "final_multiple": 0.8838861852752103,
+              "max_drawdown": 0.12003635838254023,
+              "mean_multiplier": 0.005164318065927506,
+              "n": 1080,
+              "share_below_quarter": 0.9953703703703703
+            },
+            "fixed_0_5": {
+              "final_multiple": 0.9092873371067054,
+              "max_drawdown": 0.4964316187141514,
+              "mean_multiplier": 0.5,
+              "n": 1080,
+              "share_below_quarter": 0.0
+            },
+            "fixed_1_0": {
+              "final_multiple": 0.5249461761677411,
+              "max_drawdown": 0.793088965253914,
+              "mean_multiplier": 1.0,
+              "n": 1080,
+              "share_below_quarter": 0.0
+            },
+            "matched_constant": {
+              "final_multiple": 1.0013393854550687,
+              "max_drawdown": 0.0063295451927942725,
+              "mean_multiplier": 0.005164318065927506,
+              "n": 1080,
+              "share_below_quarter": 1.0
+            },
+            "mean_diff": -0.00011552357740798176,
+            "mean_multiplier": 0.005164318065927506,
+            "n": 1080,
+            "symbol": "SOLUSDT",
+            "win_rate_underlying": 0.49444444444444446
+          },
+          {
+            "adaptive": {
+              "final_multiple": 0.8821147887422582,
+              "max_drawdown": 0.11897217273541016,
+              "mean_multiplier": 0.003944349882442018,
+              "n": 1080,
+              "share_below_quarter": 0.9962962962962963
+            },
+            "fixed_0_5": {
+              "final_multiple": 0.9472365537530165,
+              "max_drawdown": 0.6352297676395593,
+              "mean_multiplier": 0.5,
+              "n": 1080,
+              "share_below_quarter": 0.0
+            },
+            "fixed_1_0": {
+              "final_multiple": 0.5009325287986856,
+              "max_drawdown": 0.9056199515779998,
+              "mean_multiplier": 1.0,
+              "n": 1080,
+              "share_below_quarter": 0.0
+            },
+            "matched_constant": {
+              "final_multiple": 1.0018771642814188,
+              "max_drawdown": 0.006601449805776927,
+              "mean_multiplier": 0.003944349882442017,
+              "n": 1080,
+              "share_below_quarter": 1.0
+            },
+            "mean_diff": -0.00011787823156263652,
+            "mean_multiplier": 0.003944349882442018,
+            "n": 1080,
+            "symbol": "DOGEUSDT",
+            "win_rate_underlying": 0.46944444444444444
+          }
+        ],
+        "spec": {
+          "arm": "adaptive_vs_matched_constant",
+          "benchmark": "constant_mean_multiplier_ex_post",
+          "block_days": 30,
+          "cost_round_trip": 0.0,
+          "family": "notes-sizing",
+          "fee_side": 0.0005,
+          "floor_multiplier": 0.0,
+          "initial_multiplier": 1.0,
+          "interval": "1d",
+          "loss_factor": 0.5,
+          "market": "usdm",
+          "max_multiplier": 1.0,
+          "metric": "daily_log_growth_diff",
+          "min_samples": 30,
+          "n_boot": 2000,
+          "n_perm": 0,
+          "return_definition": "close_to_close_long_only",
+          "seed": 0,
+          "slippage_side": 0.0002,
+          "split_date": "2026-01-01T00:00:00+00:00",
+          "symbols": [
+            "BTCUSDT",
+            "ETHUSDT",
+            "SOLUSDT",
+            "DOGEUSDT"
+          ],
+          "version": "notes-sizing-v1",
+          "win_factor": 1.5,
+          "window_end": "2026-12-17T23:59:59+00:00",
+          "window_start": "2024-01-02T00:00:00+00:00"
+        },
+        "win_rate_decay_threshold": 0.6309297535714574
+      },
+      "family": "notes-sizing",
+      "holdout_mean": 1.2677866955547358e-05,
+      "hypothesis_id": "R-NOTES-SIZING-001:adaptive_vs_matched_constant",
+      "lift": -7.748386037733608e-05,
+      "market": "usdm",
+      "mean": -7.748386037733608e-05,
+      "median": 3.894257190685791e-06,
+      "n": 4320,
+      "p_adjusted": 0.893,
+      "p_value": 0.893,
+      "positive_symbols": 0,
+      "reason": "n=4320; mean_log_diff=-0.007748%; CI=[-0.024116%,+0.001138%]; p_adj=0.8930; train=-0.012090%; holdout=+0.001268%; pos=0/4",
+      "spec_hash": "ff8ed54e07a5e3d8",
+      "tier": "REJECTED",
+      "timeframe_consistent": null,
+      "total_symbols": 4,
+      "train_mean": -0.00012089506242650217,
+      "version": "notes-sizing-v1",
+      "win_rate": 0.5081018518518519
+    }
+  ],
+  "schema_version": 3
+}

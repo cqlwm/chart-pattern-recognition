@@ -1,0 +1,175 @@
+{
+  "config": {
+    "exploratory": false,
+    "m": 1,
+    "spec": {
+      "alpha_period": 8,
+      "arm": "rr5_atr_bracket_1pct_risk",
+      "atr_multiple": 1.0,
+      "atr_period": 14,
+      "block_days": 30,
+      "cost_round_trip": 0.0014,
+      "entry_price": "signal_bar_close",
+      "entry_signal": "alpha_trend_is_breakout",
+      "family": "notes-rr-bracket",
+      "fee_side": 0.0005,
+      "interval": "5m",
+      "market": "usdm",
+      "min_samples": 30,
+      "n_boot": 2000,
+      "risk_atr": 1.0,
+      "risk_per_trade": 0.01,
+      "same_bar_rule": "stop_first",
+      "seed": 0,
+      "single_position": true,
+      "slippage_side": 0.0002,
+      "split_date": "2026-05-01T00:00:00+00:00",
+      "symbols": [
+        "BTCUSDT",
+        "ETHUSDT",
+        "SOLUSDT",
+        "DOGEUSDT"
+      ],
+      "target_r": 5.0,
+      "time_stop_bars": 288,
+      "version": "notes-rr-bracket-v1",
+      "window_end": "2026-12-18T23:59:59+00:00",
+      "window_start": "2025-02-01T00:00:00+00:00"
+    }
+  },
+  "data_end": "2026-12-19T00:00:00+00:00",
+  "data_start": "2025-02-01T00:00:00+00:00",
+  "generated_at": "2026-12-28T12:58:26.473082+00:00",
+  "records": [
+    {
+      "baseline_mean": 0.0,
+      "baseline_n": 17776,
+      "ci_high": -0.6971954554045214,
+      "ci_low": -0.8803393600557372,
+      "data_end": "2026-12-19T00:00:00+00:00",
+      "data_start": "2025-02-01T00:00:00+00:00",
+      "direction_hit": null,
+      "extras": {
+        "by_symbol": [
+          {
+            "exits": {
+              "sl": 3950,
+              "time": 10,
+              "tp": 793
+            },
+            "final_multiple_1pct": 4.182989158636698e-27,
+            "max_drawdown_1pct": 1.0,
+            "mean_r": -1.2409715367729628,
+            "n": 4753,
+            "symbol": "BTCUSDT",
+            "win_rate": 0.16600042078687144
+          },
+          {
+            "exits": {
+              "sl": 3594,
+              "time": 5,
+              "tp": 756
+            },
+            "final_multiple_1pct": 1.4510055922564396e-14,
+            "max_drawdown_1pct": 0.9999999999999916,
+            "mean_r": -0.7026464661454395,
+            "n": 4355,
+            "symbol": "ETHUSDT",
+            "win_rate": 0.17405281285878302
+          },
+          {
+            "exits": {
+              "sl": 3555,
+              "time": 7,
+              "tp": 723
+            },
+            "final_multiple_1pct": 1.41625934208755e-11,
+            "max_drawdown_1pct": 0.9999999999869214,
+            "mean_r": -0.556117099389812,
+            "n": 4285,
+            "symbol": "SOLUSDT",
+            "win_rate": 0.17036172695449242
+          },
+          {
+            "exits": {
+              "sl": 3691,
+              "time": 5,
+              "tp": 687
+            },
+            "final_multiple_1pct": 6.797486477232094e-13,
+            "max_drawdown_1pct": 0.9999999999993775,
+            "mean_r": -0.6134312318348555,
+            "n": 4383,
+            "symbol": "DOGEUSDT",
+            "win_rate": 0.15788272872461784
+          }
+        ],
+        "cost_round_trip": 0.0014,
+        "exit_counts": {
+          "sl": 14790,
+          "time": 27,
+          "tp": 2959
+        },
+        "mean_bars_held": 14.062218721872187,
+        "median_cost_r": 0.6238737210063873,
+        "median_risk_pct": 0.002244043871452094,
+        "risk_per_trade": 0.01,
+        "spec": {
+          "alpha_period": 8,
+          "arm": "rr5_atr_bracket_1pct_risk",
+          "atr_multiple": 1.0,
+          "atr_period": 14,
+          "block_days": 30,
+          "cost_round_trip": 0.0014,
+          "entry_price": "signal_bar_close",
+          "entry_signal": "alpha_trend_is_breakout",
+          "family": "notes-rr-bracket",
+          "fee_side": 0.0005,
+          "interval": "5m",
+          "market": "usdm",
+          "min_samples": 30,
+          "n_boot": 2000,
+          "risk_atr": 1.0,
+          "risk_per_trade": 0.01,
+          "same_bar_rule": "stop_first",
+          "seed": 0,
+          "single_position": true,
+          "slippage_side": 0.0002,
+          "split_date": "2026-05-01T00:00:00+00:00",
+          "symbols": [
+            "BTCUSDT",
+            "ETHUSDT",
+            "SOLUSDT",
+            "DOGEUSDT"
+          ],
+          "target_r": 5.0,
+          "time_stop_bars": 288,
+          "version": "notes-rr-bracket-v1",
+          "window_end": "2026-12-18T23:59:59+00:00",
+          "window_start": "2025-02-01T00:00:00+00:00"
+        },
+        "unresolved": 1
+      },
+      "family": "notes-rr-bracket",
+      "holdout_mean": -0.8992759834985079,
+      "hypothesis_id": "R-NOTES-RR-BRACKET-001:rr5_atr_bracket_1pct_risk",
+      "lift": -0.789266085416449,
+      "market": "usdm",
+      "mean": -0.789266085416449,
+      "median": -1.5374289310176792,
+      "n": 17776,
+      "p_adjusted": 1.0,
+      "p_value": 1.0,
+      "positive_symbols": 0,
+      "reason": "n=17776; unresolved=1; mean_r=-0.7893R; median_r=-1.5374R; CI=[-0.8803R,-0.6972R]; p_adj=1.0000; train=-0.7329R; holdout=-0.8993R; pos=0/4; exits={'sl': 14790, 'tp': 2959, 'time': 27}",
+      "spec_hash": "ce5a3992ba01193f",
+      "tier": "REJECTED",
+      "timeframe_consistent": null,
+      "total_symbols": 4,
+      "train_mean": -0.7329040294142234,
+      "version": "notes-rr-bracket-v1",
+      "win_rate": 0.1670229522952295
+    }
+  ],
+  "schema_version": 3
+}

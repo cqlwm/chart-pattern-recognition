@@ -1,0 +1,224 @@
+{
+  "config": {
+    "exploratory": false,
+    "m": 2
+  },
+  "data_end": "2026-12-19T00:00:00+00:00",
+  "data_start": "2025-02-01T00:00:00+00:00",
+  "generated_at": "2026-12-28T13:31:30.094814+00:00",
+  "records": [
+    {
+      "baseline_mean": 0.0,
+      "baseline_n": 57423,
+      "ci_high": -0.0013656209941732363,
+      "ci_low": -0.0014184797030168945,
+      "data_end": "2026-12-19T00:00:00+00:00",
+      "data_start": "2025-02-01T00:00:00+00:00",
+      "direction_hit": null,
+      "extras": {
+        "by_symbol": {
+          "BTCUSDT": {
+            "exit_reasons": {
+              "flip": 14669
+            },
+            "mean_net": -0.0013983483811808414,
+            "n": 14669,
+            "win_rate": 0.08848592269411684
+          },
+          "DOGEUSDT": {
+            "exit_reasons": {
+              "flip": 14337
+            },
+            "mean_net": -0.0013865011484176693,
+            "n": 14337,
+            "win_rate": 0.18518518518518517
+          },
+          "ETHUSDT": {
+            "exit_reasons": {
+              "flip": 14110
+            },
+            "mean_net": -0.001376563575944071,
+            "n": 14110,
+            "win_rate": 0.14195605953224663
+          },
+          "SOLUSDT": {
+            "exit_reasons": {
+              "flip": 14307
+            },
+            "mean_net": -0.0014101953680677852,
+            "n": 14307,
+            "win_rate": 0.17984203536730273
+          }
+        },
+        "cost_round_trip": 0.0014,
+        "exit_counts": {
+          "flip": 57423
+        },
+        "long_count": 30495,
+        "short_count": 30504,
+        "spec": {
+          "alpha_period": 8,
+          "arm": "c24_trend_fail_alpha_break",
+          "atr_multiple": 1.0,
+          "block_days": 30,
+          "bounce_rule": "no_close_beyond_level",
+          "break_definition": "close_crosses_alpha_opposite_to_prior_trend_sign",
+          "cost_round_trip": 0.0014,
+          "entry_direction": "opposite_prior_trend_sign",
+          "entry_price": "event_bar_close",
+          "exit_rule": "first_trend_sign_flip_or_288_bars",
+          "family": "notes-alpha-pullback-entry",
+          "fee_side": 0.0005,
+          "interval": "5m",
+          "level_definition": "alpha_value_at_first_break",
+          "market": "usdm",
+          "max_hold_bars": 288,
+          "min_samples": 30,
+          "n_boot": 2000,
+          "retest_window_bars": 288,
+          "seed": 0,
+          "single_position": true,
+          "slippage_side": 0.0002,
+          "split_date": "2026-05-01T00:00:00+00:00",
+          "symbols": [
+            "BTCUSDT",
+            "ETHUSDT",
+            "SOLUSDT",
+            "DOGEUSDT"
+          ],
+          "version": "notes-alpha-pullback-entry-v1",
+          "window_end": "2026-12-18T23:59:59+00:00",
+          "window_start": "2025-02-01T00:00:00+00:00"
+        },
+        "unresolved": 0
+      },
+      "family": "notes-alpha-pullback-entry",
+      "holdout_mean": -0.0014236839539391026,
+      "hypothesis_id": "R-NOTES-ALPHA-PULLBACK-001:c24_trend_fail_alpha_break",
+      "lift": -0.0013929891603699307,
+      "market": "usdm",
+      "mean": -0.0013929891603699307,
+      "median": -0.0014524979829723548,
+      "n": 57423,
+      "p_adjusted": 1.0,
+      "p_value": 1.0,
+      "positive_symbols": 0,
+      "reason": "n=57423; unresolved=0; net=-0.1393%; CI=[-0.1418%,-0.1366%]; p_adj=1.0000; train=-0.1378%; holdout=-0.1424%; pos=0/4; exits={'flip': 57423}; long/short=30495/30504",
+      "spec_hash": "77e2da4a91f1cf35",
+      "tier": "REJECTED",
+      "timeframe_consistent": null,
+      "total_symbols": 4,
+      "train_mean": -0.0013775743130893525,
+      "version": "notes-alpha-pullback-entry-v1",
+      "win_rate": 0.14852933493547882
+    },
+    {
+      "baseline_mean": 0.0,
+      "baseline_n": 11765,
+      "ci_high": -0.0010557514951634519,
+      "ci_low": -0.0015700210380384233,
+      "data_end": "2026-12-19T00:00:00+00:00",
+      "data_start": "2025-02-01T00:00:00+00:00",
+      "direction_hit": null,
+      "extras": {
+        "by_symbol": {
+          "BTCUSDT": {
+            "exit_reasons": {
+              "flip": 3169
+            },
+            "mean_net": -0.0014797581925762567,
+            "n": 3169,
+            "win_rate": 0.18775639002840014
+          },
+          "DOGEUSDT": {
+            "exit_reasons": {
+              "flip": 2889
+            },
+            "mean_net": -0.0011547585607403063,
+            "n": 2889,
+            "win_rate": 0.2533748701973001
+          },
+          "ETHUSDT": {
+            "exit_reasons": {
+              "flip": 2838,
+              "time_cap": 2
+            },
+            "mean_net": -0.0012159877078747943,
+            "n": 2840,
+            "win_rate": 0.2295774647887324
+          },
+          "SOLUSDT": {
+            "exit_reasons": {
+              "flip": 2867
+            },
+            "mean_net": -0.001429210312747983,
+            "n": 2867,
+            "win_rate": 0.2497384025113359
+          }
+        },
+        "cost_round_trip": 0.0014,
+        "exit_counts": {
+          "flip": 11763,
+          "time_cap": 2
+        },
+        "long_count": 5942,
+        "short_count": 5826,
+        "spec": {
+          "alpha_period": 8,
+          "arm": "c25_bounce_fail_rebreak",
+          "atr_multiple": 1.0,
+          "block_days": 30,
+          "bounce_rule": "no_close_beyond_level",
+          "break_definition": "close_crosses_alpha_opposite_to_prior_trend_sign",
+          "cost_round_trip": 0.0014,
+          "entry_direction": "opposite_prior_trend_sign",
+          "entry_price": "event_bar_close",
+          "exit_rule": "first_trend_sign_flip_or_288_bars",
+          "family": "notes-alpha-pullback-entry",
+          "fee_side": 0.0005,
+          "interval": "5m",
+          "level_definition": "alpha_value_at_first_break",
+          "market": "usdm",
+          "max_hold_bars": 288,
+          "min_samples": 30,
+          "n_boot": 2000,
+          "retest_window_bars": 288,
+          "seed": 0,
+          "single_position": true,
+          "slippage_side": 0.0002,
+          "split_date": "2026-05-01T00:00:00+00:00",
+          "symbols": [
+            "BTCUSDT",
+            "ETHUSDT",
+            "SOLUSDT",
+            "DOGEUSDT"
+          ],
+          "version": "notes-alpha-pullback-entry-v1",
+          "window_end": "2026-12-18T23:59:59+00:00",
+          "window_start": "2025-02-01T00:00:00+00:00"
+        },
+        "unresolved": 3
+      },
+      "family": "notes-alpha-pullback-entry",
+      "holdout_mean": -0.0015180162599177476,
+      "hypothesis_id": "R-NOTES-ALPHA-PULLBACK-001:c25_bounce_fail_rebreak",
+      "lift": -0.0013239610923302836,
+      "market": "usdm",
+      "mean": -0.0013239610923302836,
+      "median": -0.0032460038771177525,
+      "n": 11765,
+      "p_adjusted": 1.0,
+      "p_value": 1.0,
+      "positive_symbols": 0,
+      "reason": "n=11765; unresolved=3; net=-0.1324%; CI=[-0.1570%,-0.1056%]; p_adj=1.0000; train=-0.1226%; holdout=-0.1518%; pos=0/4; exits={'flip': 11763, 'time_cap': 2}; long/short=5942/5826",
+      "spec_hash": "1f65cf8b7082ce0a",
+      "tier": "REJECTED",
+      "timeframe_consistent": null,
+      "total_symbols": 4,
+      "train_mean": -0.0012259902882285026,
+      "version": "notes-alpha-pullback-entry-v1",
+      "win_rate": 0.22906927326816828
+    }
+  ],
+  "schema_version": 3
+}
