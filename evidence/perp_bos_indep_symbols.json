@@ -1,0 +1,160 @@
+{
+  "config": {
+    "m": 1,
+    "spec": {
+      "atr_multiple": 1.0,
+      "breadth": 10,
+      "cost_round_trip": 0.0014,
+      "drop_top": 5,
+      "end": 1793491199,
+      "family": "perp-bos-indep-symbols",
+      "funding_coverage_min": 0.99,
+      "horizon_bars": 60,
+      "interval": "4h",
+      "market": "usdm",
+      "min_n": 200,
+      "min_symbol_n": 10,
+      "n_boot": 2000,
+      "seed": 20261220,
+      "split_ts": 1746057600,
+      "start": 1698796800,
+      "stop_atr": 1.0,
+      "symbols": [
+        "AAVEUSDT",
+        "APTUSDT",
+        "ARBUSDT",
+        "AVAXUSDT",
+        "BCHUSDT",
+        "DOTUSDT",
+        "FILUSDT",
+        "HOTUSDT",
+        "INJUSDT",
+        "LTCUSDT",
+        "QNTUSDT",
+        "RUNEUSDT",
+        "SUIUSDT",
+        "TIAUSDT",
+        "TRXUSDT",
+        "UNIUSDT",
+        "WLDUSDT",
+        "XLMUSDT",
+        "XMRUSDT"
+      ],
+      "target_atr": 2.0,
+      "version": "perp-bos-indep-symbols-v1",
+      "zigzag_period": 8
+    },
+    "spec_hash": "a4c075dc607d19e8",
+    "verdict": "inconclusive",
+    "verdict_note": "net +0.008R、95% CI [-0.255,+0.262]，未满足全部判据。"
+  },
+  "data_end": "2026-10-31T23:59:59+00:00",
+  "data_start": "2023-11-01T00:00:00+00:00",
+  "generated_at": "2026-12-28T15:37:53.765408+00:00",
+  "records": [
+    {
+      "baseline_mean": 0.0,
+      "baseline_n": 281,
+      "ci_high": 0.26198710616407483,
+      "ci_low": -0.25526866728424863,
+      "data_end": "2026-10-31T23:59:59+00:00",
+      "data_start": "2023-11-01T00:00:00+00:00",
+      "direction_hit": null,
+      "extras": {
+        "funding_coverage": 0.9981851179673321,
+        "long": {
+          "direction": 1,
+          "drop_top_net": -0.05936666606141978,
+          "fee": 0.06041663801404064,
+          "funding": 0.008935662401825476,
+          "gross": 0.048327137546468044,
+          "high": 0.2001502790176286,
+          "low": -0.2466537369836046,
+          "mean_bars": 4.33457249070632,
+          "mean_funding_pct": 0.0002665151301115242,
+          "median": -1.0379816192311018,
+          "n": 269,
+          "net": -0.021025162869398057,
+          "p_value": 0.5832083958020989,
+          "win_rate": 0.34944237918215615
+        },
+        "n_candidates": 551,
+        "short_checks": [
+          {
+            "detail": "n=281",
+            "name": "n>=200",
+            "passed": true
+          },
+          {
+            "detail": "+0.008",
+            "name": "net>0",
+            "passed": true
+          },
+          {
+            "detail": "low=-0.255",
+            "name": "CI low>0",
+            "passed": false
+          },
+          {
+            "detail": "+0.231/-0.190",
+            "name": "both halves>0",
+            "passed": false
+          },
+          {
+            "detail": "12/19",
+            "name": "breadth>=10",
+            "passed": true
+          },
+          {
+            "detail": "-0.028",
+            "name": "drop top5>0",
+            "passed": false
+          }
+        ],
+        "symbols_missing": [],
+        "symbols_used": [
+          "AAVEUSDT",
+          "APTUSDT",
+          "ARBUSDT",
+          "AVAXUSDT",
+          "BCHUSDT",
+          "DOTUSDT",
+          "FILUSDT",
+          "HOTUSDT",
+          "INJUSDT",
+          "LTCUSDT",
+          "QNTUSDT",
+          "RUNEUSDT",
+          "SUIUSDT",
+          "TIAUSDT",
+          "TRXUSDT",
+          "UNIUSDT",
+          "WLDUSDT",
+          "XLMUSDT",
+          "XMRUSDT"
+        ],
+        "verdict": "inconclusive"
+      },
+      "family": "perp-bos-indep-symbols",
+      "holdout_mean": -0.1897961057709092,
+      "hypothesis_id": "R-PERP-BOS-INDEP-001",
+      "lift": 0.007662589432722939,
+      "market": "usdm",
+      "mean": 0.007662589432722939,
+      "median": -1.034073385510011,
+      "n": 281,
+      "p_adjusted": 0.48375812093953025,
+      "p_value": 0.48375812093953025,
+      "positive_symbols": 12,
+      "reason": "inconclusive: net +0.008R、95% CI [-0.255,+0.262]，未满足全部判据。; n=281; net=+0.008; CI=[-0.255,+0.262]; p=0.484; halves=+0.231/-0.190; pos=12/19; drop_top=-0.028",
+      "spec_hash": "a4c075dc607d19e8",
+      "tier": "INSUFFICIENT",
+      "timeframe_consistent": null,
+      "total_symbols": 19,
+      "train_mean": 0.23055157113985314,
+      "version": "perp-bos-indep-symbols-v1",
+      "win_rate": 0.35587188612099646
+    }
+  ],
+  "schema_version": 3
+}

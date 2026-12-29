@@ -1,0 +1,122 @@
+{
+  "config": {
+    "m": 1,
+    "spec": {
+      "block_days": 30,
+      "control_draws": 20,
+      "cost_per_leg": 0.0014,
+      "direction": "momentum",
+      "dollar_neutral": true,
+      "every_bars": 42,
+      "family": "xs-weekly-momentum",
+      "hold": 42,
+      "holdout_min_positive_years": 2,
+      "lookback": 42,
+      "market": "usdm",
+      "min_per_side": 5,
+      "min_segment_periods": 100,
+      "n_boot": 2000,
+      "panel": "coin-4h-100",
+      "quantile": 0.1,
+      "seed": 7,
+      "split_ts": 1704067200,
+      "version": "xs-weekly-momentum-v1",
+      "weighting": "equal"
+    },
+    "spec_hash": "681810cfd7a73af9",
+    "verdict": "KILLED",
+    "verdict_reason": "holdout 95% CI 下界 -1.3064% <= 0"
+  },
+  "data_end": "2026-12-07T12:00:00+00:00",
+  "data_start": "2020-01-01T00:00:00+00:00",
+  "generated_at": "2026-12-28T15:07:26.676305+00:00",
+  "records": [
+    {
+      "baseline_mean": -0.003674347840524856,
+      "baseline_n": 152,
+      "ci_high": 0.05397613082724179,
+      "ci_low": -0.013063661337975851,
+      "data_end": "2026-12-07T12:00:00+00:00",
+      "data_start": "2020-01-01T00:00:00+00:00",
+      "direction_hit": null,
+      "extras": {
+        "all_mean_net": 0.0121968319291214,
+        "funding": {
+          "ci_high": 0.015275311935128868,
+          "ci_low": -0.01594072652941213,
+          "mean_funding": -0.0006501892692307693,
+          "mean_gross": 0.0019536232987647146,
+          "mean_net_cost": -0.0008463767012352828,
+          "mean_net_funding": -0.0001961874320045122,
+          "n_periods": 156,
+          "n_symbols": 40
+        },
+        "holdout_mean_control": -0.003674347840524856,
+        "holdout_mean_excess": 0.02495792281353332,
+        "holdout_mean_gross": 0.02408357497300846,
+        "holdout_n": 152,
+        "holdout_p": 0.1225,
+        "n_periods": 352,
+        "train_n": 200,
+        "verdict": "KILLED",
+        "yearly": [
+          {
+            "mean_net": -0.002892379654206709,
+            "periods": 44,
+            "year": 2020
+          },
+          {
+            "mean_net": 0.0013427148687897065,
+            "periods": 52,
+            "year": 2021
+          },
+          {
+            "mean_net": 0.010859659246999716,
+            "periods": 52,
+            "year": 2022
+          },
+          {
+            "mean_net": 0.010594667190720978,
+            "periods": 52,
+            "year": 2023
+          },
+          {
+            "mean_net": 0.021079856108394253,
+            "periods": 52,
+            "year": 2024
+          },
+          {
+            "mean_net": 0.027254272489471237,
+            "periods": 53,
+            "year": 2025
+          },
+          {
+            "mean_net": 0.014776051836570407,
+            "periods": 47,
+            "year": 2026
+          }
+        ]
+      },
+      "family": "xs-weekly-momentum",
+      "holdout_mean": 0.021283574973008465,
+      "hypothesis_id": "R-XS-WEEKLY-MOMENTUM-001",
+      "lift": 0.02495792281353332,
+      "market": "usdm",
+      "mean": 0.021283574973008465,
+      "median": 0.010385622740104503,
+      "n": 152,
+      "p_adjusted": 0.1225,
+      "p_value": 0.1225,
+      "positive_symbols": null,
+      "reason": "holdout 95% CI 下界 -1.3064% <= 0",
+      "spec_hash": "681810cfd7a73af9",
+      "tier": "REJECTED",
+      "timeframe_consistent": null,
+      "total_symbols": null,
+      "train_mean": 0.005290907215767226,
+      "version": "xs-weekly-momentum-v1",
+      "win_rate": 0.5394736842105263
+    }
+  ],
+  "schema_version": 3
+}
