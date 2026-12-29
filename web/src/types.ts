@@ -270,6 +270,40 @@ export interface StudyChannelLine {
   draw_end_value: number;
 }
 
+/** 逐笔筹码分布里的密集峰区。 */
+export interface LegChipPeak {
+  price: number;
+  low: number;
+  high: number;
+  share: number;
+}
+
+/** 逐笔筹码分布的一个价格格子；weight 为占该笔总成交量的比例。 */
+export interface LegChipBin {
+  low: number;
+  high: number;
+  center: number;
+  weight: number;
+}
+
+/** 趋势通道里一笔（相邻 ZigZag 折点连接）的筹码分布。 */
+export interface TrendChannelLegChip {
+  start_time: number;
+  end_time: number;
+  start_price: number;
+  end_price: number;
+  direction: ChanlunDirection;
+  confirmed: boolean;
+  /** 折点确认时间；未确认末笔为 null。 */
+  known_time: number | null;
+  total_volume: number;
+  average_cost: number;
+  poc: number;
+  poc_share: number;
+  peaks: LegChipPeak[];
+  bins: LegChipBin[];
+}
+
 export interface AlphaTrendStudyDataset {
   key: string;
   kind: "alpha_trend";
@@ -294,10 +328,12 @@ export interface TrendChannelStudyDataset {
   period: number;
   atr_multiple: number;
   version: string;
+  leg_chip_version: string;
   alpha_trend: AlphaPoint[];
   pivots: Pivot[];
   lines: StudyChannelLine[];
   breaks: TrendChannelBreak[];
+  leg_chips: TrendChannelLegChip[];
 }
 
 export interface StructureHealthStudyDataset {

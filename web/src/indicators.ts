@@ -139,7 +139,7 @@ export const INDICATORS: readonly IndicatorDef[] = [
     id: "trend_channel",
     name: "趋势通道",
     description:
-      "AlphaTrend + Zigzag 合成的两点趋势通道；破线还需 AlphaTrend 同向确认：已同向则突破根标记，方向不符则等价格守住线上、AlphaTrend 转向确认后标记。",
+      "AlphaTrend + Zigzag 合成的两点趋势通道；破线还需 AlphaTrend 同向确认：已同向则突破根标记，方向不符则等价格守住线上、AlphaTrend 转向确认后标记。可叠加逐笔筹码峰：沿 Zigzag 每一笔的价格带画横向成交量分布与 POC。",
     kind: "overlay",
     color: "#f97316",
     defaultVisible: false,
@@ -177,6 +177,15 @@ export const INDICATORS: readonly IndicatorDef[] = [
       {
         name: "showBreaks",
         label: "多空标记",
+        kind: "bool",
+        default: 1,
+        min: 0,
+        max: 1,
+        step: 1,
+      },
+      {
+        name: "showChips",
+        label: "逐笔筹码",
         kind: "bool",
         default: 1,
         min: 0,

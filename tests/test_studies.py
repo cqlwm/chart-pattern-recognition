@@ -16,6 +16,10 @@ from chart_pattern_recognition.analysis.chanlun import (
     chanlun_analysis,
 )
 from chart_pattern_recognition.analysis.labels import PivotLabel
+from chart_pattern_recognition.analysis.leg_chips import (
+    LEG_CHIP_VERSION,
+    build_leg_chips,
+)
 from chart_pattern_recognition.analysis.structure_health import Grade
 from chart_pattern_recognition.analysis.trend_channel import (
     TREND_CHANNEL_VERSION,
@@ -210,6 +214,42 @@ def test_channel_study_includes_skeleton_and_last_lines() -> None:
     assert dataset.breaks == channel.breaks
     assert dataset.pivots, "骨架必须带自己的 zigzag 折点"
     assert dataset.breaks, "夹具必须产生至少一次破线"
+    assert dataset.leg_chip_version == LEG_CHIP_VERSION
+    expected_legs = build_leg_chips(
+        expected.pivots,
+        df["high"],
+        df["low"],
+        df["close"],
+        df["volume"],
+    )
+    assert expected_legs, "夹具必须产生带成交量的笔"
+    assert len(dataset.leg_chips) == len(expected_legs)
+    for actual, expected_leg in zip(dataset.leg_chips, expected_legs, strict=True):
+        assert (
+            actual.start_index,
+            actual.end_index,
+            actual.direction,
+            actual.confirmed,
+            actual.known_index,
+        ) == (
+            expected_leg.start_index,
+            expected_leg.end_index,
+            expected_leg.direction,
+            expected_leg.confirmed,
+            expected_leg.known_index,
+        )
+        assert actual.total_volume == pytest.approx(expected_leg.total_volume)
+        assert actual.poc == pytest.approx(expected_leg.poc)
+        assert actual.poc_share == pytest.approx(expected_leg.poc_share)
+        assert actual.average_cost == pytest.approx(expected_leg.average_cost)
+        assert len(actual.bins) == len(expected_leg.bins)
+    for leg in dataset.leg_chips:
+        assert leg.start_index < leg.end_index
+        if leg.confirmed:
+            assert leg.known_index is not None
+            assert leg.known_index >= leg.end_index
+        else:
+            assert leg.known_index is None
 
 
 def test_channel_line_limit_does_not_change_breaks() -> None:

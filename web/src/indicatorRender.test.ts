@@ -12,6 +12,7 @@ import type {
   StudyChannelLine,
   StudyDataset,
   TrendChannelBreak,
+  TrendChannelLegChip,
 } from "./types.ts";
 
 function assertEqual<T>(actual: T, expected: T, label: string): void {
@@ -99,6 +100,32 @@ function channelBreak(time: number): TrendChannelBreak {
   };
 }
 
+function legChip(
+  startTime: number,
+  endTime: number,
+  direction: "up" | "down",
+  confirmed: boolean,
+): TrendChannelLegChip {
+  return {
+    start_time: startTime,
+    end_time: endTime,
+    start_price: direction === "up" ? 110 : 130,
+    end_price: direction === "up" ? 130 : 110,
+    direction,
+    confirmed,
+    known_time: confirmed ? endTime + 100 : null,
+    total_volume: 100,
+    average_cost: 120,
+    poc: 127.5,
+    poc_share: 0.4,
+    peaks: [{ price: 127.5, low: 125, high: 130, share: 0.4 }],
+    bins: [
+      { low: 120, high: 125, center: 122.5, weight: 0.6 },
+      { low: 125, high: 130, center: 127.5, weight: 0.4 },
+    ],
+  };
+}
+
 function datasets(): Map<string, StudyDataset> {
   const alpha: StudyDataset = {
     key: "alpha_trend:8:1.000000",
@@ -125,6 +152,7 @@ function datasets(): Map<string, StudyDataset> {
     period: 8,
     atr_multiple: 1,
     version: "trend-channel-v4",
+    leg_chip_version: "leg-chip-distribution-v1",
     alpha_trend: [
       { time: 100, value: 100 },
       { time: 200, value: 110 },
@@ -136,6 +164,10 @@ function datasets(): Map<string, StudyDataset> {
       channelLine("upper", 200, 500, null),
     ],
     breaks: [channelBreak(400)],
+    leg_chips: [
+      legChip(200, 300, "up", true),
+      legChip(300, 500, "down", false),
+    ],
   };
   const chanlun: ChanlunStudyDataset = {
     key: "chanlun:8:1.000000",
@@ -341,6 +373,22 @@ function fractalDatasets(): Map<string, StudyDataset> {
   assertEqual(plan.markers[0]?.yieldToPatterns, true, "折点让位");
   assertEqual(plan.markers[1]?.id, "ind:c:breaks", "破线 marker 组");
   assertEqual(plan.markers[1]?.yieldToPatterns, false, "破线不让位");
+
+  assertEqual(plan.legChipLayers.length, 1, "逐笔筹码图层");
+  assertEqual(plan.legChipLayers[0]?.id, "ind:c:legchips", "筹码图层 id");
+  assertEqual(plan.legChipLayers[0]?.legs.length, 2, "两笔筹码");
+  const chipReadout = plan.readouts.find(
+    (line) => line.readoutLabel === "筹码",
+  );
+  assert(chipReadout !== undefined, "筹码读数存在");
+  assertEqual(chipReadout?.owner, "c", "筹码读数归属实例");
+  assertEqual(chipReadout?.points.length, 2, "筹码读数点数");
+  assertEqual(chipReadout?.points[0]?.time, 400, "确认笔读数用 known_time");
+  assertEqual(chipReadout?.points[1]?.time, 500, "未确认笔读数用 end_time");
+  assert(
+    chipReadout?.points[0]?.text?.includes("POC") === true,
+    "筹码读数包含 POC",
+  );
 }
 
 // 4. lineCount 只控制通道线条数
@@ -370,6 +418,21 @@ function fractalDatasets(): Map<string, StudyDataset> {
   assertEqual(plan.markers[0]?.id, "ind:c:pivots", "折点 marker");
 }
 
+// 5b. showChips=0 不画量筹码图层，也不出筹码读数
+{
+  const plan = buildIndicatorRenderPlan(
+    [instance("c", "trend_channel", { showChips: 0 })],
+    datasets(),
+    BARS,
+  );
+  assertEqual(plan.legChipLayers.length, 0, "隐藏筹码图层");
+  assertEqual(
+    plan.readouts.filter((line) => line.readoutLabel === "筹码").length,
+    0,
+    "隐藏筹码读数",
+  );
+}
+
 // 6. 隐藏实例不产生任何图层
 {
   const plan = buildIndicatorRenderPlan(
@@ -379,6 +442,7 @@ function fractalDatasets(): Map<string, StudyDataset> {
   );
   assertEqual(plan.overlays.length, 0, "隐藏实例无线");
   assertEqual(plan.markers.length, 0, "隐藏实例无 marker");
+  assertEqual(plan.legChipLayers.length, 0, "隐藏实例无筹码图层");
 }
 
 // 7. 缺少 dataset 时不画，也不抛错

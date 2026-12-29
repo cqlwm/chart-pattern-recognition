@@ -34,6 +34,7 @@ import type {
 } from "./types";
 import type { IndicatorDatum } from "./indicators";
 import { ChanlunLayer } from "./chanlunLayer";
+import { LegChipLayer } from "./legChipLayer";
 import {
   nearestBarIndex,
   resolveVisibleWindow,
@@ -54,6 +55,7 @@ import { StructureHealthLayer } from "./structureHealthLayer";
 import { TradeMarkerLayer } from "./tradeMarkerLayer";
 import type {
   ChanlunLayerSpec,
+  LegChipLayerSpec,
   MarkerContribution,
   OverlayLineSpec,
 } from "./indicatorRender";
@@ -257,6 +259,7 @@ export class ChartView {
   private readonly overlaySeries = new Map<string, OverlayLine>();
   private readonly indicatorMarkers = new Map<string, MarkerContribution>();
   private readonly chanlunLayers = new Map<string, ChanlunLayer>();
+  private readonly legChipLayers = new Map<string, LegChipLayer>();
   private supplementalReadoutLines: readonly ReadoutLine[] = [];
   private volumeSeries: ISeriesApi<"Histogram"> | null = null;
   private volumeOwner: string | null = null;
@@ -631,6 +634,10 @@ export class ChartView {
         layer.destroy();
         this.chanlunLayers.delete(id);
       }
+      for (const [id, layer] of [...this.legChipLayers]) {
+        layer.destroy();
+        this.legChipLayers.delete(id);
+      }
       this.dailyOhlcLayer.clear();
     }
     this.refreshMarkers();
@@ -854,6 +861,25 @@ export class ChartView {
       layer.setData(spec.zhongshus);
     }
     this.renderSummary();
+  }
+
+  /** 按前缀同步逐笔筹码峰图层：计划外的实例销毁 primitive，计划内的更新数据。 */
+  syncLegChipLayers(prefix: string, specs: readonly LegChipLayerSpec[]): void {
+    const expected = new Set(specs.map((spec) => spec.id));
+    for (const [id, layer] of [...this.legChipLayers]) {
+      if (id.startsWith(prefix) && !expected.has(id)) {
+        layer.destroy();
+        this.legChipLayers.delete(id);
+      }
+    }
+    for (const spec of specs) {
+      let layer = this.legChipLayers.get(spec.id);
+      if (layer === undefined) {
+        layer = new LegChipLayer(this.candles);
+        this.legChipLayers.set(spec.id, layer);
+      }
+      layer.setData(spec.legs);
+    }
   }
 
   /** 缠论文本读数；每次渲染计划重建时整体替换。 */

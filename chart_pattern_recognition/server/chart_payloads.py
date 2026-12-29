@@ -10,8 +10,10 @@ import numpy as np
 from numpy.typing import NDArray
 from pandas import DataFrame
 
+from ..analysis.chanlun.model import BiDirection
 from ..analysis.dealing_range import dealing_range
 from ..analysis.labels import PivotLabel, pivot_label
+from ..analysis.leg_chips import LegChip
 from ..analysis.liquidity import build_liquidity_pools, untapped_pools
 from ..analysis.snapshot import DEFAULT_SNAPSHOT_SPEC
 from ..analysis.structure_events import (
@@ -50,6 +52,8 @@ from .chart_schemas import (
     ChartResponse,
     DailyOhlcBarDTO,
     DailyOhlcStudyDTO,
+    LegChipBinDTO,
+    LegChipPeakDTO,
     Pattern,
     PatternLine,
     PatternPoint,
@@ -67,6 +71,7 @@ from .chart_schemas import (
     TrendBarDTO,
     TrendBarsResponse,
     TrendChannelBreakDTO,
+    TrendChannelLegChipDTO,
     TrendChannelStudyDTO,
     TrendSpeedDTO,
     TrendSpeedLineDTO,
@@ -635,6 +640,7 @@ def build_studies_response(
                     period=item.spec.period,
                     atr_multiple=item.spec.atr_multiple,
                     version=dataset.version,
+                    leg_chip_version=dataset.leg_chip_version,
                     alpha_trend=[
                         AlphaPoint(
                             time=int(times[sample.index]),
@@ -650,6 +656,10 @@ def build_studies_response(
                     breaks=[
                         _channel_break_payload(event, times)
                         for event in dataset.breaks
+                    ],
+                    leg_chips=[
+                        _leg_chip_payload(leg, times)
+                        for leg in dataset.leg_chips
                     ],
                 )
             )
@@ -721,4 +731,41 @@ def _channel_break_payload(
         line_price=event.line_price,
         first_time=int(times[event.first_index]),
         second_time=int(times[event.second_index]),
+    )
+
+
+def _leg_chip_payload(
+    leg: LegChip,
+    times: NDArray[np.int64],
+) -> TrendChannelLegChipDTO:
+    return TrendChannelLegChipDTO(
+        start_time=int(times[leg.start_index]),
+        end_time=int(times[leg.end_index]),
+        start_price=leg.start_price,
+        end_price=leg.end_price,
+        direction="up" if leg.direction is BiDirection.UP else "down",
+        confirmed=leg.confirmed,
+        known_time=None if leg.known_index is None else int(times[leg.known_index]),
+        total_volume=leg.total_volume,
+        average_cost=leg.average_cost,
+        poc=leg.poc,
+        poc_share=leg.poc_share,
+        peaks=[
+            LegChipPeakDTO(
+                price=peak.price,
+                low=peak.low,
+                high=peak.high,
+                share=peak.share,
+            )
+            for peak in leg.peaks
+        ],
+        bins=[
+            LegChipBinDTO(
+                low=item.low,
+                high=item.high,
+                center=item.center,
+                weight=item.weight,
+            )
+            for item in leg.bins
+        ],
     )

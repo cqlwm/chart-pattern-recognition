@@ -167,6 +167,7 @@ export class IndicatorController {
       pane.view.syncOverlays("ind:", []);
       pane.view.syncMarkerContributions("ind:", []);
       pane.view.syncChanlunLayers("ind:", []);
+      pane.view.syncLegChipLayers("ind:", []);
       pane.view.setSupplementalReadouts([]);
       pane.view.setSmcVisible(false);
       pane.view.setSessionVisible(false, true);
@@ -183,6 +184,7 @@ export class IndicatorController {
     pane.view.syncOverlays("ind:", plan.overlays);
     pane.view.syncMarkerContributions("ind:", plan.markers);
     pane.view.syncChanlunLayers("ind:", plan.chanlunLayers);
+    pane.view.syncLegChipLayers("ind:", plan.legChipLayers);
     pane.view.setSupplementalReadouts(plan.readouts);
     pane.view.setSmcVisible(plan.smcVisible);
     pane.view.setSessionVisible(plan.session.visible, plan.session.showAsiaRange);

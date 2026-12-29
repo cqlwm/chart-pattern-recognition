@@ -28,6 +28,7 @@ from ..analysis.chanlun import (
     chanlun_from_zigzag,
 )
 from ..analysis.labels import PivotLabel, pivot_label
+from ..analysis.leg_chips import LEG_CHIP_VERSION, LegChip, build_leg_chips
 from ..analysis.snapshot import DEFAULT_SNAPSHOT_SPEC
 from ..analysis.structure_health import (
     DEFAULT_STRUCTURE_SPEC,
@@ -159,13 +160,15 @@ class StructureHealthStudy:
 
 @dataclass(frozen=True, slots=True)
 class TrendChannelStudy:
-    """趋势通道实例的数据集：自己的骨架、最近 N 条线与全部破线。"""
+    """趋势通道实例的数据集：自己的骨架、最近 N 条线、全部破线与逐笔筹码。"""
 
     version: str
+    leg_chip_version: str
     alpha: tuple[AlphaSample, ...]
     pivots: tuple[StudyPivot, ...]
     lines: tuple[ChannelLine, ...]
     breaks: tuple[ChannelBreak, ...]
+    leg_chips: tuple[LegChip, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -355,6 +358,7 @@ def _trend_channel_study(
     )
     return TrendChannelStudy(
         version=TREND_CHANNEL_STUDY_VERSION,
+        leg_chip_version=LEG_CHIP_VERSION,
         alpha=_alpha_samples(result.df),
         pivots=_study_pivots(result.pivots, spec=spec, df=df),
         lines=latest_channel_lines(
@@ -362,6 +366,13 @@ def _trend_channel_study(
             per_role=max_channel_lines,
         ),
         breaks=channel.breaks,
+        leg_chips=build_leg_chips(
+            result.pivots,
+            df["high"],
+            df["low"],
+            df["close"],
+            df["volume"],
+        ),
     )
 
 

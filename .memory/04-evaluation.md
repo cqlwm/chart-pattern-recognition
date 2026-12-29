@@ -1764,3 +1764,40 @@ BH 校正 p<0.05；entry 效应（e1x0−e0x0）不得为负。任一不满足�
   映射：`SURVIVES→C`、`KILLED→REJECTED`、`INSUFFICIENT→INSUFFICIENT`。
 - **报告必写**：`survivor-conditional`、资金费覆盖、成本拆解、分年表。
 - **入口**：`evaluation/xs_weekly_report.py`（`WeeklyXsSpec` 指纹 `681810cfd7a73af9`）。
+
+## 三十六、逐笔筹码峰探索探针（leg-chip-probe-v1，2026-12-29）
+
+入口：`evaluation/leg_chip_probe.py`（只读本地缓存、只打印文本，不写 `evidence/` 或
+`trials.jsonl`，不构成策略证据）。
+
+- **样本**：`pipeline.build_dataset` 生成的 Episode（已判定）挂上「终点折点 = 当前折点」
+  的已确认上一笔筹码（`build_leg_chips`，`leg-chip-distribution-v1`）；要求
+  `leg.end_index == episode.pivot_index` 且 `leg.confirmed` 且
+  `leg.known_index == episode.confirm_index`，天然满足 `known_at`。首个 Episode 无上一笔，跳过。
+- **核心特征**：`poc_pos`、`avg_cost_pos`、`poc_share`、`top_peak_share`、`peak_count`、
+  `entry_vs_poc_atr`、`chips_above_entry`、`poc_shift_atr`、`poc_in_prev_peak`、
+  `top_peak_overlap`（位置类特征按该笔 bins 的 `[low, high]` 归一化；筹码占比按价格线性切分格子）。
+- **Placebo**：同一笔同一批 bins，把 POC 换成「按品种/Episode/seed 哈希确定的随机价位」或
+  「笔中点」，重算 `random_level_pos`、`entry_vs_random_atr`、`entry_vs_mid_atr` 同一张分位表。
+- **统计**：每个特征按样本内分位数分桶（`q = min(quantiles, n)`，并列归入同桶，空桶保留），
+  报桶内 `label_atr` 均值、`label_sign>0` 命中率、`r_net` 均值、`r_net>0` 胜率；顶-底差用按
+  UTC 月份分块的时间块 bootstrap 95% CI（同月跨品种同进同出，`bootstrap_draws`、`seed` 可配）。
+  `feature_summary` 给出分布与相对 `segment_bars`、`atr_pct` 的 Spearman 相关。
+- **口径提醒**：`label_atr` 为无成本标签层，`r_net` 已扣 14bp 往返成本；探针未控制
+  regime / 笔幅 / 时长，也未做多重比较校正，只能产出假设，不能当作验证结果。
+- **测试**：`tests/test_leg_chip_probe.py`（插值、分桶、缺失/小样本、bootstrap 确定性、空帧、报告关键段落）。
+- **定向稳健性（`--focus [feature]`，默认 `top_peak_share`）**：
+  - `subgroup_spreads` 按年份/方向/regime/品种分组算各特征 Q1-Q5 顶-底差；
+  - `threshold_lift` 按 `feature >= threshold` 二分组并做 UTC 月份时间块 bootstrap；
+  - `controlled_difference` 用 OLS（特征高/低哑变量 + 峰数分类哑变量 + ATR%/段长五分位哑变量）
+    估计条件差，同一时间块 bootstrap 给 CI；
+  - `placebo_peak_share`：同一笔同一批 bin 权重用固定 seed 随机置换，按同一峰聚类口径重算
+    最大峰占比，保留权重边际分布、破坏价格位置结构；
+  - 报告附 `poc_pos` 负向 `r_net` 差的分方向/年份/品种复核与条件差。
+- **首轮探索观察（usdm 4h 8 品种，2622 行；仅作假设，不进 evidence）**：
+  - `top_peak_share` 顶-底 `r_net` 差 +0.277 CI [+0.079, +0.511]；阈值 0.5/0.7/0.8 的
+    `r_net` CI 下界 >0（0.6 临界）；年份 6/7、方向 2/2、regime 6/6、品种 6/8 的
+    `n>=30` 分组 `Δr_net > 0`；控制后 `Δlabel` CI 跨 0，控制后 `Δr_net` +0.171
+    CI [+0.014, +0.322]；置换 placebo 的 `Δr_net` +0.058 CI [-0.123, +0.250]。
+  - `poc_pos` 顶-底 `r_net` 差 -0.240 CI [-0.438, -0.036]；方向 2/2、年份 6/7、
+    品种 5/8 组为负；控制后 `Δr_net` -0.102 CI [-0.256, +0.055] 跨 0。

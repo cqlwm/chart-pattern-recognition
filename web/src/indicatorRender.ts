@@ -32,6 +32,7 @@ import type {
   Pivot,
   StructureHealthPoint,
   StudyDataset,
+  TrendChannelLegChip,
   TrendChannelStudyDataset,
 } from "./types.ts";
 
@@ -66,6 +67,12 @@ export interface ChanlunLayerSpec {
   fillColor: string;
 }
 
+/** 单个趋势通道实例的逐笔筹码峰图层描述；由 `ChartView` 创建/更新 primitive。 */
+export interface LegChipLayerSpec {
+  id: string;
+  legs: readonly TrendChannelLegChip[];
+}
+
 export interface IndicatorRenderPlan {
   overlays: OverlayLineSpec[];
   markers: MarkerContribution[];
@@ -85,7 +92,8 @@ export interface IndicatorRenderPlan {
     bars: readonly DailyOhlcBar[];
   };
   chanlunLayers: ChanlunLayerSpec[];
-  /** 缠论文本读数（方向/区间/信号）；与叠加线读数合并进图例行。 */
+  legChipLayers: LegChipLayerSpec[];
+  /** 缠论/筹码文本读数；与叠加线读数合并进图例行。 */
   readouts: ReadoutLine[];
 }
 
@@ -398,6 +406,50 @@ function chanlunReadouts(
   return lines;
 }
 
+function channelLegChipLayer(
+  instance: IndicatorInstance,
+  dataset: TrendChannelStudyDataset,
+): LegChipLayerSpec | null {
+  if (
+    finiteParam(instance.params, "showChips", 1) === 0 ||
+    dataset.leg_chips.length === 0
+  ) {
+    return null;
+  }
+  return {
+    id: `ind:${instance.instanceId}:legchips`,
+    legs: dataset.leg_chips,
+  };
+}
+
+function channelChipReadouts(
+  instance: IndicatorInstance,
+  dataset: TrendChannelStudyDataset,
+  priceDigits: number,
+): ReadoutLine[] {
+  if (
+    finiteParam(instance.params, "showChips", 1) === 0 ||
+    dataset.leg_chips.length === 0
+  ) {
+    return [];
+  }
+  const points = dataset.leg_chips
+    .map((leg) => ({
+      time: leg.known_time ?? leg.end_time,
+      value: leg.poc,
+      text: `POC ${formatPrice(leg.poc, priceDigits)} · ${(leg.poc_share * 100).toFixed(1)}%`,
+    }))
+    .sort((left, right) => left.time - right.time);
+  return [
+    {
+      owner: instance.instanceId,
+      readout: true,
+      readoutLabel: "筹码",
+      points,
+    },
+  ];
+}
+
 function channelOverlays(
   instance: IndicatorInstance,
   dataset: TrendChannelStudyDataset,
@@ -487,6 +539,7 @@ export function buildIndicatorRenderPlan(
   const overlays: OverlayLineSpec[] = [];
   const markers: MarkerContribution[] = [];
   const chanlunLayers: ChanlunLayerSpec[] = [];
+  const legChipLayers: LegChipLayerSpec[] = [];
   const readouts: ReadoutLine[] = [];
   let smcVisible = false;
   let structureHealth: {
@@ -675,6 +728,16 @@ export function buildIndicatorRenderPlan(
           yieldToPatterns: false,
         });
       }
+      if (bars !== null) {
+        const chipLayer = channelLegChipLayer(instance, dataset);
+        if (chipLayer !== null) {
+          legChipLayers.push(chipLayer);
+        }
+        const priceDigits = inferPricePrecision(bars) ?? 2;
+        readouts.push(
+          ...channelChipReadouts(instance, dataset, priceDigits),
+        );
+      }
       continue;
     }
 
@@ -704,6 +767,7 @@ export function buildIndicatorRenderPlan(
     structureHealth,
     dailyOhlc,
     chanlunLayers,
+    legChipLayers,
     readouts,
   };
 }

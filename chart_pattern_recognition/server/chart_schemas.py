@@ -292,18 +292,56 @@ class ZigzagStudyDTO(BaseModel):
     pivots: list[Pivot]
 
 
+class LegChipPeakDTO(BaseModel):
+    """逐笔筹码分布里的密集峰区。"""
+
+    price: float
+    low: float
+    high: float
+    share: float
+
+
+class LegChipBinDTO(BaseModel):
+    """逐笔筹码分布的一个价格格子；weight 为占该笔总成交量的比例。"""
+
+    low: float
+    high: float
+    center: float
+    weight: float
+
+
+class TrendChannelLegChipDTO(BaseModel):
+    """走势通道里一笔（相邻 ZigZag 折点连接）的筹码分布。"""
+
+    start_time: int
+    end_time: int
+    start_price: float
+    end_price: float
+    direction: Literal["up", "down"]
+    confirmed: bool
+    known_time: int | None
+    total_volume: float
+    average_cost: float
+    poc: float
+    poc_share: float
+    peaks: list[LegChipPeakDTO]
+    bins: list[LegChipBinDTO]
+
+
 class TrendChannelStudyDTO(BaseModel):
-    """趋势通道实例数据集：自己的骨架、最近 N 条线与全部破线。"""
+    """趋势通道实例数据集：自己的骨架、最近 N 条线、全部破线与逐笔筹码。"""
 
     key: str
     kind: Literal["trend_channel"]
     period: int
     atr_multiple: float
     version: str
+    leg_chip_version: str
     alpha_trend: list[AlphaPoint]
     pivots: list[Pivot]
     lines: list[StudyChannelLineDTO]
     breaks: list[TrendChannelBreakDTO]
+    leg_chips: list[TrendChannelLegChipDTO]
 
 
 class StructureHealthPointDTO(BaseModel):

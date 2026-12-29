@@ -1328,6 +1328,28 @@ def test_studies_endpoint_returns_window_and_datasets(
         assert event["break_time"] in bar_times
         assert event["first_time"] < event["time"]
         assert event["second_time"] < event["time"]
+    assert channel["leg_chip_version"] == "leg-chip-distribution-v1"
+    assert channel["leg_chips"], "趋势通道必须带逐笔筹码"
+    for leg in channel["leg_chips"]:
+        assert leg["start_time"] in bar_times
+        assert leg["end_time"] in bar_times
+        assert leg["start_time"] < leg["end_time"]
+        assert leg["direction"] in {"up", "down"}
+        assert leg["total_volume"] > 0
+        assert leg["poc"] > 0
+        assert 0 < leg["poc_share"] <= 1
+        assert leg["bins"], "每笔至少要有格子"
+        assert sum(item["weight"] for item in leg["bins"]) == pytest.approx(
+            1.0, rel=1e-6
+        )
+        if leg["confirmed"]:
+            assert leg["known_time"] in bar_times
+            assert leg["known_time"] >= leg["end_time"]
+        else:
+            assert leg["known_time"] is None
+        for peak in leg["peaks"]:
+            assert peak["low"] < peak["price"] < peak["high"]
+            assert peak["share"] > 0
 
 
 def test_studies_endpoint_returns_chanlun_dataset(

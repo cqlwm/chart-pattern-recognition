@@ -71,6 +71,7 @@ interface ViewCalls {
   overlays: Array<{ prefix: string; value: unknown }>;
   markers: Array<{ prefix: string; value: unknown }>;
   chanlun: Array<{ prefix: string; value: unknown }>;
+  legChips: Array<{ prefix: string; value: unknown }>;
   readouts: unknown[];
   smcVisible: boolean[];
   sessionVisible: Array<{ visible: boolean; showAsiaRange: boolean }>;
@@ -87,6 +88,7 @@ function makePane(options: {
     overlays: [],
     markers: [],
     chanlun: [],
+    legChips: [],
     readouts: [],
     smcVisible: [],
     sessionVisible: [],
@@ -111,6 +113,9 @@ function makePane(options: {
       },
       syncChanlunLayers(prefix: string, value: unknown): void {
         calls.chanlun.push({ prefix, value });
+      },
+      syncLegChipLayers(prefix: string, value: unknown): void {
+        calls.legChips.push({ prefix, value });
       },
       setSupplementalReadouts(value: unknown): void {
         calls.readouts.push(value);
