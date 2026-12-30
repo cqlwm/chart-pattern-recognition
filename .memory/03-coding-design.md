@@ -1691,6 +1691,12 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
   markers 不受影响。marker 生成逻辑抽到 `web/src/strategyMarkers.ts`，由 Node 测试脚本覆盖
   已平仓/未平仓/DROP/空头镜像；多来源合并/去重抽到 `web/src/markerMerge.ts`。
   回测买卖点统一弱化（未选中 60% 透明、其他笔选中时 30%），把视觉重心让给交易台。
+- **示例标注页**：`web/demo.html` + `web/src/demo.ts` 是独立入口，复用 `ChartView`；
+  纯展示逻辑在 `demoChart.ts`（`?from=&to=` 窗口解析、统计/导出文案、折点 marker、形态清单行）
+  与 `patternAnnotations.ts`（区间盒文案与按方向/状态取色），二者不 import `chart.ts`，
+  由 Node 测试覆盖。`PatternLayer.showPatterns(patterns)` 一次画多个区间盒 + 每个形态自己的骨架线，
+  `ChartView.showPatterns` 只转发；示例页不持久化视野、不接入指标实例/策略/交易台，
+  数据唯一来源是 `GET /api/demo/alpha-zigzag`（离线导出文件，不触网、不重算）。
 - **交易台订单圆标**：`web/src/tradeMarkerLayer.ts` 用 series primitive 在 canvas 上画
   `B/S/C/H` 圆标（文字在圆内），规格由 `web/src/tradeMarkers.ts` 纯函数生成：多单绿色 B
   在 K 线下方、空单红色 S 在上方，平仓 C 与入场同色且画在相反一侧，未平仓用琥珀色 H；

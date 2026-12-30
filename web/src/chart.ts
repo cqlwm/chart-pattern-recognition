@@ -1014,6 +1014,11 @@ export class ChartView {
     this.refreshMarkers();
   }
 
+  /** 同时标注多个形态（示例/复盘整窗）：不滚动、不改缩放，只画区间与骨架线。 */
+  showPatterns(patterns: readonly Pattern[]): void {
+    this.patternLayer.showPatterns(patterns);
+  }
+
   /** 复盘模式：让当前窗口铺满视口，不改变持久化的主图视野。 */
   fitContent(): void {
     this.chart.timeScale().fitContent();

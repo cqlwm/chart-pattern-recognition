@@ -789,8 +789,9 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | `social_schemas.py` | 发帖队列 DTO：创建请求、队列项、发送成功/失败回写请求 |
 | `replay.py` | 逐根回放会话编排：`ReplaySessionStore`（TTL 1800s + LRU 上限 16，淘汰即关闭会话）、`create_session`（钉住图表窗口、策略参数解析、手动模式 `unit_notional=1`）、`step`（按 index 跨步或推进一根并应用手动动作）、`to_manual_action`（字段白名单：`open_*` 必须 `notional`，`set_*` 必须 `price`）、`delete_session`；账户 DTO 在此换算成 U |
 | `replay_schemas.py` | 回放 API 的 Pydantic DTO：会话请求/响应、手动动作、单步请求、持仓、成交、账户、帧响应 |
-| `app.py` | FastAPI 应用，`GET /api/chart`（bars/pivots/patterns/smc/trend_speed；`start` 单独给出时覆盖到最新，`start`+`end` 闭区间上限 5000 根）、`GET /api/ticker`（按市场批量返回自选最新价与 24h 涨跌幅）、`GET /api/trend-bars`（AlphaTrend 翻转切段后的趋势 K 线，横轴为段序号）、`POST /api/studies`（与 chart 同窗口，批量计算指标实例数据）、`GET /api/overview`（symbol 级固定五周期事实行；单周期失败为该行 error）、`GET /api/strategies`、`POST /api/backtest`、`POST /api/replay/session`、`POST /api/replay/step`、`DELETE /api/replay/session/{id}`、`GET /api/research/strategies`、`/overview`、`/trials`，参数校验 + 上游异常转 502 |
+| `app.py` | FastAPI 应用，`GET /api/chart`（bars/pivots/patterns/smc/trend_speed；`start` 单独给出时覆盖到最新，`start`+`end` 闭区间上限 5000 根）、`GET /api/ticker`（按市场批量返回自选最新价与 24h 涨跌幅）、`GET /api/trend-bars`（AlphaTrend 翻转切段后的趋势 K 线，横轴为段序号）、`POST /api/studies`（与 chart 同窗口，批量计算指标实例数据）、`GET /api/overview`（symbol 级固定五周期事实行；单周期失败为该行 error）、`GET /api/demo/alpha-zigzag`（离线导出的一帧 K 线/折点/形态）、`GET /api/strategies`、`POST /api/backtest`、`POST /api/replay/session`、`POST /api/replay/step`、`DELETE /api/replay/session/{id}`、`GET /api/research/strategies`、`/overview`、`/trials`，参数校验 + 上游异常转 502 |
 | `research.py` | 只读 `evidence/*.json`、`trials.jsonl` 与 `evidence/samples/*.jsonl`；整理看板/台账/样本，并按样本切行情窗口；不做统计 |
+| `demo_alpha_zigzag.py` | 只读示例：把离线导出的 `alpha_zigzag.json` 校验并映射成 `ChartResponse`（额外带 `meta/params/counts/alpha`），路径由 `CPR_DEMO_ALPHA_ZIGZAG` 覆盖、默认 `/home/trae/cpr-demo/alpha_zigzag.json`；不触网、不重算指标、不写缓存，缺文件 404、字段/JSON 非法 422 |
 | `query_api.py` | 服务器只读查询面：`/api/health`（开放）与 `/api/query/*`（Bearer token）；衍生品 parquet、前向 JSONL、交易账本与 jobs 运行记录统一 `limit + cursor` 分页；`capabilities` 给出每个数据集的行数/首末时间/保留窗口 |
 
 只读公开行情接口，不需要 API Key。行情源可替换：`app` 通过模块级 `load_ohlcv`
@@ -842,6 +843,11 @@ symbol/market/interval 复用 `Instrument` 与 `SUPPORTED_INTERVALS` 校验。
 ### web/
 
 Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲染图表终端：
+
+- 示例标注页（`demo.html` + `src/demo.ts`）：只读展示 `/api/demo/alpha-zigzag` 的离线导出一帧，
+  复用 `ChartView` 与 `syncOverlays`/`syncMarkerContributions`，AlphaTrend 线与折点标记直接来自导出文件，
+  形态由 `ChartView.showPatterns` 一次性画多个区间盒 + 骨架线（`patternAnnotations.ts` 定文案与配色）；
+  `?from=&to=` 只改首屏视野，便于截图固定同一帧；不接入指标实例系统，不影响主终端。
 
 - 分享卡片与发帖队列（2026-12-15）：`shareCard.ts` 负责尺寸/布局/文案纯逻辑，
   `chart.takeScreenshot(true)` 导出含 primitives 的画布，`shareCardRender.ts` 合成品牌卡片；

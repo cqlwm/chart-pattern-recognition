@@ -1367,3 +1367,49 @@ export interface ReplayFrameResponse {
   snapshot: AnalysisSnapshot;
   account: ReplayAccount;
 }
+
+/** 导出的 alpha_zigzag.json 的元信息。 */
+export interface DemoMeta {
+  schema_version: string;
+  generated_at: number;
+  generated_at_utc: string;
+  pipeline: string;
+}
+
+export interface DemoPatternSpec {
+  min_leg_bars: number;
+  min_leg_atr: number;
+  max_span_bars: number;
+  max_breakout_bars: number;
+  min_score: number;
+}
+
+/** 导出时的指标与形态口径。 */
+export interface DemoParams {
+  last_bars: number;
+  alpha_atr_multiple: number;
+  alpha_period: number;
+  atr_period: number;
+  settled_index: number;
+  pattern_spec: DemoPatternSpec;
+}
+
+/** 导出文件的条数统计。 */
+export interface DemoCounts {
+  bars: number;
+  pivots: number;
+  pivots_confirmed: number;
+  patterns: number;
+  patterns_confirmed: number;
+  patterns_forming: number;
+}
+
+/** `GET /api/demo/alpha-zigzag`：标准图表载荷 + 导出元信息与 AlphaTrend 采样点。 */
+export interface DemoAlphaZigzagResponse extends ChartResponse {
+  meta: DemoMeta;
+  params: DemoParams;
+  counts: DemoCounts;
+  alpha: AlphaPoint[];
+  demo_note: string;
+}
+

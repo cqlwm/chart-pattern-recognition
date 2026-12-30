@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="data:," />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <title>CPR · 折点与形态标注</title>
+  </head>
+  <body>
+    <div id="demo-app">
+      <header class="demo-topbar">
+        <div class="demo-brand">
+          <span class="demo-brand-mark">CPR</span>
+          <span class="demo-brand-sub">示例标注</span>
+        </div>
+        <div class="demo-instrument">
+          <strong id="demo-symbol">—</strong>
+          <span id="demo-interval" class="demo-chip"></span>
+          <span id="demo-market" class="demo-chip"></span>
+        </div>
+        <div class="demo-meta">
+          <span id="demo-stats">加载中…</span>
+          <span id="demo-source"></span>
+        </div>
+        <a class="demo-back" href="/">返回主终端</a>
+      </header>
+
+      <main class="demo-main">
+        <section class="demo-chart-panel">
+          <div id="demo-chart" class="demo-chart"></div>
+          <div id="demo-readout" class="demo-readout">—</div>
+          <button id="demo-jump-latest" class="demo-jump" type="button">
+            最新
+          </button>
+          <div id="demo-status" class="demo-status" role="status" hidden></div>
+        </section>
+
+        <aside class="demo-side">
+          <section class="demo-section">
+            <h2>形态</h2>
+            <ul id="demo-patterns" class="demo-pattern-list"></ul>
+          </section>
+          <section class="demo-section">
+            <h2>zigzag 折点</h2>
+            <ol id="demo-pivots" class="demo-pivot-list"></ol>
+          </section>
+          <p id="demo-note" class="demo-note"></p>
+        </aside>
+      </main>
+    </div>
+    <script type="module" src="/src/demo.ts"></script>
+  </body>
+</html>

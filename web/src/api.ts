@@ -1,5 +1,6 @@
 import type {
   ChartResponse,
+  DemoAlphaZigzagResponse,
   Market,
   MarketOverviewResponse,
   TrendBarsResponse,
@@ -30,6 +31,15 @@ export interface TrendBarsQuery {
 /** 请求后端图表数据，失败时抛出可直接展示的中文错误。 */
 export function fetchChart(query: ChartQuery): Promise<ChartResponse> {
   return requestJson<ChartResponse>(`/api/chart?${queryString(query)}`);
+}
+
+/** 请求只读示例帧：离线导出的 ETHUSDT 5m K 线、折点与形态。 */
+export function fetchDemoAlphaZigzag(
+  signal?: AbortSignal,
+): Promise<DemoAlphaZigzagResponse> {
+  return requestJson<DemoAlphaZigzagResponse>("/api/demo/alpha-zigzag", {
+    signal,
+  });
 }
 
 export interface TickerQuote {

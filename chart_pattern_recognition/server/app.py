@@ -12,6 +12,7 @@ from .arena import router as arena_router
 from .audit import router as audit_router
 from .chart_api import router as chart_router
 from .convergence import router as convergence_router
+from .demo_alpha_zigzag import router as demo_router
 from .query_api import health_router as query_health_router
 from .query_api import router as query_router
 from .replay_api import router as replay_router
@@ -37,6 +38,7 @@ app = FastAPI(
 app.include_router(arena_router)
 app.include_router(audit_router)
 app.include_router(convergence_router)
+app.include_router(demo_router)
 app.include_router(review_router)
 app.include_router(trading_router)
 app.include_router(query_health_router)
