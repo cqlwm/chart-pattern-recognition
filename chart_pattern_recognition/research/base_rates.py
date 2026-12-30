@@ -1,4 +1,4 @@
-"""基率池契约（Phase 0 描述性事实层，base-rate-v3）。
+"""基率池契约（Phase 0 描述性事实层，base-rate-v4）。
 
 口径见 `.memory/89-base-rate-pool.md`：
 
@@ -47,7 +47,7 @@ __all__ = [
     "rank_candidates",
 ]
 
-BASE_RATE_VERSION = "base-rate-v3"
+BASE_RATE_VERSION = "base-rate-v4"
 DEFAULT_MIN_SAMPLES = 30
 DEFAULT_MIN_BREADTH = 0.5
 
@@ -69,6 +69,7 @@ class BaseRateFamily(StrEnum):
     CONVERGENCE_BREAKOUT = "convergence_breakout"
     VOLUME_BREAKOUT = "volume_breakout"
     STRUCTURE_ATLAS = "structure_atlas"
+    SQUEEZE_EXPANSION = "squeeze_expansion"
 
 
 class BaseRateStatus(StrEnum):

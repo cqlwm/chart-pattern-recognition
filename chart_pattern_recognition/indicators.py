@@ -1,8 +1,8 @@
-"""ATR / EMA / MFI / MACD 的纯 Python 实现（唯一实现，不依赖第三方技术指标库）。
+"""ATR / EMA / MFI / MACD 与窗口原语的纯 Python 实现（唯一实现，不依赖第三方技术指标库）。
 
-这些函数是本项目技术指标的唯一算术来源：`atr.py` 与 `oscillators.py` 只是对外
-公开出口（入参校验 + Series → ndarray 适配）。TA-Lib 已降为 dev 依赖，仅在
-`tests/test_indicators_conformance.py` 里充当参照标准。
+这些函数是本项目技术指标的唯一算术来源：`atr.py`、`oscillators.py`、
+`squeeze_momentum.py` 只是对外公开出口（入参校验 + Series → ndarray 适配）。
+TA-Lib 已降为 dev 依赖，仅在 `tests/test_indicators_conformance.py` 里充当参照标准。
 
 算术契约（改这四处就会失去与参照实现的一致性）
 --------------------------------------------
@@ -17,6 +17,14 @@
    否则窗口即便空了也会留下任意符号的残差）。
 5. MACD 的 fast/slow 复用 `sma_seeded_ema`；信号线在 line 首个有效值之后重新播种，
    因此不存在用 NaN 参与 EMA 的隐式填充。
+6. 窗口原语（Squeeze Momentum 用）：`simple_moving_average / rolling_stdev /
+   rolling_max / rolling_min / linear_regression_value` 用 `sliding_window_view`
+   逐窗口规约，首个有效值在 index = period - 1，之前为 NaN；`rolling_stdev` 是总体
+   标准差（除以 N，Pine `stdev` 口径）；`linear_regression_value` 是 period 根最小二乘
+   拟合线在当前根的取值（Pine `linreg(source, period, 0)` / TA-Lib `LINEARREG`），
+   period = 1 时退化为输入副本。`true_range` 与 `wilders_atr` 共用同一 TR 口径
+   （第 0 根取 `high - low`）。这些原语用向量化规约，与 TA-Lib 的逐位一致不成立，
+   只保证数值容差内一致（见 `tests/test_squeeze_momentum.py` 与 conformance 的原语段）。
 
 本机实测（macOS x86_64 wheel，122 个真实数据集 × 8 个周期）：ATR / EMA / MFI 三个
 函数与 TA-Lib 0.8.2 逐位一致，0 ulp。MACD 的 warmup 口径与 TA-Lib 官方实现不同，
@@ -33,9 +41,15 @@ import numpy as np
 from numpy.typing import NDArray
 
 __all__ = [
+    "linear_regression_value",
     "macd",
     "money_flow_index",
+    "rolling_max",
+    "rolling_min",
+    "rolling_stdev",
+    "simple_moving_average",
     "sma_seeded_ema",
+    "true_range",
     "wilders_atr",
 ]
 
@@ -76,16 +90,11 @@ def wilders_atr(
     if period >= count:
         return atr
 
-    true_range = np.empty(count, dtype=np.float64)
-    true_range[0] = high[0] - low[0]
-    true_range[1:] = np.maximum(
-        high[1:] - low[1:],
-        np.maximum(np.abs(close[:-1] - high[1:]), np.abs(close[:-1] - low[1:])),
-    )
+    tr = true_range(high, low, close)
 
     seed = 0.0
     for i in range(1, period + 1):
-        seed += true_range[i]
+        seed += tr[i]
 
     previous = seed / period
     atr[period] = previous
@@ -93,7 +102,7 @@ def wilders_atr(
     beta = (period - 1) / period
     alpha = 1.0 - beta
     for i in range(period + 1, count):
-        previous = math.fma(beta, previous, alpha * true_range[i])
+        previous = math.fma(beta, previous, alpha * tr[i])
         atr[i] = previous
 
     return atr
@@ -279,3 +288,203 @@ def money_flow_index(
         mfi[i] = 100.0 * (clamped / total)
 
     return mfi
+
+
+def true_range(
+    high: NDArray[np.float64],
+    low: NDArray[np.float64],
+    close: NDArray[np.float64],
+) -> NDArray[np.float64]:
+    """真实波幅 TR：``max(high-low, |prev_close-high|, |prev_close-low|)``。
+
+    第 0 根没有前收，TR 退化为 ``high - low``。`wilders_atr` 与 Squeeze Momentum
+    的肯特纳通道共用这一口径。
+
+    Parameters
+    ----------
+    high, low, close : NDArray[np.float64]
+        等长的一维行情序列，全部为有限值（校验在叶子出口做）。
+
+    Returns
+    -------
+    NDArray[np.float64]
+        与输入等长；空输入返回空数组。
+    """
+    count = high.shape[0]
+    tr = np.empty(count, dtype=np.float64)
+    if count == 0:
+        return tr
+    tr[0] = high[0] - low[0]
+    tr[1:] = np.maximum(
+        high[1:] - low[1:],
+        np.maximum(np.abs(close[:-1] - high[1:]), np.abs(close[:-1] - low[1:])),
+    )
+    return tr
+
+
+def _rolling_windows(
+    values: NDArray[np.float64],
+    period: int,
+) -> NDArray[np.float64]:
+    """返回形状 ``(count - period + 1, period)`` 的只读滑窗视图（不复制数据）。"""
+    return np.asarray(
+        np.lib.stride_tricks.sliding_window_view(values, period),
+        dtype=np.float64,
+    )
+
+
+def simple_moving_average(
+    values: NDArray[np.float64],
+    period: int,
+) -> NDArray[np.float64]:
+    """简单移动平均（Pine ``sma`` 口径）：首个有效值在 index = period - 1。
+
+    Parameters
+    ----------
+    values : NDArray[np.float64]
+        一维浮点序列，全部为有限值。
+    period : int
+        窗口长度，需 ≥ 1。
+
+    Returns
+    -------
+    NDArray[np.float64]
+        与输入等长；前 ``period - 1`` 根为 NaN，样本不足 ``period`` 根时全 NaN。
+
+    Raises
+    ------
+    ValueError
+        ``period`` 非正。
+    """
+    if period < 1:
+        raise ValueError(f"period 必须为正，实际 {period}")
+    count = values.shape[0]
+    out = np.full(count, np.nan, dtype=np.float64)
+    if period > count:
+        return out
+    windows = _rolling_windows(values, period)
+    out[period - 1 :] = windows.sum(axis=1) / period
+    return out
+
+
+def rolling_stdev(
+    values: NDArray[np.float64],
+    period: int,
+) -> NDArray[np.float64]:
+    """滚动总体标准差（除以 N），对应 Pine ``stdev`` / TA-Lib ``STDDEV``。
+
+    Parameters
+    ----------
+    values : NDArray[np.float64]
+        一维浮点序列，全部为有限值。
+    period : int
+        窗口长度，需 ≥ 1。
+
+    Returns
+    -------
+    NDArray[np.float64]
+        与输入等长；前 ``period - 1`` 根为 NaN，样本不足 ``period`` 根时全 NaN。
+
+    Raises
+    ------
+    ValueError
+        ``period`` 非正。
+    """
+    if period < 1:
+        raise ValueError(f"period 必须为正，实际 {period}")
+    count = values.shape[0]
+    out = np.full(count, np.nan, dtype=np.float64)
+    if period > count:
+        return out
+    windows = _rolling_windows(values, period)
+    means = windows.mean(axis=1, keepdims=True)
+    deviations = windows - means
+    out[period - 1 :] = np.sqrt((deviations * deviations).mean(axis=1))
+    return out
+
+
+def rolling_max(
+    values: NDArray[np.float64],
+    period: int,
+) -> NDArray[np.float64]:
+    """滚动最大值（等价 Pine ``highest``），首个有效值在 index = period - 1。
+
+    Raises
+    ------
+    ValueError
+        ``period`` 非正。
+    """
+    if period < 1:
+        raise ValueError(f"period 必须为正，实际 {period}")
+    count = values.shape[0]
+    out = np.full(count, np.nan, dtype=np.float64)
+    if period > count:
+        return out
+    out[period - 1 :] = _rolling_windows(values, period).max(axis=1)
+    return out
+
+
+def rolling_min(
+    values: NDArray[np.float64],
+    period: int,
+) -> NDArray[np.float64]:
+    """滚动最小值（等价 Pine ``lowest``），首个有效值在 index = period - 1。
+
+    Raises
+    ------
+    ValueError
+        ``period`` 非正。
+    """
+    if period < 1:
+        raise ValueError(f"period 必须为正，实际 {period}")
+    count = values.shape[0]
+    out = np.full(count, np.nan, dtype=np.float64)
+    if period > count:
+        return out
+    out[period - 1 :] = _rolling_windows(values, period).min(axis=1)
+    return out
+
+
+def linear_regression_value(
+    values: NDArray[np.float64],
+    period: int,
+) -> NDArray[np.float64]:
+    """滚动最小二乘拟合线在当前根的取值（Pine ``linreg(values, period, 0)``）。
+
+    对每个长度 ``period`` 的窗口以 ``x = 0..period-1`` 拟合直线，返回 ``x = period - 1``
+    处的拟合值 ``mean + slope × (period - 1) / 2``；与 TA-Lib ``LINEARREG`` 口径一致。
+    首个有效值在 index = period - 1；窗口内含 NaN 时该点输出 NaN。
+
+    Parameters
+    ----------
+    values : NDArray[np.float64]
+        一维浮点序列。
+    period : int
+        回归窗口长度，需 ≥ 1；``period = 1`` 时返回输入副本。
+
+    Returns
+    -------
+    NDArray[np.float64]
+        与输入等长；前 ``period - 1`` 根为 NaN，样本不足 ``period`` 根时全 NaN。
+
+    Raises
+    ------
+    ValueError
+        ``period`` 非正。
+    """
+    if period < 1:
+        raise ValueError(f"period 必须为正，实际 {period}")
+    if period == 1:
+        return values.copy()
+    count = values.shape[0]
+    out = np.full(count, np.nan, dtype=np.float64)
+    if period > count:
+        return out
+    windows = _rolling_windows(values, period)
+    positions = np.arange(period, dtype=np.float64)
+    centered = positions - (period - 1) / 2.0
+    denominator = float((centered * centered).sum())
+    means = windows.mean(axis=1)
+    slopes = ((windows - means[:, None]) * centered).sum(axis=1) / denominator
+    out[period - 1 :] = means + slopes * ((period - 1) / 2.0)
+    return out

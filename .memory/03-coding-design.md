@@ -17,10 +17,11 @@
    展示别名只允许出现在输入边界，不得写入缓存路径、spec_hash 或证据。
 7. **同 symbol 不同市场严格隔离**：spot 与 usdm 的 `BTCUSDT` 必须命中不同缓存目录、
    不同 spec_hash、不同成交记录；任何“先现货后合约”的自动回退都视为缺陷。
-8. **指标算术只有一份**：ATR / EMA / MFI / MACD 的唯一实现在 `indicators.py`，
-   `atr.py` 与 `oscillators.py` 只做入参校验与类型适配；改算术必须同步模块 docstring
-   里的契约条目与 `tests/test_indicators_conformance.py` 的参照版本，
-   否则派生输出会静默漂移。MACD（12/26/9）由缠论背驰层消费；现有
+8. **指标算术只有一份**：ATR / EMA / MFI / MACD 与挤压动量原语（SMA / 总体标准差 /
+   滚动极值 / 线性回归端点 / 真实波幅）的唯一实现在 `indicators.py`，
+   `atr.py`、`oscillators.py`、`squeeze_momentum.py` 只做入参校验与类型适配；
+   改算术必须同步模块 docstring 里的契约条目与 `tests/test_indicators_conformance.py`
+   的参照版本，否则派生输出会静默漂移。MACD（12/26/9）由缠论背驰层消费；现有
    `evaluation/alpha_flip_context.macd_series` 在 Phase 4 迁入 `indicators.macd` 并保持行为不变，
    其 warmup 口径与 TA-Lib 官方 MACD 不同、稳定区一致，测试按此锁定。
 
@@ -33,6 +34,7 @@ chart_pattern_recognition/
   trend_bars.py                 # L3.7 趋势 K 线聚合（展示事实）
   atr.py                        # ATR 叶子工具（L3.5 / L4.0 / L4a 共用）
   oscillators.py                # MFI 叶子工具（背离事实层用；与 atr.py 同级）
+  squeeze_momentum.py           # Squeeze Momentum 叶子工具（BB / KC / 挤压三态 / 回归动量；与 atr.py 同级）
   patterns.py                   # L4a 规则形态：折点窗口 + ATR + 收盘价
   entries.py                    # L4c 入场变体：突破/回抽/延续/AlphaTrend
   exits.py                      # L4c 交易计划：结构止损 + 分层止盈 + 跟踪退出
@@ -85,7 +87,7 @@ chart_pattern_recognition/
     commands.py                 # 子命令编排：data/analyze/chart/episode/patterns
     triangle.py                 # 对称三角形跌破统计（纯函数）
   research/
-    base_rates.py               # Phase 0 基率池契约：情况 × 结果 × 测量窗 → 计数/频率/CI/基线/lift 区间/候选排序（base-rate-v3，禁策略字段）
+    base_rates.py               # Phase 0 基率池契约：情况 × 结果 × 测量窗 → 计数/频率/CI/基线/lift 区间/候选排序（base-rate-v4，禁策略字段）
     base_rate_gate.py           # Phase 0 唯一出口：候选 → 冻结预注册 Preregistration + registry / 台账 / 预算守卫
   evaluation/
     episodes.py                 # L4.0 段 → Episode 表（纯函数）
@@ -102,10 +104,12 @@ chart_pattern_recognition/
     convergence_follow_structure_report.py  # 收敛顺势三笔结构统计：读缓存（可进程池并行）→ 聚合 → Markdown + JSON
     convergence_setups.py               # 收敛候选交易模式：8 个候选臂 × 1ATR 止损 / rr×ATR 目标 / 72 根屏障 / 14bp 的屏障模拟
     convergence_setups_report.py        # 收敛候选交易模式探索：读缓存（可进程池并行）→ 聚合（臂 × rr / 分周期 / 分方向）→ Markdown + JSON
-    base_rate_report.py                 # Phase 0 基率池：读 trade-review 六类既有报告 JSON → BaseRateCell 池 + 候选排序 → BASE_RATES.md/.json（读核验 sidecar 回填广度/分段，事件集不一致则忽略）
+    base_rate_report.py                 # Phase 0 基率池：读 trade-review 七类既有报告 JSON → BaseRateCell 池 + 候选排序 → BASE_RATES.md/.json（读核验 sidecar 回填广度/分段，事件集不一致则忽略；SQUEEZE_MOMENTUM 仅读默认口径、只收 squeeze_expansion 族）
     base_rate_checks.py                 # Phase 0 基率池核验：读本地 klines 重算 convergence_breakout 的广度与分年分段 → BASE_RATES_CHECKS_{market}.json
-    base_rate_prereg.py                 # Phase 0 唯一出口 CLI：候选 → base_rate_gate.declare_preregistration → BASE_RATES_PREREGS.json
-    base_rate_forward.py                # Phase 0 前向采样与判据：预注册 → 5m klines 回放 → ForwardSample JSONL → pending/passed/killed → BASE_RATE_FORWARD_*.md/.json；终态写 evidence + 台账
+    base_rate_prereg.py                 # Phase 0 唯一出口 CLI：候选 → base_rate_gate.declare_preregistration → BASE_RATES_PREREGS.json；`--void <id> --reason ...` 标记作废（同 cell 仅旧记录 void 后可用新 ID 重开）
+    base_rate_forward.py                # Phase 0 前向采样与判据：预注册（void 直接拒绝退出 1）→ klines 回放（结构图谱 / 挤压释放双分支）→ ForwardSample / SqueezeForwardSample JSONL → pending/passed/killed → BASE_RATE_FORWARD_*.md/.json；终态写 evidence + 台账
+    squeeze_momentum_report.py          # 挤压动量基率扫描（squeeze-momentum-scan-v1，只读探索）：squeeze_momentum + ATR14 → 释放/四态/翻色/过零事件格 × 未来 3/5/10 根 ATR14 扩张·涨跌 + 同口径基线/广度/2025-2026 分段 → SQUEEZE_MOMENTUM_{market}_{interval}[_tag].md/.json
+    squeeze_midsmall_report.py          # 随机中小市值挤压动量探索（squeeze-midsmall-exploratory-v1，只读探索）：分层随机选币（固定 seed/快照日，审计池数量与排除原因）→ 复用 squeeze_momentum_report + collect_squeeze_forward 非重叠口径 → SQUEEZE_MOMENTUM_{market}_{interval}_MIDSMALL_RANDOM.md/.json；不写 evidence/trials、不改预注册
     zone_entry_report.py        # H3 证据：70/30 切分 + 状态判定 + JSON
     range_ablation.py           # L4.5c range shape/location 探索性分层报告
     trade_review.py             # L4.5c 逐笔复盘：结构重算 + 规则核对 + 盈亏归因
@@ -164,11 +168,13 @@ tests/
   test_convergence_setups.py          # 收敛候选交易模式：屏障模拟（目标/止损/同根先止损/超时/截断/非法输入）、8 臂展开与方向、跳过、analyze_frame 冒烟
   test_convergence_setups_report.py   # 收敛候选交易模式报告：聚合（空行/CI/全周期/分方向）、Markdown 渲染、JSON 序列化、缓存读取
   test_base_rates.py            # 基率池契约：门槛/校验/策略字段拒绝/cell_id/序列化 round-trip/去重/lift 区间/候选排序
-  test_base_rate_report.py      # 基率池报告：六类源报告适配对拍、候选写出、大家族截断、Markdown 渲染、CLI 幂等、sidecar 回填与快照漂移忽略
+  test_base_rate_report.py      # 基率池报告：七类源报告适配对拍、候选写出、大家族截断、Markdown 渲染、CLI 幂等、sidecar 回填与快照漂移忽略、squeeze_expansion 映射与参数变体排除
   test_base_rate_checks.py      # 基率池核验：全 bar 基线同口径、UTC 年切分、广度（不可测为 None）、分年分段 lift、payload 形状
-  test_base_rate_gate.py        # 基率池出口：非候选/未核验/重复/台账/预算校验、spec_hash 稳定性、registry round-trip 与指纹校验
-  test_base_rate_prereg.py      # 基率池出口 CLI：声明一次、重复拒绝、未知格拒绝
-  test_base_rate_forward.py     # 基率池前向采样与判据：定义解析、合成折点样本、非重叠、pending/passed/killed、证据/台账幂等、CLI 端到端
+  test_base_rate_gate.py        # 基率池出口：非候选/未核验/重复/台账/预算校验、spec_hash 稳定性、registry round-trip 与指纹校验、作废/同 cell 换新 ID 重开
+  test_base_rate_prereg.py      # 基率池出口 CLI：声明一次、重复拒绝、未知格拒绝、--void 作废与重开路径
+  test_base_rate_forward.py     # 基率池前向采样与判据：结构图谱 + 挤压释放定义解析、合成折点/挤压段样本、非重叠、pending/passed/killed、证据/台账幂等、void 预注册拒绝、双分支 CLI 端到端
+  test_squeeze_momentum_report.py # 挤压动量基率扫描：四态/挤压段/释放事件、lift 区间、fingerprint、因果性、手工计数对拍、聚合 CI/广度/分段/雷达/INSUFFICIENT、渲染/JSON、CLI 落盘与自定义参数命名
+  test_squeeze_midsmall_report.py # 随机中小市值挤压探索：确定性分层抽样、排除审计、as-of 快照、池不足拒绝、单品种非重叠分析、payload/Markdown/CLI 只读边界、真实缓存回归精确复现 12 币与 pooled 数值
   test_tickers.py               # 自选批量行情：解析、过滤、缓存、市场隔离
   test_ticker_api.py            # /api/ticker：参数校验、DTO、上游错误
   test_binance_ticker.py        # 24hr ticker：市场端点、限流观察、错误收敛
@@ -206,6 +212,7 @@ tests/
   test_fvg_hold.py              # FVG 触及：缺口识别、触及、竞速、守住、lift
   test_swings.py                # 摆动点：分形判定、并列、幅度、未来污染
   test_oscillators.py           # MFI 叶子：warmup、饱和边界、因果性、入参纯净
+  test_squeeze_momentum.py      # 挤压动量：BB/KC/三态/回归动量、Pine 参考对照、warmup、边界、因果性、入参纯净
   test_divergence.py            # 背离：四种背离、同几何对照、可知时刻、去重、as-of 未来污染
   test_divergence_report.py     # 背离证据：闸一、滞后分布、屏障口径、台账幂等
   test_liquidity_sweep.py       # 扫单：首次刺破消费、目标池无前视、对照、排除计数
@@ -1791,6 +1798,18 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
   primitive 画水平虚线；`ChartView.setDailyOhlc(bars, visible)` 只在有 dataset 且实例
   可见时绘制，回放期随其他指标一起清除。`indicatorStudies.ts` 对无 `period`/
   `atrMultiple` 参数的 study 指标回退服务端默认 `(8, 1)`，保证 key 与后端一致。
+  挤压动量走 `squeeze_momentum` study：`StudyComputeSpec` / `StudyRequestSpec` 是按
+  `kind` 分叉的联合类型——常规 study 用 `{kind, period, atrMultiple}`，挤压动量用
+  `{kind, bbLength, bbMultiple, kcLength, kcMultiple, useTrueRange}`；`studyKey(spec)`
+  按 kind 生成与 `StudySpec.key` 一致的字符串（挤压为五段参数，其余仍为
+  `kind:period:atr_multiple`）。`indicatorRender.ts` 的 `squeezeRenderSpec` 是纯函数：
+  输出柱体（每根 `{time, value, color}`，颜色按 Pine 四态 `val>0 ? (val>prev?亮绿:深绿)
+  : (val<prev?红:暗红)`，首根 prev=0）、逐根状态圆点（三态配色与短名）和预格式化
+  「动量」读数；`ChartView.setSqueezeMomentum(visible, bars, stateMarkers)` 只在独立副图
+  渲染。副图排布由 `ChartView.applySubPaneLayout` 统一管理：固定顺序成交量 pane 1 →
+  挤压动量 pane 2（单独可见时占 pane 1），组合变化才整组移除重建（不依赖显式
+  `removePane`，空 pane 自动回收），数据更新只就地 `setData`。零轴圆点挂在一条全 0 的
+  不可见 `LineSeries` 上，`position: "aboveBar"` 因此落在零轴而不是柱顶。
 - **study 窗口一致性**：`applyChart(data, rerun, query)` 携带产生该 chart 的 `ChartQuery`，
   同一 query 原样发给 `/api/studies`；响应 `window` 必须与 chart 的
   `bars[0].time / bars[-1].time / bars.length` 一致，否则丢弃。窗口变化清空旧 dataset；

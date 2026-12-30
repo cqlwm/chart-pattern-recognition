@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
@@ -19,19 +21,28 @@ from chart_pattern_recognition.evaluation.base_rate_forward import (
     ForwardSample,
     ForwardStatus,
     FrozenPattern,
+    FrozenSqueeze,
+    SqueezeForwardSample,
     SymbolScan,
     append_forward_evidence,
     append_samples,
+    append_squeeze_samples,
     build_evidence_record,
+    collect_squeeze_forward,
     collect_symbol_forward,
     evaluate_forward,
     load_samples,
+    load_squeeze_samples,
     main,
     parse_frozen_definition,
     render_markdown,
     report_payload,
+    scan_squeeze_forward,
     scan_symbol_forward,
     select_non_overlapping,
+)
+from chart_pattern_recognition.evaluation.squeeze_momentum_report import (
+    SymbolFacts,
 )
 from chart_pattern_recognition.evidence_tier import EvidenceTier
 from chart_pattern_recognition.instruments import Market
@@ -42,6 +53,7 @@ from chart_pattern_recognition.research.base_rate_gate import (
 from chart_pattern_recognition.research.base_rates import BaseRateCell, BaseRateFamily
 from chart_pattern_recognition.research.evidence import load_evidence
 from chart_pattern_recognition.research.ledger import TrialLedger
+from chart_pattern_recognition.squeeze_momentum import SqueezeState
 from chart_pattern_recognition.zigzag import PivotKind, ZigzagPivot
 
 _PATTERN = "LH:4-8|LL:>=8|LH:4-8|LL:>=8|LH:4-8"
@@ -212,6 +224,7 @@ def test_collect_symbol_forward_emits_target_window_after_frozen_at() -> None:
 
     assert len(result.samples) == 1
     sample = result.samples[0]
+    assert isinstance(sample, ForwardSample)
     assert sample.symbol == "TESTUSDT"
     assert sample.confirm_time == int(times[20])
     assert sample.anchor_index == 6
@@ -471,6 +484,25 @@ def test_build_evidence_record_rejects_pending() -> None:
         )
 
 
+def test_build_evidence_record_rejects_void_preregistration() -> None:
+    prereg = replace(
+        _prereg(),
+        invalidated_at="2026-12-30T12:00:00+00:00",
+        invalidation_reason="旧口径作废",
+    )
+    passed = evaluate_forward(
+        prereg, _passed_samples(), symbol_group_stats=_flat_stats()
+    )
+
+    with pytest.raises(ValueError, match="作废"):
+        build_evidence_record(
+            prereg,
+            passed,
+            data_start="2026-12-30T00:00:00+00:00",
+            data_end="2027-01-05T00:00:00+00:00",
+        )
+
+
 def test_append_forward_evidence_writes_once_then_skips(tmp_path: Path) -> None:
     prereg = _prereg()
     verdict = evaluate_forward(
@@ -504,6 +536,319 @@ def test_append_forward_evidence_writes_once_then_skips(tmp_path: Path) -> None:
         data_end="2027-01-05T00:00:00+00:00",
     ) == 0
     assert TrialLedger(ledger_path).attempts("structure_atlas") == 1
+
+
+# ---------------------------------------------------------------- 挤压释放前向
+
+_SQUEEZE_CONDITION = "挤压释放·持续≥8根"
+_SQUEEZE_TARGET = FrozenSqueeze(long_min_bars=8, window_bars=5)
+
+
+def _squeeze_cell(*, n: int = 1784, successes: int = 927) -> BaseRateCell:
+    return BaseRateCell(
+        family=BaseRateFamily.SQUEEZE_EXPANSION,
+        market="usdm",
+        interval="4h",
+        condition=_SQUEEZE_CONDITION,
+        outcome="ATR14上升",
+        window="未来5根",
+        n=n,
+        successes=successes,
+        baseline_n=118711,
+        baseline_rate=0.4202390679886447,
+    )
+
+
+def _squeeze_prereg() -> Preregistration:
+    return Preregistration(
+        hypothesis_id="R-BASE-SQUEEZE-4H-LONG-001",
+        cell=_squeeze_cell(),
+        frozen_at="2026-12-30",
+        min_forward_n=100,
+        min_breadth=0.5,
+        min_lift_ci_low=0.0,
+    )
+
+
+def _squeeze_facts(n: int = 40) -> SymbolFacts:
+    """合成事实数组：释放根 20（持续 8 根，ATR 10→12 上升）与 23/28（持续 2 根，重叠/不重叠）。"""
+    times = (1000 + np.arange(n, dtype=np.int64) * 100).astype(np.int64)
+    close = np.full(n, 100.0, dtype=np.float64)
+    atr = np.full(n, 10.0, dtype=np.float64)
+    atr[25] = 12.0
+    momentum = np.full(n, np.nan, dtype=np.float64)
+    momentum[10:] = 1.0
+    state = np.full(n, int(SqueezeState.OFF), dtype=np.int8)
+    state[12:20] = int(SqueezeState.ON)
+    state[21:23] = int(SqueezeState.ON)
+    state[26:28] = int(SqueezeState.ON)
+    return SymbolFacts(
+        symbol="TESTUSDT",
+        time=times,
+        close=close,
+        atr=atr,
+        momentum=momentum,
+        state=state,
+        quadrant=np.zeros(n, dtype=np.int8),
+    )
+
+
+def _squeeze_sample(
+    symbol: str,
+    confirm_time: int,
+    up: bool,
+    *,
+    confirm_index: int = 20,
+    end_time: int = 3200,
+) -> SqueezeForwardSample:
+    return SqueezeForwardSample(
+        symbol=symbol,
+        confirm_time=confirm_time,
+        squeeze_start_index=12,
+        confirm_index=confirm_index,
+        entry_close=100.0,
+        atr=10.0,
+        end_time=end_time,
+        end_atr=12.0 if up else 9.0,
+        atr_change=2.0 if up else -1.0,
+        up=up,
+    )
+
+
+def test_parse_frozen_definition_squeeze_long_and_any() -> None:
+    assert (
+        parse_frozen_definition(_SQUEEZE_CONDITION, "未来5根", outcome="ATR14上升")
+        == _SQUEEZE_TARGET
+    )
+    assert parse_frozen_definition("挤压释放", "未来5根") == FrozenSqueeze(
+        long_min_bars=None, window_bars=5
+    )
+
+
+@pytest.mark.parametrize(
+    ("condition", "window", "outcome"),
+    [
+        ("挤压释放·持续≥8根", "未来5笔", "ATR14上升"),
+        ("挤压释放·持续≥8根", "未来5根", "上涨"),
+        ("挤压释放·持续≥0根", "未来5根", "ATR14上升"),
+        ("挤压释放·持续≥八根", "未来5根", "ATR14上升"),
+    ],
+)
+def test_parse_frozen_definition_rejects_bad_squeeze_text(
+    condition: str, window: str, outcome: str
+) -> None:
+    with pytest.raises(ValueError):
+        parse_frozen_definition(condition, window, outcome=outcome)
+
+
+def test_collect_squeeze_forward_long_filters_duration_and_counts_baseline() -> None:
+    facts = _squeeze_facts()
+    result = collect_squeeze_forward(
+        "TESTUSDT",
+        facts,
+        interval="4h",
+        target=_SQUEEZE_TARGET,
+        frozen_at=int(facts.time[20]),
+    )
+
+    assert len(result.samples) == 1
+    sample = result.samples[0]
+    assert isinstance(sample, SqueezeForwardSample)
+    assert sample.symbol == "TESTUSDT"
+    assert sample.confirm_time == int(facts.time[20]) + 4 * 3600, (
+        "confirm_time 必须是释放根的收盘时刻，不是开盘时刻"
+    )
+    assert sample.squeeze_start_index == 12
+    assert sample.confirm_index == 20
+    assert sample.entry_close == pytest.approx(100.0)
+    assert sample.atr == pytest.approx(10.0)
+    assert sample.end_time == int(facts.time[25]) + 4 * 3600, (
+        "end_time 必须是结果根的收盘时刻"
+    )
+    assert sample.end_atr == pytest.approx(12.0)
+    assert sample.atr_change == pytest.approx(2.0)
+    assert sample.up is True
+    assert result.skipped_overlap == 0
+    # 前向对照基线：剔除未收盘末根后，index 10..33 共 24 根有效 bar，仅 index 20 未来值更高
+    assert result.group_observed == 24
+    assert result.group_up == 1
+
+
+def test_collect_squeeze_forward_any_duration_skips_overlapping_release() -> None:
+    facts = _squeeze_facts()
+    result = collect_squeeze_forward(
+        "TESTUSDT",
+        facts,
+        interval="4h",
+        target=FrozenSqueeze(long_min_bars=None, window_bars=5),
+        frozen_at=int(facts.time[20]),
+    )
+
+    assert [item.confirm_index for item in result.samples] == [20, 28]
+    assert result.skipped_overlap == 1
+    later = result.samples[1]
+    assert isinstance(later, SqueezeForwardSample)
+    assert later.squeeze_start_index == 26
+    assert later.up is False
+    assert later.atr_change == pytest.approx(0.0)
+
+
+def test_collect_squeeze_forward_excludes_releases_before_frozen_at() -> None:
+    facts = _squeeze_facts()
+    confirm_close = int(facts.time[20]) + 4 * 3600
+    result = collect_squeeze_forward(
+        "TESTUSDT",
+        facts,
+        interval="4h",
+        target=_SQUEEZE_TARGET,
+        frozen_at=confirm_close,
+    )
+
+    assert result.samples == (), "收盘时刻恰好等于 frozen_at 的事件仍属于冻结前，不得计入"
+    assert result.group_observed == 13
+
+
+def test_collect_squeeze_forward_ignores_unclosed_last_bar() -> None:
+    facts = _squeeze_facts()
+    last = facts.close.size - 1
+    mutated = replace(
+        facts,
+        atr=np.where(np.arange(facts.atr.size) == last, 999.0, facts.atr),
+    )
+
+    base = collect_squeeze_forward(
+        "TESTUSDT",
+        facts,
+        interval="4h",
+        target=_SQUEEZE_TARGET,
+        frozen_at=int(facts.time[20]),
+    )
+    changed = collect_squeeze_forward(
+        "TESTUSDT",
+        mutated,
+        interval="4h",
+        target=_SQUEEZE_TARGET,
+        frozen_at=int(facts.time[20]),
+    )
+
+    assert changed.samples == base.samples, "最后一根未收盘 K 线不得影响事件样本"
+    assert changed.group_observed == base.group_observed
+    assert changed.group_up == base.group_up
+
+
+def test_collect_squeeze_forward_excludes_event_whose_window_touches_last_bar() -> None:
+    n = 40
+    times = (1000 + np.arange(n, dtype=np.int64) * 100).astype(np.int64)
+    close = np.full(n, 100.0, dtype=np.float64)
+    atr = np.full(n, 10.0, dtype=np.float64)
+    atr[39] = 20.0
+    momentum = np.full(n, np.nan, dtype=np.float64)
+    momentum[10:] = 1.0
+    state = np.full(n, int(SqueezeState.OFF), dtype=np.int8)
+    state[26:34] = int(SqueezeState.ON)
+    state[34] = int(SqueezeState.OFF)
+    facts = SymbolFacts(
+        symbol="TESTUSDT",
+        time=times,
+        close=close,
+        atr=atr,
+        momentum=momentum,
+        state=state,
+        quadrant=np.zeros(n, dtype=np.int8),
+    )
+
+    result = collect_squeeze_forward(
+        "TESTUSDT",
+        facts,
+        interval="4h",
+        target=FrozenSqueeze(long_min_bars=8, window_bars=5),
+        frozen_at=int(times[10]),
+    )
+
+    assert result.samples == (), "结果窗终点落在最后一根未收盘 K 线的释放事件不得进入前向样本"
+
+
+def test_scan_squeeze_forward_rejects_bad_frames() -> None:
+    with pytest.raises(ValueError, match="缺少字段"):
+        scan_squeeze_forward(
+            "AAA",
+            pd.DataFrame({"time": [0], "high": [1.0], "low": [1.0]}),
+            interval="4h",
+            target=_SQUEEZE_TARGET,
+            frozen_at=0,
+        )
+    with pytest.raises(ValueError, match="行情为空"):
+        scan_squeeze_forward(
+            "AAA",
+            pd.DataFrame(
+                {
+                    "time": pd.Series(dtype="int64"),
+                    "high": pd.Series(dtype="float64"),
+                    "low": pd.Series(dtype="float64"),
+                    "close": pd.Series(dtype="float64"),
+                }
+            ),
+            interval="4h",
+            target=_SQUEEZE_TARGET,
+            frozen_at=0,
+        )
+
+
+def test_append_squeeze_samples_dedupes_and_roundtrips(tmp_path: Path) -> None:
+    path = tmp_path / "squeeze.jsonl"
+    first = _squeeze_sample("AAA", 100, True)
+    second = _squeeze_sample("AAA", 200, False)
+
+    assert append_squeeze_samples(path, [first]) == 1
+    assert append_squeeze_samples(path, [first, second]) == 1
+    assert load_squeeze_samples(path) == (first, second)
+    line = json.loads(path.read_text(encoding="utf-8").splitlines()[0])
+    assert set(line) == {
+        "symbol",
+        "confirm_time",
+        "squeeze_start_index",
+        "confirm_index",
+        "entry_close",
+        "atr",
+        "end_time",
+        "end_atr",
+        "atr_change",
+        "up",
+    }
+    assert load_squeeze_samples(tmp_path / "missing.jsonl") == ()
+
+
+def test_evaluate_forward_supports_squeeze_samples_and_report_label() -> None:
+    prereg = _squeeze_prereg()
+    samples: list[SqueezeForwardSample] = []
+    for offset, symbol in enumerate(("AAA", "BBB", "CCC", "DDD")):
+        base = 1000 * (offset + 1)
+        samples.extend(
+            _squeeze_sample(symbol, base + i, up=(i < 18)) for i in range(25)
+        )
+    stats = {"AAA": (100, 42), "BBB": (100, 42), "CCC": (100, 42), "DDD": (100, 42)}
+    verdict = evaluate_forward(prereg, samples, symbol_group_stats=stats)
+
+    assert verdict.status is ForwardStatus.PASSED
+    assert verdict.n == 100
+    assert verdict.up == 72
+    assert verdict.breadth == pytest.approx(1.0)
+    record = build_evidence_record(
+        prereg,
+        verdict,
+        data_start="2026-12-30T00:00:00+00:00",
+        data_end="2027-02-01T00:00:00+00:00",
+    )
+    assert record.family == "squeeze_expansion"
+    markdown = render_markdown(
+        prereg,
+        verdict,
+        generated_at="2027-02-01T00:00:00+00:00",
+        samples_path=Path("samples.jsonl"),
+        data_end="2027-02-01T00:00:00+00:00",
+    )
+    assert "同品种前向无条件 ATR14 上升率" in markdown
+    assert "passed" in markdown
 
 
 # ---------------------------------------------------------------- CLI
@@ -576,6 +921,54 @@ def test_main_writes_pending_report_without_evidence(tmp_path: Path) -> None:
     assert not (tmp_path / "samples.jsonl").exists()
 
 
+def test_main_rejects_void_hypothesis_without_writing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    prereg = replace(
+        _prereg(),
+        invalidated_at="2026-12-30T12:00:00+00:00",
+        invalidation_reason="旧口径作废",
+        superseded_by="R-BASE-ATLAS-5M-002",
+    )
+    registry = tmp_path / "registry.json"
+    registry.write_text(
+        json.dumps(
+            registry_payload([prereg], generated_at="2026-12-29T00:00:00+00:00"),
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    code = main(
+        [
+            "--hypothesis-id",
+            prereg.hypothesis_id,
+            "--registry",
+            str(registry),
+            "--kline-dir",
+            str(tmp_path / "klines"),
+            "--samples",
+            str(tmp_path / "samples.jsonl"),
+            "--output-dir",
+            str(tmp_path / "review"),
+            "--ledger",
+            str(tmp_path / "trials.jsonl"),
+            "--evidence-dir",
+            str(tmp_path / "evidence"),
+        ]
+    )
+
+    assert code == 1
+    output = capsys.readouterr().out
+    assert "作废" in output
+    assert "旧口径作废" in output
+    assert "R-BASE-ATLAS-5M-002" in output
+    assert not (tmp_path / "samples.jsonl").exists()
+    assert not (tmp_path / "review").exists()
+    assert not (tmp_path / "trials.jsonl").exists()
+    assert not (tmp_path / "evidence").exists()
+
+
 def test_main_rejects_unknown_hypothesis(tmp_path: Path) -> None:
     registry = tmp_path / "registry.json"
     registry.write_text(
@@ -599,3 +992,66 @@ def test_main_rejects_unknown_hypothesis(tmp_path: Path) -> None:
         )
         == 1
     )
+
+
+def test_main_squeeze_pending_report_uses_forward_baseline(tmp_path: Path) -> None:
+    prereg = _squeeze_prereg()
+    registry = tmp_path / "registry.json"
+    registry.write_text(
+        json.dumps(
+            registry_payload([prereg], generated_at="2026-12-29T00:00:00+00:00"),
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    kline_dir = tmp_path / "klines"
+    kline_dir.mkdir()
+    start = int(datetime(2027, 1, 1, tzinfo=UTC).timestamp())
+    times = start + np.arange(80, dtype=np.int64) * 4 * 3600
+    bars = pd.DataFrame(
+        {
+            "time": times,
+            "open": np.full(80, 100.0),
+            "high": np.full(80, 100.5),
+            "low": np.full(80, 99.5),
+            "close": np.full(80, 100.0),
+            "volume": np.full(80, 1.0),
+        }
+    )
+    for symbol in FROZEN_SYMBOLS:
+        bars.to_parquet(kline_dir / f"{symbol}_4h.parquet", index=False)
+
+    code = main(
+        [
+            "--hypothesis-id",
+            prereg.hypothesis_id,
+            "--registry",
+            str(registry),
+            "--kline-dir",
+            str(kline_dir),
+            "--samples",
+            str(tmp_path / "samples.jsonl"),
+            "--output-dir",
+            str(tmp_path / "review"),
+            "--ledger",
+            str(tmp_path / "trials.jsonl"),
+            "--evidence-dir",
+            str(tmp_path / "evidence"),
+        ]
+    )
+
+    assert code == 0
+    payload = json.loads(
+        (
+            tmp_path / "review" / f"BASE_RATE_FORWARD_{prereg.hypothesis_id}.json"
+        ).read_text(encoding="utf-8")
+    )
+    assert payload["status"] == "pending"
+    assert payload["n"] == 0
+    assert payload["baseline_n_forward"] > 0
+    assert payload["spec_hash"] == prereg.spec_hash
+    assert not (tmp_path / "samples.jsonl").exists()
+    assert not (
+        tmp_path / "evidence" / f"base_rate_forward_{prereg.hypothesis_id}.json"
+    ).exists()
+    assert not (tmp_path / "trials.jsonl").exists()

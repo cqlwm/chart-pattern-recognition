@@ -15,6 +15,10 @@ TA-Lib 已从运行时依赖降为 dev 依赖，只在这里充当「标准答�
 4. 截断等价（因果性）：`f(前 k 根)[..k]` 必须与 `f(全序列)[..k]` 逐位相等。指标与棘轮
    都是递推/累计的，任何一处偷偷引入全局统计（全样本均值、分位数、末值归一化）都会
    在这里立刻暴露，而这类未来函数在整段回测里极难发现。
+5. Squeeze Momentum 的窗口原语（SMA / STDDEV / MAX / MIN / LINEARREG / TRANGE）用
+   `assert_allclose(rtol=1e-12, atol=1e-12)` 对拍（STDDEV 因 TA-Lib 的 E[x²] − E[x]²
+   相消误差放宽到 1e-8）：向量化规约的加法顺序与 TA-Lib 的运行和不同，不按 ulp 卡。
+   TRANGE 第 0 根 TA-Lib 返回 NaN，本项目按 Pine 口径取 `high - low`，只从第 1 根起对比。
 """
 
 from __future__ import annotations
@@ -30,8 +34,14 @@ from numpy.typing import NDArray
 
 import chart_pattern_recognition.alpha_trend_indicator as alpha_v1
 from chart_pattern_recognition.indicators import (
+    linear_regression_value,
     money_flow_index,
+    rolling_max,
+    rolling_min,
+    rolling_stdev,
+    simple_moving_average,
     sma_seeded_ema,
+    true_range,
     wilders_atr,
 )
 
@@ -356,3 +366,70 @@ def test_alpha_trend_columns_are_causal_under_truncation(name: str, bars: Bars) 
                 got[column].to_numpy(),
                 f"alpha/{name}/{column}/k={point}",
             )
+
+
+@pytest.mark.parametrize("name,bars", _ALL_CASES, ids=[name for name, _ in _ALL_CASES])
+@pytest.mark.parametrize("period", (2, 8, 20))
+def test_squeeze_primitives_match_talib(name: str, bars: Bars, period: int) -> None:
+    """Squeeze Momentum 原语与 TA-Lib 对拍（数值容差，不按 ulp 卡）。
+
+    原语用 `sliding_window_view` 向量化规约，加法顺序与 TA-Lib 的运行和不同：
+    SMA / MAX / MIN / LINEARREG 实测相对偏差 ≤1e-13，按 rtol=1e-12、atol=1e-12 对拍；
+    STDDEV 因为 TA-Lib 用 E[x²] − E[x]² 存在相消误差（高价品种 p=2 实测相对偏差约
+    1.5e-9），放宽到 rtol=1e-8、atol=1e-12（仍能拦住任何真实公式错误）。
+    TRANGE 第 0 根 TA-Lib 返回 NaN，本项目按 Pine 口径取 high - low，只从第 1 根起对比。
+    """
+    close = bars.close
+    checks: list[tuple[str, NDArray[np.float64], NDArray[np.float64]]] = [
+        (
+            "SMA",
+            simple_moving_average(close, period),
+            np.asarray(ta.SMA(close, timeperiod=period), dtype=np.float64),
+        ),
+        (
+            "STDDEV",
+            rolling_stdev(close, period),
+            np.asarray(ta.STDDEV(close, timeperiod=period), dtype=np.float64),
+        ),
+        (
+            "MAX",
+            rolling_max(close, period),
+            np.asarray(ta.MAX(close, timeperiod=period), dtype=np.float64),
+        ),
+        (
+            "MIN",
+            rolling_min(close, period),
+            np.asarray(ta.MIN(close, timeperiod=period), dtype=np.float64),
+        ),
+        (
+            "LINEARREG",
+            linear_regression_value(close, period),
+            np.asarray(ta.LINEARREG(close, timeperiod=period), dtype=np.float64),
+        ),
+    ]
+    tolerances: dict[str, float] = {"STDDEV": 1e-8}
+    for label, got, want in checks:
+        assert np.array_equal(np.isnan(got), np.isnan(want)), (
+            f"{label}/{name}/P={period}: NaN 位置不一致"
+        )
+        np.testing.assert_allclose(
+            got,
+            want,
+            rtol=tolerances.get(label, 1e-12),
+            atol=1e-12,
+            equal_nan=True,
+            err_msg=f"{label}/{name}/P={period}",
+        )
+
+    got_tr = true_range(bars.high, bars.low, bars.close)
+    want_tr = np.asarray(ta.TRANGE(bars.high, bars.low, bars.close), dtype=np.float64)
+    assert got_tr[0] == bars.high[0] - bars.low[0], (
+        "第 0 根 TR 必须是 high - low（Pine 口径）"
+    )
+    np.testing.assert_allclose(
+        got_tr[1:],
+        want_tr[1:],
+        rtol=1e-12,
+        atol=1e-12,
+        err_msg=f"TRANGE/{name}/P={period}",
+    )

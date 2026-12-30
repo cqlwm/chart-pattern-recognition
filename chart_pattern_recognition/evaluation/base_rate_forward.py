@@ -1,15 +1,25 @@
 """基率池预注册的前向采样与判据（`base-rate-forward-v1`）。
 
-预注册：`.memory/90-preregistration-base-rate-atlas-5m-staircase.md`（`R-BASE-ATLAS-5M-001`）。
+预注册：
+- `.memory/90-preregistration-base-rate-atlas-5m-staircase.md`（`R-BASE-ATLAS-5M-001`，结构图谱）
+- `.memory/92-preregistration-squeeze-usdm-4h-long-future5.md`
+  （`R-BASE-SQUEEZE-4H-LONG-001`，`squeeze_expansion`）
 
-- 只收 `confirm_time >= frozen_at`（UTC 00:00）的窗口；旧样本不得回测。
+- 只收 `confirm_time > frozen_at`（UTC 00:00，confirm_time 为收盘时刻）的窗口；旧样本不得回测。
 - 非重叠：同品种上按 `confirm_index` 升序，若某信号的结果窗（到 `end_confirm_index`）与上一个
   已接受信号的结果窗重叠，则跳过该信号、不计数。
 - 前向样本写 append-only JSONL（`.data/forward/base_rate_{hypothesis_id}.jsonl`），按
-  `(symbol, confirm_time)` 去重；字段：`symbol, confirm_time, anchor_index, confirm_index,
-  entry_close, atr, end_time, end_price, net_atr, up`（`end_time` = 第 N 个已确认折点的确认根时间）。
-- 前向基线（只作对照，不替换冻结基线）：同 group（锚点 × 腿数 × horizon）全部 patterns 在
-  `frozen_at` 之后已结算窗口的 up 率；按品种同样切分，用于广度判据。
+  `(symbol, confirm_time)` 去重：
+  - 结构图谱：`symbol, confirm_time, anchor_index, confirm_index, entry_close, atr, end_time,
+    end_price, net_atr, up`（`end_time` = 第 N 个已确认折点的确认根时间）。
+  - 挤压释放：`symbol, confirm_time, squeeze_start_index, confirm_index, entry_close, atr,
+    end_time, end_atr, atr_change, up`（`confirm_time` = 释放根收盘时刻，`end_time` =
+    释放根之后第 k 根的收盘时刻，`up = end_atr > atr`，即 `ATR14上升`）。
+- 前向基线（只作对照，不替换冻结基线）：
+  - 结构图谱：同 group（锚点 × 腿数 × horizon）全部 patterns 在 `frozen_at` 之后已结算窗口的
+    up 率；按品种同样切分，用于广度判据。
+  - 挤压释放：同 8 品种、同周期、冻结之后所有有效 bar 的无条件 ATR14 上升率
+    （`[start, n-1-k)` 且该 bar 收盘时刻 `> frozen_at`）；按品种同样切分，用于广度判据。
 - 判据（全部满足才通过）：`n >= min_forward_n`；前向 lift 对冻结基线的 Wald 95% CI 下界 >
   `min_lift_ci_low`；广度 >= `min_breadth`（品种前向 `n >= 3` 且该品种前向 up 率 > 该品种前向
   同口径基线；正品种数 / 有前向事件的品种数）。
@@ -24,6 +34,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
@@ -31,7 +42,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import cast
+from typing import Protocol, cast
 
 import numpy as np
 import pandas as pd
@@ -47,10 +58,18 @@ from ..analysis.structure_atlas import (
 from ..atr import atr_series
 from ..evidence_tier import EvidenceTier
 from ..instruments import Market, interval_slug
+from ..intervals import bar_close
 from ..research.base_rate_gate import Preregistration, load_registry
+from ..research.base_rates import BaseRateFamily
 from ..research.evidence import EvidenceFile, EvidenceRecord, save_evidence
 from ..research.ledger import DEFAULT_FAMILY_BUDGET, TrialLedger, TrialRecord
 from ..zigzag import zigzag_indicator
+from .squeeze_momentum_report import (
+    ScanSpec,
+    SymbolFacts,
+    build_facts,
+    release_events,
+)
 
 __all__ = [
     "DEFAULT_EVIDENCE_DIR",
@@ -61,24 +80,31 @@ __all__ = [
     "DEFAULT_REGISTRY",
     "DEFAULT_REVIEW_DIR",
     "FORWARD_VERSION",
+    "FROZEN_SQUEEZE_FINGERPRINT",
     "FROZEN_SYMBOLS",
     "SYMBOL_MIN_N",
     "ForwardSample",
     "ForwardStatus",
     "ForwardVerdict",
     "FrozenPattern",
+    "FrozenSqueeze",
+    "SqueezeForwardSample",
     "SymbolRow",
     "SymbolScan",
     "append_forward_evidence",
     "append_samples",
+    "append_squeeze_samples",
     "build_evidence_record",
+    "collect_squeeze_forward",
     "collect_symbol_forward",
     "evaluate_forward",
     "load_samples",
+    "load_squeeze_samples",
     "main",
     "parse_frozen_definition",
     "render_markdown",
     "report_payload",
+    "scan_squeeze_forward",
     "scan_symbol_forward",
     "select_non_overlapping",
 ]
@@ -109,6 +135,11 @@ SYMBOL_MIN_N = 3
 _REQUIRED_COLUMNS = ("time", "high", "low", "close")
 _ANCHOR_KINDS: dict[str, str] = {"高锚点": "high", "低锚点": "low"}
 _WINDOW_PATTERN = re.compile(r"^未来(\d+)笔$")
+_SQUEEZE_WINDOW_PATTERN = re.compile(r"^未来(\d+)根$")
+_SQUEEZE_LONG_PATTERN = re.compile(r"^挤压释放·持续≥(\d+)根$")
+#: 挤压释放前向冻结口径：默认 `ScanSpec` 指纹（与 Stage 1 扫描报告一致）。
+FROZEN_SQUEEZE_FINGERPRINT = "f001775d9d0b1304"
+_SQUEEZE_SPEC = ScanSpec()
 
 
 class ForwardStatus(StrEnum):
@@ -130,8 +161,16 @@ class FrozenPattern:
 
 
 @dataclass(frozen=True, slots=True)
+class FrozenSqueeze:
+    """预注册冻结的挤压释放格定义；`long_min_bars=None` 表示任意持续时长。"""
+
+    long_min_bars: int | None
+    window_bars: int
+
+
+@dataclass(frozen=True, slots=True)
 class ForwardSample:
-    """一条前向已结算、非重叠的样本（字段与 90 号预注册一致）。"""
+    """一条结构图谱前向已结算、非重叠的样本（字段与 90 号预注册一致）。"""
 
     symbol: str
     confirm_time: int
@@ -160,11 +199,44 @@ class ForwardSample:
 
 
 @dataclass(frozen=True, slots=True)
-class SymbolScan:
-    """一个品种的前向扫描结果：非重叠样本 + 同组（全部 patterns）前向基线计数。"""
+class SqueezeForwardSample:
+    """一条挤压释放前向已结算、非重叠的样本（字段与 92 号预注册一致）。"""
 
     symbol: str
-    samples: tuple[ForwardSample, ...]
+    confirm_time: int
+    squeeze_start_index: int
+    confirm_index: int
+    entry_close: float
+    atr: float
+    end_time: int
+    end_atr: float
+    atr_change: float
+    up: bool
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "symbol": self.symbol,
+            "confirm_time": self.confirm_time,
+            "squeeze_start_index": self.squeeze_start_index,
+            "confirm_index": self.confirm_index,
+            "entry_close": self.entry_close,
+            "atr": self.atr,
+            "end_time": self.end_time,
+            "end_atr": self.end_atr,
+            "atr_change": self.atr_change,
+            "up": self.up,
+        }
+
+
+ForwardSampleT = ForwardSample | SqueezeForwardSample
+
+
+@dataclass(frozen=True, slots=True)
+class SymbolScan:
+    """一个品种的前向扫描结果：非重叠样本 + 前向对照基线计数。"""
+
+    symbol: str
+    samples: tuple[ForwardSampleT, ...]
     group_observed: int
     group_up: int
     skipped_overlap: int
@@ -204,8 +276,35 @@ class ForwardVerdict:
     symbol_rows: tuple[SymbolRow, ...]
 
 
-def parse_frozen_definition(condition: str, window: str) -> FrozenPattern:
-    """从冻结的格文本解析出扫描需要的锚点 / 腿数 / 模式 / horizon；不合格式直接报错。"""
+def parse_frozen_definition(
+    condition: str,
+    window: str,
+    *,
+    outcome: str | None = None,
+) -> FrozenPattern | FrozenSqueeze:
+    """解析冻结的格文本；结构图谱 → `FrozenPattern`，挤压释放 → `FrozenSqueeze`。
+
+    挤压释放支持 `挤压释放`（任意持续）与 `挤压释放·持续≥N根`，窗口必须是 `未来k根`；
+    传入 `outcome` 时校验结果为 `ATR14上升`。其它文本直接报错。
+    """
+    if condition == "挤压释放" or condition.startswith("挤压释放"):
+        if outcome is not None and outcome != "ATR14上升":
+            raise ValueError(f"挤压释放的结果口径不是「ATR14上升」：{outcome!r}")
+        match_window = _SQUEEZE_WINDOW_PATTERN.match(window)
+        if match_window is None:
+            raise ValueError(f"挤压释放的测量窗不是「未来N根」：{window!r}")
+        window_bars = int(match_window.group(1))
+        if window_bars < 1:
+            raise ValueError(f"挤压释放的测量窗必须 >=1：{window!r}")
+        if condition == "挤压释放":
+            return FrozenSqueeze(long_min_bars=None, window_bars=window_bars)
+        match_long = _SQUEEZE_LONG_PATTERN.match(condition)
+        if match_long is None:
+            raise ValueError(f"挤压释放条件格式不对：{condition!r}")
+        long_min_bars = int(match_long.group(1))
+        if long_min_bars < 1:
+            raise ValueError(f"挤压持续门槛必须 >=1：{condition!r}")
+        return FrozenSqueeze(long_min_bars=long_min_bars, window_bars=window_bars)
     parts = condition.split("·")
     if len(parts) != 4 or parts[0] != "结构图谱":
         raise ValueError(f"不是结构图谱条件：{condition!r}")
@@ -229,9 +328,17 @@ def parse_frozen_definition(condition: str, window: str) -> FrozenPattern:
     )
 
 
-def select_non_overlapping(
-    candidates: Sequence[tuple[ForwardSample, int]],
-) -> tuple[tuple[ForwardSample, ...], int]:
+class _ConfirmedSample(Protocol):
+    @property
+    def confirm_index(self) -> int: ...
+
+    @property
+    def confirm_time(self) -> int: ...
+
+
+def select_non_overlapping[SampleT: _ConfirmedSample](
+    candidates: Sequence[tuple[SampleT, int]],
+) -> tuple[tuple[SampleT, ...], int]:
     """同品种按 `confirm_index` 升序；结果窗 `[confirm_index, end_confirm]` 重叠就跳过。
 
     入参每项是 `(样本, end_confirm_index)`；返回 `(接受的样本, 跳过的重叠数)`。
@@ -239,7 +346,7 @@ def select_non_overlapping(
     ordered = sorted(
         candidates, key=lambda item: (item[0].confirm_index, item[0].confirm_time)
     )
-    accepted: list[ForwardSample] = []
+    accepted: list[SampleT] = []
     skipped = 0
     last_end = -1
     for sample, end_confirm in ordered:
@@ -362,16 +469,152 @@ def scan_symbol_forward(
     )
 
 
+def collect_squeeze_forward(
+    symbol: str,
+    facts: SymbolFacts,
+    *,
+    interval: str,
+    target: FrozenSqueeze,
+    frozen_at: int,
+) -> SymbolScan:
+    """在 `squeeze-momentum-scan-v1` 事实数组上收集挤压释放前向样本与前向对照基线。
+
+    - 最后一根 K 线不算已结算：事件与基线的右边界止于 `n - 2`。
+    - 事件：`释放根 index` 位于 `[momentum_start, n - 1 - k)`、释放根收盘时刻 `> frozen_at`、
+      `duration >= long_min_bars`（若冻结门槛非空）、窗口两端 ATR 有限；
+      `up = atr[index + k] > atr[index]`。
+    - 前向对照基线：同一区间内满足该 bar 收盘时刻 `> frozen_at` 且窗口两端 ATR 有限的所有
+      bar 的 `atr[i + k] > atr[i]` 频率（按品种同样切分，用于广度判据）。
+    """
+    n = int(facts.close.size)
+    times = np.asarray(facts.time, dtype=np.int64)
+    close = np.asarray(facts.close, dtype=np.float64)
+    atr = np.asarray(facts.atr, dtype=np.float64)
+    momentum = np.asarray(facts.momentum, dtype=np.float64)
+    if times.size != n or atr.size != n or momentum.size != n:
+        raise ValueError("SymbolFacts 数组长度不一致")
+    data_end = int(times[-1]) if times.size else 0
+    settled_end = max(n - 1, 0)
+    finite_indices = np.flatnonzero(np.isfinite(momentum[:settled_end]))
+    if finite_indices.size == 0 or n == 0:
+        return SymbolScan(
+            symbol=symbol,
+            samples=(),
+            group_observed=0,
+            group_up=0,
+            skipped_overlap=0,
+            bars=n,
+            data_end=data_end,
+        )
+    start = int(finite_indices[0])
+    window_bars = target.window_bars
+    limit = settled_end - window_bars
+    close_times = np.array(
+        [bar_close(interval, int(value)) for value in times], dtype=np.int64
+    )
+    group_observed = 0
+    group_up = 0
+    if limit > start:
+        atr_now = atr[start:limit]
+        atr_future = atr[start + window_bars : limit + window_bars]
+        time_mask = close_times[start:limit] > frozen_at
+        atr_valid = (
+            time_mask & np.isfinite(atr_now) & np.isfinite(atr_future)
+        )
+        atr_up = (atr_future > atr_now) & atr_valid
+        group_observed = int(np.count_nonzero(atr_valid))
+        group_up = int(np.count_nonzero(atr_up))
+
+    candidates: list[tuple[SqueezeForwardSample, int]] = []
+    for event in release_events(facts.state[:settled_end]):
+        index = event.index
+        if index < start or index >= limit:
+            continue
+        confirm_time = int(close_times[index])
+        if confirm_time <= frozen_at:
+            continue
+        if target.long_min_bars is not None and event.duration < target.long_min_bars:
+            continue
+        atr_now = float(atr[index])
+        atr_future = float(atr[index + window_bars])
+        if not (math.isfinite(atr_now) and math.isfinite(atr_future)):
+            continue
+        up = bool(atr_future > atr_now)
+        candidates.append(
+            (
+                SqueezeForwardSample(
+                    symbol=symbol,
+                    confirm_time=confirm_time,
+                    squeeze_start_index=int(index - event.duration),
+                    confirm_index=int(index),
+                    entry_close=float(close[index]),
+                    atr=atr_now,
+                    end_time=int(close_times[index + window_bars]),
+                    end_atr=atr_future,
+                    atr_change=float(atr_future - atr_now),
+                    up=up,
+                ),
+                int(index + window_bars),
+            )
+        )
+    accepted, skipped = select_non_overlapping(candidates)
+    return SymbolScan(
+        symbol=symbol,
+        samples=accepted,
+        group_observed=group_observed,
+        group_up=group_up,
+        skipped_overlap=skipped,
+        bars=n,
+        data_end=data_end,
+    )
+
+
+def scan_squeeze_forward(
+    symbol: str,
+    bars: pd.DataFrame,
+    *,
+    interval: str,
+    target: FrozenSqueeze,
+    frozen_at: int,
+    spec: ScanSpec = _SQUEEZE_SPEC,
+) -> SymbolScan:
+    """读一个品种的 K 线，按冻结的 `squeeze-momentum-scan-v1` 口径回放并收集前向样本。
+
+    默认 `ScanSpec()` 指纹必须等于 `FROZEN_SQUEEZE_FINGERPRINT`（`f001775d9d0b1304`）；
+    与 Stage 1 扫描报告口径不一致时直接报错。
+    """
+    if spec.fingerprint() != FROZEN_SQUEEZE_FINGERPRINT:
+        raise ValueError(
+            f"挤压扫描口径指纹 {spec.fingerprint()} 与冻结值 "
+            f"{FROZEN_SQUEEZE_FINGERPRINT} 不一致"
+        )
+    missing = [name for name in _REQUIRED_COLUMNS if name not in bars.columns]
+    if missing:
+        raise ValueError(f"{symbol} 缺少字段：{', '.join(missing)}")
+    if bars.empty:
+        raise ValueError(f"{symbol} 行情为空")
+    ordered = bars.sort_values("time").reset_index(drop=True)
+    facts = build_facts(symbol, ordered, spec)
+    return collect_squeeze_forward(
+        symbol,
+        facts,
+        interval=interval,
+        target=target,
+        frozen_at=frozen_at,
+    )
+
+
 def evaluate_forward(
     prereg: Preregistration,
-    samples: Sequence[ForwardSample],
+    samples: Sequence[ForwardSampleT],
     *,
     symbol_group_stats: Mapping[str, tuple[int, int]],
     symbol_min_n: int = SYMBOL_MIN_N,
 ) -> ForwardVerdict:
-    """按 90 号预注册的判据评估前向样本。
+    """按冻结预注册的判据评估前向样本（结构图谱与挤压释放共用判据容器）。
 
-    `symbol_group_stats`：品种 → (同组全部 patterns 前向已结算窗口数, 其中 up 数)。
+    `symbol_group_stats`：品种 → (前向同口径基线的已结算窗口数, 其中 up 数)；
+    结构图谱是同组全部 patterns，挤压释放是同品种冻结后所有有效 bar 的无条件 ATR14 上升计数。
     """
     n = len(samples)
     up = sum(1 for item in samples if item.up)
@@ -505,6 +748,63 @@ def append_samples(path: Path, samples: Sequence[ForwardSample]) -> int:
     return len(fresh)
 
 
+def squeeze_sample_from_dict(data: Mapping[str, object]) -> SqueezeForwardSample:
+    """读一行挤压释放前向样本；字段缺失或类型不符直接报错。"""
+    return SqueezeForwardSample(
+        symbol=_str_field(data, "symbol"),
+        confirm_time=_int_field(data, "confirm_time"),
+        squeeze_start_index=_int_field(data, "squeeze_start_index"),
+        confirm_index=_int_field(data, "confirm_index"),
+        entry_close=_float_field(data, "entry_close"),
+        atr=_float_field(data, "atr"),
+        end_time=_int_field(data, "end_time"),
+        end_atr=_float_field(data, "end_atr"),
+        atr_change=_float_field(data, "atr_change"),
+        up=_bool_field(data, "up"),
+    )
+
+
+def load_squeeze_samples(path: Path) -> tuple[SqueezeForwardSample, ...]:
+    """读 append-only 挤压释放 JSONL；文件不存在视为空。"""
+    if not path.exists():
+        return ()
+    samples: list[SqueezeForwardSample] = []
+    with path.open(encoding="utf-8") as handle:
+        for line in handle:
+            if not line.strip():
+                continue
+            payload: object = json.loads(line)
+            if not isinstance(payload, Mapping):
+                raise TypeError(f"{path.name} 的样本行必须是 JSON 对象")
+            samples.append(
+                squeeze_sample_from_dict(cast(Mapping[str, object], payload))
+            )
+    return tuple(samples)
+
+
+def append_squeeze_samples(
+    path: Path, samples: Sequence[SqueezeForwardSample]
+) -> int:
+    """append-only 追加挤压释放样本；按 `(symbol, confirm_time)` 去重，返回新增条数。"""
+    seen = {(item.symbol, item.confirm_time) for item in load_squeeze_samples(path)}
+    fresh: list[SqueezeForwardSample] = []
+    for item in samples:
+        key = (item.symbol, item.confirm_time)
+        if key in seen:
+            continue
+        seen.add(key)
+        fresh.append(item)
+    if not fresh:
+        return 0
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as handle:
+        for item in fresh:
+            handle.write(
+                json.dumps(item.to_dict(), ensure_ascii=False, sort_keys=True) + "\n"
+            )
+    return len(fresh)
+
+
 # ---------------------------------------------------------------- 报告
 
 
@@ -576,6 +876,12 @@ def _fmt_lift(value: float | None) -> str:
     return "—" if value is None else f"{value * 100:+.1f}pp"
 
 
+def _baseline_scope_label(prereg: Preregistration) -> str:
+    if prereg.cell.family is BaseRateFamily.SQUEEZE_EXPANSION:
+        return "同品种前向无条件 ATR14 上升率"
+    return "同组全部 patterns 前向已结算窗口 up 率"
+
+
 def render_markdown(
     prereg: Preregistration,
     verdict: ForwardVerdict,
@@ -616,7 +922,8 @@ def render_markdown(
             f"{breadth_ok}）"
         ),
         (
-            f"- 前向同组基线（对照，不替换冻结基线）：{_fmt_pct(verdict.baseline_rate_forward)}"
+            f"- 前向对照基线（{_baseline_scope_label(prereg)}；不替换冻结基线）："
+            f"{_fmt_pct(verdict.baseline_rate_forward)}"
             f"（n={verdict.baseline_n_forward}）"
         ),
         "",
@@ -656,6 +963,8 @@ def build_evidence_record(
     data_end: str,
 ) -> EvidenceRecord:
     """终态（passed / killed）的证据行；`mean/win_rate` 记前向 up 率，`ci_low/high` 记 lift 的 Wald 区间。"""
+    if not prereg.is_active:
+        raise ValueError("预注册已作废，不得写入 evidence")
     if verdict.status is ForwardStatus.PENDING:
         raise ValueError("前向样本未达最小样本（pending），不得写 evidence")
     if verdict.up_rate is None or verdict.lift_ci_low is None or verdict.lift_ci_high is None:
@@ -836,7 +1145,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     if prereg is None:
         print(f"registry 中没有预注册：{args.hypothesis_id}")
         return 1
-    target = parse_frozen_definition(prereg.cell.condition, prereg.cell.window)
+    if not prereg.is_active:
+        detail = f"原因：{prereg.invalidation_reason or '未注明'}"
+        if prereg.superseded_by:
+            detail += f"；替代：{prereg.superseded_by}"
+        print(
+            f"预注册已作废，禁止前向采样：{prereg.hypothesis_id}（{detail}）；"
+            "请先按新口径重新预注册"
+        )
+        return 1
+    target = parse_frozen_definition(
+        prereg.cell.condition,
+        prereg.cell.window,
+        outcome=prereg.cell.outcome,
+    )
     frozen_at = _frozen_at_epoch(prereg.frozen_at)
     interval = prereg.cell.interval
     slug = interval_slug(interval)
@@ -849,17 +1171,28 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"[{symbol}] 缺 {path.name}，跳过")
             continue
         bars = pd.read_parquet(path)
-        scans.append(
-            scan_symbol_forward(
-                symbol,
-                interval,
-                bars,
-                target=target,
-                frozen_at=frozen_at,
+        if isinstance(target, FrozenSqueeze):
+            scans.append(
+                scan_squeeze_forward(
+                    symbol,
+                    bars,
+                    interval=interval,
+                    target=target,
+                    frozen_at=frozen_at,
+                )
             )
-        )
+        else:
+            scans.append(
+                scan_symbol_forward(
+                    symbol,
+                    interval,
+                    bars,
+                    target=target,
+                    frozen_at=frozen_at,
+                )
+            )
     if not scans:
-        print("没有可扫描的 5m K 线")
+        print(f"没有可扫描的 {interval} K 线")
         return 1
 
     samples_path = (
@@ -867,9 +1200,24 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.samples is not None
         else DEFAULT_FORWARD_DIR / f"base_rate_{prereg.hypothesis_id}.jsonl"
     )
-    fresh = [sample for scan in scans for sample in scan.samples]
-    added = append_samples(samples_path, fresh)
-    samples = load_samples(samples_path)
+    if isinstance(target, FrozenSqueeze):
+        squeeze_fresh = [
+            sample
+            for scan in scans
+            for sample in scan.samples
+            if isinstance(sample, SqueezeForwardSample)
+        ]
+        added = append_squeeze_samples(samples_path, squeeze_fresh)
+        samples: tuple[ForwardSampleT, ...] = load_squeeze_samples(samples_path)
+    else:
+        atlas_fresh = [
+            sample
+            for scan in scans
+            for sample in scan.samples
+            if isinstance(sample, ForwardSample)
+        ]
+        added = append_samples(samples_path, atlas_fresh)
+        samples = load_samples(samples_path)
     verdict = evaluate_forward(
         prereg,
         samples,

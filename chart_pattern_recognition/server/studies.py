@@ -44,12 +44,14 @@ from ..analysis.trend_channel import (
 )
 from ..atr import atr_series
 from ..intervals import bar_open
+from ..squeeze_momentum import SqueezeState, squeeze_momentum
 from ..zigzag import PivotKind, ZigzagPivot, ZigzagResult, zigzag_indicator
 
 __all__ = [
     "ALPHA_TREND_STUDY_VERSION",
     "CHANLUN_STUDY_VERSION",
     "DAILY_OHLC_STUDY_VERSION",
+    "SQUEEZE_MOMENTUM_STUDY_VERSION",
     "STRUCTURE_HEALTH_STUDY_VERSION",
     "STUDY_MAX_CHANNEL_LINES",
     "TREND_CHANNEL_STUDY_VERSION",
@@ -60,6 +62,9 @@ __all__ = [
     "ChanlunStudy",
     "DailyOhlcBar",
     "DailyOhlcStudy",
+    "SqueezeMomentumSample",
+    "SqueezeMomentumStudy",
+    "SqueezeSpec",
     "StructureHealthStudy",
     "StructurePoint",
     "StudyKind",
@@ -73,6 +78,7 @@ __all__ = [
 ALPHA_TREND_STUDY_VERSION = "alpha-trend-v1"
 CHANLUN_STUDY_VERSION = CHANLUN_VERSION
 DAILY_OHLC_STUDY_VERSION = "daily-ohlc-v1"
+SQUEEZE_MOMENTUM_STUDY_VERSION = "squeeze-momentum-v1"
 ZIGZAG_STUDY_VERSION = "zigzag-v1"
 TREND_CHANNEL_STUDY_VERSION = TREND_CHANNEL_VERSION
 STRUCTURE_HEALTH_STUDY_VERSION = DEFAULT_STRUCTURE_SPEC.version
@@ -88,6 +94,18 @@ class StudyKind(StrEnum):
     STRUCTURE_HEALTH = "structure_health"
     CHANLUN = "chanlun"
     DAILY_OHLC = "daily_ohlc"
+    SQUEEZE_MOMENTUM = "squeeze_momentum"
+
+
+@dataclass(frozen=True, slots=True)
+class SqueezeSpec:
+    """`squeeze_momentum` 的指标参数；其余 kind 不使用。"""
+
+    bb_length: int = 20
+    bb_multiple: float = 1.5
+    kc_length: int = 20
+    kc_multiple: float = 1.5
+    use_true_range: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,10 +115,18 @@ class StudySpec:
     kind: StudyKind
     period: int = 8
     atr_multiple: float = 1.0
+    squeeze: SqueezeSpec = SqueezeSpec()
 
     @property
     def key(self) -> str:
         """稳定的 dataset key，前端必须用同一格式生成。"""
+        if self.kind is StudyKind.SQUEEZE_MOMENTUM:
+            params = self.squeeze
+            return (
+                f"{self.kind.value}:{params.bb_length}:"
+                f"{params.bb_multiple:.6f}:{params.kc_length}:"
+                f"{params.kc_multiple:.6f}:{int(params.use_true_range)}"
+            )
         return f"{self.kind.value}:{self.period}:{self.atr_multiple:.6f}"
 
 
@@ -203,6 +229,23 @@ class DailyOhlcStudy:
     bars: tuple[DailyOhlcBar, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class SqueezeMomentumSample:
+    """动量有效段内的一根 K 线：线性回归值与挤压三态。"""
+
+    index: int
+    momentum: float
+    state: SqueezeState
+
+
+@dataclass(frozen=True, slots=True)
+class SqueezeMomentumStudy:
+    """挤压动量实例的数据集：只含动量已脱离 warmup 的样本。"""
+
+    version: str
+    samples: tuple[SqueezeMomentumSample, ...]
+
+
 StudyDataset = (
     AlphaTrendStudy
     | ZigzagStudy
@@ -210,6 +253,7 @@ StudyDataset = (
     | StructureHealthStudy
     | ChanlunStudy
     | DailyOhlcStudy
+    | SqueezeMomentumStudy
 )
 
 
@@ -270,6 +314,15 @@ def build_study_datasets(
                     key=spec.key,
                     spec=spec,
                     dataset=_daily_ohlc_study(df, daily_frame),
+                )
+            )
+            continue
+        if spec.kind is StudyKind.SQUEEZE_MOMENTUM:
+            built.append(
+                BuiltStudy(
+                    key=spec.key,
+                    spec=spec,
+                    dataset=_squeeze_momentum_study(df, spec.squeeze),
                 )
             )
             continue
@@ -340,6 +393,38 @@ def _daily_ohlc_study(
         )
     )
     return DailyOhlcStudy(version=DAILY_OHLC_STUDY_VERSION, bars=bars)
+
+
+def _squeeze_momentum_study(
+    df: DataFrame,
+    params: SqueezeSpec,
+) -> SqueezeMomentumStudy:
+    """逐根挤压动量；只保留动量已脱离 warmup 且有限的样本。"""
+    result = squeeze_momentum(
+        df["high"],
+        df["low"],
+        df["close"],
+        bb_length=params.bb_length,
+        bb_mult=params.bb_multiple,
+        kc_length=params.kc_length,
+        kc_mult=params.kc_multiple,
+        use_true_range=params.use_true_range,
+    )
+    samples = tuple(
+        SqueezeMomentumSample(
+            index=index,
+            momentum=float(momentum),
+            state=SqueezeState(int(state)),
+        )
+        for index, (momentum, state) in enumerate(
+            zip(result.momentum, result.state, strict=True)
+        )
+        if isfinite(float(momentum))
+    )
+    return SqueezeMomentumStudy(
+        version=SQUEEZE_MOMENTUM_STUDY_VERSION,
+        samples=samples,
+    )
 
 
 def _trend_channel_study(
@@ -526,3 +611,16 @@ def _validate_spec(spec: StudySpec) -> None:
         raise ValueError(
             f"atr_multiple 必须为正的有限数，实际 {spec.atr_multiple}"
         )
+    if spec.kind is StudyKind.SQUEEZE_MOMENTUM:
+        params = spec.squeeze
+        if params.bb_length < 2 or params.kc_length < 2:
+            raise ValueError(
+                "bb_length / kc_length 必须 >= 2，"
+                f"实际 {params.bb_length} / {params.kc_length}"
+            )
+        for name, value in (
+            ("bb_multiple", params.bb_multiple),
+            ("kc_multiple", params.kc_multiple),
+        ):
+            if not isfinite(value) or value <= 0.0:
+                raise ValueError(f"{name} 必须为正的有限数，实际 {value}")

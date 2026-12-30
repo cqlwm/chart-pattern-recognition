@@ -1801,3 +1801,326 @@ BH 校正 p<0.05；entry 效应（e1x0−e0x0）不得为负。任一不满足�
     CI [+0.014, +0.322]；置换 placebo 的 `Δr_net` +0.058 CI [-0.123, +0.250]。
   - `poc_pos` 顶-底 `r_net` 差 -0.240 CI [-0.438, -0.036]；方向 2/2、年份 6/7、
     品种 5/8 组为负；控制后 `Δr_net` -0.102 CI [-0.256, +0.055] 跨 0。
+
+## 三十七、挤压动量基率扫描（squeeze-momentum-scan-v1，2026-12-30）
+
+入口：`evaluation/squeeze_momentum_report.py`（只读 `.data/klines/{market}`，写
+`.data/trade-review/SQUEEZE_MOMENTUM_{market}_{interval}[_tag].md/.json`；不写 `evidence/`、
+不追加 `trials.jsonl`、不进策略、不改前端）。探索计划 `.memory/91-squeeze-momentum-exploration-plan.md`。
+
+- **冻结口径**（`ScanSpec`，指纹 `f001775d9d0b1304`）：BB 20 / **1.5**×总体标准差（对齐原 Pine
+  脚本实际使用的 `kc_mult`）、KC 20 / 1.5×ATR20（TrueRange）、ATR 波动测量 14、窗 `k∈{3,5,10}` 根、
+  长挤压 ≥8 根、`min_samples=30`、`min_breadth_n=10`、分段 2025 discovery / 2026 holdout；
+  `fingerprint()` = 参数 JSON 的 sha256 前 16 位。`--bb-multiple 2.0` 走 `_bb2` 后缀，不覆盖默认报告。
+  审查修复前旧默认 2.0（指纹 `af4b4621c0bab87f`）的历史报告保留在 `_bb2` 文件，不作为当前默认口径。
+- **事件与格**：事件根 `i` 的 known_at 为第 `i` 根收盘（`build_facts` 逐点因果；`momentum`
+  首个有限下标 38）；扫描/前向剔除最后一根未收盘 K 线，有效结果窗终点 `i+k < n-1`，ATR 类要求
+  两端有限。状态画像 `runs` 只统计动量有效区间相关段。五族 × 3 窗 = 42 格：
+  `squeeze_expansion`（挤压释放 / 持续≥8 根 → 未来 k 根 ATR14 上升，基线 = 同批有效 bar
+  ATR14 上升率）、`squeeze_release_direction`（释放根动量 >0 / <0 → 未来 k 根涨 / 跌）、
+  `squeeze_quadrant`（四态 → 顺动量方向涨 / 跌）、`squeeze_flip`（四色翻转：亮绿→深绿、
+  深绿→亮绿、红→暗红、暗红→红）、`squeeze_zero_cross`（动量上穿 / 下穿零轴）。
+  四态：亮绿 `val>0 且 >prev`、深绿 `val>0 且 ≤prev`、红 `val≤0 且 <prev`、暗红 `val≤0 且 ≥prev`
+  （首根 prev=0，对齐 Pine `nz(val[1])`）。
+- **统计**：`n / successes / rate / 95% Wilson（research.stats.wilson_interval）/ baseline_n /
+  baseline_successes / baseline_rate / lift / lift Wald 95% CI（与 research/base_rates.py::lift_ci
+  同式）/ breadth（单品种 n≥10 且命中率 > 该品种基线；`positive/eligible`）/ discovery_lift /
+  holdout_lift（同年事件率 − 同年基线率）`；`n<30` → `INSUFFICIENT`，只留计数、派生字段全 None。
+  **雷达候选** = OK + `lift_ci_low>0` + `breadth≥0.5` + 2025/2026 分段 lift 同正（描述性筛选，
+  非验证、不进池）。
+- **测试**：`tests/test_squeeze_momentum_report.py` 23 用例（四态规则、挤压段/释放事件及 NONE
+  不算释放、Wald 区间公式、fingerprint、facts 与 `squeeze_momentum()`/`atr_series()` 对拍、
+  未来数据变异因果性、10 根手工样本逐格计数、长挤压阈值、空样本、聚合 rate/Wilson/lift/广度/
+  分段/雷达排序、INSUFFICIENT 隐藏概率、缺失基线/空 tally、Markdown 五段渲染、JSON 可序列化、
+  CLI 落盘与 `_bb2` 命名、缺数据跳过）。
+- **修复前首轮实跑**（旧 2.0 默认口径；当前 1.5 重跑结果见第四十章；spot/usdm × 4h/1h 各 8 品种，1d spot 7 品种缺 LINK、usdm 8 品种；
+  六份报告均 42 格 OK、0 格 INSUFFICIENT；15m 缓存短且不齐，未跑、不解读）：
+  - **状态画像**：动量有效区间内 ON 占比 28.0%–33.2%、NONE 恒 0%；每个数据集挤压段
+    375–16680 段、已释放 375–16677 段、长挤压（≥8 根）161–7403 段；持续时长均值 8.1–9.6 根、
+    中位 5–6、P90 19–22、最大 43（spot 1d）~115（spot 1h）。
+  - **H1/H2 挤压释放 → ATR14 扩张（唯一全数据集稳定进雷达的族）**：k=5 普通释放 lift：
+    spot 4h +6.9pp [+5.5, +8.3]、spot 1h +6.5 [+5.8, +7.3]、usdm 4h +6.5 [+4.9, +8.0]、
+    usdm 1h +7.2 [+5.9, +8.5]、spot 1d +7.5 [+2.4, +12.7]、usdm 1d +3.7 [-1.4, +8.8]；
+    长挤压（≥8 根）：+10.2 [+8.0, +12.3]、+7.6 [+6.5, +8.8]、+9.9 [+7.6, +12.3]、
+    +7.6 [+5.6, +9.5]、+12.8 [+4.9, +20.6]、+11.4 [+3.1, +19.6]；k=3 与 k=10 同号
+    （6 数据集 × 3 窗全部为正）；4h/1h 的 k=3/5 广度 8/8，k=10 除 usdm 1h 为 7/8 外均 8/8；
+    spot 1d 长挤压 4/4（仅 4 个品种有 ≥10 个长释放事件）、usdm 1d 6/7；4h/1h 全部扩张格与
+    全部长挤压格的 2025/2026 分段 lift 均为正（1d 普通释放 k=5 的 discovery 略负：
+    spot -0.8pp、usdm -1.0pp，1d 长挤压仍两段同正）。**长挤压释放的 lift 在 6 个数据集的
+    k=5 上全部大于普通释放**（"挤得越久，释放后波动扩张越强"）。
+  - **H3 释放方向**：4h/1h 基本为 0 或负（spot 4h 动量为正→上涨 +0.2 [-1.7, +2.2]、
+    动量为负→下跌 -2.9 [-4.9, -1.0]；usdm 4h -1.4 / -4.7；spot 1h -2.4 / -2.6；
+    usdm 1h -1.6 / -0.5）；仅 spot 1d「动量为正→上涨」+9.0 [+1.6, +16.4]（n=172，k=5）
+    进雷达，但 usdm 1d 同格仅 +1.2 [-6.2, +8.6]，不具跨数据集一致性。
+  - **H4 四态方向**：4h/1h 四态"顺动量"格 lift 全为负或约 0：k=5 亮绿→上涨
+    -1.0~-2.5pp（4h 广度 0/8，1h 广度 0–12%）、红→下跌 -0.8~-2.6pp（4h 广度 0/8）、
+    深绿/暗红约 -0.9~-1.8pp；1d 反转为小幅顺向（spot 1d 亮绿 +2.5、暗红 +4.0；usdm 1d
+    亮绿 +2.2、暗红 +2.6，暗红 3 窗均进雷达；深绿、红仍为负）。→ 方向性随周期变号，
+    不具跨周期一致性；4h/1h 上更接近轻微均值回归（幅度 1–3pp）。
+  - **H5 翻色**：4h/1h 上「动量转强·深绿→亮绿→上涨」-0.2~-3.2pp、「空头加速·暗红→红→下跌」
+    -2.5~-5.4pp 全部为负（4 个 4h/1h 数据集、3 窗）；「动量转弱·亮绿→深绿→下跌」与
+    「空头减速·红→暗红→上涨」小幅正（+0.1~+2.2pp），个别格进雷达（如 spot 4h/usdm 4h
+    空头减速 k=3、usdm 1h 转弱 k=5/10），但跨数据集/窗口不稳定。
+  - **H6 过零**：k=5 全部约 ±1pp 且 CI 多数跨 0（spot 4h +0.1/-1.0、usdm 4h +0.4/-1.1、
+    spot 1h +0.2/+0.3、usdm 1h +1.1/+0.4）；仅 spot 1h k=10 两格进雷达，不具一致性。
+  - **Stage 2 参数敏感性（修复前以 `--bb-multiple 1.5` 模拟原 Pine 口径，spot/usdm × 4h/1h；修复后默认即 1.5，Stage 2 改以 2.0 对照）**：ON 占比
+    升至 58.3%–60.3%，挤压段中位 13 根（更长）；挤压释放→ATR14 扩张 lift **更高**：k=5 普通释放
+    +8.4 / +11.5 / +12.1 / +7.0pp，长挤压 +9.5 / +13.3 / +14.4 / +7.6pp，广度均 8/8，
+    2025/2026 同正；四态/翻色格与默认口径**逐值相同**（四态只依赖回归动量，不依赖 BB 倍数）→
+    H1/H2 稳健且对参数不敏感，方向类结论（4h/1h 轻微反向）不变。
+  - **阶段结论**：唯一通过 Stage 2 的雷达族是 `squeeze_expansion`（H1/H2，尤以长挤压 ≥8 根
+    版本最强）；方向类 H3–H6 留在描述层、不进 Stage 3。下一步仅考虑把 `squeeze_expansion`
+    入池（`BaseRateFamily` 新族 + `base-rate-v4` 契约升级 + 源报告白名单），方向类不预注册；
+    Stage 4 未启动。
+    **Stage 3 已落地（2026-12-30，见第三十八章）**：仅 `squeeze_expansion` 入池（36 格 / 31 候选），
+    方向类 4 族未加进 `BaseRateFamily`、不入池。
+- **复现**：
+
+```bash
+uv run python -m chart_pattern_recognition.evaluation.squeeze_momentum_report --market spot --intervals 4h,1h,1d
+uv run python -m chart_pattern_recognition.evaluation.squeeze_momentum_report --market usdm --intervals 4h,1h,1d
+uv run python -m chart_pattern_recognition.evaluation.squeeze_momentum_report --market spot --intervals 4h,1h --bb-multiple 1.5
+uv run python -m chart_pattern_recognition.evaluation.squeeze_momentum_report --market usdm --intervals 4h,1h --bb-multiple 1.5
+```
+
+## 三十八、挤压动量入基率池（base-rate-v4，2026-12-30）
+
+探索计划 `.memory/91-squeeze-momentum-exploration-plan.md` Stage 3。仅 `squeeze_expansion`
+入池（H1/H2）；方向类 4 族（`squeeze_release_direction` / `squeeze_quadrant` /
+`squeeze_flip` / `squeeze_zero_cross`）留在描述层、未加进 `BaseRateFamily`、不入池。
+
+- **契约升级**：`research/base_rates.py` `BASE_RATE_VERSION = "base-rate-v4"`；`BaseRateFamily`
+  末尾新增 `SQUEEZE_EXPANSION = "squeeze_expansion"`；其余字段与候选规则不变。
+- **适配**（`evaluation/base_rate_report.py`，`cells_from_squeeze_expansion`）：
+  - 白名单只收默认口径 `SQUEEZE_MOMENTUM_{market}_{interval}.json`（文件名 4 段）；带参数后缀的
+    变体（`_bb2`、`_k3-5` 等）不读——`cell_id` 不含口径参数，默认与变体同名格会触发重复格错误。
+  - 只收 `family == "squeeze_expansion"` 且 `status == "OK"`、`n >= min_samples` 的格；情况 / 结果 /
+    测量窗沿用源报告标签（`挤压释放`、`挤压释放·持续≥8根`、`ATR14上升`、`未来{k}根`），校验
+    `window == 未来{window_bars}根` 与 `rate == successes / n`。
+  - 基线 = 源报告 `baseline_successes / baseline_n`（同周期全体结算窗口无条件 ATR14 上升率），
+    逐格校验与 `baseline_rate` 一致；广度 = `positive_symbols / eligible_symbols`
+    （`eligible_symbols == 0` 为 None），带入 `discovery_lift / holdout_lift`；`leave_one_out_lift`
+    为 None（源报告已带广度与分段，不依赖 sidecar）。
+  - Markdown 口径说明补「挤压动量：同周期全体结算窗口的无条件 ATR14 上升率」；族标题
+    「挤压动量 · 释放后波动扩张（squeeze_expansion）」。
+- **测试**：`tests/test_base_rates.py`（v4 版本断言 + `squeeze_expansion` round-trip）；
+  `tests/test_base_rate_report.py` 新增 3 用例（只收可测扩张格、逐字段校验报错、默认报告白名单
+  与 `_bb2`/`_k3-5` 变体排除 + 候选无 unchecked + 标题渲染）。
+- **修复前重跑结果**（2026-12-30，旧 2.0 口径；修复后为 4616 格 / 99 候选、squeeze 33 候选，见第四十章）：
+
+  旧记录：`.data/trade-review/BASE_RATES.md/.json`
+  - 16 份源报告 → **4616 格**（达到门槛 4596、样本不足 20）、**候选 97 个且全部 `unchecked = ()`**。
+    v3 的 4580 格 / 66 候选原样保留（structure_atlas 64、convergence_breakout 2）。
+  - `squeeze_expansion` **36 格全 OK**（6 份默认口径报告 × 2 情况 × 3 窗），**31 个入候选**：
+    4h/1h 两市场 24 格全入；spot 1d 5/6（普通释放·未来5根 discovery −0.8pp 落选）；usdm 1d 2/6
+    （普通释放 3 格 lift 下限为负；长挤压·未来10根下限 −2.0pp 落选）。
+  - 候选按 lift 下限降序，前 15 名均为 `squeeze_expansion`；第 1 名 spot 1d 长挤压·未来3根
+    （n=158，57.0% vs 基线 39.0%，lift +17.9pp [+10.1, +25.7]，广度 100%，2025 +5.8 / 2026 +25.2）。
+    1d 格样本量小（n=143–379、7–8 品种），属于稀疏候选，预注册前需按 Stage 4 另行冻结判据。
+- **治理**：不写 evidence/trials、不进策略、不改前端；候选不自动转预注册；Stage 4 未启动。
+- **复现**：
+
+```bash
+uv run python -m chart_pattern_recognition.evaluation.base_rate_report
+```
+
+## 三十九、挤压动量 Stage 4：唯一预注册与首轮前向（2026-12-30）
+
+按 `.memory/91` Stage 4 与人工确认的方案，从 `base-rate-v4` 的 squeeze 候选里**只挑 1 格**做唯一
+预注册；不做多格扫描式注册、不预注册其他相关 k / 周期 / 市场格、不自动转注册。
+
+- **为什么不选候选榜首**：榜首 `spot 1d` 长挤压·未来3根（`d9093477c2926051`，n=158、7 品种）
+  稀疏，holdout 分段 +25.2pp 主导，前向积累慢，且 31 个相关候选里挑榜首有选择偏差。
+- **唯一预注册（审查修复后作废）**：`usdm 4h`、`挤压释放·持续≥8根`、`ATR14上升`、`未来5根`
+  （`cell_id = cef37372b596e086`）；2026-12-30 声明 → `R-BASE-SQUEEZE-4H-LONG-001`，
+  `spec_hash = 895d7a09fd420de1`；冻结判据 `frozen_at = 2026-12-30`、`min_forward_n = 100`、
+  `min_breadth = 0.5`、`min_lift_ci_low = 0.0`；冻结基线沿用池里的 **42.02%**
+  （n=118711，同 8 品种同周期所有有效 bar 的无条件 ATR14 上升率，不换）。
+  草案与完整判据见 `.memory/92-preregistration-squeeze-usdm-4h-long-future5.md`；
+  `spot 4h` 同格（`b9a09bed75eea51b`，n=2151，lift +10.2pp，下限 +8.0pp）只作跨市场复现背景。
+- **前向实现**（`evaluation/base_rate_forward.py`）：
+  - `parse_frozen_definition(condition, window, outcome=...)` 新增挤压释放分支 →
+    `FrozenSqueeze(long_min_bars, window_bars)`（`挤压释放` 任意持续 / `挤压释放·持续≥N根`；
+    结果口径必须为 `ATR14上升`）。
+  - `scan_squeeze_forward` / `collect_squeeze_forward` 按默认 `ScanSpec` 口径（指纹
+    `f001775d9d0b1304`，不一致报错）：`build_facts()`（`squeeze_momentum()` + `atr_series(14)`）→
+    `release_events()` 释放根 `index = run.end + 1` 与 `duration`；事件要求
+    `momentum_start <= index < n-1-k`、释放根收盘时刻 `> frozen_at`、`duration >= long_min_bars`、
+    窗口两端 ATR 有限；`up = atr[index+k] > atr[index]`；同品种按 `confirm_index` 升序、结果窗重叠
+    跳过（复用泛型 `select_non_overlapping`）。
+  - 样本 `SqueezeForwardSample`（10 字段）：`symbol, confirm_time, squeeze_start_index,
+    confirm_index, entry_close, atr, end_time, end_atr, atr_change, up`（`confirm_time` / `end_time`
+    分别为释放根 / 结果根的收盘时刻）；独立 append-only JSONL
+    读写（`load_squeeze_samples` / `append_squeeze_samples`，按 `(symbol, confirm_time)` 去重，
+    不改变结构图谱 `ForwardSample` 的 10 字段契约）。
+  - `evaluate_forward` 两族共用判据容器；挤压释放的前向对照基线 = 同品种冻结后所有有效 bar
+    `[start, n-1-k)` 且该 bar 收盘时刻 `> frozen_at` 的无条件 ATR14 上升率（按品种切分作为广度分母，
+    不替换冻结基线）；报告 Markdown 的基线口径标签按 family 切换。
+  - CLI `main` 按 `FrozenSqueeze` / `FrozenPattern` 分支选扫描器与 JSONL 读写，报告/证据/台账输出
+    路径不变；`base-rate-forward-v1` 不变。
+- **口径核对**（真实 4h 缓存、`frozen_at=0` 全历史）：8 品种原始长挤压释放 1784 条、非重叠接受
+  1784 条（发现期无重叠跳过），前向对照基线 n=118711、up=49887、rate=0.4202390679886447，
+  与 `SQUEEZE_MOMENTUM_usdm_4h.json` / 池格逐值一致；每品种基线 n 合计 118711。
+- **声明与首轮前向**：
+  - `base_rate_prereg` 追加 registry → `BASE_RATES_PREREGS.json` 共 2 条
+    （`R-BASE-ATLAS-5M-001`、`R-BASE-SQUEEZE-4H-LONG-001`），未入 `trials.jsonl`。
+  - `base_rate_forward --hypothesis-id R-BASE-SQUEEZE-4H-LONG-001` → **`pending n=0/100`**，
+    无样本文件、无 evidence、台账仍 124 行；8 品种 4h 末端 2026-12-15 ~ 2026-12-29 08:00 UTC
+    （ETH），早于冻结时刻，`n=0` 是预期。报告
+    `.data/trade-review/BASE_RATE_FORWARD_R-BASE-SQUEEZE-4H-LONG-001.md/.json`。
+- **测试**：`tests/test_base_rate_forward.py` 新增 8 个用例（挤压释放解析与非法文本、`FrozenSqueeze`
+  长挤压过滤 + 基线计数、任意持续重叠跳过、冻结前过滤、`scan_squeeze_forward` 坏帧、JSONL 往返
+  与 10 字段、`evaluate_forward` + evidence family + 报告标签、CLI pending 分支）；原 26 个结构图谱
+  用例保持通过（合计 34）。
+- **治理**：前向通过前不接前端、不进策略、不做回测；`REJECTED` 不换皮重测；不根据前向结果改判据。
+- **复现**：
+
+```bash
+uv run python -m chart_pattern_recognition.evaluation.base_rate_prereg --cell-id cef37372b596e086 --hypothesis-id R-BASE-SQUEEZE-4H-LONG-001 --frozen-at 2026-12-30 --min-forward-n 100 --min-breadth 0.5 --min-lift-ci-low 0.0
+uv run python -m chart_pattern_recognition.evaluation.base_rate_forward --hypothesis-id R-BASE-SQUEEZE-4H-LONG-001
+```
+
+## 四十、挤压动量代码审查修复（2026-12-30）
+
+对挤压动量实现做 defect-first 审查后确认 5 项问题并修复（旧报告归档于
+`.data/trade-review/_pre_review_squeeze/`，不删除历史）：
+
+1. **BB 倍数口径（P1）**：原 Pine 脚本 `dev = multKC * stdev(source, length)`，声明的
+   `mult=2.0` 是死参数；默认 `bb_mult / bb_multiple / bbMultiple` 统一改为 **1.5** 以逐值对齐
+   原脚本，仍保留显式覆写（如 `--bb-multiple 2.0` 输出 `_bb2` 后缀）。
+2. **未收盘末根（P1）**：`squeeze_momentum_report.tally_facts` 与
+   `base_rate_forward.collect_squeeze_forward` 均以 `settled_end = n - 1` 为右边界，事件/基线的
+   结果窗终点要求 `i + k < n - 1`；最后一根 K 线的价格、ATR、状态不再影响统计或前向样本。
+3. **前端零轴状态点（P2）**：`squeezeRenderSpec` 不再只在状态切换根输出 marker，每个有效
+   动量点都输出一个零轴圆点（状态色）；`web/src/indicators.ts` 参数默认同步为 1.5。
+4. **状态画像（P3）**：`tally_facts` 的 `runs` 只保留与动量有效区间相交的挤压段，
+   `state_counts` 与 `momentum_bars` 同在 `[start, settled_end)` 口径。
+5. **时间语义（P3）**：前向样本 `confirm_time` 改为释放根**收盘时刻**、`end_time` 改为结果根
+   收盘时刻（`bar_close(interval, open_time)`）；事件与对照基线均按 `close_time > frozen_at`
+   严格切分，避免冻结日当天亚日周期被误判为冻结前。`scan_squeeze_forward` /
+   `collect_squeeze_forward` 新增 `interval` 参数，CLI 传入当前周期。
+
+**默认指纹**：`ScanSpec().fingerprint() = f001775d9d0b1304`（旧 `af4b4621c0bab87f` 对应 2.0）。
+**重跑结果**（修正后默认口径，全 6 份扫描报告）：
+
+- 状态画像 ON 占比 53.5%–60.3%（旧 2.0 为 28.0%–33.2%），中位持续 13–14 根。
+- `usdm 4h` 长挤压释放 k=5：`n=2615`，事件率 55.3%，基线 42.0%（n=118703），lift
+  **+13.3pp**（Wald 95% CI [+11.3, +15.2]pp），广度 8/8；`spot 4h` 同格 n=3231，lift +14.4pp
+  ([+12.7, +16.1]pp)；其余 4h/1h/1d 格见报告。
+- 基率池重跑（`BASE_RATES.json`）：**4616 格 / 99 候选**，其中 `squeeze_expansion` 36 格全 OK、
+  **33 个候选**（旧 2.0 为 97 / 31）。
+- 12 币随机中小市值探索报告重跑：`n=2130`、up=1103、事件率 51.8%、基线 40.8%
+  （n=96144）、lift **+11.0pp**（95% CI [+8.8, +13.1]pp）、广度 12/12（旧报告 n=1482 / 49.3% /
+  +8.5pp / 11/12）。
+- 旧预注册 `R-BASE-SQUEEZE-4H-LONG-001` 绑定旧 2.0 与旧时间语义，且尚无前向样本，标记为
+  **作废**（registry 记录保留作历史，不用于前向判据或采样）；重新预注册需人工确认。
+- **验证**：`uv run pytest -q` **4364 passed, 1 skipped**；`uv run pyright` 0 errors / 0 warnings；
+  `uv run ruff check .` 通过；`npm test` 67 个前端测试文件全通过；`npm run build` 通过。
+
+## 四十一、预注册作废/重开治理（base-rate-prereg-v1 生命周期，2026-12-30）
+
+**问题**：旧 `R-BASE-SQUEEZE-4H-LONG-001` 仅存在于 registry 且已判定作废，但 `Preregistration`
+没有生命周期字段，`base_rate_forward` 仍会按旧冻结基线与旧口径读取并采样；同时
+`declare_preregistration` 对同 `cell_id` 一律拒绝，缺少“作废后换新 ID 重开”的正规路径。
+
+**机制**（`research/base_rate_gate.py` + `evaluation/base_rate_prereg.py` +
+`evaluation/base_rate_forward.py`）：
+
+- `Preregistration` 增加可选生命周期字段 `invalidated_at / invalidation_reason /
+  superseded_by`，`is_active` 仅在未作废时为真；**这些字段不进入 `spec`，作废不改
+  `spec_hash`**，旧记录缺字段时按 active 加载以兼容既有 registry。
+- `invalidate_preregistration(registry, hypothesis_id, reason=..., superseded_by=...)`
+  原位标记 void 并原子写回；同一条重复作废报 `GateError`。CLI 增加
+  `base_rate_prereg --void <id> --reason ... [--superseded-by ...]`。
+- `declare_preregistration`：`hypothesis_id` 永久唯一（作废记录也不得复用）；同一
+  `cell_id` 仅在旧记录全部 void 后允许使用**新 hypothesis_id**重新声明；active 同
+  definition 仍按原规则拒绝。
+- `base_rate_forward`：读到 void 预注册立即打印作废原因并返回 1，不采样、不写报告/样本/
+  evidence/台账；`build_evidence_record` 也拒绝 void 预注册，防止绕过 CLI 写证据。
+
+**落地**：真实 `.data/trade-review/BASE_RATES_PREREGS.json` 已把
+`R-BASE-SQUEEZE-4H-LONG-001` 原位标注为 void（`spec_hash` 仍为 `895d7a09fd420de1`，
+`R-BASE-ATLAS-5M-001` 保持 active）。实际执行
+`base_rate_forward --hypothesis-id R-BASE-SQUEEZE-4H-LONG-001` 返回 1，输出
+`预注册已作废，禁止前向采样` 并附原因，未产生任何新文件；`evidence/trials.jsonl` 保持 124 行。
+
+**重开规则**：旧 ID 永久退休；重新预注册需人工确认，必须换新 `hypothesis_id`（建议
+`R-BASE-SQUEEZE-4H-LONG-002`）、按 1.5 修复后口径重跑 `BASE_RATES` 得到候选格、使用新
+`frozen_at` 走标准 `base_rate_prereg` 声明；旧 2.0 记录与新 1.5 扫描结果不得混用。
+
+**验证**：`uv run pytest -q tests/test_base_rate_gate.py tests/test_base_rate_forward.py
+tests/test_base_rate_prereg.py` 56 passed；全量 `uv run pytest -q` **4370 passed, 1 skipped**；
+`uv run pyright` 0 errors / 0 warnings；`uv run ruff check .` 通过。`evidence/trials.jsonl` 未触碰。
+
+## 四十二、随机中小市值挤压探索报告脚本化（squeeze-midsmall-exploratory-v1，2026-12-30）
+
+**目的**：把 `.data/trade-review/SQUEEZE_MOMENTUM_USDM_4H_MIDSMALL_RANDOM.md/.json` 的
+手工随机探索变成可复现只读脚本：固定选币种子与市值快照日、复用现有挤压前向口径，并显式审计
+选池排除项；不写 `evidence/`、不追加 `trials.jsonl`、不改预注册 registry、不进策略/前端。
+
+**模块**（`evaluation/squeeze_midsmall_report.py`）：
+
+- `select_universe`：取 `klines/{market}/*_{interval}.parquet` 与 `market_cap/*.parquet` 的
+  symbol 并集；逐符号过滤（缺市值快照 / 缺行情 / bars < `min_bars` / 市值不在
+  `[$50M, $1B)`）；池按 symbol 升序，按层顺序共用单个 `random.Random(seed)` 做 `sample`；
+  配额不足抛 `SelectionError`；返回 `selected`、`pool_counts`、`exclusions`、
+  `universe_count`、`as_of` 等审计信息。
+- `build_report` / `build_symbol_analysis`：强制默认 `ScanSpec()` 指纹等于冻结值
+  `f001775d9d0b1304`，使用 `FrozenSqueeze(long_min_bars=8, window_bars=5)` 与
+  `collect_squeeze_forward(frozen_at=0)`；事件年取 `confirm_time` 的 UTC 年，基线年取
+  `bar_close(interval, bar_time)` 的 UTC 年；lift CI 复用 `squeeze_momentum_report.lift_interval`；
+  品种正口径为 `n >= 3` 且事件率 > 自身基线，广度分母为 `n > 0` 的品种数。
+- `build_payload` / `render_markdown`：保留旧报告全部字段与 stem；JSON 仅在 `selection`
+  下新增 `as_of`、`universe_count`、`exclusions` 审计字段，其余字段（含 `pooled`、`symbols`、
+  `years`）与旧报告逐项精确一致。
+- CLI：`uv run python -m chart_pattern_recognition.evaluation.squeeze_midsmall_report
+  --data-dir .data --output-dir .data/trade-review --market usdm --interval 4h
+  --seed 20261230 --min-bars 2190 --as-of 2026-12-18 --generated-on 2026-12-30`；
+  `--ledger` 仅为边界声明参数，不会写入任何台账。
+
+**复现结果**：12 币顺序、分层池大小（57 选 6 / 19 选 3 / 13 选 3）、`pooled n=2130`、
+`up=1103`、`baseline_n=96144`、`baseline_up=39232`、lift `+11.0pp`（95% CI
+[+8.8, +13.1]pp）、广度 `12/12`、`years=2020..2026` 全部与旧 JSON 精确一致；选池审计：
+`universe_count=536`，排除 `insufficient_bars=120`、`missing_kline=109`、
+`missing_market_cap=19`、`out_of_cap_range=199`。
+
+**验证**：`tests/test_squeeze_midsmall_report.py` 8 passed（含真实缓存回归精确复现）；全量
+`uv run pytest -q` **4378 passed, 1 skipped**；`uv run pyright` 0 errors / 0 warnings；
+`uv run ruff check .` 通过；`evidence/trials.jsonl` 仍 124 行、哈希未变，
+`BASE_RATES_PREREGS.json` 哈希未变。
+
+## 四十三、重新预注册 R-BASE-SQUEEZE-4H-LONG-002 与前向基线（base-rate-prereg-v1，2026-12-30）
+
+**背景**：`R-BASE-SQUEEZE-4H-LONG-001` 已因旧 BB 2.0 / 旧末根边界 / bar 开盘时间语义作废，
+经人工确认按修复后 1.5 口径重开；旧 `hypothesis_id` 永久退休，旧记录保留为历史。
+
+**候选格（`BASE_RATES.json`，`base-rate-v4`，修复后默认口径）**：
+
+- `cell_id = cef37372b596e086`（`usdm 4h`，`挤压释放·持续≥8根 → ATR14上升 @ 未来5根`）；
+- `n = 2615`，成功率 `55.30%`（1446/2615）；冻结基线 `42.02%`
+  （`0.4202084193322831`，`baseline_n = 118703`）；
+- lift `+13.28pp`，Wald 95% CI `[+11.35, +15.20]pp`，广度 `8/8`；
+- 分段 lift：2025 `+14.20pp`、2026 `+12.41pp`；来源
+  `.data/trade-review/SQUEEZE_MOMENTUM_usdm_4h.json`，`spec.fingerprint = f001775d9d0b1304`。
+
+**新预注册**（`.memory/93-preregistration-squeeze-usdm-4h-long-future5-v2.md`）：
+
+- `hypothesis_id = R-BASE-SQUEEZE-4H-LONG-002`，`frozen_at = 2026-12-31`，
+  `spec_hash = 4b020dfa5928787c`；判据保持 `min_forward_n = 100`、`min_breadth = 0.5`、
+  `min_lift_ci_low = 0.0`；
+- 冻结定义：8 主流 `usdm 4h`、BB(20, 1.5) / KC(20, 1.5, TrueRange) / ATR14、连续 ON ≥8 根后的
+  释放根、`confirm_time = bar_close("4h", time[index])`、`index + 5 < n - 1`、窗口 `ATR14上升`、
+  非重叠结果窗；前向只接受 `close_time > 2026-12-31T00:00:00Z` 的事件；
+- 旧 `R-BASE-SQUEEZE-4H-LONG-001` 保持 void（`spec_hash = 895d7a09fd420de1` 不变），
+  `base_rate_forward --hypothesis-id R-BASE-SQUEEZE-4H-LONG-001` 仍返回 1；
+- 首轮前向：`status = pending`，`n = 0/100`，数据末端 `2026-12-29T08:00:00+00:00`（早于冻结日，
+  pending 为预期）；报告 `.data/trade-review/BASE_RATE_FORWARD_R-BASE-SQUEEZE-4H-LONG-002.md/.json`，
+  未创建/追加样本 JSONL。
+
+**边界**：前向通过前不接前端、不进策略、不做盈亏回测；`evidence/trials.jsonl` 保持 124 行
+（哈希未变），`BASE_RATES.json` 与 `SQUEEZE_MOMENTUM_usdm_4h.json` 未改动。
+
+**验证**：registry 三条记录（ATLAS-5M active、SQUEEZE-001 void、SQUEEZE-002 active）；
+全量 `uv run pytest -q` **4378 passed, 1 skipped**；`uv run pyright` 0 errors / 0 warnings；
+`uv run ruff check .` 通过；`evidence/trials.jsonl` 保持 124 行且哈希未变，
+`BASE_RATES.json` 与 `SQUEEZE_MOMENTUM_usdm_4h.json` 哈希未变，旧 001 记录逐字段未改动。

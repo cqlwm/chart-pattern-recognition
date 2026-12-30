@@ -231,7 +231,8 @@ export type StudyKind =
   | "trend_channel"
   | "structure_health"
   | "chanlun"
-  | "daily_ohlc";
+  | "daily_ohlc"
+  | "squeeze_momentum";
 
 /** 结构健康度六档；只描述状态，不构成信号。 */
 export type StructureGrade =
@@ -467,13 +468,32 @@ export interface DailyOhlcStudyDataset {
   bars: DailyOhlcBar[];
 }
 
+/** 挤压三态：-1 已释放（BB 完全在 KC 外）/ 0 无挤压 / 1 挤压中（BB 完全在 KC 内）。 */
+export type SqueezeState = -1 | 0 | 1;
+
+export interface SqueezeMomentumPoint {
+  time: number;
+  momentum: number;
+  state: SqueezeState;
+}
+
+export interface SqueezeMomentumStudyDataset {
+  key: string;
+  kind: "squeeze_momentum";
+  period: number;
+  atr_multiple: number;
+  version: string;
+  points: SqueezeMomentumPoint[];
+}
+
 export type StudyDataset =
   | AlphaTrendStudyDataset
   | ZigzagStudyDataset
   | TrendChannelStudyDataset
   | StructureHealthStudyDataset
   | ChanlunStudyDataset
-  | DailyOhlcStudyDataset;
+  | DailyOhlcStudyDataset
+  | SqueezeMomentumStudyDataset;
 
 export interface StudiesResponse {
   symbol: string;

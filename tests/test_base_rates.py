@@ -215,7 +215,7 @@ def test_pool_round_trip_and_derived_document_fields() -> None:
     )
     pool = BaseRatePool(spec=DEFAULT_BASE_RATE_SPEC, cells=(thin, ok))
     document = pool_to_dict(pool, generated_at=_AT)
-    assert document["version"] == "base-rate-v3"
+    assert document["version"] == "base-rate-v4"
     assert document["min_samples"] == 30
     assert document["generated_at"] == _AT.isoformat()
 
@@ -277,8 +277,34 @@ def test_spec_validation() -> None:
         BaseRateSpec(version="")
     with pytest.raises(BaseRateError, match=re.escape("min_samples 必须 >= 1")):
         BaseRateSpec(min_samples=0)
-    assert BaseRateSpec().version == "base-rate-v3"
+    assert BaseRateSpec().version == "base-rate-v4"
     assert BaseRateSpec().min_samples == 30
+
+
+def test_squeeze_expansion_family_round_trips() -> None:
+    cell = _cell(
+        family=BaseRateFamily.SQUEEZE_EXPANSION,
+        market="spot",
+        interval="4h",
+        condition="挤压释放·持续≥8根",
+        outcome="ATR14上升",
+        window="未来5根",
+        n=2151,
+        successes=1200,
+        baseline_n=145852,
+        baseline_rate=0.4023,
+        breadth=1.0,
+        discovery_lift=0.10,
+        holdout_lift=0.07,
+        source="SQUEEZE_MOMENTUM_spot_4h.json",
+    )
+    pool = BaseRatePool(spec=DEFAULT_BASE_RATE_SPEC, cells=(cell,))
+    document = pool_to_dict(pool, generated_at=_AT)
+    rows = cast(list[dict[str, object]], document["cells"])
+    assert [row["family"] for row in rows] == ["squeeze_expansion"]
+    assert rows[0]["outcome"] == "ATR14上升"
+    restored = pool_from_dict(cast(dict[str, object], json.loads(json.dumps(document))))
+    assert restored == pool
 
 def test_optional_diagnostics_do_not_change_cell_id() -> None:
     base = _cell()

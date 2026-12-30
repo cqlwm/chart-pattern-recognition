@@ -16,6 +16,11 @@
 - `STRUCTURE_ATLAS_{market}_{interval}.json` → `structure_atlas` 族：只收 n ≥ min_samples
   的模式格；基线 n 为同组（锚点 × 腿数 × horizon）全部格的 n 之和，广度 = breadth / symbols，
   并带入 discovery / holdout 分段 lift。
+- `SQUEEZE_MOMENTUM_{market}_{interval}.json`（仅默认口径，不带 `_bb*` / `_k*` 参数后缀）
+  → `squeeze_expansion` 族：只收 `family == "squeeze_expansion"` 且达到样本门槛的格
+  （挤压释放 / 持续 ≥ 8 根 × 未来 3/5/10 根，结果 ATR14 上升）；基线为源报告给出的
+  同周期全体结算窗口无条件 ATR14 上升率，并带入品种广度与 discovery / holdout 分段 lift。
+  方向类 4 族（release_direction / quadrant / flip / zero_cross）留在描述层，不入池。
 
 `BASE_RATES_CHECKS_{market}.json` 是 `evaluation.base_rate_checks` 产出的核验 sidecar：
 按 (周期 × 分组 × 方向 × 窗口) 给 `convergence_breakout` 族回填 `breadth`、
@@ -60,6 +65,7 @@ __all__ = [
     "cells_from_convergence_breakout",
     "cells_from_convergence_follow",
     "cells_from_convergence_reverse",
+    "cells_from_squeeze_expansion",
     "cells_from_structure_atlas",
     "cells_from_structure_containment",
     "cells_from_volume_breakout",
@@ -77,6 +83,9 @@ _FOLLOW_PREFIX = "CONVERGENCE_FOLLOW_STRUCTURE_"
 _REVERSE_PREFIX = "CONVERGENCE_REVERSE_BREAK_"
 _CONV_BREAKOUT_PREFIX = "CONVERGENCE_BREAKOUT_"
 _VOLUME_PREFIX = "VOLUME_BREAKOUT_"
+_SQUEEZE_PREFIX = "SQUEEZE_MOMENTUM_"
+_SQUEEZE_MARKETS = frozenset({"spot", "usdm"})
+_SQUEEZE_EXPANSION_FAMILY = "squeeze_expansion"
 _CHECKS_PREFIX = "BASE_RATES_CHECKS_"
 
 _CONTAINMENT_DIRECTION_LABELS: dict[int, str] = {
@@ -117,6 +126,7 @@ _FAMILY_TITLES: dict[BaseRateFamily, str] = {
     BaseRateFamily.CONVERGENCE_BREAKOUT: "收敛边界突破 · 未来窗口",
     BaseRateFamily.VOLUME_BREAKOUT: "放量突破 · 同向离开 / 确认",
     BaseRateFamily.STRUCTURE_ATLAS: "结构图谱 · 腿形模式",
+    BaseRateFamily.SQUEEZE_EXPANSION: "挤压动量 · 释放后波动扩张",
 }
 
 # Markdown 里大家族（结构图谱）只列前 N 格；候选表只列前 N 个。
@@ -654,7 +664,113 @@ def cells_from_structure_atlas(
     return tuple(cells)
 
 
+def cells_from_squeeze_expansion(
+    payload: Mapping[str, object],
+    *,
+    source: str,
+    min_samples: int = DEFAULT_BASE_RATE_SPEC.min_samples,
+) -> tuple[BaseRateCell, ...]:
+    """把 `SQUEEZE_MOMENTUM_{market}_{interval}.json` 的挤压扩张格转成基率池格。
+
+    - 只收 `family == "squeeze_expansion"` 且 `status == "OK"`、`n >= min_samples` 的格
+      （方向类 4 族留在描述层，不入池；样本不足格只报计数，也不入池）；
+    - 情况 / 结果 / 测量窗沿用源报告标签（`挤压释放`、`挤压释放·持续≥8根`、`ATR14上升`、
+      `未来{k}根`），并校验 `window == 未来{window_bars}根`；
+    - 基线 = 源报告的同周期无条件 ATR14 上升率（`baseline_successes / baseline_n`），
+      逐格校验与 `baseline_rate` 一致；
+    - 广度 = `positive_symbols / eligible_symbols`（`eligible_symbols == 0` 时为 None），
+      带入 `discovery_lift / holdout_lift`。
+    """
+    market = _as_str(payload, "market")
+    interval = _as_str(payload, "interval")
+    records = [
+        _as_mapping(item, "cells 元素") for item in _as_objects(payload, "cells")
+    ]
+
+    cells: list[BaseRateCell] = []
+    for row in records:
+        if _as_str(row, "family") != _SQUEEZE_EXPANSION_FAMILY:
+            continue
+        if _as_str(row, "status") != "OK":
+            continue
+        n = _as_int(row, "n")
+        if n < min_samples:
+            continue
+        window_bars = _as_int(row, "window_bars")
+        window = _as_str(row, "window")
+        if window != f"未来{window_bars}根":
+            raise BaseRateError(
+                f"squeeze_expansion 测量窗与 window_bars 不一致：{window} vs {window_bars}"
+            )
+        successes = _as_int(row, "successes")
+        _verified_rate(
+            successes, n, _as_optional_float(row, "rate"), label="squeeze_expansion"
+        )
+
+        baseline_n = _as_int(row, "baseline_n")
+        baseline_successes = _as_int(row, "baseline_successes")
+        baseline_rate = _as_optional_float(row, "baseline_rate")
+        if baseline_n <= 0 or baseline_rate is None:
+            raise BaseRateError("squeeze_expansion 缺基线（baseline_n 必须 > 0）")
+        if abs(baseline_successes / baseline_n - baseline_rate) > 1e-9:
+            raise BaseRateError(
+                "squeeze_expansion 基线计数与 baseline_rate 不一致："
+                f"{baseline_successes}/{baseline_n} != {baseline_rate}"
+            )
+
+        positive_symbols = _as_int(row, "positive_symbols")
+        eligible_symbols = _as_int(row, "eligible_symbols")
+        breadth = _as_optional_float(row, "breadth")
+        if positive_symbols < 0 or not 0 <= positive_symbols <= eligible_symbols:
+            raise BaseRateError("squeeze_expansion 品种计数越界")
+        if eligible_symbols == 0:
+            if breadth is not None:
+                raise BaseRateError(
+                    "squeeze_expansion 广度不可测（eligible_symbols=0）时 breadth 必须为 null"
+                )
+        elif breadth is None or (
+            abs(breadth - positive_symbols / eligible_symbols) > 1e-9
+        ):
+            raise BaseRateError("squeeze_expansion 广度与品种计数不一致")
+
+        cells.append(
+            BaseRateCell(
+                family=BaseRateFamily.SQUEEZE_EXPANSION,
+                market=market,
+                interval=interval,
+                condition=_as_str(row, "condition"),
+                outcome=_as_str(row, "outcome"),
+                window=window,
+                n=n,
+                successes=successes,
+                baseline_n=baseline_n,
+                baseline_rate=baseline_rate,
+                breadth=breadth,
+                discovery_lift=_as_optional_float(row, "discovery_lift"),
+                holdout_lift=_as_optional_float(row, "holdout_lift"),
+                source=source,
+            )
+        )
+    return tuple(cells)
+
+
 # ---------------------------------------------------------------- 建池
+
+
+def _is_squeeze_default_report(name: str) -> bool:
+    """默认口径的挤压扫描报告：`SQUEEZE_MOMENTUM_{market}_{interval}.json`。
+
+    参数敏感性 / 自定义窗口报告会追加 `_bb2` / `_k3-5` 等后缀，不能入池：
+    `cell_id` 不含口径参数，默认与变体同名格会触发重复格错误。
+    """
+    parts = name.removesuffix(".json").split("_")
+    return (
+        len(parts) == 4
+        and parts[0] == "SQUEEZE"
+        and parts[1] == "MOMENTUM"
+        and parts[2] in _SQUEEZE_MARKETS
+        and bool(parts[3])
+    )
 
 
 def _source_kind(path: Path) -> BaseRateFamily | None:
@@ -671,6 +787,8 @@ def _source_kind(path: Path) -> BaseRateFamily | None:
         return BaseRateFamily.CONVERGENCE_BREAKOUT
     if name.startswith(_VOLUME_PREFIX):
         return BaseRateFamily.VOLUME_BREAKOUT
+    if name.startswith(_SQUEEZE_PREFIX) and _is_squeeze_default_report(name):
+        return BaseRateFamily.SQUEEZE_EXPANSION
     return None
 
 
@@ -700,6 +818,10 @@ def _parse_source(
         return cells_from_convergence_reverse(payload, source=source)
     if kind is BaseRateFamily.CONVERGENCE_BREAKOUT:
         return cells_from_convergence_breakout(payload, source=source)
+    if kind is BaseRateFamily.SQUEEZE_EXPANSION:
+        return cells_from_squeeze_expansion(
+            payload, source=source, min_samples=spec.min_samples
+        )
     return cells_from_volume_breakout(payload, source=source)
 
 
@@ -940,7 +1062,8 @@ def render_markdown(pool: BaseRatePool, *, generated_at: datetime) -> str:
     lines.append(
         "- 基线 = 同族同口径的对照频率（包含结构：同方向 × 笔数的同端点非事件折点；"
         "收敛边界突破：同周期全体 bar 同方向无条件命中率；放量突破：同方向同 horizon 的非放量格；"
-        "结构图谱：同锚点 × 腿数 × horizon 无条件 up 率）；lift = 概率 − 基线率，"
+        "结构图谱：同锚点 × 腿数 × horizon 无条件 up 率；"
+        "挤压动量：同周期全体结算窗口的无条件 ATR14 上升率）；lift = 概率 − 基线率，"
         "lift 95% 区间为两比例差的正态近似（描述性）。"
     )
     lines.append(

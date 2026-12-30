@@ -10,6 +10,7 @@ export type IndicatorId =
   | "chanlun"
   | "fractal_segments"
   | "daily_ohlc"
+  | "squeeze_momentum"
   | "smc"
   | "session"
   | "ema"
@@ -374,6 +375,65 @@ export const INDICATORS: readonly IndicatorDef[] = [
     studyKind: "daily_ohlc",
     allowMultiple: false,
     params: [],
+  },
+  {
+    id: "squeeze_momentum",
+    name: "Squeeze Momentum",
+    description:
+      "LazyBear 挤压动量（SQZMOM）：布林带完全收进肯特纳通道判定挤压，柱体为最高最低均值与收盘均值的差对 KC 周期的线性回归；柱色四态（亮绿/深绿/红/暗红），零轴圆点逐根标记当根挤压状态。只做展示，不产生交易信号。",
+    kind: "histogram",
+    color: "#00e676",
+    defaultVisible: false,
+    source: "study",
+    studyKind: "squeeze_momentum",
+    allowMultiple: false,
+    params: [
+      {
+        name: "bbLength",
+        label: "BB 周期",
+        kind: "int",
+        default: 20,
+        min: 2,
+        max: 200,
+        step: 1,
+      },
+      {
+        name: "bbMultiple",
+        label: "BB 倍数",
+        kind: "float",
+        default: 1.5,
+        min: 0.5,
+        max: 5,
+        step: 0.1,
+      },
+      {
+        name: "kcLength",
+        label: "KC 周期",
+        kind: "int",
+        default: 20,
+        min: 2,
+        max: 200,
+        step: 1,
+      },
+      {
+        name: "kcMultiple",
+        label: "KC 倍数",
+        kind: "float",
+        default: 1.5,
+        min: 0.5,
+        max: 5,
+        step: 0.1,
+      },
+      {
+        name: "useTrueRange",
+        label: "KC 用真实波幅",
+        kind: "bool",
+        default: 1,
+        min: 0,
+        max: 1,
+        step: 1,
+      },
+    ],
   },
   {
     id: "smc",

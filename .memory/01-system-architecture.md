@@ -310,6 +310,7 @@ P0 只做**事实层**与**审计层**，不产生交易信号、不计算收益
 | `trendline_wide.py` | 趋势线宽括号消融：同一事件集比较 1 ATR / 10 ATR 止损与 2R/3R/5R 目标；写 `.data/trade-review/TRENDLINE_WIDE.md/.json`，仅探索性诊断 |
 | `trend_breakout_retest.py` | 趋势突破回抽：4h 趋势 + 1h 整理突破 + 回抽确认；固定/结构止损 × 2R/3R；写 `.data/trade-review/TREND_BREAKOUT_RETEST.md/.json`，仅诊断 |
 | `breakout_filters.py` | 突破回抽过滤器：宽度/趋势/斜率/回抽深度/根数/波动/方向/品种分箱；PASS 需 n≥100、train/hold 各≥30 且正、超额>0；写 `.data/trade-review/BREAKOUT_FILTERS.md/.json` |
+| `squeeze_momentum_report.py` | 挤压动量基率扫描（`squeeze-momentum-scan-v1`）：只读 `.data/klines/{market}`，事件根收盘确认 → 未来 3/5/10 根 ATR14 扩张 / 涨跌；同口径基线、Wilson、lift Wald CI、品种广度、2025/2026 分段 lift、雷达候选；写 `.data/trade-review/SQUEEZE_MOMENTUM_{market}_{interval}[_tag].md/.json`，仅描述性探索（不写 evidence/trials/不进策略） |
 | `structural_exits.py` | 结构出场对照：同一批事件比较固定 3R / 前高前低 / 测量幅度 / AlphaValue 反向 / 4h 结构跟踪；R 以结构止损归一；写 `.data/trade-review/STRUCTURAL_EXITS.md/.json`，仅诊断 |
 | `fvg_entry.py` | FVG 限价入场：突破根三根 FVG 的上沿/50%/远边限价 vs 市价回抽/突破，maker 与 taker 双成本口径 + 同事件基准；写 `.data/trade-review/FVG_ENTRY.md/.json`，仅诊断 |
 | `fvg_hold.py` | FVG 触及概率：趋势向缺口首次触及后 ±race_atr 对称竞速，同深度非 FVG 回抽作对照，输出反弹率、缺口守住率与 lift；写 `.data/trade-review/FVG_HOLD.md/.json`，仅诊断 |
@@ -566,13 +567,13 @@ P2 不接 `/api/overview`、不改前端；它只回答“哪些 setup 有资格
 
 ### research/base_rates.py + evaluation/base_rate_report.py（Phase 0 基率池，2026-12-29）
 
-契约 `.memory/89-base-rate-pool.md`（`base-rate-v3`）。描述性事实层：把各评估报告里已经
+契约 `.memory/89-base-rate-pool.md`（`base-rate-v4`）。描述性事实层：把各评估报告里已经
 算过的条件频率统一成「情况 × 结果 × 测量窗 → 计数/频率/CI/基线」的格，供假设雷达与候选
 排序使用；**不是策略、不是信号**。
 
-- `research/base_rates.py`：`BaseRateSpec(version="base-rate-v3", min_samples=30)`、
+- `research/base_rates.py`：`BaseRateSpec(version="base-rate-v4", min_samples=30)`、
   `BaseRateFamily`（`structure_containment / convergence_follow / convergence_reverse_break /
-  convergence_breakout / volume_breakout / structure_atlas`）、
+  convergence_breakout / volume_breakout / structure_atlas / squeeze_expansion`）、
   `BaseRateStatus`（`ok / insufficient`）、`BaseRateCell(family, market, interval, condition,
   outcome, window, n, successes, baseline_n, baseline_rate, breadth=None,
   leave_one_out_lift=None, discovery_lift=None, holdout_lift=None, source="")`、`BaseRatePool`；
@@ -585,13 +586,16 @@ P2 不接 `/api/overview`、不改前端；它只回答“哪些 setup 有资格
   `cell_to_dict/from_dict`、`pool_to_dict/from_dict`、`candidate_to_dict`；只依赖 `research/stats.py`
   （`wilson_interval`）与标准库，不 import 行情/evaluation/server。
 - `evaluation/base_rate_report.py`：只读 `.data/trade-review/` 下既有报告 JSON（不重算行情、
-  不触网）适配 6 类源报告：`STRUCTURE_CONTAINMENT_{market}_{interval}.json` → 包含结构族 3 个
+  不触网）适配 7 类源报告：`STRUCTURE_CONTAINMENT_{market}_{interval}.json` → 包含结构族 3 个
   结果（顺势结构带广度，前两者带同端点基线），`CONVERGENCE_FOLLOW_STRUCTURE_{market}.json`
   → 收敛顺势「顺势三笔」，`CONVERGENCE_REVERSE_BREAK_{market}.json` → 收敛反破「反向突破对侧
   内部顶点」，`CONVERGENCE_BREAKOUT_{market}.json` → 收敛边界突破（方向化 hit + 全 bar 方向化基线），
   `VOLUME_BREAKOUT_{market}_{interval}.json` → 放量/非放量突破（放量格以同键非放量格为基线），
   `STRUCTURE_ATLAS_{market}_{interval}.json` → 结构图谱（只收 n≥30；基线 n 按同组全格聚合校验；
-  带广度与 discovery/holdout 分段 lift）；写 `.data/trade-review/BASE_RATES.md/.json`
+  带广度与 discovery/holdout 分段 lift），`SQUEEZE_MOMENTUM_{market}_{interval}.json`（仅默认口径，
+  `_bb*` / `_k*` 等参数变体不读）→ 挤压扩张（只收 `family == "squeeze_expansion"` 的 OK 格：
+  挤压释放 / 持续 ≥ 8 根 × 未来 3/5/10 根，结果 ATR14 上升；基线为源报告无条件 ATR14 上升率，
+  带广度与分段 lift；方向类 4 族留在描述层、不入池）；写 `.data/trade-review/BASE_RATES.md/.json`
   （口径 → 候选表（JSON 顶层 `candidates`）→ 按 family 分组表，大家族截断前 30 格）。
 - `evaluation/base_rate_checks.py`（核验 sidecar，2026-12-29）：读 `.data/klines/{market}` 重算
   `convergence_breakout` 的品种广度、留一品种 lift 下限与 2025/2026 分段 lift（基线口径与
@@ -607,16 +611,59 @@ P2 不接 `/api/overview`、不改前端；它只回答“哪些 setup 有资格
   `rank_candidates` 且 `unchecked == ()` 的候选（`CandidateRequiredError` /
   `UncheckedCandidateError`）。`declare_preregistration` 查重 registry（同 `cell_id`）与
   `evidence/trials.jsonl`（同 `spec_hash`）、过 `TrialLedger.guard_new_attempt` 预算后原子追加
-  `.data/trade-review/BASE_RATES_PREREGS.json`。首个预注册 `R-BASE-ATLAS-5M-001`
-  （cell `40b4cfd15097454e`，spec `b216904687b6873e`，`.memory/90-preregistration-base-rate-atlas-5m-staircase.md`）。
+  `.data/trade-review/BASE_RATES_PREREGS.json`。预注册（2026-12-30，两条）：
+  - `R-BASE-ATLAS-5M-001`（cell `40b4cfd15097454e`，spec `b216904687b6873e`，结构图谱 5m，
+    `.memory/90-preregistration-base-rate-atlas-5m-staircase.md`）；
+  - `R-BASE-SQUEEZE-4H-LONG-001`（cell `cef37372b596e086`，spec `895d7a09fd420de1`，
+    usdm 4h 挤压释放·持续≥8根 → ATR14上升·未来5根；**审查修复后已作废**：绑定旧 2.0 口径与
+    旧时间语义，修复时尚未产生前向样本；旧记录仅留 registry 作历史，不得用于前向判据，
+    `.memory/92-preregistration-squeeze-usdm-4h-long-future5.md`）。
 - `evaluation/base_rate_forward.py`（前向采样与判据，`base-rate-forward-v1`）：读 registry 的
-  `Preregistration` → `parse_frozen_definition` → 8 品种 5m klines 按 `structure-atlas-v1` 口径回放
-  → `ForwardSample` 写 `.data/forward/base_rate_{hypothesis_id}.jsonl`（append-only，按
-  `(symbol, confirm_time)` 去重；同品种结果窗重叠跳过）→ `evaluate_forward`（n / 冻结基线 lift 的
-  Wald 95% CI 下界 / 广度）→ `.data/trade-review/BASE_RATE_FORWARD_{hypothesis_id}.md/.json`；
-  终态（passed→C，killed→REJECTED）写 `evidence/base_rate_forward_*.json` 并追加 `trials.jsonl`。
+  `Preregistration` → `parse_frozen_definition`（结构图谱 → `FrozenPattern`；挤压释放 →
+  `FrozenSqueeze`）→ 8 品种对应周期 klines 回放：
+  - 结构图谱：`structure-atlas-v1` 口径 → `ForwardSample`；
+  - 挤压释放：`squeeze-momentum-scan-v1` 默认口径（指纹 `f001775d9d0b1304`）回放
+    `squeeze_momentum()` + `atr_series(14)` → 释放根事件与 `atr[i+k] > atr[i]` →
+    `SqueezeForwardSample`；事件/对照基线均剔除未收盘末根，时间字段为对应 bar 收盘时刻；
+  - 样本写 `.data/forward/base_rate_{hypothesis_id}.jsonl`（append-only，按
+    `(symbol, confirm_time)` 去重；同品种结果窗重叠跳过）→ `evaluate_forward`（n / 冻结基线 lift 的
+    Wald 95% CI 下界 / 广度；挤压释放的广度对照基线 = 同品种冻结后所有有效 bar 的无条件 ATR14
+    上升率，结构图谱 = 同 group 全部 patterns）→ `.data/trade-review/BASE_RATE_FORWARD_{hypothesis_id}.md/.json`；
+    终态（passed→C，killed→REJECTED）写 `evidence/base_rate_forward_*.json` 并追加 `trials.jsonl`。
 - 池不写 `evidence/`、不入 `trials.jsonl`、不占多重检验 M、不做 Tier 判定、不碰 holdout；
   进入策略必须走「预注册 → evidence/trials」唯一出口。
+
+### evaluation/squeeze_momentum_report.py（挤压动量基率扫描 `squeeze-momentum-scan-v1`，2026-12-30）
+
+探索计划 `.memory/91-squeeze-momentum-exploration-plan.md`。只读行情缓存，只写
+`.data/trade-review/SQUEEZE_MOMENTUM_{market}_{interval}`（默认即原 Pine 口径 1.5；
+显式改 `--bb-multiple 2.0` 走 `_bb2` 后缀）；不写 evidence、不追加 trials、不进策略、不改前端。
+
+- `ScanSpec(version, bb_length=20, bb_multiple=1.5, kc_length=20, kc_multiple=1.5,
+  use_true_range=True, atr_period=14, windows=(3,5,10), long_squeeze_bars=8,
+  min_samples=30, min_breadth_n=10, discovery_year=2025, holdout_year=2026)`；
+  `fingerprint()` = 全部参数 JSON 的 sha256 前 16 位（默认 `f001775d9d0b1304`）。
+- 规则原语：`momentum_quadrants(momentum)` → `MomentumQuadrant` 四态 int8（亮绿 `UP_RISE` /
+  深绿 `UP_FALL` / 红 `DOWN_FALL` / 暗红 `DOWN_RECOVER`，首根 prev=0 对齐 Pine `nz(val[1])`）；
+  `squeeze_runs(state)` → `SqueezeRun(start, end, released)`；`release_events(state)` →
+  释放根 `run.end+1` 与持续时长。
+- `build_facts(symbol, bars, spec)` → `SymbolFacts(time, close, atr, momentum, state, quadrant)`：
+  `squeeze_momentum()` + `atr_series(period=14)` + 四态；逐点因果（known_at = 事件根收盘）。
+- `tally_facts(facts, spec)` → `SymbolTallyResult`：每格 `SymbolCellTally(n, successes, by_year)`；
+  五种 `ScanFamily`：`squeeze_expansion`（挤压释放 / 持续≥8 根 → 未来 k 根 ATR14 上升，基线
+  ATR 上升率）、`squeeze_release_direction`（释放根动量 ± → 涨/跌，基线全样涨/跌率）、
+  `squeeze_quadrant`（四态 → 顺动量方向涨/跌）、`squeeze_flip`（四色翻转）、
+  `squeeze_zero_cross`（动量上/下穿零轴）；有效区间 `i >= 首个有限动量下标(38)` 且
+  `i+k < n-1`（剔除未收盘末根），状态画像 `runs` 只统计动量有效区间相关段。
+- `aggregate(market, interval, spec, tallies)` → `ScanResult(symbols, state, cells, radar,
+  insufficient_cells)`：`RateCell` 派生 `rate / wilson_low/high（research.stats.wilson_interval）/
+  lift / lift_ci_low/high（Wald，与 research/base_rates.py::lift_ci 同式）/ breadth（单品种
+  n≥min_breadth_n 且命中率>该品种基线）/ discovery_lift / holdout_lift`；`n < min_samples` 只报
+  计数（derived 字段全 None）；雷达 = OK + lift CI 下界>0 + 广度≥0.5 + 2025/2026 同正。
+- 渲染：`render_markdown` 五段（口径/样本 → 状态画像 → 雷达候选 → 全部 OK 格按族 → 样本不足 +
+  纪律）；`build_payload` JSON（spec+指纹、symbols、state、cells、radar、notes）；CLI
+  `--data-dir --output-dir --market --intervals --symbols --bb-multiple --windows --long-squeeze-bars`，
+  缺缓存/脏 symbol 自动跳过，原子写 `.md/.json`。
 
 ### research/evidence.py（L4.5c 统一证据）
 
@@ -702,9 +749,12 @@ P2 不接 `/api/overview`、不改前端；它只回答“哪些 setup 有资格
 ### indicators.py（指标算术核心）
 
 `wilders_atr(high, low, close, period) / sma_seeded_ema(close, period) /
-money_flow_index(high, low, close, volume, period)`，三个函数均为纯 Python 实现。
+money_flow_index(high, low, close, volume, period) / macd(close, fast, slow, signal)`，
+以及 Squeeze Momentum 用的窗口原语 `simple_moving_average / rolling_stdev /
+rolling_max / rolling_min / linear_regression_value / true_range`，全部纯 Python（numpy）实现。
 
-- 只覆盖项目实际用到的三个指标（ATR / EMA / MFI），不自建通用的指标框架。
+- 只覆盖项目实际用到的指标与窗口原语（ATR / EMA / MFI / MACD / 挤压动量），
+  不自建通用的指标框架。
 - 算术口径按 TA-Lib 逐位对齐：种子按输入顺序从 0.0 累加后除以 period；ATR 递推与
   EMA 递推用 `math.fma` 做单次舍入；MFI 窗口先出后进，且带 1e-14 相对死区与
   “连续零资金流填满窗口就把累加和清零”。这些细节写进模块 docstring，改动即破坏
@@ -721,6 +771,30 @@ money_flow_index(high, low, close, volume, period)`，三个函数均为纯 Pyth
 `indicators.py` 的 `wilders_atr`，本模块只做维度/有限值校验与类型适配。
 指标层不输出 ATR，但归一化与止损距离都需要它；放在叶子位置让 L3.5 与 L4.0 共用，
 避免二者互相依赖，也避免各写一份。
+
+### squeeze_momentum.py（叶子工具）
+
+Squeeze Momentum（LazyBear SQZMOM_LB）的 Python 实现，算术原语在 `indicators.py`，
+本模块只做入参校验、拼装与状态判定；与 `atr.py` 同级，不 import 上层任何模块。
+
+- `bollinger_bands(close, length=20, mult=2.0) -> (lower, upper)`：中轨 = SMA(close, length)，
+  偏移 = mult × 总体标准差（Pine `stdev`，除以 N）；首根有效值在 index = length - 1。
+- `keltner_bands(high, low, close, length=20, mult=1.5, *, use_true_range=True) -> (lower, upper)`：
+  中轨 = SMA(close, length)，半宽 = mult × SMA(range, length)；`use_true_range=False` 时 range = high - low。
+- `classify_squeeze(bb_lower, bb_upper, kc_lower, kc_upper) -> NDArray[np.int8]`：
+  返回 `SqueezeState` 编码（ON=1 / NONE=0 / OFF=-1）。BB 完全在 KC 内 → ON，完全在外 → OFF，
+  其余（含任一轨道为 NaN 的 warmup 区）→ NONE。
+- `squeeze_momentum_value(high, low, close, length=20) -> NDArray[np.float64]`：
+  `close - avg(avg(highest(high, len), lowest(low, len)), sma(close, len))` 的 length 根线性回归
+  当前值（Pine `linreg(..., len, 0)`）；首根有效值在 index = 2 × length - 2。
+- `squeeze_momentum(high, low, close, *, bb_length=20, bb_mult=1.5, kc_length=20, kc_mult=1.5,
+  use_true_range=True) -> SqueezeMomentum`：汇总四步，返回 `momentum / state / bb_lower /
+  bb_upper / kc_lower / kc_upper` 等长数组。
+
+口径说明：LazyBear 原始 Pine 脚本把 BB 偏移写成 `multKC * stdev(...)`，声明的 `mult`
+（默认 2.0）实际是死参数；本实现默认 `bb_mult=1.5`（即 `bb_mult == kc_mult`）逐值复现
+原脚本，同时保留 `bb_mult` 显式覆写（例如传 2.0 使用声明值）。默认参数下两条中轨同为 SMA(close, 20)，
+`squeezeOn` 与 `squeezeOff` 互为反条件，NONE 只在轨道恰相等的边界出现；长度不同才有中间态。
 
 ### pipeline.py（拼装层）
 
@@ -929,7 +1003,7 @@ round_trip`；名义价值 = 可用资金 × `risk` × 入场价 ÷ d，使触�
 | `quotes.py` | 行情读取编排 `load_ohlcv`：内存 → 磁盘 → 缺口补拉，缓存键为 `(instrument, interval, limit, include_forming)`；`include_forming=False` 只返回已收盘 K 线，缓存已含最新应收盘 bar 时不触网，仅收盘边界且缺失时补拉；尾部失败时返回 `stale/last_bar_time/age_seconds/warning`；`load_cached_ohlcv` 只读磁盘缓存（全部连续已收盘 K 线，`continuous_start` 裁头部缺口，不触网），供回测 `all_history` 使用 |
 | `market_cap.py` | USDT-M 合约对应币种市值：主源 `openInterestHist` 的 `CMCCirculatingSupply` × 隐含价格（`sumOpenInterestValue/sumOpenInterest`，`1000PEPE`/`1MBABYDOGE` 等乘数合约统一换算回基础币单价与基础币供应量）；CoinGecko Demo 兜底 `/coins/markets`（API Key 从 `COINGECKO_DEMO_API_KEY` 读取，缺失时匿名）；UTC 日快照落 `.data/market_cap/{symbol}.parquet`（同一 UTC 日覆盖、内存 5 分钟 TTL 负缓存）；`resolve_market_cap` 主源→兜底，`current_market_cap` 失败返回 `None`，`backfill_market_cap_history` 用 `market_chart/range` 回补历史日快照 |
 | `schemas.py` | API 层 Pydantic DTO（Bar / TrendBar / AlphaPoint / Pivot / Pattern / SmcDTO / TrendSpeedDTO / ChartResponse / Study 系列 / MarketOverviewResponse / 研究面 DTO） |
-| `studies.py` | 纯组装层：给定同一窗口的 DataFrame 与 `{kind, period, atr_multiple}` 列表，按参数去重计算 AlphaTrend/Zigzag/趋势通道/缠论结构，输出带标签折点、最近 N 条通道线与缠论结构数据集；`daily_ohlc` 从额外传入的 1d 帧裁剪与窗口首尾 UTC 自然日相交的日线 OHLC，不触发 zigzag；不 import FastAPI |
+| `studies.py` | 纯组装层：给定同一窗口的 DataFrame 与 `StudySpec`（常规 `{kind, period, atr_multiple}`；`squeeze_momentum` 另带 `SqueezeSpec(bb_length, bb_multiple, kc_length, kc_multiple, use_true_range)`）列表，按 `spec.key` 去重计算 AlphaTrend/Zigzag/趋势通道/缠论结构/squeeze_momentum，输出带标签折点、最近 N 条通道线、缠论结构或挤压动量数据集；`daily_ohlc` 从额外传入的 1d 帧裁剪与窗口首尾 UTC 自然日相交的日线 OHLC，`squeeze_momentum` 直接调 `squeeze_momentum()` 只保留动量有效样本，两者都不触发 zigzag；不 import FastAPI |
 | `convergence.py` | 收敛监控 API：`GET /api/convergence/{candidates,events,status,stream}`、`POST /candidates/{id}/disposition`、`PUT /candidates/{id}/favorite`、`GET/PUT /settings`、`POST /cleanup`；SSE 以 0.5s 轮询 SQLite 实现，边界价按请求时刻重算；只读写候选库，不触发扫描 |
 | `convergence_schemas.py` | 收敛监控 DTO：候选、锚点、事件、心跳、设置、处置请求与状态 |
 | `social.py` | 发帖队列 API：`POST /api/social/outbox` 接收前端确认的文案 + PNG，`GET /outbox` 查询，`POST /outbox/{id}/{sent,failed}` 由 Agent 回写结果；只读写 `.data/social/outbox`，不直接操作浏览器 |
@@ -1006,12 +1080,13 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
   实时读数（跟随十字光标，移出后回到最新一根），策略行显示运行状态与总损益
 - 读数条：右上角只保留标的/周期 + OHLC + 涨跌幅/振幅；指标值按 `instanceId` 聚合到
   对应图例行，趋势通道显示当前下沿/上沿，Zigzag 显示最近折点与标签，缠论显示最近笔方向
-  与幅度、线段方向、中枢区间和最近信号，成交量显示 Vol；
+  与幅度、线段方向、中枢区间和最近信号，挤压动量显示动量与挤压状态，成交量显示 Vol；
   纯逻辑在 `web/src/indicatorReadouts.ts`，由 `ChartView` 推送、`web/src/legendView.ts`
   写回图例行 DOM
 - 指标实例：每个实例有稳定 `instanceId`，同类型可添加多次，参数互不影响（TradingView 模型）。
-  AlphaTrend / Zigzag / 趋势通道走 `POST /api/studies` 的服务端 study 数据；
-  EMA/成交量由前端从已加载 K 线计算。`SMC` / `Volume` 是单例，其余可多实例。
+  AlphaTrend / Zigzag / 趋势通道 / 结构健康度 / 缠论 / 日线 OHLC / Squeeze Momentum 走
+  `POST /api/studies` 的服务端 study 数据；EMA/成交量由前端从已加载 K 线计算。
+  `SMC` / `Volume` / `Squeeze Momentum` / `日内日线 OHLC` / `结构健康度` 是单例，其余可多实例。
   实例状态存 `cpr.indicators.v2`，旧 `cpr.indicators.v1` 读取后迁移并删除
 - 趋势 K 线模式：图表页顶部的「时间 / 趋势」切换复用同一份 symbol/interval 上下文；
   趋势模式只读展示 `/api/trend-bars`，`ChartView` 与 `TrendChartView` 实例分开，
@@ -1031,6 +1106,19 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
   最高/最低统一灰色），`web/src/dailyOhlcLayer.ts` 用 series primitive 在每个自然日
   区间的整段 K 线上画四条水平虚线；仅日内周期显示，1d 及以上自动隐藏，回放期清除，
   只做价位标注不产生交易信号
+- 挤压动量（Squeeze Momentum）：`/api/studies` 的 `squeeze_momentum` study 用
+  `squeeze_momentum.py` 计算，返回动量有效段逐根 `{time, momentum, state}`（−1 释放 /
+  0 无挤压 / 1 挤压中）；参数 `bbLength` / `bbMultiple` / `kcLength` / `kcMultiple` /
+  `useTrueRange` 全部进入 study key（`squeeze_momentum:bbLength:bbMultiple:kcLength:kcMultiple:useTrueRange`），
+  改动任一都会重新请求，与后端 `StudySpec.key` 逐字符一致。
+  `web/src/indicatorRender.ts` 生成柱体四态配色（亮绿/深绿/红/暗红，对齐 Pine 的
+  lime/green/red/maroon，首根用 `nz(val[1]) = 0`）和逐根出现的零轴状态圆点
+  （逐根绘制；挤压中亮白、无挤压蓝、已释放灰；Pine 黑色在深色主题换成亮白）与「动量」图例读数
+  （预格式化 `x.xx · 挤压中/已释放/无挤压`）。`ChartView.setSqueezeMomentum` 在独立副图渲染：
+  柱体 HistogramSeries + 不可见的零值 LineSeries 挂 `createSeriesMarkers` 让圆点落在零轴；
+  与成交量同时可见时固定成交量在 pane 1、挤压动量在 pane 2，
+  副图组合变化时整组移除并按序重建（轻量图表会在最后一个 series 移除后自动删空 pane），
+  数据更新只就地 `setData`。只做展示，不产生交易信号
 - 趋势速度：`/api/chart` 的 `trend_speed` 字段提供最近一段高低点的速度事实；
   `web/src/trendSpeedLayer.ts` 绘制高点/低点两条拟合轨道线，右侧「趋势速度」抽屉
   展示结构分类、速度、累计幅度、通道宽度与 R²。轨道线随抽屉开合显隐，不进入指标系统
@@ -1308,7 +1396,7 @@ research/base_rate_gate.py ──→ research/base_rates.py + research/evidence.
 evaluation/base_rate_report.py ──→ research/base_rates.py（只读 trade-review 既有报告 JSON + 核验 sidecar）
 evaluation/base_rate_checks.py ──→ evaluation/convergence_breakout.py + analysis/convergence.py + instruments.py
 evaluation/base_rate_prereg.py ──→ research/base_rate_gate.py + evaluation/base_rate_report.py
-evaluation/base_rate_forward.py ──→ research/base_rate_gate.py + research/base_rates.py + research/evidence.py + research/ledger.py + analysis/structure_atlas.py + zigzag.py + atr.py + instruments.py
+evaluation/base_rate_forward.py ──→ research/base_rate_gate.py + research/base_rates.py + research/evidence.py + research/ledger.py + analysis/structure_atlas.py + evaluation/squeeze_momentum_report.py + squeeze_momentum.py + atr.py + zigzag.py + instruments.py
 analysis/structure_stats.py ──→ zigzag.py（仅取 PivotKind / ZigzagPivot）
 analysis/time_patterns.py ──→ 无（纯时间桶与开收盘）
 analysis/barriers.py ──→ 无（纯屏障模拟）
@@ -1322,6 +1410,8 @@ indicators.py ──→ 无（纯算术，叶子；ATR / EMA / MFI / MACD 的唯
 analysis/chanlun/ ──→ zigzag.py（PivotKind / ZigzagPivot）+ indicators.py（macd）；不依赖 server
 atr.py ──→ indicators.py（wilders_atr / sma_seeded_ema；叶子，不反向依赖）
 oscillators.py ──→ indicators.py（money_flow_index；叶子；与 atr.py 同级）
+squeeze_momentum.py ──→ indicators.py（simple_moving_average / rolling_stdev / rolling_max / rolling_min / linear_regression_value / true_range；叶子；与 atr.py 同级）
+evaluation/squeeze_momentum_report.py ──→ squeeze_momentum.py + atr.py + research/stats.py（wilson_interval）+ instruments.py + evaluation/corpus.py（market_path）；不 import server/strategy
 evaluation/divergence_report.py ──→ analysis/divergence.py + analysis/price_zigzag.py + analysis/barriers.py + oscillators.py + atr.py + research/{evidence,ledger,stats}.py + evaluation/{rule_stats,setup_registry}.py
 analysis/fvg.py ──→ 无（纯几何；ATR 由调用方传入）
 evaluation/liquidity_sweep_report.py ──→ analysis/liquidity_sweep.py + research/{evidence,ledger,samples,stats}.py + evaluation/setup_registry.py

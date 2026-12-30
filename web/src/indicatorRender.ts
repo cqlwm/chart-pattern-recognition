@@ -12,7 +12,7 @@ import {
   type IndicatorInstance,
 } from "./indicatorInstances.ts";
 import { datasetFor } from "./indicatorStudies.ts";
-import type { ReadoutLine } from "./indicatorReadouts.ts";
+import type { ReadoutLine, ReadoutPoint } from "./indicatorReadouts.ts";
 import { buildFractalSegments } from "./fractalSegments.ts";
 import { formatPrice, inferPricePrecision } from "./priceFormat.ts";
 import {
@@ -30,6 +30,8 @@ import type {
   ChanlunZhongshu,
   DailyOhlcBar,
   Pivot,
+  SqueezeMomentumPoint,
+  SqueezeState,
   StructureHealthPoint,
   StudyDataset,
   TrendChannelLegChip,
@@ -57,6 +59,28 @@ export interface MarkerContribution {
   id: string;
   markers: SeriesMarker<Time>[];
   yieldToPatterns: boolean;
+}
+
+/** 挤压动量柱：value 为线性回归动量，color 按 Pine 四态着色。 */
+export interface SqueezeMomentumBarSpec {
+  time: number;
+  value: number;
+  color: string;
+}
+
+/** 零轴状态圆点：每个有效动量点都绘制，颜色表示当根挤压状态。 */
+export interface SqueezeMomentumStateMarker {
+  time: number;
+  color: string;
+  /** 状态中文短名：挤压 / 释放 / 无挤压。 */
+  label: string;
+}
+
+/** 单个挤压动量实例的子图描述；由 `ChartView` 在独立副图中渲染。 */
+export interface SqueezeMomentumSpec {
+  visible: boolean;
+  bars: readonly SqueezeMomentumBarSpec[];
+  stateMarkers: readonly SqueezeMomentumStateMarker[];
 }
 
 /** 单个缠论实例的中枢矩形图层描述；由 `ChartView` 创建/更新 primitive。 */
@@ -91,6 +115,7 @@ export interface IndicatorRenderPlan {
     visible: boolean;
     bars: readonly DailyOhlcBar[];
   };
+  squeezeMomentum: SqueezeMomentumSpec;
   chanlunLayers: ChanlunLayerSpec[];
   legChipLayers: LegChipLayerSpec[];
   /** 缠论/筹码文本读数；与叠加线读数合并进图例行。 */
@@ -510,6 +535,79 @@ function channelOverlays(
   return overlays;
 }
 
+/** Pine 柱色四态：亮绿 / 深绿 / 红 / 暗红，首根用 nz(val[1]) = 0 对齐。 */
+const SQUEEZE_RISE_COLOR = "#00e676";
+const SQUEEZE_FALL_COLOR = "#2e7d32";
+const SQUEEZE_DROP_COLOR = "#ef5350";
+const SQUEEZE_RECOVER_COLOR = "#7f1d1d";
+
+/** 零轴状态圆点：挤压中（Pine 黑 → 深色主题用亮白）、无挤压（蓝）、已释放（灰）。 */
+const SQUEEZE_STATE_COLORS = {
+  [-1]: "#8b98a9",
+  0: "#58a6ff",
+  1: "#e6edf3",
+} as const;
+
+const SQUEEZE_STATE_LABELS: Readonly<Record<SqueezeState, string>> = {
+  [-1]: "释放",
+  0: "无挤压",
+  1: "挤压",
+};
+
+const SQUEEZE_STATE_TEXTS: Readonly<Record<SqueezeState, string>> = {
+  [-1]: "已释放",
+  0: "无挤压",
+  1: "挤压中",
+};
+
+function squeezeBarColor(value: number, previous: number): string {
+  if (value > 0) {
+    return value > previous ? SQUEEZE_RISE_COLOR : SQUEEZE_FALL_COLOR;
+  }
+  return value < previous ? SQUEEZE_DROP_COLOR : SQUEEZE_RECOVER_COLOR;
+}
+
+function squeezeRenderSpec(
+  instanceId: string,
+  points: readonly SqueezeMomentumPoint[],
+): { spec: SqueezeMomentumSpec; readout: ReadoutLine } {
+  const bars: SqueezeMomentumBarSpec[] = [];
+  const stateMarkers: SqueezeMomentumStateMarker[] = [];
+  const readoutPoints: ReadoutPoint[] = [];
+  let previous = 0;
+  for (const point of points) {
+    bars.push({
+      time: point.time,
+      value: point.momentum,
+      color: squeezeBarColor(point.momentum, previous),
+    });
+    previous = point.momentum;
+    readoutPoints.push({
+      time: point.time,
+      value: point.momentum,
+      text: `${point.momentum.toFixed(2)} · ${SQUEEZE_STATE_TEXTS[point.state]}`,
+    });
+    stateMarkers.push({
+      time: point.time,
+      color: SQUEEZE_STATE_COLORS[point.state],
+      label: SQUEEZE_STATE_LABELS[point.state],
+    });
+  }
+  return {
+    spec: {
+      visible: true,
+      bars,
+      stateMarkers,
+    },
+    readout: {
+      owner: instanceId,
+      readout: true,
+      readoutLabel: "动量",
+      points: readoutPoints,
+    },
+  };
+}
+
 function emaPoints(
   instance: IndicatorInstance,
   bars: readonly Bar[],
@@ -560,6 +658,11 @@ export function buildIndicatorRenderPlan(
     visible: boolean;
     bars: readonly DailyOhlcBar[];
   } = { visible: false, bars: [] };
+  let squeezeMomentum: SqueezeMomentumSpec = {
+    visible: false,
+    bars: [],
+    stateMarkers: [],
+  };
 
   for (const instance of instances) {
     const def = instance.def;
@@ -604,6 +707,20 @@ export function buildIndicatorRenderPlan(
           dataset?.kind === "daily_ohlc"
             ? { visible: true, bars: dataset.bars }
             : { visible: false, bars: [] };
+      }
+      continue;
+    }
+    if (def.id === "squeeze_momentum") {
+      if (instance.visible) {
+        const dataset = datasetFor(datasets, instance);
+        if (dataset?.kind === "squeeze_momentum") {
+          const rendered = squeezeRenderSpec(
+            instance.instanceId,
+            dataset.points,
+          );
+          squeezeMomentum = rendered.spec;
+          readouts.push(rendered.readout);
+        }
       }
       continue;
     }
@@ -766,6 +883,7 @@ export function buildIndicatorRenderPlan(
     volume,
     structureHealth,
     dailyOhlc,
+    squeezeMomentum,
     chanlunLayers,
     legChipLayers,
     readouts,

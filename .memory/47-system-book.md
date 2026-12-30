@@ -96,6 +96,7 @@ c_R = 往返成本% / 止损%
 | L5 组合 paper | 仓位层可用 | 1% 风险 ≈ 14% 回撤；同向上限先于并发上限 | `.memory/05-research-log.md` R-PORTFOLIO-PAPER-001 |
 | L4 执行成本 | 14bp 对主流币够用 | 点差中位 1.31bp；95 次止损 gap 全 0 | `.memory/46-execution-cost.md` |
 | ORB-NY 开盘区间 | 无绝对 edge，仅优于更差的安慰剂 | 2R 净 −0.095R，CI [−0.205,+0.013]，广度 2/8；90.7% 突破被 3 ATR 上限拒绝 | `.memory/54-preregistration-orb-ny.md` |
+| 挤压释放·持续≥8根 → ATR14上升（基率） | 前向预注册中（频率，不是交易策略） | 1.5 历史 n=2615、55.3% vs 42.0%、lift +13.3pp；`R-BASE-SQUEEZE-4H-LONG-002` 冻结 2026-12-31，pending n=0/100 | `.memory/93-preregistration-squeeze-usdm-4h-long-future5-v2.md`、`.memory/04` |
 
 ### 唯一候选的弱点与现状
 
@@ -167,7 +168,9 @@ TradFi 只能前向观测。
    原 +0.288R 未外推；见 `.memory/88` 与 R-PERP-BOS-INDEP-001。空边降级为“仅原样本内候选”，
    不再换品种/窗口重试）。
 2. ~~周频横截面~~（2026-12-28 已执行：`xs-weekly-momentum-v1` **KILLED**——holdout +2.13%/周但 CI 下界 −1.31%，见 `.memory/87` 与 R-XS-WEEKLY-MOMENTUM-001；横截面动量线关闭）。
-3. L6 强平模型：只在 1 或 2 出正结果后才有意义。
+3. 挤压释放基率前向采样：`R-BASE-SQUEEZE-4H-LONG-002`（1.5 口径、`frozen_at = 2026-12-31`）当前
+   `pending n=0/100`；只按冻结判据累积冻结后样本，不改参数、不接前端/策略。
+4. L6 强平模型：只在 1 或 2 出正结果后才有意义。
 
 ## 十一、阅读顺序
 

@@ -239,6 +239,11 @@ class StudyComputeSpecDTO(BaseModel):
     kind: StudyKind
     period: int = Field(default=8, ge=2, le=200)
     atr_multiple: float = Field(default=1.0, ge=0.1, le=10.0)
+    bb_length: int = Field(default=20, ge=2, le=200)
+    bb_multiple: float = Field(default=1.5, gt=0.0, le=10.0)
+    kc_length: int = Field(default=20, ge=2, le=200)
+    kc_multiple: float = Field(default=1.5, gt=0.0, le=10.0)
+    use_true_range: bool = True
 
 
 class StudiesRequest(BaseModel):
@@ -477,13 +482,33 @@ class DailyOhlcStudyDTO(BaseModel):
     bars: list[DailyOhlcBarDTO]
 
 
+class SqueezeMomentumPointDTO(BaseModel):
+    """一根 K 线的挤压动量与三态（-1 关闭 / 0 无挤压 / 1 挤压中）。"""
+
+    time: int
+    momentum: float
+    state: Literal[-1, 0, 1]
+
+
+class SqueezeMomentumStudyDTO(BaseModel):
+    """挤压动量实例数据集；只含动量已脱离 warmup 的点。"""
+
+    key: str
+    kind: Literal["squeeze_momentum"]
+    period: int
+    atr_multiple: float
+    version: str
+    points: list[SqueezeMomentumPointDTO]
+
+
 StudyDatasetDTO = Annotated[
     AlphaTrendStudyDTO
     | ZigzagStudyDTO
     | TrendChannelStudyDTO
     | StructureHealthStudyDTO
     | ChanlunStudyDTO
-    | DailyOhlcStudyDTO,
+    | DailyOhlcStudyDTO
+    | SqueezeMomentumStudyDTO,
     Field(discriminator="kind"),
 ]
 

@@ -14,6 +14,7 @@ from chart_pattern_recognition.evaluation.base_rate_report import (
     cells_from_convergence_breakout,
     cells_from_convergence_follow,
     cells_from_convergence_reverse,
+    cells_from_squeeze_expansion,
     cells_from_structure_atlas,
     cells_from_structure_containment,
     cells_from_volume_breakout,
@@ -274,7 +275,7 @@ def test_render_markdown_is_deterministic_and_marks_insufficient(tmp_path: Path)
     pool = build_pool(tmp_path).pool
     markdown = render_markdown(pool, generated_at=_AT)
     assert markdown == render_markdown(pool, generated_at=_AT), "同一输入应逐字节相同"
-    assert "基率池（base-rate-v3）" in markdown
+    assert "基率池（base-rate-v4）" in markdown
     assert "顺势三笔" in markdown and "反向突破对侧内部顶点" in markdown
     assert "样本不足" in markdown, "n=20/25 的格应标样本不足"
     assert "2026-12-29 08:00 UTC" in markdown
@@ -299,7 +300,7 @@ def test_cli_writes_artifacts_and_is_idempotent(tmp_path: Path) -> None:
     first_doc = cast(
         dict[str, object], json.loads(json_path.read_text(encoding="utf-8"))
     )
-    assert first_doc["version"] == "base-rate-v3"
+    assert first_doc["version"] == "base-rate-v4"
     assert first_doc["min_samples"] == 30
     assert len(cast(list[object], first_doc["cells"])) == 11
     assert_no_strategy_fields(first_doc)  # 产物不得出现策略字段
@@ -446,6 +447,171 @@ def test_structure_atlas_filters_small_cells_and_aggregates_baseline() -> None:
     cast(list[dict[str, object]], broken["cells"])[1]["baseline_rate"] = 0.65
     with pytest.raises(BaseRateError, match="基线不一致"):
         cells_from_structure_atlas(broken, source="x.json", min_samples=30)
+
+
+def _squeeze_cell(
+    *,
+    family: str = "squeeze_expansion",
+    condition: str = "挤压释放",
+    outcome: str = "ATR14上升",
+    window_bars: int = 5,
+    n: int = 200,
+    successes: int = 100,
+    baseline_n: int = 10_000,
+    baseline_successes: int = 4_000,
+    status: str = "OK",
+    breadth: float | None = 0.875,
+    positive_symbols: int = 7,
+    eligible_symbols: int = 8,
+    discovery_lift: float | None = 0.12,
+    holdout_lift: float | None = 0.08,
+    symbols: int = 8,
+) -> dict[str, object]:
+    ok = status == "OK"
+    rate = successes / n if ok and n > 0 else None
+    baseline_rate = baseline_successes / baseline_n if ok and baseline_n > 0 else None
+    return {
+        "family": family,
+        "condition": condition,
+        "outcome": outcome,
+        "window": f"未来{window_bars}根",
+        "window_bars": window_bars,
+        "n": n,
+        "successes": successes,
+        "rate": rate,
+        "wilson_low": 0.0 if ok else None,
+        "wilson_high": 1.0 if ok else None,
+        "baseline_n": baseline_n,
+        "baseline_successes": baseline_successes,
+        "baseline_rate": baseline_rate,
+        "lift": (
+            None if rate is None or baseline_rate is None else rate - baseline_rate
+        ),
+        "lift_ci_low": 0.03 if ok else None,
+        "lift_ci_high": 0.17 if ok else None,
+        "status": status,
+        "breadth": breadth,
+        "positive_symbols": positive_symbols,
+        "eligible_symbols": eligible_symbols,
+        "discovery_lift": discovery_lift,
+        "holdout_lift": holdout_lift,
+        "symbols": symbols,
+    }
+
+
+def _squeeze_payload() -> dict[str, object]:
+    return {
+        "version": "squeeze-momentum-scan-v1",
+        "market": "usdm",
+        "interval": "4h",
+        "spec": {"bb_multiple": 2.0, "windows": [3, 5, 10], "min_samples": 30},
+        "cells": [
+            _squeeze_cell(condition="挤压释放", window_bars=5),
+            _squeeze_cell(
+                condition="挤压释放·持续≥8根",
+                window_bars=10,
+                n=60,
+                successes=42,
+                breadth=1.0,
+                positive_symbols=8,
+                eligible_symbols=8,
+                discovery_lift=0.25,
+                holdout_lift=0.35,
+            ),
+            _squeeze_cell(
+                condition="挤压释放",
+                window_bars=3,
+                n=10,
+                successes=4,
+                status="INSUFFICIENT",
+                breadth=None,
+                positive_symbols=0,
+                eligible_symbols=0,
+                discovery_lift=None,
+                holdout_lift=None,
+            ),
+            {
+                # 方向类族即使结构不同也不得入池（应在读字段前按 family 跳过）
+                "family": "squeeze_quadrant",
+                "condition": "亮绿·上升",
+                "outcome": "未来上涨",
+                "window": "未来5根",
+                "window_bars": 5,
+                "n": 999,
+                "successes": 500,
+                "rate": 500 / 999,
+            },
+        ],
+    }
+
+
+def test_squeeze_expansion_maps_robust_family_only() -> None:
+    cells = cells_from_squeeze_expansion(
+        _squeeze_payload(), source="SQUEEZE_MOMENTUM_usdm_4h.json"
+    )
+    assert len(cells) == 2, "只收 squeeze_expansion 的可测格；方向类与不足门槛格不入池"
+    by_key = {(cell.condition, cell.window): cell for cell in cells}
+
+    release = by_key[("挤压释放", "未来5根")]
+    assert release.family is BaseRateFamily.SQUEEZE_EXPANSION
+    assert (release.market, release.interval) == ("usdm", "4h")
+    assert release.outcome == "ATR14上升"
+    assert (release.n, release.successes) == (200, 100)
+    assert (release.baseline_n, release.baseline_rate) == (10_000, 0.4)
+    assert release.breadth == pytest.approx(0.875)
+    assert (release.discovery_lift, release.holdout_lift) == (0.12, 0.08)
+    assert release.source == "SQUEEZE_MOMENTUM_usdm_4h.json"
+    assert release.lift == pytest.approx(0.1)
+
+    long_release = by_key[("挤压释放·持续≥8根", "未来10根")]
+    assert (long_release.n, long_release.successes) == (60, 42)
+    assert long_release.breadth == pytest.approx(1.0)
+    assert (long_release.discovery_lift, long_release.holdout_lift) == (0.25, 0.35)
+
+
+def test_squeeze_expansion_rejects_inconsistent_fields() -> None:
+    def _broken(field: str, value: object, match: str) -> None:
+        payload = _squeeze_payload()
+        first = cast(list[dict[str, object]], payload["cells"])[0]
+        first[field] = value
+        with pytest.raises(BaseRateError, match=match):
+            cells_from_squeeze_expansion(payload, source="x.json")
+
+    _broken("rate", 0.51, "计数与 rate 不一致")
+    _broken("baseline_rate", 0.41, "基线计数与 baseline_rate 不一致")
+    _broken("baseline_rate", None, "缺基线")
+    _broken("window", "未来7根", "测量窗与 window_bars 不一致")
+    _broken("breadth", 0.5, "广度与品种计数不一致")
+
+
+def test_build_pool_reads_default_squeeze_report_only(tmp_path: Path) -> None:
+    (tmp_path / "SQUEEZE_MOMENTUM_usdm_4h.json").write_text(
+        json.dumps(_squeeze_payload(), ensure_ascii=False), encoding="utf-8"
+    )
+    # 敏感性 / 自定义窗口变体带参数后缀，不入池（否则同名格 cell_id 重复）
+    for name in (
+        "SQUEEZE_MOMENTUM_usdm_4h_bb2.json",
+        "SQUEEZE_MOMENTUM_usdm_4h_k3-5.json",
+    ):
+        (tmp_path / name).write_text(json.dumps({"hello": 1}), encoding="utf-8")
+
+    build = build_pool(tmp_path)
+    assert build.sources == ("SQUEEZE_MOMENTUM_usdm_4h.json",)
+    assert len(build.pool.cells) == 2
+    squeeze = [
+        cell
+        for cell in build.pool.cells
+        if cell.family is BaseRateFamily.SQUEEZE_EXPANSION
+    ]
+    assert len(squeeze) == 2
+
+    candidates = rank_candidates(build.pool)
+    assert len(candidates) == 2
+    assert all(item.unchecked == () for item in candidates), (
+        "源报告已带广度与分段，无需 sidecar 核验"
+    )
+    markdown = render_markdown(build.pool, generated_at=_AT)
+    assert "挤压动量 · 释放后波动扩张（squeeze_expansion）" in markdown
 
 
 def test_volume_breakout_cells_use_quiet_as_baseline() -> None:

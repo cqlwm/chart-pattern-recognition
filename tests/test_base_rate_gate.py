@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
@@ -16,9 +17,11 @@ from chart_pattern_recognition.research.base_rate_gate import (
     CandidateRequiredError,
     DuplicatePreregistrationError,
     GateError,
+    Preregistration,
     UncheckedCandidateError,
     build_preregistration,
     declare_preregistration,
+    invalidate_preregistration,
     load_registry,
     registry_payload,
 )
@@ -308,6 +311,104 @@ def test_declare_preregistration_respects_family_budget(tmp_path: Path) -> None:
             budget=3,
         )
     assert load_registry(registry) == ()
+
+
+def test_invalidate_preregistration_marks_void_and_preserves_spec(
+    tmp_path: Path,
+) -> None:
+    cell = _cell()
+    registry = tmp_path / "BASE_RATES_PREREGS.json"
+    ledger = tmp_path / "trials.jsonl"
+    prereg = declare_preregistration(
+        _pool(cell),
+        cell.cell_id,
+        hypothesis_id="BR-TEST-001",
+        frozen_at="2026-12-30",
+        registry_path=registry,
+        ledger_path=ledger,
+    )
+
+    voided = invalidate_preregistration(
+        registry,
+        prereg.hypothesis_id,
+        reason="旧口径作废",
+        superseded_by="BR-TEST-002",
+        now=datetime(2026, 12, 30, 12, tzinfo=UTC),
+    )
+
+    assert not voided.is_active
+    assert voided.invalidated_at == "2026-12-30T12:00:00+00:00"
+    assert voided.invalidation_reason == "旧口径作废"
+    assert voided.superseded_by == "BR-TEST-002"
+    assert voided.spec_hash == prereg.spec_hash, "作废只改生命周期，不改冻结定义指纹"
+    assert load_registry(registry) == (voided,)
+    with pytest.raises(GateError, match="已作废"):
+        invalidate_preregistration(
+            registry, prereg.hypothesis_id, reason="重复作废"
+        )
+
+
+def test_invalidation_requires_timestamp_and_reason_together() -> None:
+    cell = _cell()
+    prereg = build_preregistration(
+        _pool(cell), cell.cell_id, hypothesis_id="BR-TEST-001", frozen_at="2026-12-30"
+    )
+    with pytest.raises(GateError, match="作废"):
+        Preregistration(
+            hypothesis_id=prereg.hypothesis_id,
+            cell=prereg.cell,
+            frozen_at=prereg.frozen_at,
+            invalidated_at="2026-12-30T12:00:00+00:00",
+        )
+
+
+def test_declare_preregistration_allows_new_id_after_void(tmp_path: Path) -> None:
+    cell = _cell()
+    registry = tmp_path / "BASE_RATES_PREREGS.json"
+    ledger = tmp_path / "trials.jsonl"
+    first = declare_preregistration(
+        _pool(cell),
+        cell.cell_id,
+        hypothesis_id="BR-TEST-001",
+        frozen_at="2026-12-30",
+        registry_path=registry,
+        ledger_path=ledger,
+    )
+    with pytest.raises(DuplicatePreregistrationError, match="已预注册"):
+        declare_preregistration(
+            _pool(cell),
+            cell.cell_id,
+            hypothesis_id="BR-TEST-002",
+            frozen_at="2026-12-30",
+            registry_path=registry,
+            ledger_path=ledger,
+        )
+
+    invalidate_preregistration(registry, first.hypothesis_id, reason="旧口径作废")
+    second = declare_preregistration(
+        _pool(cell),
+        cell.cell_id,
+        hypothesis_id="BR-TEST-002",
+        frozen_at="2026-12-30",
+        registry_path=registry,
+        ledger_path=ledger,
+    )
+
+    assert second.is_active
+    assert second.spec_hash != first.spec_hash
+    assert [item.hypothesis_id for item in load_registry(registry)] == [
+        "BR-TEST-001",
+        "BR-TEST-002",
+    ]
+    with pytest.raises(DuplicatePreregistrationError, match="hypothesis_id"):
+        declare_preregistration(
+            _pool(cell),
+            cell.cell_id,
+            hypothesis_id="BR-TEST-001",
+            frozen_at="2026-12-30",
+            registry_path=registry,
+            ledger_path=ledger,
+        )
 
 
 def test_registry_round_trip_and_integrity(tmp_path: Path) -> None:

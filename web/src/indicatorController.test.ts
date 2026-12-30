@@ -78,6 +78,11 @@ interface ViewCalls {
   structureHealth: Array<{ points: unknown; visible: boolean }>;
   volume: Array<{ visible: boolean; bars: unknown; instanceId: unknown }>;
   dailyOhlc: Array<{ bars: unknown; visible: boolean }>;
+  squeezeMomentum: Array<{
+    visible: boolean;
+    bars: unknown;
+    stateMarkers: unknown;
+  }>;
 }
 
 function makePane(options: {
@@ -95,6 +100,7 @@ function makePane(options: {
     structureHealth: [],
     volume: [],
     dailyOhlc: [],
+    squeezeMomentum: [],
   };
   const pane = {
     id: options.id ?? "p1",
@@ -134,6 +140,13 @@ function makePane(options: {
       },
       setDailyOhlc(bars: unknown, visible: boolean): void {
         calls.dailyOhlc.push({ bars, visible });
+      },
+      setSqueezeMomentum(
+        visible: boolean,
+        bars: unknown,
+        stateMarkers: unknown,
+      ): void {
+        calls.squeezeMomentum.push({ visible, bars, stateMarkers });
       },
     },
   };
@@ -332,7 +345,7 @@ function createHarness(options: HarnessOptions = {}): Harness {
     true,
     "study 拉取中标记 loading",
   );
-  const key = studyKey("alpha_trend", 8, 1);
+  const key = studyKey({ kind: "alpha_trend", period: 8, atrMultiple: 1 });
   pending.resolve(
     studiesResponse(harness.studiesRequests[0]!, [alphaDataset(key)]),
   );
@@ -422,7 +435,7 @@ function createHarness(options: HarnessOptions = {}): Harness {
   );
   pending.resolve(
     studiesResponse(harness.studiesRequests[0]!, [
-      alphaDataset(studyKey("alpha_trend", 150, 0.1), 150, 0.1),
+      alphaDataset(studyKey({ kind: "alpha_trend", period: 150, atrMultiple: 0.1 }), 150, 0.1),
     ]),
   );
   await flush();
@@ -497,7 +510,7 @@ function createHarness(options: HarnessOptions = {}): Harness {
   if (daily === null) {
     throw new Error("indicatorController: daily_ohlc 实例应可创建");
   }
-  const key = studyKey("daily_ohlc", 8, 1);
+  const key = studyKey({ kind: "daily_ohlc", period: 8, atrMultiple: 1 });
   const dataset: StudyDataset = {
     key,
     kind: "daily_ohlc",
@@ -543,13 +556,123 @@ function createHarness(options: HarnessOptions = {}): Harness {
   );
 }
 
+// --- squeeze_momentum ---------------------------------------------------
+{
+  const data = chart();
+  const created = makePane({ id: "active", data });
+  created.pane.query = query();
+  const squeeze = createIndicatorInstance(def("squeeze_momentum"), []);
+  if (squeeze === null) {
+    throw new Error("indicatorController: squeeze_momentum 实例应可创建");
+  }
+  const key = studyKey({
+    kind: "squeeze_momentum",
+    bbLength: 20,
+    bbMultiple: 1.5,
+    kcLength: 20,
+    kcMultiple: 1.5,
+    useTrueRange: true,
+  });
+  const dataset: StudyDataset = {
+    key,
+    kind: "squeeze_momentum",
+    period: 8,
+    atr_multiple: 1,
+    version: "squeeze-momentum-v1",
+    points: [
+      { time: 100, momentum: 0.5, state: 0 },
+      { time: 200, momentum: 1.5, state: 1 },
+    ],
+  };
+  const harness = createHarness({
+    panes: [created.pane],
+    instances: [squeeze],
+    studiesHandler: (request) =>
+      Promise.resolve(studiesResponse(request, [dataset])),
+  });
+  harness.controller.applyToPane(created.pane);
+  assertDeepEqual(
+    created.calls.squeezeMomentum.at(-1),
+    { visible: false, bars: [], stateMarkers: [] },
+    "dataset 未到达前不显示挤压动量",
+  );
+
+  await harness.controller.syncStudies(created.pane, data, query());
+  assertDeepEqual(
+    harness.studiesRequests[0]?.studies,
+    [
+      {
+        kind: "squeeze_momentum",
+        bb_length: 20,
+        bb_multiple: 1.5,
+        kc_length: 20,
+        kc_multiple: 1.5,
+        use_true_range: true,
+      },
+    ],
+    "挤压动量按五个参数请求 study",
+  );
+  const applied = created.calls.squeezeMomentum.at(-1);
+  assertEqual(applied?.visible, true, "dataset 到达后显示挤压动量");
+  const bars = applied?.bars as Array<{
+    time: number;
+    value: number;
+    color: string;
+  }>;
+  assertDeepEqual(
+    bars.map((bar) => [bar.time, bar.value]),
+    [
+      [100, 0.5],
+      [200, 1.5],
+    ],
+    "柱体逐根对应 dataset 动量",
+  );
+  const stateMarkers = applied?.stateMarkers as Array<{
+    time: number;
+    color: string;
+  }>;
+  assertDeepEqual(
+    stateMarkers.map((marker) => marker.time),
+    [100, 200],
+    "每个有效点生成零轴圆点",
+  );
+
+  const readouts = created.calls.readouts.at(-1) as Array<{
+    owner?: string;
+    readoutLabel?: string;
+    points: Array<{ time: number; text?: string }>;
+  }>;
+  const squeezeReadout = readouts.find(
+    (line) => line.owner === squeeze.instanceId,
+  );
+  assertEqual(squeezeReadout?.readoutLabel, "动量", "挤压动量图例读数标签");
+  assertDeepEqual(
+    squeezeReadout?.points.map((point) => point.text),
+    ["0.50 · 无挤压", "1.50 · 挤压中"],
+    "读数带状态文案",
+  );
+
+  harness.controller.toggle(squeeze.instanceId);
+  assertDeepEqual(
+    created.calls.squeezeMomentum.at(-1),
+    { visible: false, bars: [], stateMarkers: [] },
+    "隐藏实例关闭挤压动量副图",
+  );
+  harness.controller.toggle(squeeze.instanceId);
+  assertEqual(
+    created.calls.squeezeMomentum.at(-1)?.visible,
+    true,
+    "重新显示恢复挤压动量副图",
+  );
+}
+
 // --- syncStudies --------------------------------------------------------
 
 {
   const data = chart();
   const created = makePane({ id: "active", data });
   const instance = alphaInstance();
-  const key = studyKey("alpha_trend", 8, 1);
+  const key = studyKey({ kind: "alpha_trend", period: 8, atrMultiple: 1 });
   let studiesAttempt = 0;
   const harness = createHarness({
     panes: [created.pane],
@@ -614,7 +737,7 @@ function createHarness(options: HarnessOptions = {}): Harness {
   });
   created.pane.data = nextData;
   const secondCall = harness.controller.syncStudies(created.pane, nextData, query());
-  const key = studyKey("alpha_trend", 8, 1);
+  const key = studyKey({ kind: "alpha_trend", period: 8, atrMultiple: 1 });
   first.resolve(studiesResponse(harness.studiesRequests[0]!, []));
   await firstCall;
   assertEqual(

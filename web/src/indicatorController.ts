@@ -174,6 +174,7 @@ export class IndicatorController {
       pane.view.setStructureHealth([], false);
       pane.view.setVolume(false, [], null);
       pane.view.setDailyOhlc([], false);
+      pane.view.setSqueezeMomentum(false, [], []);
       return;
     }
     const plan = buildIndicatorRenderPlan(
@@ -198,6 +199,11 @@ export class IndicatorController {
       plan.volume.instanceId,
     );
     pane.view.setDailyOhlc(plan.dailyOhlc.bars, plan.dailyOhlc.visible);
+    pane.view.setSqueezeMomentum(
+      plan.squeezeMomentum.visible,
+      plan.squeezeMomentum.bars,
+      plan.squeezeMomentum.stateMarkers,
+    );
   }
 
   syncStudiesEverywhere(): void {
@@ -255,9 +261,7 @@ export class IndicatorController {
       pane.studyWorkspace.frameKey === frameKey &&
       pane.studyWorkspace.error === null &&
       specs.every((spec) =>
-        pane.studyWorkspace.datasets.has(
-          studyKey(spec.kind, spec.period, spec.atrMultiple),
-        ),
+        pane.studyWorkspace.datasets.has(studyKey(spec)),
       );
     if (complete) {
       return;

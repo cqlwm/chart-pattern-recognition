@@ -62,6 +62,8 @@ from .chart_schemas import (
     SmcDTO,
     SmcLiquidityPoolDTO,
     SmcStructureEventDTO,
+    SqueezeMomentumPointDTO,
+    SqueezeMomentumStudyDTO,
     StructureHealthPointDTO,
     StructureHealthStudyDTO,
     StudiesResponse,
@@ -82,6 +84,7 @@ from .studies import (
     BuiltStudy,
     ChanlunStudy,
     DailyOhlcStudy,
+    SqueezeMomentumStudy,
     StructureHealthStudy,
     StudyPivot,
     ZigzagStudy,
@@ -592,6 +595,24 @@ def build_studies_response(
             )
         elif isinstance(dataset, ChanlunStudy):
             datasets.append(_chanlun_study_payload(item, dataset, times))
+        elif isinstance(dataset, SqueezeMomentumStudy):
+            datasets.append(
+                SqueezeMomentumStudyDTO(
+                    key=item.key,
+                    kind="squeeze_momentum",
+                    period=item.spec.period,
+                    atr_multiple=item.spec.atr_multiple,
+                    version=dataset.version,
+                    points=[
+                        SqueezeMomentumPointDTO(
+                            time=int(times[sample.index]),
+                            momentum=sample.momentum,
+                            state=sample.state.value,
+                        )
+                        for sample in dataset.samples
+                    ],
+                )
+            )
         elif isinstance(dataset, DailyOhlcStudy):
             datasets.append(
                 DailyOhlcStudyDTO(

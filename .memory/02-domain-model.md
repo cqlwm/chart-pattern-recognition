@@ -66,6 +66,25 @@
 2. 方向翻转只发生在 `is_breakout=True` 的 K 线。
 3. `trend == 0` 仅出现在 warmup 前段，不参与分段。
 
+## SqueezeMomentum（辅助指标输出，派生对象，不落库）
+
+`indicators.py` 原语 + `squeeze_momentum.py` 的逐 bar 输出，所有数组与输入等长。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| momentum | float64 | 去趋势动量（Pine `val`）：偏离混合中枢序列的 length 根线性回归当前值；首根有效值在 index = 2 × kc_length - 2，之前为 NaN |
+| state | int8 | `SqueezeState` 编码：1 = ON（BB 完全在 KC 内）、-1 = OFF（BB 完全在 KC 外）、0 = NONE（部分重叠或 warmup） |
+| bb_lower / bb_upper | float64 | 布林带上下轨：中轨 = SMA(close, bb_length)，偏移 = bb_mult × 总体标准差；首根有效值在 index = bb_length - 1 |
+| kc_lower / kc_upper | float64 | 肯特纳通道上下轨：中轨 = SMA(close, kc_length)，半宽 = kc_mult × SMA(range, kc_length)；首根有效值在 index = kc_length - 1 |
+
+不变式：
+
+1. `state == ON` ⇔ `bb_lower > kc_lower` 且 `bb_upper < kc_upper`；`state == OFF` ⇔ 两个不等号同时反向。
+2. 任一轨道为 NaN 的 bar 一律 `NONE`；`state != NONE` 时四条轨道值必须有限。
+3. 所有输出严格因果：第 i 根只依赖 `<= i` 的输入；空输入返回等长空数组。
+4. 默认参数下 `bb_length == kc_length == 20` 且两条中轨同为 SMA(close, 20)，`ON` / `OFF` 互为反条件，`NONE` 只在轨道恰相等时出现；长度不同才出现部分重叠的中间态。
+5. 原始 Pine 脚本的 BB 偏移实际用了 `kc_mult`（`mult` 是死参数）；本实现默认 `bb_mult = kc_mult = 1.5` 逐值复现原脚本，同时保留 `bb_mult` 显式覆写（例如传 2.0 使用声明值）。
+
 ## TrendSegment（派生对象，不落库）
 
 | 字段 | 说明 |
@@ -1318,13 +1337,14 @@ notional × net`，`StrategyTrade.risk` 为含成本风险距离 d。`Barriers.t
 | KeyLevelRowDTO | price, interval, kind, source, distance_atr, distance_pct, formed_time, break_time | 关键位表行；`kind` 为 `support / resistance / potential_support / potential_resistance`，`source` 为 `pivot / alpha / ema` |
 | BarFact / AlphaTrendFact / EmaFact / ZigzagFact / OverviewLevel / KeyLevelFact | 见「MarketOverview」章节 | 概览事实子对象；百分比字段为小数 |
 | ChartResponse | symbol, interval, market, bars, pivots, patterns, smc, trend_speed, stale, last_bar_time, data_age_seconds, warning | 图表一次请求拿全量；`market` 为 `spot` / `usdm`；`trend_speed` 可为 null；`alpha_trend` / `trend_channel` 已移出，改由 `POST /api/studies` 按指标实例返回；尾部行情拉取失败且缓存滞后 >2 个周期时 `stale=true`，`warning` 给出最后一根已收盘 K 线与滞后时长 |
-| StudyComputeSpec | kind, period, atr_multiple | kind 为 `alpha_trend` / `zigzag` / `trend_channel` / `structure_health` / `chanlun` / `daily_ohlc`；period 2..200，atr_multiple 0.1..10；`daily_ohlc` 使用默认 (8, 1)，不参与 zigzag 计算 |
+| StudyComputeSpec | kind, period, atr_multiple, bb_length, bb_multiple, kc_length, kc_multiple, use_true_range | kind 为 `alpha_trend` / `zigzag` / `trend_channel` / `structure_health` / `chanlun` / `daily_ohlc` / `squeeze_momentum`；period 2..200，atr_multiple 0.1..10；`daily_ohlc` 与 `squeeze_momentum` 使用默认 (8, 1)、不参与 zigzag 计算；挤压参数默认 20 / 1.5 / 20 / 1.5 / true，bounds：长度 2..200、倍数 (0, 10]；`squeeze_momentum` 的 dataset key 为 `squeeze_momentum:bb_length:bb_multiple(6位):kc_length:kc_multiple(6位):use_true_range(0或1)`，其余 kind 仍为 `kind:period:atr_multiple(6位)` |
 | StudiesRequest | market, symbol, interval, limit, start, end, studies | 窗口语义与 `/api/chart` 完全一致；一次最多 32 个 spec |
 | StudyWindow | first_time, last_time, bars, settled_time | 实际计算的同一帧；前端必须与 chart bars 逐项一致才接受 |
 | StudyChannelLine | role, first_time, first_value, second_time, second_value, valid_from_time, valid_until_time, draw_end_time, draw_end_value | `valid_until_time=null` 表示当前线；历史线画到 valid_until，当前线画到窗口末根 |
-| StudyDataset | key, kind, period, atr_multiple, version, 按 kind 变体字段 | 按 `kind:period:atr_multiple` 去重；trend_channel 带自己的 alpha_trend 与 pivots 骨架；structure_health 带逐根 points；chanlun 带 bis/segments/zhongshus/trends/divergences/signals；daily_ohlc 带 bars |
+| StudyDataset | key, kind, period, atr_multiple, version, 按 kind 变体字段 | 按 `StudySpec.key` 去重；trend_channel 带自己的 alpha_trend 与 pivots 骨架；structure_health 带逐根 points；chanlun 带 bis/segments/zhongshus/trends/divergences/signals；daily_ohlc 带 bars；squeeze_momentum 带 points |
 | ChanlunStudyDataset | key, kind, period, atr_multiple, version, bis, segments, zhongshus, trends, divergences, signals | 时间均为 UTC 秒；`known_time` 是首次可知时点，中枢延伸后可能早于 `end_time`；子对象字段见「缠论结构对象」 |
 | DailyOhlcStudyDataset | key, kind, period, atr_multiple, version, bars | `kind="daily_ohlc"`；`bars` 为与窗口首尾 UTC 自然日相交的日线（time 为当日 00:00 UTC，含 open/high/low/close）；非日内周期为空数组 |
+| SqueezeMomentumStudyDataset | key, kind, period, atr_multiple, version, points | `kind="squeeze_momentum"`；`points` 为动量已脱离 warmup（首个有效下标 = 2×kc_length−2）的逐根 `{time, momentum, state}`，`state` 为 −1 已释放 / 0 无挤压 / 1 挤压中；`period` / `atr_multiple` 仅为与其他 dataset 对齐的占位字段 |
 | StudiesResponse | symbol, interval, market, window, datasets | `/api/studies`；数据集按首次出现顺序返回 |
 | StrategyParamDTO | name, label, kind, default, min, max, step | 策略参数元数据 |
 | StrategyRowDTO | id, name, description, version, family, intervals, params | `/api/strategies` 的一项 |
@@ -2748,15 +2768,19 @@ width_start / width_end / score / bars_to_apex / known_at`。
 
 ## 基率池对象（Phase 0 描述性统计，2026-12-29）
 
-契约 `.memory/89-base-rate-pool.md`（`base-rate-v3`）；实现 `research/base_rates.py`，
+契约 `.memory/89-base-rate-pool.md`（`base-rate-v4`）；实现 `research/base_rates.py`，
 适配/汇总 `evaluation/base_rate_report.py`。全部为内存派生对象，不落库；报告 JSON 落
 `.data/trade-review/BASE_RATES.json`。池只描述历史频率，不含策略参数，不写 `evidence/`、
 不入 `trials.jsonl`、不做 Tier 判定。
 
-- `BaseRateSpec`：`version="base-rate-v3"`、`min_samples=30`；建池后冻结。
+- `BaseRateSpec`：`version="base-rate-v4"`、`min_samples=30`；建池后冻结。
 - `BaseRateFamily`（StrEnum）：`structure_containment` / `convergence_follow` /
   `convergence_reverse_break` / `convergence_breakout` / `volume_breakout` /
-  `structure_atlas`；新族只能加进枚举。
+  `structure_atlas` / `squeeze_expansion`；新族只能加进枚举。
+  （v4，2026-12-30）`squeeze_expansion` 只收挤压扫描报告中 `family == "squeeze_expansion"`
+  的可测格（挤压释放 / 持续 ≥ 8 根 × 未来 3/5/10 根，结果 `ATR14上升`）；方向类 4 族
+  （`squeeze_release_direction` / `squeeze_quadrant` / `squeeze_flip` / `squeeze_zero_cross`）
+  留在描述层、不入池。
 - `BaseRateStatus`（StrEnum）：`ok`（`n >= min_samples`）/ `insufficient`（只报计数）。
 - `BaseRateCell`：`family / market / interval / condition（情况定义）/ outcome（结果定义）/
   window（测量窗，非持有期）/ n / successes / baseline_n / baseline_rate / breadth（可选，
@@ -2792,19 +2816,70 @@ width_start / width_end / score / bars_to_apex / known_at`。
   holdout_lift)` 是
   `load_checks` 读进 `base_rate_report` 的回填视图，`n / hit_rate` 必须与池格一致才生效。
 - 预注册对象（`research/base_rate_gate.py`）：`Preregistration(hypothesis_id, cell,
-  frozen_at, min_forward_n, min_breadth, min_lift_ci_low)`；`cell` 是冻结时的 `BaseRateCell`
+  frozen_at, min_forward_n, min_breadth, min_lift_ci_low, invalidated_at=None,
+  invalidation_reason=None, superseded_by=None)`；`cell` 是冻结时的 `BaseRateCell`
   快照；`spec` = protocol + hypothesis_id + 六元组 + frozen_at + 三个判据字段，
   `spec_hash = sha256(spec)[:16]`（`research.evidence.spec_hash_of`）；`cell_id` 仍是 definition
-  指纹（同 definition 只允许一次预注册）。registry `.data/trade-review/BASE_RATES_PREREGS.json`
-  = `{version: "base-rate-prereg-v1", generated_at, preregistrations: [record...]}`，
-  append-only；`load_registry` 校验版本与每条 `spec_hash` 可重算一致。
+  指纹。**作废生命周期字段不进入 `spec`，作废不改 `spec_hash`**；`is_active` 仅在
+  `invalidated_at is None` 时为真。registry `.data/trade-review/BASE_RATES_PREREGS.json`
+  = `{version: "base-rate-prereg-v1", generated_at, preregistrations: [record...]}`；
+  作废记录保留在列表原位并附加 `invalidated_at` / `invalidation_reason` / 可选
+  `superseded_by`，旧缺字段记录默认视为 active；`load_registry` 校验版本与每条
+  `spec_hash` 可重算一致。`invalidate_preregistration` 只把单条记录从 active 改为 void，
+  `declare_preregistration` 拒绝已使用的 `hypothesis_id`（作废也不得复用）和仍有 active
+  记录的同一 `cell_id`，但允许旧记录全部作废后以**新 hypothesis_id** 重新声明同一
+  definition。`base_rate_forward` 遇到 void 记录直接退出 1，`build_evidence_record`
+  也拒绝为 void 预注册生成 evidence。
   错误层级：`GateError` → `CandidateRequiredError`（非候选）/ `UncheckedCandidateError`
-  （候选仍有未核验项）/ `DuplicatePreregistrationError`（同 `cell_id` 或同 `spec_hash` 已注册）。
+  （候选仍有未核验项）/ `DuplicatePreregistrationError`（同 active `cell_id` 或
+  `hypothesis_id` 已使用）。
 - 前向对象（`evaluation/base_rate_forward.py`）：`FrozenPattern(anchor_kind, leg_count, pattern,
-  horizon)`（从冻结格文本解析）、`ForwardSample(symbol, confirm_time, anchor_index,
-  confirm_index, entry_close, atr, end_time, end_price, net_atr, up)`（一条前向已结算非重叠
-  样本）、`SymbolScan(symbol, samples, group_observed, group_up, skipped_overlap, bars, data_end)`
-  （同 group 全部 patterns 的前向基线计数）、`SymbolRow(symbol, n, up, up_rate, baseline_n,
+  horizon)`（结构图谱冻结格文本解析）与 `FrozenSqueeze(long_min_bars, window_bars)`
+  （挤压释放冻结格文本解析，`long_min_bars=None` 表示任意持续）；样本为
+  `ForwardSample(symbol, confirm_time, anchor_index, confirm_index, entry_close, atr, end_time,
+  end_price, net_atr, up)` 或 `SqueezeForwardSample(symbol, confirm_time, squeeze_start_index,
+  confirm_index, entry_close, atr, end_time, end_atr, atr_change, up)`（前者一条结构图谱前向
+  已结算非重叠样本，后者一条挤压释放前向样本，`up = end_atr > atr`；挤压样本的
+  `confirm_time` / `end_time` 均为对应 bar 的收盘时刻）；`SymbolScan(symbol,
+  samples, group_observed, group_up, skipped_overlap, bars, data_end)`（前向对照基线计数：
+  结构图谱 = 同 group 全部 patterns 的 `frozen_at` 后已结算窗口；挤压释放 = 同品种冻结后
+  所有有效 bar 的无条件 ATR14 上升计数，且 bar 收盘时刻 `> frozen_at`）；`SymbolRow(symbol, n, up, up_rate, baseline_n,
   baseline_rate, positive)` 与 `ForwardVerdict(status, n, up, up_rate, lift, lift_ci_low,
   lift_ci_high, baseline_rate_forward, baseline_n_forward, positive_symbols, eligible_symbols,
   breadth, symbol_rows)`；`ForwardStatus = pending / passed / killed`。
+
+## 挤压动量基率扫描对象（squeeze-momentum-scan-v1，2026-12-30）
+
+探索计划 `.memory/91-squeeze-momentum-exploration-plan.md`；实现
+`evaluation/squeeze_momentum_report.py`。全部为只读派生对象（不落库、不入池、不写
+evidence/trials）；报告 JSON 落 `.data/trade-review/SQUEEZE_MOMENTUM_{market}_{interval}[_tag].json`。
+
+- `ScanSpec`：`version="squeeze-momentum-scan-v1"`、`bb_length=20`、`bb_multiple=1.5`、
+  `kc_length=20`、`kc_multiple=1.5`、`use_true_range=True`、`atr_period=14`、
+  `windows=(3,5,10)`、`long_squeeze_bars=8`、`min_samples=30`、`min_breadth_n=10`、
+  `discovery_year=2025`、`holdout_year=2026`；`fingerprint()` = 参数 JSON 的 sha256[:16]。
+- `MomentumQuadrant`（IntEnum）：`INVALID=-1` / `UP_RISE=0`（亮绿）/ `UP_FALL=1`（深绿）/
+  `DOWN_FALL=2`（红）/ `DOWN_RECOVER=3`（暗红）；首根有效 `prev=0`。
+- `SqueezeRun(start, end, released)`：连续 `state==ON` 段；`duration = end-start+1`；
+  `released` = 紧随首根为 `OFF`。`ReleaseEvent(index, duration)`：`index = run.end+1`。
+- `SymbolFacts(symbol, time, close, atr, momentum, state, quadrant)`：逐 bar 因果事实数组；
+  `momentum` 首个有限下标 = 38（2×kc_length−2），`atr` 前 14 根 NaN。扫描与前向统计都剔除
+  最后一根未收盘 K 线（右边界 `settled_end = n - 1`），状态画像 `runs` 只统计动量有效区间
+   相关段。
+- `SymbolCellTally(n, successes, by_year)`：一个品种在一个格/基线键上的计数与按 UTC 年拆分
+  （`year -> (n, successes)`）；`SymbolTallyResult(symbol, bar_count, momentum_start,
+  momentum_bars, first_time, last_time, state_counts, runs, cells, baselines)`。
+- `ScanFamily`（StrEnum）：`squeeze_expansion` / `squeeze_release_direction` /
+  `squeeze_quadrant` / `squeeze_flip` / `squeeze_zero_cross`；`BaselineKind`：`up` / `down` /
+  `atr_up`；`CellSpec(family, condition, outcome, window_bars, baseline: BaselineKey)`；
+  `window_label = "未来{k}根"`。
+- `StateSummary`：`valid_bars / on_bars / none_bars / off_bars / squeeze_runs / released_runs /
+  long_release_events / mean_duration / median_duration / p90_duration / max_duration`。
+- `RateCell(family, condition, outcome, window_bars, n, successes, rate, wilson_low,
+  wilson_high, baseline_n, baseline_successes, baseline_rate, lift, lift_ci_low, lift_ci_high,
+  status, breadth, positive_symbols, eligible_symbols, discovery_lift, holdout_lift, symbols)`；
+  `CellStatus = OK / INSUFFICIENT`（`n < min_samples` 时 rate/wilson/lift/CI/breadth/分段全部 None，
+  只留计数）；广度 = 命中率高于自身基线的可测品种（`n_sym >= min_breadth_n` 且 `baseline_n_sym>0`）
+  占比；雷达判据 = OK + `lift_ci_low>0` + `breadth>=0.5` + `discovery_lift>0` + `holdout_lift>0`。
+- `ScanResult(market, interval, spec, symbols: tuple[SymbolSummary], state, cells, radar,
+  insufficient_cells)`；`SymbolSummary(symbol, bars, momentum_bars, first_time, last_time)`。

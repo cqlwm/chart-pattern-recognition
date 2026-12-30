@@ -32,17 +32,24 @@ from chart_pattern_recognition.server.studies import (
     ALPHA_TREND_STUDY_VERSION,
     CHANLUN_STUDY_VERSION,
     DAILY_OHLC_STUDY_VERSION,
+    SQUEEZE_MOMENTUM_STUDY_VERSION,
     STUDY_MAX_CHANNEL_LINES,
     ZIGZAG_STUDY_VERSION,
     AlphaTrendStudy,
     ChanlunStudy,
     DailyOhlcStudy,
+    SqueezeMomentumStudy,
+    SqueezeSpec,
     StructureHealthStudy,
     StudyKind,
     StudySpec,
     TrendChannelStudy,
     ZigzagStudy,
     build_study_datasets,
+)
+from chart_pattern_recognition.squeeze_momentum import (
+    SqueezeState,
+    squeeze_momentum,
 )
 from chart_pattern_recognition.zigzag import (
     ZigzagPivot,
@@ -473,3 +480,125 @@ def test_daily_ohlc_study_does_not_compute_zigzag(
 
     assert isinstance(built.dataset, DailyOhlcStudy)
     assert len(built.dataset.bars) == 2
+
+
+# ---------------------------------------------------------------------------
+# squeeze_momentum study
+# ---------------------------------------------------------------------------
+
+
+def test_squeeze_study_key_is_stable_and_param_sensitive() -> None:
+    default = StudySpec(kind=StudyKind.SQUEEZE_MOMENTUM)
+    assert default.key == "squeeze_momentum:20:1.500000:20:1.500000:1"
+    assert (
+        StudySpec(
+            kind=StudyKind.SQUEEZE_MOMENTUM,
+            squeeze=SqueezeSpec(bb_length=14),
+        ).key
+        != default.key
+    )
+    assert (
+        StudySpec(
+            kind=StudyKind.SQUEEZE_MOMENTUM,
+            squeeze=SqueezeSpec(bb_multiple=2.0),
+        ).key
+        == "squeeze_momentum:20:2.000000:20:1.500000:1"
+    )
+    assert (
+        StudySpec(
+            kind=StudyKind.SQUEEZE_MOMENTUM,
+            squeeze=SqueezeSpec(use_true_range=False),
+        ).key
+        == "squeeze_momentum:20:1.500000:20:1.500000:0"
+    )
+
+
+def test_squeeze_study_matches_indicator_with_custom_params() -> None:
+    df = _frame()
+    squeeze = SqueezeSpec(
+        bb_length=10,
+        bb_multiple=1.8,
+        kc_length=12,
+        kc_multiple=2.2,
+        use_true_range=False,
+    )
+    [built] = build_study_datasets(
+        df,
+        [StudySpec(kind=StudyKind.SQUEEZE_MOMENTUM, squeeze=squeeze)],
+    )
+
+    dataset = built.dataset
+    assert isinstance(dataset, SqueezeMomentumStudy)
+    assert dataset.version == SQUEEZE_MOMENTUM_STUDY_VERSION
+    expected = squeeze_momentum(
+        df["high"],
+        df["low"],
+        df["close"],
+        bb_length=10,
+        bb_mult=1.8,
+        kc_length=12,
+        kc_mult=2.2,
+        use_true_range=False,
+    )
+    finite = [
+        index
+        for index, value in enumerate(expected.momentum)
+        if isfinite(float(value))
+    ]
+    assert [sample.index for sample in dataset.samples] == finite
+    assert [sample.momentum for sample in dataset.samples] == [
+        float(expected.momentum[index]) for index in finite
+    ]
+    assert [sample.state for sample in dataset.samples] == [
+        SqueezeState(int(expected.state[index])) for index in finite
+    ]
+
+
+def test_squeeze_study_uses_default_params() -> None:
+    df = _frame()
+    [built] = build_study_datasets(
+        df,
+        [StudySpec(kind=StudyKind.SQUEEZE_MOMENTUM)],
+    )
+
+    dataset = built.dataset
+    assert isinstance(dataset, SqueezeMomentumStudy)
+    assert built.key == "squeeze_momentum:20:1.500000:20:1.500000:1"
+    assert len(dataset.samples) == len(df) - (2 * 20 - 2)
+    assert dataset.samples[0].index == 38
+
+
+def test_squeeze_study_does_not_compute_zigzag(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fail(*args: object, **kwargs: object) -> ZigzagResult:
+        raise AssertionError("squeeze_momentum 不应触发 zigzag 计算")
+
+    monkeypatch.setattr(studies_module, "zigzag_indicator", fail)
+
+    [built] = build_study_datasets(
+        _frame(),
+        [_spec(StudyKind.SQUEEZE_MOMENTUM)],
+    )
+
+    assert isinstance(built.dataset, SqueezeMomentumStudy)
+    assert len(built.dataset.samples) == 262
+
+
+@pytest.mark.parametrize(
+    "squeeze",
+    [
+        SqueezeSpec(bb_length=1),
+        SqueezeSpec(kc_length=1),
+        SqueezeSpec(bb_multiple=0.0),
+        SqueezeSpec(kc_multiple=-1.0),
+        SqueezeSpec(bb_multiple=float("nan")),
+        SqueezeSpec(kc_multiple=float("inf")),
+    ],
+)
+def test_builder_rejects_invalid_squeeze_params(squeeze: SqueezeSpec) -> None:
+    with pytest.raises(ValueError):
+        build_study_datasets(
+            _frame(),
+            [StudySpec(kind=StudyKind.SQUEEZE_MOMENTUM, squeeze=squeeze)],
+        )

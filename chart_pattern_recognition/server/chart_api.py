@@ -20,7 +20,7 @@ from .chart_schemas import (
     TrendBarsResponse,
 )
 from .overview_schemas import MarketOverviewResponse
-from .studies import StudyKind, StudySpec, build_study_datasets
+from .studies import SqueezeSpec, StudyKind, StudySpec, build_study_datasets
 from .ticker_schemas import TickerQuoteDTO, TickerResponse
 from .tickers import get_service as get_ticker_service
 
@@ -184,6 +184,13 @@ def post_studies(request: StudiesRequest) -> StudiesResponse:
             kind=item.kind,
             period=item.period,
             atr_multiple=item.atr_multiple,
+            squeeze=SqueezeSpec(
+                bb_length=item.bb_length,
+                bb_multiple=item.bb_multiple,
+                kc_length=item.kc_length,
+                kc_multiple=item.kc_multiple,
+                use_true_range=item.use_true_range,
+            ),
         )
         for item in request.studies
     ]

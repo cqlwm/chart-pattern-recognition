@@ -58,6 +58,8 @@ import type {
   LegChipLayerSpec,
   MarkerContribution,
   OverlayLineSpec,
+  SqueezeMomentumBarSpec,
+  SqueezeMomentumStateMarker,
 } from "./indicatorRender";
 import {
   buildIndicatorReadouts,
@@ -264,6 +266,16 @@ export class ChartView {
   private volumeSeries: ISeriesApi<"Histogram"> | null = null;
   private volumeOwner: string | null = null;
   private volumeReadoutPoints: readonly ReadoutPoint[] = [];
+  private volumeVisible = false;
+  private volumeBars: readonly Bar[] = [];
+  private squeezeSeries: ISeriesApi<"Histogram"> | null = null;
+  private squeezeZeroSeries: ISeriesApi<"Line"> | null = null;
+  private squeezeMarkerPlugin: ISeriesMarkersPluginApi<Time> | null = null;
+  private squeezeVisible = false;
+  private squeezeBars: readonly SqueezeMomentumBarSpec[] = [];
+  private squeezeStateMarkers: readonly SqueezeMomentumStateMarker[] = [];
+  /** 副图排布：成交量固定在上、挤压动量在下，布局变化时才重建 series。 */
+  private subPaneLayout: "none" | "volume" | "squeeze" | "both" = "none";
   private data: ChartResponse | null = null;
   /** 回放锁定：逐帧重绘不写回视图缓存、不恢复旧视野，始终贴住回放游标。 */
   private replayPinned = false;
@@ -960,25 +972,104 @@ export class ChartView {
     this.renderSummary();
   }
 
-  /** 成交量单独占一个 pane；关闭时连同 pane 一起移除。 */
+  /** 成交量占独立副图；与挤压动量同时可见时成交量在上、挤压动量在下。 */
   setVolume(
     visible: boolean,
     bars: readonly Bar[],
     owner: string | null = null,
   ): void {
     this.volumeOwner = owner;
-    if (!visible) {
-      if (this.volumeSeries !== null) {
-        this.chart.removeSeries(this.volumeSeries);
-        this.volumeSeries = null;
-        this.chart.removePane(1);
+    this.volumeVisible = visible;
+    this.volumeBars = bars;
+    this.applySubPaneLayout();
+  }
+
+  /**
+   * 挤压动量独立副图：柱体按 Pine 四态着色，零轴圆点逐根标记当根挤压状态。
+   * 实时读数走 `setSupplementalReadouts`（由渲染计划统一生成）。
+   */
+  setSqueezeMomentum(
+    visible: boolean,
+    bars: readonly SqueezeMomentumBarSpec[],
+    stateMarkers: readonly SqueezeMomentumStateMarker[],
+  ): void {
+    this.squeezeVisible = visible;
+    this.squeezeBars = bars;
+    this.squeezeStateMarkers = stateMarkers;
+    this.applySubPaneLayout();
+  }
+
+  /** 副图组合变化时按固定顺序重建；只是数据更新则就地 setData。 */
+  private applySubPaneLayout(): void {
+    const layout =
+      this.volumeVisible && this.squeezeVisible
+        ? "both"
+        : this.volumeVisible
+          ? "volume"
+          : this.squeezeVisible
+            ? "squeeze"
+            : "none";
+    if (layout !== this.subPaneLayout) {
+      this.removeSubPaneSeries();
+      this.subPaneLayout = layout;
+      let paneIndex = 1;
+      if (layout === "volume" || layout === "both") {
+        this.createVolumeSeries(paneIndex);
+        paneIndex += 1;
       }
+      if (layout === "squeeze" || layout === "both") {
+        this.createSqueezeSeries(paneIndex);
+        paneIndex += 1;
+      }
+      for (let index = 1; index < paneIndex; index += 1) {
+        this.chart.panes()[index]?.setHeight(120);
+      }
+    }
+    if (this.volumeSeries === null) {
       this.volumeReadoutPoints = [];
-      this.renderSummary();
+    } else {
+      this.updateVolumeSeries();
+    }
+    if (this.squeezeSeries !== null) {
+      this.updateSqueezeSeries();
+    }
+    this.renderSummary();
+  }
+
+  private removeSubPaneSeries(): void {
+    this.squeezeMarkerPlugin = null;
+    if (this.squeezeZeroSeries !== null) {
+      this.chart.removeSeries(this.squeezeZeroSeries);
+      this.squeezeZeroSeries = null;
+    }
+    if (this.squeezeSeries !== null) {
+      this.chart.removeSeries(this.squeezeSeries);
+      this.squeezeSeries = null;
+    }
+    if (this.volumeSeries !== null) {
+      this.chart.removeSeries(this.volumeSeries);
+      this.volumeSeries = null;
+    }
+  }
+
+  private createVolumeSeries(paneIndex: number): void {
+    this.volumeSeries = this.chart.addSeries(
+      HistogramSeries,
+      {
+        priceFormat: { type: "volume" },
+        priceLineVisible: false,
+        lastValueVisible: false,
+      },
+      paneIndex,
+    );
+  }
+
+  private updateVolumeSeries(): void {
+    const series = this.volumeSeries;
+    if (series === null) {
       return;
     }
-
-    const points: HistogramData<Time>[] = bars.map((bar) => ({
+    const points: HistogramData<Time>[] = this.volumeBars.map((bar) => ({
       time: bar.time as UTCTimestamp,
       value: bar.volume,
       color:
@@ -986,25 +1077,65 @@ export class ChartView {
           ? "rgba(38, 166, 154, 0.45)"
           : "rgba(239, 83, 80, 0.45)",
     }));
-    this.volumeReadoutPoints = bars.map((bar) => ({
+    this.volumeReadoutPoints = this.volumeBars.map((bar) => ({
       time: bar.time,
       value: bar.volume,
     }));
+    series.setData(points);
+  }
 
-    if (this.volumeSeries === null) {
-      this.volumeSeries = this.chart.addSeries(
-        HistogramSeries,
-        {
-          priceFormat: { type: "volume" },
-          priceLineVisible: false,
-          lastValueVisible: false,
-        },
-        1,
-      );
-      this.chart.panes()[1]?.setHeight(120);
+  private createSqueezeSeries(paneIndex: number): void {
+    this.squeezeSeries = this.chart.addSeries(
+      HistogramSeries,
+      {
+        priceLineVisible: false,
+        lastValueVisible: false,
+        priceFormat: { type: "price", precision: 2, minMove: 0.01 },
+      },
+      paneIndex,
+    );
+    // 零值线本身不可见，只作为状态圆点的挂载序列，让圆点落在零轴而不是柱顶。
+    this.squeezeZeroSeries = this.chart.addSeries(
+      LineSeries,
+      {
+        color: "rgba(0, 0, 0, 0)",
+        lineWidth: 1,
+        priceLineVisible: false,
+        lastValueVisible: false,
+        crosshairMarkerVisible: false,
+      },
+      paneIndex,
+    );
+    this.squeezeMarkerPlugin = createSeriesMarkers(this.squeezeZeroSeries, []);
+  }
+
+  private updateSqueezeSeries(): void {
+    const series = this.squeezeSeries;
+    const zeroSeries = this.squeezeZeroSeries;
+    if (series === null || zeroSeries === null) {
+      return;
     }
-    this.volumeSeries.setData(points);
-    this.renderSummary();
+    series.setData(
+      this.squeezeBars.map((bar) => ({
+        time: bar.time as UTCTimestamp,
+        value: bar.value,
+        color: bar.color,
+      })),
+    );
+    zeroSeries.setData(
+      this.squeezeBars.map((bar) => ({
+        time: bar.time as UTCTimestamp,
+        value: 0,
+      })),
+    );
+    this.squeezeMarkerPlugin?.setMarkers(
+      this.squeezeStateMarkers.map((marker) => ({
+        time: marker.time as UTCTimestamp,
+        position: "aboveBar" as const,
+        shape: "circle" as const,
+        color: marker.color,
+      })),
+    );
   }
 
   setStrategyOverlays(overlays: StrategyOverlay[]): void {

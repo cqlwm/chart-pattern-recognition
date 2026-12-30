@@ -17,21 +17,47 @@ import type {
   StudyWindow,
 } from "./types.ts";
 
-export interface StudyComputeSpec {
-  kind: StudyKind;
+/** Zigzag 系 study（AlphaTrend / Zigzag / 通道 / 结构健康度 / 缠论 / 日线）的规格。 */
+export interface PeriodStudySpec {
+  kind: Exclude<StudyKind, "squeeze_momentum">;
   period: number;
   atrMultiple: number;
 }
 
+/** 挤压动量自带五个参数，不参与 period / atr_multiple 约定。 */
+export interface SqueezeStudySpec {
+  kind: "squeeze_momentum";
+  bbLength: number;
+  bbMultiple: number;
+  kcLength: number;
+  kcMultiple: number;
+  useTrueRange: boolean;
+}
+
+export type StudyComputeSpec = PeriodStudySpec | SqueezeStudySpec;
+
 /** 无周期参数的 study 指标（如 daily_ohlc）使用的服务端默认规格。 */
 const DEFAULT_STUDY_PERIOD = 8;
 const DEFAULT_STUDY_ATR_MULTIPLE = 1;
+const DEFAULT_SQUEEZE_BB_LENGTH = 20;
+const DEFAULT_SQUEEZE_BB_MULTIPLE = 1.5;
+const DEFAULT_SQUEEZE_KC_LENGTH = 20;
+const DEFAULT_SQUEEZE_KC_MULTIPLE = 1.5;
 
-export interface StudyRequestSpec {
-  kind: StudyKind;
-  period: number;
-  atr_multiple: number;
-}
+export type StudyRequestSpec =
+  | {
+      kind: Exclude<StudyKind, "squeeze_momentum">;
+      period: number;
+      atr_multiple: number;
+    }
+  | {
+      kind: "squeeze_momentum";
+      bb_length: number;
+      bb_multiple: number;
+      kc_length: number;
+      kc_multiple: number;
+      use_true_range: boolean;
+    };
 
 export interface StudiesRequest {
   market: Market;
@@ -43,13 +69,24 @@ export interface StudiesRequest {
   studies: StudyRequestSpec[];
 }
 
-/** 与服务端 `StudySpec.key` 完全一致：kind:period:atr_multiple(6 位小数)。 */
-export function studyKey(
-  kind: StudyKind,
-  period: number,
-  atrMultiple: number,
-): string {
-  return `${kind}:${Math.round(period)}:${atrMultiple.toFixed(6)}`;
+function finiteNumber(value: number | undefined): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+/**
+ * 与服务端 `StudySpec.key` 完全一致：
+ * - 常规 study：`kind:period:atr_multiple(6 位小数)`
+ * - squeeze_momentum：`squeeze_momentum:bb_length:bb_multiple:kc_length:kc_multiple:use_true_range`
+ */
+export function studyKey(spec: StudyComputeSpec): string {
+  if (spec.kind === "squeeze_momentum") {
+    return (
+      `squeeze_momentum:${Math.round(spec.bbLength)}:` +
+      `${spec.bbMultiple.toFixed(6)}:${Math.round(spec.kcLength)}:` +
+      `${spec.kcMultiple.toFixed(6)}:${spec.useTrueRange ? 1 : 0}`
+    );
+  }
+  return `${spec.kind}:${Math.round(spec.period)}:${spec.atrMultiple.toFixed(6)}`;
 }
 
 export function studySpecFor(
@@ -59,15 +96,34 @@ export function studySpecFor(
   if (def.source !== "study" || def.studyKind === undefined) {
     return null;
   }
+  if (def.studyKind === "squeeze_momentum") {
+    const bbLength = instance.params["bbLength"] ?? DEFAULT_SQUEEZE_BB_LENGTH;
+    const bbMultiple =
+      instance.params["bbMultiple"] ?? DEFAULT_SQUEEZE_BB_MULTIPLE;
+    const kcLength = instance.params["kcLength"] ?? DEFAULT_SQUEEZE_KC_LENGTH;
+    const kcMultiple =
+      instance.params["kcMultiple"] ?? DEFAULT_SQUEEZE_KC_MULTIPLE;
+    if (
+      !finiteNumber(bbLength) ||
+      !finiteNumber(bbMultiple) ||
+      !finiteNumber(kcLength) ||
+      !finiteNumber(kcMultiple)
+    ) {
+      return null;
+    }
+    return {
+      kind: "squeeze_momentum",
+      bbLength: Math.round(bbLength),
+      bbMultiple,
+      kcLength: Math.round(kcLength),
+      kcMultiple,
+      useTrueRange: (instance.params["useTrueRange"] ?? 1) !== 0,
+    };
+  }
   const period = instance.params["period"] ?? DEFAULT_STUDY_PERIOD;
   const atrMultiple =
     instance.params["atrMultiple"] ?? DEFAULT_STUDY_ATR_MULTIPLE;
-  if (
-    typeof period !== "number" ||
-    !Number.isFinite(period) ||
-    typeof atrMultiple !== "number" ||
-    !Number.isFinite(atrMultiple)
-  ) {
+  if (!finiteNumber(period) || !finiteNumber(atrMultiple)) {
     return null;
   }
   return {
@@ -88,7 +144,7 @@ export function collectStudySpecs(
     if (spec === null) {
       continue;
     }
-    const key = studyKey(spec.kind, spec.period, spec.atrMultiple);
+    const key = studyKey(spec);
     if (seen.has(key)) {
       continue;
     }
@@ -96,6 +152,24 @@ export function collectStudySpecs(
     specs.push(spec);
   }
   return specs;
+}
+
+function toRequestSpec(spec: StudyComputeSpec): StudyRequestSpec {
+  if (spec.kind === "squeeze_momentum") {
+    return {
+      kind: "squeeze_momentum",
+      bb_length: Math.round(spec.bbLength),
+      bb_multiple: spec.bbMultiple,
+      kc_length: Math.round(spec.kcLength),
+      kc_multiple: spec.kcMultiple,
+      use_true_range: spec.useTrueRange,
+    };
+  }
+  return {
+    kind: spec.kind,
+    period: spec.period,
+    atr_multiple: spec.atrMultiple,
+  };
 }
 
 export function buildStudiesRequest(
@@ -113,11 +187,7 @@ export function buildStudiesRequest(
     limit: query.limit,
     start: query.start,
     end: query.end,
-    studies: specs.map((spec) => ({
-      kind: spec.kind,
-      period: spec.period,
-      atr_multiple: spec.atrMultiple,
-    })),
+    studies: specs.map(toRequestSpec),
   };
 }
 
@@ -135,9 +205,7 @@ export function datasetFor(
   if (spec === null) {
     return null;
   }
-  return (
-    datasets.get(studyKey(spec.kind, spec.period, spec.atrMultiple)) ?? null
-  );
+  return datasets.get(studyKey(spec)) ?? null;
 }
 
 /** 响应窗口必须与 chart 的 bars 完全一致，否则指标会画错位。 */

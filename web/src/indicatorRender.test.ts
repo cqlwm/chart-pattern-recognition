@@ -724,4 +724,115 @@ function fractalDatasets(): Map<string, StudyDataset> {
   assertEqual(missing.dailyOhlc.visible, false, "缺少 dataset 时不显示");
 }
 
-console.log("indicatorRender: 102 checks passed");
+// 17. 挤压动量：Pine 四态柱色、逐根状态圆点与图例读数
+{
+  const squeeze: StudyDataset = {
+    key: "squeeze_momentum:20:1.500000:20:1.500000:1",
+    kind: "squeeze_momentum",
+    period: 8,
+    atr_multiple: 1,
+    version: "squeeze-momentum-v1",
+    points: [
+      { time: 100, momentum: 2, state: 0 },
+      { time: 200, momentum: 3, state: 1 },
+      { time: 300, momentum: 1, state: 1 },
+      { time: 400, momentum: -1, state: -1 },
+      { time: 500, momentum: -0.5, state: -1 },
+      { time: 600, momentum: 0, state: 1 },
+    ],
+  };
+  const map = new Map<string, StudyDataset>([[squeeze.key, squeeze]]);
+  const plan = buildIndicatorRenderPlan(
+    [instance("sq", "squeeze_momentum")],
+    map,
+    BARS,
+  );
+  assertEqual(plan.squeezeMomentum.visible, true, "挤压动量可见");
+  assertEqual(plan.overlays.length, 0, "挤压动量走独立副图不生成 overlay");
+  assertDeepEqual(
+    plan.squeezeMomentum.bars.map((bar) => bar.value),
+    [2, 3, 1, -1, -0.5, 0],
+    "柱体逐根对应动量",
+  );
+  assertDeepEqual(
+    plan.squeezeMomentum.bars.map((bar) => bar.color),
+    [
+      "#00e676",
+      "#00e676",
+      "#2e7d32",
+      "#ef5350",
+      "#7f1d1d",
+      "#7f1d1d",
+    ],
+    "柱色按 Pine 四态：亮绿/深绿/红/暗红（含 val=0 的暗红）",
+  );
+  assertDeepEqual(
+    plan.squeezeMomentum.stateMarkers.map((marker) => [
+      marker.time,
+      marker.color,
+    ]),
+    [
+      [100, "#58a6ff"],
+      [200, "#e6edf3"],
+      [300, "#e6edf3"],
+      [400, "#8b98a9"],
+      [500, "#8b98a9"],
+      [600, "#e6edf3"],
+    ],
+    "每个有效动量点都在零轴绘制状态配色圆点（对齐 Pine 逐根 plot 0）",
+  );
+  assertDeepEqual(
+    plan.readouts.map((line) => line.readoutLabel),
+    ["动量"],
+    "挤压动量产生一条图例读数",
+  );
+  assertDeepEqual(
+    plan.readouts[0]?.points.map((point) => point.text),
+    [
+      "2.00 · 无挤压",
+      "3.00 · 挤压中",
+      "1.00 · 挤压中",
+      "-1.00 · 已释放",
+      "-0.50 · 已释放",
+      "0.00 · 挤压中",
+    ],
+    "读数带两位小数动量与状态文案",
+  );
+
+  const hidden = buildIndicatorRenderPlan(
+    [instance("sq", "squeeze_momentum", {}, false)],
+    map,
+    BARS,
+  );
+  assertEqual(hidden.squeezeMomentum.visible, false, "隐藏实例不显示挤压动量");
+  assertEqual(hidden.squeezeMomentum.bars.length, 0, "隐藏实例清空柱体");
+  assertEqual(hidden.readouts.length, 0, "隐藏实例不产生读数");
+
+  const missing = buildIndicatorRenderPlan(
+    [instance("sq", "squeeze_momentum")],
+    datasets(),
+    BARS,
+  );
+  assertEqual(missing.squeezeMomentum.visible, false, "缺少 dataset 时不显示");
+
+  const custom = buildIndicatorRenderPlan(
+    [
+      instance("sq", "squeeze_momentum", {
+        bbLength: 10,
+        bbMultiple: 1.8,
+        kcLength: 12,
+        kcMultiple: 2.2,
+        useTrueRange: 0,
+      }),
+    ],
+    map,
+    BARS,
+  );
+  assertEqual(
+    custom.squeezeMomentum.visible,
+    false,
+    "参数变化后旧 key 的 dataset 不匹配",
+  );
+}
+
+console.log("indicatorRender: 116 checks passed");

@@ -4,7 +4,8 @@
 
 - 在当前池里是 `rank_candidates` 的候选；
 - 候选的 `unchecked` 为空（广度或稀疏格留一品种 lift、分段都已核验）；
-- 该 definition（`cell_id`）未在 registry 里预注册过（REJECTED 不换皮重测）；
+- 该 definition（`cell_id`）当前没有有效预注册（作废记录保留历史，不阻止换新 ID 重开）；
+- `hypothesis_id` 从未使用过（作废记录也不得复用）；
 - `spec_hash` 未出现在 `evidence/trials.jsonl`；
 - 所属 family 的尝试预算未用尽（`TrialLedger.guard_new_attempt`）。
 
@@ -19,7 +20,7 @@ import json
 import math
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import cast
@@ -49,6 +50,7 @@ __all__ = [
     "UncheckedCandidateError",
     "build_preregistration",
     "declare_preregistration",
+    "invalidate_preregistration",
     "load_registry",
     "registry_payload",
 ]
@@ -93,6 +95,9 @@ class Preregistration:
     min_forward_n: int = DEFAULT_MIN_FORWARD_N
     min_breadth: float = DEFAULT_MIN_BREADTH
     min_lift_ci_low: float = DEFAULT_MIN_LIFT_CI_LOW
+    invalidated_at: str | None = None
+    invalidation_reason: str | None = None
+    superseded_by: str | None = None
 
     def __post_init__(self) -> None:
         _validate_protocol(
@@ -102,10 +107,20 @@ class Preregistration:
             min_breadth=self.min_breadth,
             min_lift_ci_low=self.min_lift_ci_low,
         )
+        _validate_invalidation(
+            invalidated_at=self.invalidated_at,
+            invalidation_reason=self.invalidation_reason,
+            superseded_by=self.superseded_by,
+        )
 
     @property
     def cell_id(self) -> str:
         return self.cell.cell_id
+
+    @property
+    def is_active(self) -> bool:
+        """未作废的预注册才可用于前向采样与判据。"""
+        return self.invalidated_at is None
 
     @property
     def spec(self) -> dict[str, object]:
@@ -131,7 +146,7 @@ class Preregistration:
         return spec_hash_of(self.spec)
 
     def to_dict(self) -> dict[str, object]:
-        return {
+        data: dict[str, object] = {
             "hypothesis_id": self.hypothesis_id,
             "cell_id": self.cell.cell_id,
             "frozen_at": self.frozen_at,
@@ -142,6 +157,12 @@ class Preregistration:
             "spec_hash": self.spec_hash,
             "cell": cell_to_dict(self.cell),
         }
+        if self.invalidated_at is not None:
+            data["invalidated_at"] = self.invalidated_at
+            data["invalidation_reason"] = self.invalidation_reason
+            if self.superseded_by is not None:
+                data["superseded_by"] = self.superseded_by
+        return data
 
     @classmethod
     def from_dict(cls, data: Mapping[str, object]) -> Preregistration:
@@ -155,6 +176,9 @@ class Preregistration:
             min_forward_n=_mapping_int(data, "min_forward_n"),
             min_breadth=_mapping_float(data, "min_breadth"),
             min_lift_ci_low=_mapping_float(data, "min_lift_ci_low"),
+            invalidated_at=_optional_mapping_str(data, "invalidated_at"),
+            invalidation_reason=_optional_mapping_str(data, "invalidation_reason"),
+            superseded_by=_optional_mapping_str(data, "superseded_by"),
         )
         recorded = data.get("spec_hash")
         if recorded is not None and recorded != prereg.spec_hash:
@@ -218,7 +242,7 @@ def build_preregistration(
 def registry_payload(
     preregistrations: Sequence[Preregistration], *, generated_at: str
 ) -> dict[str, object]:
-    """registry JSON：append-only 的预注册列表。"""
+    """registry JSON：冻结记录列表；作废只附加生命周期字段，不改冻结定义。"""
     return {
         "version": BASE_RATE_PREREG_VERSION,
         "generated_at": generated_at,
@@ -248,6 +272,46 @@ def load_registry(path: Path) -> tuple[Preregistration, ...]:
     return tuple(records)
 
 
+def invalidate_preregistration(
+    registry_path: Path,
+    hypothesis_id: str,
+    *,
+    reason: str,
+    superseded_by: str | None = None,
+    now: datetime | None = None,
+) -> Preregistration:
+    """把已有预注册标记为作废，保留原定义、冻结指纹与历史记录。
+
+    作废后的记录不再被前向入口接受；同一 definition 可用新 `hypothesis_id`
+    重新预注册（旧 `hypothesis_id` 永久退休）。
+    """
+    records = load_registry(registry_path)
+    index = next(
+        (
+            position
+            for position, item in enumerate(records)
+            if item.hypothesis_id == hypothesis_id
+        ),
+        None,
+    )
+    if index is None:
+        raise GateError(f"registry 中没有预注册：{hypothesis_id}")
+    target = records[index]
+    if not target.is_active:
+        raise GateError(f"预注册已作废：{hypothesis_id}")
+
+    timestamp = (now or datetime.now(tz=UTC)).isoformat()
+    voided = replace(
+        target,
+        invalidated_at=timestamp,
+        invalidation_reason=reason,
+        superseded_by=superseded_by,
+    )
+    updated = (*records[:index], voided, *records[index + 1 :])
+    _write_registry(registry_path, updated, generated_at=timestamp)
+    return voided
+
+
 def declare_preregistration(
     pool: BaseRatePool,
     cell_id: str,
@@ -274,7 +338,11 @@ def declare_preregistration(
     )
     existing = load_registry(registry_path)
     for item in existing:
-        if item.cell_id == prereg.cell_id:
+        if item.hypothesis_id == prereg.hypothesis_id:
+            raise DuplicatePreregistrationError(
+                f"hypothesis_id 已使用：{item.hypothesis_id}；作废记录也不得复用"
+            )
+        if item.is_active and item.cell_id == prereg.cell_id:
             raise DuplicatePreregistrationError(
                 f"该 definition 已预注册：{item.hypothesis_id}（{item.cell_id}）；"
                 "REJECTED 不换皮重测"
@@ -289,7 +357,19 @@ def declare_preregistration(
     )
 
     timestamp = (now or datetime.now(tz=UTC)).isoformat()
-    payload = registry_payload((*existing, prereg), generated_at=timestamp)
+    _write_registry(
+        registry_path, (*existing, prereg), generated_at=timestamp
+    )
+    return prereg
+
+
+def _write_registry(
+    registry_path: Path,
+    preregistrations: Sequence[Preregistration],
+    *,
+    generated_at: str,
+) -> None:
+    payload = registry_payload(preregistrations, generated_at=generated_at)
     registry_path.parent.mkdir(parents=True, exist_ok=True)
     temp = registry_path.with_suffix(registry_path.suffix + ".tmp")
     temp.write_text(
@@ -297,7 +377,6 @@ def declare_preregistration(
         encoding="utf-8",
     )
     temp.replace(registry_path)
-    return prereg
 
 
 # ---------------------------------------------------------------- 校验
@@ -325,6 +404,32 @@ def _validate_protocol(
         raise GateError("min_breadth 必须在 [0, 1] 内")
     if not math.isfinite(min_lift_ci_low):
         raise GateError("min_lift_ci_low 必须是有限数")
+
+
+def _validate_invalidation(
+    *,
+    invalidated_at: str | None,
+    invalidation_reason: str | None,
+    superseded_by: str | None,
+) -> None:
+    if invalidated_at is None:
+        if invalidation_reason is not None or superseded_by is not None:
+            raise GateError("作废信息必须同时包含 invalidated_at 与 invalidation_reason")
+        return
+    if not invalidated_at.strip():
+        raise GateError("作废 invalidated_at 不能为空")
+    try:
+        moment = datetime.fromisoformat(invalidated_at)
+    except ValueError as exc:
+        raise GateError(
+            f"作废 invalidated_at 不是合法 ISO 时间：{invalidated_at!r}"
+        ) from exc
+    if moment.tzinfo is None:
+        raise GateError("作废 invalidated_at 必须带时区")
+    if invalidation_reason is None or not invalidation_reason.strip():
+        raise GateError("作废必须填写 invalidation_reason")
+    if superseded_by is not None and not superseded_by.strip():
+        raise GateError("superseded_by 不能为空字符串（无替代时留空）")
 
 
 def _rejection_reason(
@@ -356,6 +461,17 @@ def _mapping_str(data: Mapping[str, object], key: str) -> str:
     value = data.get(key)
     if not isinstance(value, str):
         raise GateError(f"预注册记录缺少字符串字段 {key}")
+    return value
+
+
+def _optional_mapping_str(
+    data: Mapping[str, object], key: str
+) -> str | None:
+    value = data.get(key)
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise GateError(f"预注册记录字段 {key} 必须是字符串")
     return value
 
 

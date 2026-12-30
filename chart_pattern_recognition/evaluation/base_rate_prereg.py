@@ -5,6 +5,10 @@
     uv run python -m chart_pattern_recognition.evaluation.base_rate_prereg \\
         --cell-id <cell_id> --hypothesis-id BR-001 --frozen-at 2026-12-30
 
+    # 作废旧预注册（保留记录与冻结定义，仅标记作废；旧 ID 永久退休）
+    uv run python -m chart_pattern_recognition.evaluation.base_rate_prereg \\
+        --void BR-001 --reason "旧口径作废"
+
 只读 `.data/trade-review/`（池报告 + 核验 sidecar）与 `evidence/trials.jsonl`，
 只写 registry（默认 `.data/trade-review/BASE_RATES_PREREGS.json`）。
 """
@@ -24,6 +28,7 @@ from ..research.base_rate_gate import (
     GateError,
     Preregistration,
     declare_preregistration,
+    invalidate_preregistration,
 )
 from ..research.ledger import LedgerBudgetExceeded
 from .base_rate_report import REVIEW_DIR, build_pool
@@ -35,10 +40,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="基率池唯一出口：候选 → 冻结预注册（写 BASE_RATES_PREREGS.json）"
     )
-    parser.add_argument("--cell-id", required=True)
-    parser.add_argument("--hypothesis-id", required=True)
+    parser.add_argument("--cell-id")
+    parser.add_argument("--hypothesis-id")
     parser.add_argument(
-        "--frozen-at", required=True, help="YYYY-MM-DD；只接受这之后新产生的事件"
+        "--frozen-at", help="YYYY-MM-DD；只接受这之后新产生的事件"
+    )
+    parser.add_argument(
+        "--void", metavar="HYPOTHESIS_ID", help="把已有预注册标记为作废"
+    )
+    parser.add_argument("--reason", help="作废原因（与 --void 同用）")
+    parser.add_argument(
+        "--superseded-by",
+        help="替代该预注册的新 hypothesis_id（尚未声明时可省略）",
     )
     parser.add_argument("--review-dir", type=Path, default=REVIEW_DIR)
     parser.add_argument("--registry", type=Path, default=None)
@@ -58,6 +71,35 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.registry is not None
         else review_dir / DEFAULT_REGISTRY_NAME
     )
+    if args.void is not None:
+        if args.cell_id or args.hypothesis_id or args.frozen_at:
+            print("拒绝作废：--void 不能与 --cell-id/--hypothesis-id/--frozen-at 同用")
+            return 1
+        if not args.reason:
+            print("拒绝作废：必须提供 --reason")
+            return 1
+        try:
+            voided = invalidate_preregistration(
+                registry,
+                str(args.void),
+                reason=str(args.reason),
+                superseded_by=(
+                    str(args.superseded_by)
+                    if args.superseded_by is not None
+                    else None
+                ),
+            )
+        except GateError as exc:
+            print(f"拒绝作废：{exc}")
+            return 1
+        print(_void_summary(voided, registry))
+        return 0
+    if args.reason is not None or args.superseded_by is not None:
+        print("拒绝预注册：--reason/--superseded-by 只能与 --void 同用")
+        return 1
+    if not args.cell_id or not args.hypothesis_id or not args.frozen_at:
+        print("拒绝预注册：缺少 --cell-id / --hypothesis-id / --frozen-at")
+        return 1
     build = build_pool(review_dir)
     try:
         prereg = declare_preregistration(
@@ -76,6 +118,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
     print(_summary(prereg, registry))
     return 0
+
+
+def _void_summary(prereg: Preregistration, registry: Path) -> str:
+    lines = [
+        f"已作废 {prereg.hypothesis_id}（spec {prereg.spec_hash}）",
+        f"作废时间：{prereg.invalidated_at}",
+        f"原因：{prereg.invalidation_reason}",
+    ]
+    if prereg.superseded_by is not None:
+        lines.append(f"替代：{prereg.superseded_by}")
+    lines.extend(
+        [
+            "旧 hypothesis_id 永久退休；重新预注册必须换新 ID，且旧记录不得再用于前向采样",
+            f"registry：{registry}",
+        ]
+    )
+    return "\n".join(lines)
 
 
 def _summary(prereg: Preregistration, registry: Path) -> str:

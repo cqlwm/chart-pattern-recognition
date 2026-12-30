@@ -48,6 +48,7 @@ from chart_pattern_recognition.patterns import (
 )
 from chart_pattern_recognition.server import chart_payloads, windows
 from chart_pattern_recognition.server.chart_schemas import ChartResponse
+from chart_pattern_recognition.squeeze_momentum import squeeze_momentum
 from chart_pattern_recognition.zigzag import PivotKind, zigzag_indicator
 
 _SPOT = Instrument(Market.SPOT, "BTCUSDT")
@@ -1771,3 +1772,102 @@ def test_studies_endpoint_daily_ohlc_maps_daily_error_to_502(
 
     assert response.status_code == 502
     assert "日线行情不可用" in response.json()["detail"]
+
+
+# ---------------------------------------------------------------------------
+# /api/studies · squeeze_momentum
+# ---------------------------------------------------------------------------
+
+
+def test_studies_endpoint_returns_squeeze_momentum_dataset(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    frame = _trend_channel_frame()
+    monkeypatch.setattr(quotes, "load_ohlcv", _stub_channel_fetch)
+
+    response = TestClient(api_module.app).post(
+        "/api/studies",
+        json=_studies_body(
+            studies=[
+                {
+                    "kind": "squeeze_momentum",
+                    "bb_length": 10,
+                    "bb_multiple": 1.8,
+                    "kc_length": 12,
+                    "kc_multiple": 2.2,
+                    "use_true_range": False,
+                }
+            ]
+        ),
+    )
+
+    assert response.status_code == 200
+    [dataset] = response.json()["datasets"]
+    assert dataset["kind"] == "squeeze_momentum"
+    assert dataset["version"] == "squeeze-momentum-v1"
+    assert dataset["key"] == "squeeze_momentum:10:1.800000:12:2.200000:0"
+    expected = squeeze_momentum(
+        frame["high"],
+        frame["low"],
+        frame["close"],
+        bb_length=10,
+        bb_mult=1.8,
+        kc_length=12,
+        kc_mult=2.2,
+        use_true_range=False,
+    )
+    times = frame["time"].to_numpy(dtype=np.int64)
+    finite = [
+        index
+        for index, value in enumerate(expected.momentum)
+        if np.isfinite(value)
+    ]
+    assert [point["time"] for point in dataset["points"]] == [
+        int(times[index]) for index in finite
+    ]
+    assert [point["momentum"] for point in dataset["points"]] == [
+        float(expected.momentum[index]) for index in finite
+    ]
+    assert [point["state"] for point in dataset["points"]] == [
+        int(expected.state[index]) for index in finite
+    ]
+    assert {point["state"] for point in dataset["points"]} <= {-1, 0, 1}
+
+
+def test_studies_endpoint_squeeze_momentum_uses_defaults(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    frame = _trend_channel_frame()
+    monkeypatch.setattr(quotes, "load_ohlcv", _stub_channel_fetch)
+
+    response = TestClient(api_module.app).post(
+        "/api/studies",
+        json=_studies_body(studies=[{"kind": "squeeze_momentum"}]),
+    )
+
+    assert response.status_code == 200
+    [dataset] = response.json()["datasets"]
+    assert dataset["key"] == "squeeze_momentum:20:1.500000:20:1.500000:1"
+    assert len(dataset["points"]) == len(frame) - 38
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"bb_length": 1},
+        {"kc_length": 1},
+        {"bb_multiple": 0.0},
+        {"kc_multiple": -1.0},
+    ],
+)
+def test_studies_endpoint_rejects_invalid_squeeze_params(
+    overrides: Mapping[str, object],
+) -> None:
+    response = TestClient(api_module.app).post(
+        "/api/studies",
+        json=_studies_body(
+            studies=[{"kind": "squeeze_momentum", **overrides}]
+        ),
+    )
+
+    assert response.status_code == 422

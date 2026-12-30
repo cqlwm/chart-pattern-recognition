@@ -98,6 +98,72 @@ def test_cli_declares_once_and_rejects_duplicates(tmp_path: Path) -> None:
     assert len(load_registry(registry)) == 1
 
 
+def test_cli_voids_then_allows_reopen_with_new_hypothesis(tmp_path: Path) -> None:
+    review = tmp_path / "review"
+    review.mkdir()
+    (review / "CONVERGENCE_BREAKOUT_usdm.json").write_text(
+        json.dumps(_conv_breakout_payload()), encoding="utf-8"
+    )
+    (review / "BASE_RATES_CHECKS_usdm.json").write_text(
+        json.dumps(_checks_payload()), encoding="utf-8"
+    )
+    cell_id = _cell_id(review)
+    ledger = tmp_path / "trials.jsonl"
+    registry = review / "BASE_RATES_PREREGS.json"
+    common = [
+        "--cell-id",
+        cell_id,
+        "--frozen-at",
+        "2026-12-30",
+        "--review-dir",
+        str(review),
+        "--ledger",
+        str(ledger),
+    ]
+    assert main([*common, "--hypothesis-id", "BR-TEST-001"]) == 0
+
+    assert (
+        main(
+            [
+                "--void",
+                "BR-TEST-001",
+                "--reason",
+                "旧口径作废",
+                "--superseded-by",
+                "BR-TEST-002",
+                "--registry",
+                str(registry),
+            ]
+        )
+        == 0
+    )
+    records = load_registry(registry)
+    assert len(records) == 1
+    assert not records[0].is_active
+    assert records[0].invalidation_reason == "旧口径作废"
+    assert records[0].superseded_by == "BR-TEST-002"
+
+    assert main([*common, "--hypothesis-id", "BR-TEST-002"]) == 0
+    reopened = load_registry(registry)
+    assert [item.hypothesis_id for item in reopened] == ["BR-TEST-001", "BR-TEST-002"]
+    assert not reopened[0].is_active
+    assert reopened[1].is_active
+
+    assert (
+        main(
+            [
+                "--void",
+                "R-NOPE",
+                "--reason",
+                "不存在",
+                "--registry",
+                str(registry),
+            ]
+        )
+        == 1
+    )
+
+
 def test_cli_rejects_unknown_cell(tmp_path: Path) -> None:
     review = tmp_path / "review"
     review.mkdir()
