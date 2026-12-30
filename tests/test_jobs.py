@@ -6,9 +6,11 @@ import json
 import threading
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from chart_pattern_recognition.evaluation import base_rate_forward
 from chart_pattern_recognition.jobs import (
     jobs_enabled,
     next_derivatives_due,
@@ -215,3 +217,121 @@ def test_run_forever_stops_on_event_and_survives_failure(tmp_path: Path) -> None
     assert len(calls) == 1, "启动失败后仍应等待，而不是退出"
     runs = _read_runs(tmp_path)
     assert runs[-1]["status"] == "error"
+
+def test_run_once_updates_base_rate_after_perp_bos(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = int(_utc(2026, 12, 7, 4, 5).timestamp())
+    calls: list[tuple[str, int, bool]] = []
+
+    def fake_perp(moment: int, *, fetch: bool = False) -> SimpleNamespace:
+        calls.append(("perp", moment, fetch))
+        return SimpleNamespace(total=3, n=2, pending=1, open=0)
+
+    def fake_base_rate(*, now: int) -> tuple[base_rate_forward.ForwardUpdate, ...]:
+        calls.append(("base_rate", now, False))
+        return (
+            base_rate_forward.ForwardUpdate(
+                hypothesis_id="R-BASE-SQUEEZE-4H-LONG-002",
+                interval="4h",
+                status="pending",
+                n=0,
+                min_forward_n=100,
+                added=0,
+                total=0,
+                data_end="2026-12-29T08:00:00+00:00",
+                ledger_rows=0,
+            ),
+            base_rate_forward.ForwardUpdate(
+                hypothesis_id="R-BASE-ATLAS-5M-001",
+                interval="5m",
+                status="skipped",
+                n=0,
+                min_forward_n=50,
+                added=0,
+                total=0,
+                data_end=None,
+                ledger_rows=0,
+                note="interval=5m 未纳入自动前向",
+            ),
+        )
+
+    monkeypatch.setattr(
+        "chart_pattern_recognition.jobs.perp_bos_forward.update", fake_perp
+    )
+    monkeypatch.setattr(
+        "chart_pattern_recognition.jobs.base_rate_forward.update_active",
+        fake_base_rate,
+    )
+
+    outcomes = run_once(
+        now=now,
+        jobs_dir=tmp_path,
+        derivatives=False,
+        forward=True,
+    )
+
+    assert [item.status for item in outcomes] == ["ok"]
+    assert calls == [
+        ("perp", now, True),
+        ("base_rate", now, False),
+    ], "应先刷新 4h 行情并更新 perp paper，再跑基率前向"
+    assert (
+        "base_rate=R-BASE-SQUEEZE-4H-LONG-002 pending n=0/100 +0"
+        in outcomes[0].detail
+    )
+    assert "R-BASE-ATLAS-5M-001 skipped" in outcomes[0].detail
+    runs = _read_runs(tmp_path)
+    assert runs[0]["status"] == "ok"
+    assert runs[0]["detail"] == outcomes[0].detail
+
+
+def test_run_once_marks_forward_error_when_base_rate_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = int(_utc(2026, 12, 7, 4, 5).timestamp())
+
+    def fake_perp(moment: int, *, fetch: bool = False) -> SimpleNamespace:
+        return SimpleNamespace(total=3, n=2, pending=1, open=0)
+
+    def fake_base_rate(*, now: int) -> tuple[base_rate_forward.ForwardUpdate, ...]:
+        return (
+            base_rate_forward.ForwardUpdate(
+                hypothesis_id="R-BASE-SQUEEZE-4H-LONG-002",
+                interval="4h",
+                status="error",
+                n=0,
+                min_forward_n=100,
+                added=0,
+                total=0,
+                data_end=None,
+                ledger_rows=0,
+                note="缺 4h K 线",
+            ),
+        )
+
+    monkeypatch.setattr(
+        "chart_pattern_recognition.jobs.perp_bos_forward.update", fake_perp
+    )
+    monkeypatch.setattr(
+        "chart_pattern_recognition.jobs.base_rate_forward.update_active",
+        fake_base_rate,
+    )
+
+    outcomes = run_once(
+        now=now,
+        jobs_dir=tmp_path,
+        derivatives=False,
+        forward=True,
+    )
+
+    assert [item.status for item in outcomes] == ["error"]
+    assert outcomes[0].error is not None
+    assert "perp_bos 已更新（records=3）" in outcomes[0].error
+    assert "基率前向失败" in outcomes[0].error
+    assert "R-BASE-SQUEEZE-4H-LONG-002: 缺 4h K 线" in outcomes[0].error
+    runs = _read_runs(tmp_path)
+    assert runs[0]["status"] == "error"
+    recorded_error = runs[0]["error"]
+    assert isinstance(recorded_error, str)
+    assert "基率前向失败" in recorded_error

@@ -2124,3 +2124,38 @@ tests/test_base_rate_prereg.py` 56 passed；全量 `uv run pytest -q` **4370 pas
 全量 `uv run pytest -q` **4378 passed, 1 skipped**；`uv run pyright` 0 errors / 0 warnings；
 `uv run ruff check .` 通过；`evidence/trials.jsonl` 保持 124 行且哈希未变，
 `BASE_RATES.json` 与 `SQUEEZE_MOMENTUM_usdm_4h.json` 哈希未变，旧 001 记录逐字段未改动。
+
+## 四十四、基率前向采样接入常驻 jobs（base-rate-forward-v1，2026-12-30）
+
+**背景**：`jobs._update_forward` 此前只调用 `perp_bos_forward.update(now, fetch=True)`，会顺带增量
+刷新 8 主流 4h K 线，但不会调用基率预注册前向采样；`R-BASE-SQUEEZE-4H-LONG-002` 冻结后若只靠
+手动 CLI，前向样本不会随 4h 收盘自动累积。
+
+**实现**：
+
+- `evaluation/base_rate_forward.py` 新增 `ForwardUpdate`、`update_prereg(...)` 与
+  `update_active(now, intervals=("4h",))`：
+  - `update_prereg` 抽取原 CLI 的扫描（结构图谱 / 挤压释放）、append-only 样本、判据评估、报告写入
+    与终态 evidence / 台账逻辑，返回结构化摘要；作废预注册拒绝、无可用 K 线抛 `RuntimeError`；
+  - `update_active` 只自动处理 active 且区间在 `intervals` 内的预注册；void / 非 4h（当前
+    `R-BASE-ATLAS-5M-001`）返回 `skipped` 并说明原因；单个预注册失败返回 `error`，不阻断其它记录；
+  - CLI `main` 复用 `update_prereg`，原有 `--hypothesis-id/--registry/--kline-dir/--samples/
+    --output-dir/--ledger/--evidence-dir` 行为与作废/未知 ID 返回码保持不变。
+- `jobs._update_forward`：先执行现有 `perp_bos_forward.update(now, fetch=True)` 刷新 4h 缓存，
+  再调用 `base_rate_forward.update_active(now=now)`；任务 detail 追加
+  `base_rate=<id> <status> n=x/y +added`，有 error 时以 `perp_bos 已更新（...）；基率前向失败：...`
+  标记任务失败，保留现有 4h 触发时刻、失败隔离、`runs.jsonl` 与 `heartbeat.json` 结构。
+- 5m 预注册不在本次自动范围：jobs 现有缓存同步只覆盖 8 主流 4h；`R-BASE-ATLAS-5M-001` 继续手动
+  运行，待后续单独接入 5m 数据同步后再扩展。
+
+**真实 registry 验证**：离线调用 `update_active(now=当前 UTC)`：
+`R-BASE-SQUEEZE-4H-LONG-002` 返回 `pending n=0/100`，数据末端 `2026-12-29T08:00:00+00:00`，
+新增样本 0、台账新增 0；旧 `R-BASE-SQUEEZE-4H-LONG-001` 与 5m `R-BASE-ATLAS-5M-001` 均为
+`skipped`。报告 `.data/trade-review/BASE_RATE_FORWARD_R-BASE-SQUEEZE-4H-LONG-002.md/.json`
+已更新 `generated_at`，未创建样本 JSONL、未写 evidence；`evidence/trials.jsonl` 保持 124 行
+（SHA-256 `baa4be00...f5b1` 不变），`BASE_RATES_PREREGS.json` 哈希不变。
+
+**验证**：`tests/test_base_rate_forward.py` 44 passed、`tests/test_jobs.py` 12 passed（新增覆盖
+4h 处理 / 5m 跳过、重复运行样本不重复、作废跳过、单预注册错误隔离、终态 evidence 只写一次、
+jobs 顺序与失败标记）；全量 `uv run pytest -q` **4386 passed, 1 skipped**；
+`uv run pyright` 0 errors / 0 warnings；`uv run ruff check .` 通过。

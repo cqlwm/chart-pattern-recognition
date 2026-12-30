@@ -85,6 +85,7 @@ __all__ = [
     "SYMBOL_MIN_N",
     "ForwardSample",
     "ForwardStatus",
+    "ForwardUpdate",
     "ForwardVerdict",
     "FrozenPattern",
     "FrozenSqueeze",
@@ -107,6 +108,8 @@ __all__ = [
     "scan_squeeze_forward",
     "scan_symbol_forward",
     "select_non_overlapping",
+    "update_active",
+    "update_prereg",
 ]
 
 FORWARD_VERSION = "base-rate-forward-v1"
@@ -255,6 +258,22 @@ class SymbolRow:
     baseline_n: int
     baseline_rate: float | None
     positive: bool
+
+
+@dataclass(frozen=True, slots=True)
+class ForwardUpdate:
+    """一次预注册前向更新的结构化摘要；供 CLI 与 jobs 复用。"""
+
+    hypothesis_id: str
+    interval: str
+    status: str
+    n: int
+    min_forward_n: int
+    added: int
+    total: int
+    data_end: str | None
+    ledger_rows: int
+    note: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1128,32 +1147,25 @@ def _atomic_write(path: Path, content: str) -> None:
     temp.replace(path)
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
-        description="基率池预注册的前向采样与判据（base-rate-forward-v1）"
-    )
-    parser.add_argument("--hypothesis-id", default=DEFAULT_HYPOTHESIS_ID)
-    parser.add_argument("--registry", type=Path, default=DEFAULT_REGISTRY)
-    parser.add_argument("--kline-dir", type=Path, default=DEFAULT_KLINE_DIR)
-    parser.add_argument("--samples", type=Path, default=None)
-    parser.add_argument("--output-dir", type=Path, default=DEFAULT_REVIEW_DIR)
-    parser.add_argument("--ledger", type=Path, default=DEFAULT_LEDGER_PATH)
-    parser.add_argument("--evidence-dir", type=Path, default=DEFAULT_EVIDENCE_DIR)
-    args = parser.parse_args(argv)
+def update_prereg(
+    prereg: Preregistration,
+    *,
+    kline_dir: Path = DEFAULT_KLINE_DIR,
+    samples_path: Path | None = None,
+    forward_dir: Path = DEFAULT_FORWARD_DIR,
+    review_dir: Path = DEFAULT_REVIEW_DIR,
+    evidence_dir: Path = DEFAULT_EVIDENCE_DIR,
+    ledger_path: Path = DEFAULT_LEDGER_PATH,
+    generated_at: str | None = None,
+    symbols: Sequence[str] = FROZEN_SYMBOLS,
+) -> ForwardUpdate:
+    """运行一个预注册的前向扫描、样本追加、报告与终态落账。
 
-    prereg = _find_prereg(Path(args.registry), str(args.hypothesis_id))
-    if prereg is None:
-        print(f"registry 中没有预注册：{args.hypothesis_id}")
-        return 1
+    `generated_at` 不传时取当前 UTC 时间；jobs 传入固定时刻便于复现。
+    无可用 K 线时抛出 `RuntimeError`，作废预注册抛出 `ValueError`。
+    """
     if not prereg.is_active:
-        detail = f"原因：{prereg.invalidation_reason or '未注明'}"
-        if prereg.superseded_by:
-            detail += f"；替代：{prereg.superseded_by}"
-        print(
-            f"预注册已作废，禁止前向采样：{prereg.hypothesis_id}（{detail}）；"
-            "请先按新口径重新预注册"
-        )
-        return 1
+        raise ValueError("预注册已作废，禁止前向采样")
     target = parse_frozen_definition(
         prereg.cell.condition,
         prereg.cell.window,
@@ -1162,10 +1174,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     frozen_at = _frozen_at_epoch(prereg.frozen_at)
     interval = prereg.cell.interval
     slug = interval_slug(interval)
-    kline_dir = Path(args.kline_dir)
+    kline_dir = Path(kline_dir)
 
     scans: list[SymbolScan] = []
-    for symbol in FROZEN_SYMBOLS:
+    for symbol in symbols:
         path = kline_dir / f"{symbol}_{slug}.parquet"
         if not path.exists():
             print(f"[{symbol}] 缺 {path.name}，跳过")
@@ -1192,13 +1204,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                 )
             )
     if not scans:
-        print(f"没有可扫描的 {interval} K 线")
-        return 1
+        raise RuntimeError(f"没有可扫描的 {interval} K 线")
 
     samples_path = (
-        Path(args.samples)
-        if args.samples is not None
-        else DEFAULT_FORWARD_DIR / f"base_rate_{prereg.hypothesis_id}.jsonl"
+        Path(samples_path)
+        if samples_path is not None
+        else Path(forward_dir) / f"base_rate_{prereg.hypothesis_id}.jsonl"
     )
     if isinstance(target, FrozenSqueeze):
         squeeze_fresh = [
@@ -1226,7 +1237,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         },
     )
 
-    now = datetime.now(tz=UTC).isoformat()
+    now = generated_at or datetime.now(tz=UTC).isoformat()
     data_end_epoch = max(scan.data_end for scan in scans)
     data_end = _epoch_iso(data_end_epoch)
     payload = report_payload(
@@ -1236,7 +1247,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         samples_path=samples_path,
         data_end=data_end,
     )
-    output_dir = Path(args.output_dir)
+    output_dir = Path(review_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     stem = f"BASE_RATE_FORWARD_{prereg.hypothesis_id}"
     _atomic_write(
@@ -1260,21 +1271,171 @@ def main(argv: Sequence[str] | None = None) -> int:
         ledger_rows = append_forward_evidence(
             prereg,
             verdict,
-            evidence_path=Path(args.evidence_dir)
+            evidence_path=Path(evidence_dir)
             / f"base_rate_forward_{prereg.hypothesis_id}.json",
-            ledger_path=Path(args.ledger),
+            ledger_path=Path(ledger_path),
             generated_at=now,
             data_start=data_start,
             data_end=data_end,
         )
 
-    print(
-        f"{prereg.hypothesis_id} 前向：status={verdict.status.value} n={verdict.n}"
-        f"/{prereg.min_forward_n} 新增样本 {added}（总 {len(samples)}）"
-        f" 数据末端 {data_end} 台账新增 {ledger_rows}"
+    return ForwardUpdate(
+        hypothesis_id=prereg.hypothesis_id,
+        interval=interval,
+        status=verdict.status.value,
+        n=verdict.n,
+        min_forward_n=prereg.min_forward_n,
+        added=added,
+        total=len(samples),
+        data_end=data_end,
+        ledger_rows=ledger_rows,
     )
-    if data_end_epoch < frozen_at:
-        print(f"注意：本地 {interval} K 线末端早于冻结时刻 {prereg.frozen_at}，前向样本为 0 是预期结果")
+
+
+def _void_detail(prereg: Preregistration) -> str:
+    detail = f"原因：{prereg.invalidation_reason or '未注明'}"
+    if prereg.superseded_by:
+        detail += f"；替代：{prereg.superseded_by}"
+    return detail
+
+
+def update_active(
+    *,
+    now: int,
+    registry: Path = DEFAULT_REGISTRY,
+    kline_dir: Path = DEFAULT_KLINE_DIR,
+    forward_dir: Path = DEFAULT_FORWARD_DIR,
+    review_dir: Path = DEFAULT_REVIEW_DIR,
+    evidence_dir: Path = DEFAULT_EVIDENCE_DIR,
+    ledger_path: Path = DEFAULT_LEDGER_PATH,
+    intervals: Sequence[str] = ("4h",),
+    symbols: Sequence[str] = FROZEN_SYMBOLS,
+) -> tuple[ForwardUpdate, ...]:
+    """更新 registry 中所有活跃且周期在 `intervals` 内的预注册。
+
+    作废或未纳入自动更新的预注册返回 `skipped`；单个预注册失败返回
+    `error`，不阻断其它预注册继续更新。`now` 是新生成的 UTC 秒级时间戳。
+    """
+    generated_at = datetime.fromtimestamp(now, tz=UTC).isoformat()
+    allowed = set(intervals)
+    results: list[ForwardUpdate] = []
+    for prereg in load_registry(Path(registry)):
+        if not prereg.is_active:
+            results.append(
+                ForwardUpdate(
+                    hypothesis_id=prereg.hypothesis_id,
+                    interval=prereg.cell.interval,
+                    status="skipped",
+                    n=0,
+                    min_forward_n=prereg.min_forward_n,
+                    added=0,
+                    total=0,
+                    data_end=None,
+                    ledger_rows=0,
+                    note=f"已作废：{_void_detail(prereg)}",
+                )
+            )
+            continue
+        if prereg.cell.interval not in allowed:
+            results.append(
+                ForwardUpdate(
+                    hypothesis_id=prereg.hypothesis_id,
+                    interval=prereg.cell.interval,
+                    status="skipped",
+                    n=0,
+                    min_forward_n=prereg.min_forward_n,
+                    added=0,
+                    total=0,
+                    data_end=None,
+                    ledger_rows=0,
+                    note=(
+                        f"interval={prereg.cell.interval} 未纳入自动前向"
+                        f"（仅 {', '.join(intervals)}）"
+                    ),
+                )
+            )
+            continue
+        try:
+            results.append(
+                update_prereg(
+                    prereg,
+                    kline_dir=kline_dir,
+                    forward_dir=forward_dir,
+                    review_dir=review_dir,
+                    evidence_dir=evidence_dir,
+                    ledger_path=ledger_path,
+                    generated_at=generated_at,
+                    symbols=symbols,
+                )
+            )
+        except Exception as exc:  # noqa: BLE001 - 单个预注册失败不得阻断其它预注册
+            results.append(
+                ForwardUpdate(
+                    hypothesis_id=prereg.hypothesis_id,
+                    interval=prereg.cell.interval,
+                    status="error",
+                    n=0,
+                    min_forward_n=prereg.min_forward_n,
+                    added=0,
+                    total=0,
+                    data_end=None,
+                    ledger_rows=0,
+                    note=str(exc) or type(exc).__name__,
+                )
+            )
+    return tuple(results)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="基率池预注册的前向采样与判据（base-rate-forward-v1）"
+    )
+    parser.add_argument("--hypothesis-id", default=DEFAULT_HYPOTHESIS_ID)
+    parser.add_argument("--registry", type=Path, default=DEFAULT_REGISTRY)
+    parser.add_argument("--kline-dir", type=Path, default=DEFAULT_KLINE_DIR)
+    parser.add_argument("--samples", type=Path, default=None)
+    parser.add_argument("--output-dir", type=Path, default=DEFAULT_REVIEW_DIR)
+    parser.add_argument("--ledger", type=Path, default=DEFAULT_LEDGER_PATH)
+    parser.add_argument("--evidence-dir", type=Path, default=DEFAULT_EVIDENCE_DIR)
+    args = parser.parse_args(argv)
+
+    prereg = _find_prereg(Path(args.registry), str(args.hypothesis_id))
+    if prereg is None:
+        print(f"registry 中没有预注册：{args.hypothesis_id}")
+        return 1
+    if not prereg.is_active:
+        print(
+            f"预注册已作废，禁止前向采样：{prereg.hypothesis_id}（{_void_detail(prereg)}）；"
+            "请先按新口径重新预注册"
+        )
+        return 1
+    try:
+        result = update_prereg(
+            prereg,
+            kline_dir=Path(args.kline_dir),
+            samples_path=args.samples,
+            review_dir=Path(args.output_dir),
+            ledger_path=Path(args.ledger),
+            evidence_dir=Path(args.evidence_dir),
+        )
+    except RuntimeError as exc:
+        print(str(exc))
+        return 1
+
+    frozen_at = _frozen_at_epoch(prereg.frozen_at)
+    print(
+        f"{prereg.hypothesis_id} 前向：status={result.status} n={result.n}"
+        f"/{prereg.min_forward_n} 新增样本 {result.added}（总 {result.total}）"
+        f" 数据末端 {result.data_end} 台账新增 {result.ledger_rows}"
+    )
+    if (
+        result.data_end is not None
+        and int(datetime.fromisoformat(result.data_end).timestamp()) < frozen_at
+    ):
+        print(
+            f"注意：本地 {prereg.cell.interval} K 线末端早于冻结时刻 "
+            f"{prereg.frozen_at}，前向样本为 0 是预期结果"
+        )
     return 0
 
 

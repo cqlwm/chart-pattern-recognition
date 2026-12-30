@@ -93,3 +93,15 @@ lift +13.28pp（Wald 95% CI [+11.35, +15.20]pp，下限 +11.35pp）；广度 8/8
   策略层若使用需自行评估盈亏结构。
 - 广度判据的“品种前向 n >= 3”是为前向稀疏样本定的，只放宽度量，不放宽 lift 判据。
 - 本地 4h 缓存末端早于冻结日 2026-12-31；首轮前向扫描预计 `pending n=0`，需要后续更新数据后再累积样本。
+
+## 七、自动前向采样运行方式（2026-12-30）
+
+- 服务器 `jobs` 的 `forward` 任务每 4h 收盘后第 5 分钟先
+  `perp_bos_forward.update(now, fetch=True)` 刷新 8 主流 4h K 线，再调用
+  `base_rate_forward.update_active(now=now)`，自动处理本预注册（active、usdm 4h）；
+  5m `R-BASE-ATLAS-5M-001` 与 void 记录返回 `skipped`，仍按手动执行。
+- 自动更新只追加冻结后样本与更新
+  `.data/trade-review/BASE_RATE_FORWARD_R-BASE-SQUEEZE-4H-LONG-002.md/.json`；`pending` 不写
+  evidence / 台账，终态由既有台账幂等保护只写一次。
+- 2026-12-30 离线首跑结果仍为 `pending n=0/100`，数据末端
+  `2026-12-29T08:00:00+00:00`；`evidence/trials.jsonl` 保持 124 行且哈希未变。

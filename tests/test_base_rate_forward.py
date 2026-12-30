@@ -20,6 +20,7 @@ from chart_pattern_recognition.evaluation.base_rate_forward import (
     FROZEN_SYMBOLS,
     ForwardSample,
     ForwardStatus,
+    ForwardUpdate,
     FrozenPattern,
     FrozenSqueeze,
     SqueezeForwardSample,
@@ -40,6 +41,8 @@ from chart_pattern_recognition.evaluation.base_rate_forward import (
     scan_squeeze_forward,
     scan_symbol_forward,
     select_non_overlapping,
+    update_active,
+    update_prereg,
 )
 from chart_pattern_recognition.evaluation.squeeze_momentum_report import (
     SymbolFacts,
@@ -1055,3 +1058,258 @@ def test_main_squeeze_pending_report_uses_forward_baseline(tmp_path: Path) -> No
         tmp_path / "evidence" / f"base_rate_forward_{prereg.hypothesis_id}.json"
     ).exists()
     assert not (tmp_path / "trials.jsonl").exists()
+
+# ---------------------------------------------------------------- 可复用更新与 jobs 接入
+
+
+def _write_flat_4h_klines(kline_dir: Path, *, n: int = 80) -> None:
+    kline_dir.mkdir(parents=True, exist_ok=True)
+    start = int(datetime(2027, 1, 1, tzinfo=UTC).timestamp())
+    times = start + np.arange(n, dtype=np.int64) * 4 * 3600
+    bars = pd.DataFrame(
+        {
+            "time": times,
+            "open": np.full(n, 100.0),
+            "high": np.full(n, 100.5),
+            "low": np.full(n, 99.5),
+            "close": np.full(n, 100.0),
+            "volume": np.full(n, 1.0),
+        }
+    )
+    for symbol in FROZEN_SYMBOLS:
+        bars.to_parquet(kline_dir / f"{symbol}_4h.parquet", index=False)
+
+
+def _write_registry(path: Path, preregs: list[Preregistration]) -> None:
+    path.write_text(
+        json.dumps(
+            registry_payload(preregs, generated_at="2026-12-29T00:00:00+00:00"),
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+
+def test_update_active_processes_4h_and_skips_5m(tmp_path: Path) -> None:
+    squeeze = replace(
+        _squeeze_prereg(),
+        hypothesis_id="R-BASE-SQUEEZE-4H-LONG-002",
+        frozen_at="2026-12-31",
+    )
+    atlas = _prereg()
+    registry = tmp_path / "registry.json"
+    _write_registry(registry, [atlas, squeeze])
+    kline_dir = tmp_path / "klines"
+    _write_flat_4h_klines(kline_dir)
+    now = int(datetime(2027, 1, 20, tzinfo=UTC).timestamp())
+
+    updates = update_active(
+        now=now,
+        registry=registry,
+        kline_dir=kline_dir,
+        forward_dir=tmp_path / "forward",
+        review_dir=tmp_path / "review",
+        evidence_dir=tmp_path / "evidence",
+        ledger_path=tmp_path / "trials.jsonl",
+    )
+
+    by_id = {item.hypothesis_id: item for item in updates}
+    assert by_id[atlas.hypothesis_id].status == "skipped"
+    assert "interval=5m" in (by_id[atlas.hypothesis_id].note or "")
+    result = by_id[squeeze.hypothesis_id]
+    assert result.interval == "4h"
+    assert result.status == "pending"
+    assert result.n == 0
+    assert result.added == 0
+    assert result.total == 0
+    assert result.data_end is not None
+    assert result.ledger_rows == 0
+    payload = json.loads(
+        (
+            tmp_path
+            / "review"
+            / f"BASE_RATE_FORWARD_{squeeze.hypothesis_id}.json"
+        ).read_text(encoding="utf-8")
+    )
+    assert payload["status"] == "pending"
+    assert payload["generated_at"] == "2027-01-20T00:00:00+00:00"
+    assert payload["data_end"] == result.data_end
+    assert not (tmp_path / "forward" / f"base_rate_{squeeze.hypothesis_id}.jsonl").exists()
+    assert not (
+        tmp_path / "evidence" / f"base_rate_forward_{squeeze.hypothesis_id}.json"
+    ).exists()
+    assert not (tmp_path / "trials.jsonl").exists()
+
+
+def test_update_active_repeated_run_keeps_samples_append_only(tmp_path: Path) -> None:
+    squeeze = replace(
+        _squeeze_prereg(),
+        hypothesis_id="R-BASE-SQUEEZE-4H-LONG-002",
+        frozen_at="2026-12-31",
+    )
+    registry = tmp_path / "registry.json"
+    _write_registry(registry, [squeeze])
+    kline_dir = tmp_path / "klines"
+    _write_flat_4h_klines(kline_dir)
+    forward_dir = tmp_path / "forward"
+    forward_dir.mkdir()
+    samples_path = forward_dir / f"base_rate_{squeeze.hypothesis_id}.jsonl"
+    seeded = _squeeze_sample(
+        FROZEN_SYMBOLS[0],
+        int(datetime(2027, 1, 2, tzinfo=UTC).timestamp()),
+        True,
+    )
+    append_squeeze_samples(samples_path, [seeded])
+    before = samples_path.read_text(encoding="utf-8")
+    now = int(datetime(2027, 1, 20, tzinfo=UTC).timestamp())
+
+    def run() -> ForwardUpdate:
+        return update_active(
+            now=now,
+            registry=registry,
+            kline_dir=kline_dir,
+            forward_dir=forward_dir,
+            review_dir=tmp_path / "review",
+            evidence_dir=tmp_path / "evidence",
+            ledger_path=tmp_path / "trials.jsonl",
+        )[0]
+
+    first = run()
+    second = run()
+
+    assert first.total == 1
+    assert first.added == 0
+    assert second.total == 1
+    assert second.added == 0
+    assert samples_path.read_text(encoding="utf-8") == before
+    assert not (tmp_path / "trials.jsonl").exists()
+
+
+def test_update_active_skips_void_preregistration(tmp_path: Path) -> None:
+    void = replace(
+        _squeeze_prereg(),
+        invalidated_at="2026-12-30T12:00:00+00:00",
+        invalidation_reason="旧口径作废",
+        superseded_by="R-BASE-SQUEEZE-4H-LONG-002",
+    )
+    registry = tmp_path / "registry.json"
+    _write_registry(registry, [void])
+
+    updates = update_active(
+        now=int(datetime(2027, 1, 20, tzinfo=UTC).timestamp()),
+        registry=registry,
+        kline_dir=tmp_path / "missing-klines",
+        forward_dir=tmp_path / "forward",
+        review_dir=tmp_path / "review",
+        evidence_dir=tmp_path / "evidence",
+        ledger_path=tmp_path / "trials.jsonl",
+    )
+
+    assert len(updates) == 1
+    assert updates[0].status == "skipped"
+    note = updates[0].note or ""
+    assert "已作废" in note
+    assert "旧口径作废" in note
+    assert "R-BASE-SQUEEZE-4H-LONG-002" in note
+    assert not (tmp_path / "review").exists()
+    assert not (tmp_path / "evidence").exists()
+    assert not (tmp_path / "trials.jsonl").exists()
+
+
+def test_update_active_isolates_single_preregistration_failure(tmp_path: Path) -> None:
+    squeeze = replace(
+        _squeeze_prereg(),
+        hypothesis_id="R-BASE-SQUEEZE-4H-LONG-002",
+        frozen_at="2026-12-31",
+    )
+    atlas = _prereg()
+    registry = tmp_path / "registry.json"
+    _write_registry(registry, [squeeze, atlas])
+
+    updates = update_active(
+        now=int(datetime(2027, 1, 20, tzinfo=UTC).timestamp()),
+        registry=registry,
+        kline_dir=tmp_path / "missing-klines",
+        forward_dir=tmp_path / "forward",
+        review_dir=tmp_path / "review",
+        evidence_dir=tmp_path / "evidence",
+        ledger_path=tmp_path / "trials.jsonl",
+    )
+
+    by_id = {item.hypothesis_id: item for item in updates}
+    assert by_id[squeeze.hypothesis_id].status == "error"
+    assert "没有可扫描的 4h K 线" in (by_id[squeeze.hypothesis_id].note or "")
+    assert by_id[atlas.hypothesis_id].status == "skipped"
+
+
+def test_update_prereg_rejects_void_without_writing(tmp_path: Path) -> None:
+    void = replace(
+        _squeeze_prereg(),
+        invalidated_at="2026-12-30T12:00:00+00:00",
+        invalidation_reason="旧口径作废",
+    )
+    with pytest.raises(ValueError, match="作废"):
+        update_prereg(
+            void,
+            kline_dir=tmp_path / "klines",
+            forward_dir=tmp_path / "forward",
+            review_dir=tmp_path / "review",
+            evidence_dir=tmp_path / "evidence",
+            ledger_path=tmp_path / "trials.jsonl",
+        )
+    assert not (tmp_path / "review").exists()
+    assert not (tmp_path / "trials.jsonl").exists()
+
+def test_update_active_writes_terminal_evidence_once(tmp_path: Path) -> None:
+    squeeze = replace(
+        _squeeze_prereg(),
+        hypothesis_id="R-BASE-SQUEEZE-4H-LONG-002",
+        frozen_at="2026-12-31",
+    )
+    registry = tmp_path / "registry.json"
+    _write_registry(registry, [squeeze])
+    kline_dir = tmp_path / "klines"
+    _write_flat_4h_klines(kline_dir)
+    forward_dir = tmp_path / "forward"
+    forward_dir.mkdir()
+    samples_path = forward_dir / f"base_rate_{squeeze.hypothesis_id}.jsonl"
+    base = int(datetime(2027, 1, 2, tzinfo=UTC).timestamp())
+    seeded: list[SqueezeForwardSample] = []
+    for offset, symbol in enumerate(FROZEN_SYMBOLS[:4]):
+        for i in range(25):
+            seeded.append(
+                _squeeze_sample(
+                    symbol,
+                    base + offset * 100_000 + i * 3600,
+                    up=(i < 18),
+                )
+            )
+    append_squeeze_samples(samples_path, seeded)
+    now = int(datetime(2027, 1, 20, tzinfo=UTC).timestamp())
+
+    def run() -> ForwardUpdate:
+        return update_active(
+            now=now,
+            registry=registry,
+            kline_dir=kline_dir,
+            forward_dir=forward_dir,
+            review_dir=tmp_path / "review",
+            evidence_dir=tmp_path / "evidence",
+            ledger_path=tmp_path / "trials.jsonl",
+        )[0]
+
+    first = run()
+    second = run()
+
+    assert first.status == "passed"
+    assert first.n == 100
+    assert first.ledger_rows == 1
+    assert second.status == "passed"
+    assert second.ledger_rows == 0
+    evidence_path = (
+        tmp_path / "evidence" / f"base_rate_forward_{squeeze.hypothesis_id}.json"
+    )
+    assert len(load_evidence(evidence_path).records) == 1
+    ledger = TrialLedger(tmp_path / "trials.jsonl")
+    assert ledger.has_spec(squeeze.spec_hash)
+    assert len((tmp_path / "trials.jsonl").read_text(encoding="utf-8").splitlines()) == 1

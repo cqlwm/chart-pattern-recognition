@@ -611,13 +611,16 @@ P2 不接 `/api/overview`、不改前端；它只回答“哪些 setup 有资格
   `rank_candidates` 且 `unchecked == ()` 的候选（`CandidateRequiredError` /
   `UncheckedCandidateError`）。`declare_preregistration` 查重 registry（同 `cell_id`）与
   `evidence/trials.jsonl`（同 `spec_hash`）、过 `TrialLedger.guard_new_attempt` 预算后原子追加
-  `.data/trade-review/BASE_RATES_PREREGS.json`。预注册（2026-12-30，两条）：
+  `.data/trade-review/BASE_RATES_PREREGS.json`。预注册（2026-12-30，三条含一条作废）：
   - `R-BASE-ATLAS-5M-001`（cell `40b4cfd15097454e`，spec `b216904687b6873e`，结构图谱 5m，
     `.memory/90-preregistration-base-rate-atlas-5m-staircase.md`）；
   - `R-BASE-SQUEEZE-4H-LONG-001`（cell `cef37372b596e086`，spec `895d7a09fd420de1`，
     usdm 4h 挤压释放·持续≥8根 → ATR14上升·未来5根；**审查修复后已作废**：绑定旧 2.0 口径与
     旧时间语义，修复时尚未产生前向样本；旧记录仅留 registry 作历史，不得用于前向判据，
-    `.memory/92-preregistration-squeeze-usdm-4h-long-future5.md`）。
+    `.memory/92-preregistration-squeeze-usdm-4h-long-future5.md`）；
+  - `R-BASE-SQUEEZE-4H-LONG-002`（cell `cef37372b596e086`，spec `4b020dfa5928787c`，
+    usdm 4h 挤压释放·持续≥8根 → ATR14上升·未来5根，修复后 1.5 默认口径、冻结日 2026-12-31；
+    由 `jobs` 4h 前向任务自动采样，`.memory/93-preregistration-squeeze-usdm-4h-long-future5-v2.md`）。
 - `evaluation/base_rate_forward.py`（前向采样与判据，`base-rate-forward-v1`）：读 registry 的
   `Preregistration` → `parse_frozen_definition`（结构图谱 → `FrozenPattern`；挤压释放 →
   `FrozenSqueeze`）→ 8 品种对应周期 klines 回放：
@@ -630,6 +633,11 @@ P2 不接 `/api/overview`、不改前端；它只回答“哪些 setup 有资格
     Wald 95% CI 下界 / 广度；挤压释放的广度对照基线 = 同品种冻结后所有有效 bar 的无条件 ATR14
     上升率，结构图谱 = 同 group 全部 patterns）→ `.data/trade-review/BASE_RATE_FORWARD_{hypothesis_id}.md/.json`；
     终态（passed→C，killed→REJECTED）写 `evidence/base_rate_forward_*.json` 并追加 `trials.jsonl`。
+  - `update_prereg` 复用上述扫描/追加/报告/落账逻辑并返回 `ForwardUpdate` 摘要，CLI 与 jobs 共用；
+    `update_active(now, intervals=("4h",))` 遍历 active 预注册，void 与非 4h 记录返回 skipped，
+    单个预注册失败返回 error 且不阻断其它记录；重复运行按 append-only 去重，终态 evidence 由台账幂等。
+  - jobs 接入：`jobs._update_forward` 先 `perp_bos_forward.update(now, fetch=True)` 刷新增量 4h K 线，
+    再调用 `update_active(now=now)`；5m 结构图谱预注册暂保持手动，4h 触发时刻与心跳结构不变。
 - 池不写 `evidence/`、不入 `trials.jsonl`、不占多重检验 M、不做 Tier 判定、不碰 holdout；
   进入策略必须走「预注册 → evidence/trials」唯一出口。
 
@@ -1344,7 +1352,7 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
 | `cpr episode` | 以 `--at` 为 as-of 回放一段行情，显示前后文与当时结构 |
 | `cpr study triangle` | 三角形首次/二次跌破的胜率、盈亏比、PF、期望与分组统计 |
 | `cpr trader run` | 交易运行时（账本唯一写者） |
-| `cpr jobs run [--once]` | 服务器常驻任务：衍生品 1h 采集 + 前向 paper 4h 更新 |
+| `cpr jobs run [--once]` | 服务器常驻任务：衍生品 1h 采集 + 前向 paper / 基率前向 4h 更新 |
 | `cpr scan run [--once]` | 区间收敛扫描：Top N 流动性过滤 × 多周期，候选与事件写 `.data/convergence/` |
 | `cpr pull derivatives\|forward` | 从服务器只读接口增量拉回本地，合并只增不删，写 watermark |
 | `cpr social outbox list\|next\|show` | 发帖队列只读取件，供 Agent 获取文案与图片路径 |

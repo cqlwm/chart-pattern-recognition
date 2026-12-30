@@ -1,4 +1,4 @@
-"""常驻任务调度：衍生品 1h 采集 + 前向 paper 4h 更新。
+"""常驻任务调度：衍生品 1h 采集 + 前向 paper / 基率前向 4h 更新。
 
 设计约束：
 
@@ -6,7 +6,8 @@
 - 单进程顺序执行，避免两个任务同时写 `.data`。
 - 启动时各跑一次，补上停机缺口；之后按 UTC 对齐：
   - 衍生品：每小时第 5 分钟；
-  - 前向 paper：00/04/08/12/16/20 点第 5 分钟。
+  - 前向：00/04/08/12/16/20 点第 5 分钟，先刷新 4h K 线，再更新
+    perp BOS paper 与基率预注册前向样本。
 - 单任务失败只记录，不杀进程；下一周期重试。
 - 运行记录追加到 `.data/jobs/runs.jsonl`，心跳写 `.data/jobs/heartbeat.json`。
 """
@@ -20,7 +21,7 @@ import sys
 import threading
 import time
 import types
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -28,7 +29,7 @@ from pathlib import Path
 from .derivatives.client import build_client
 from .derivatives.collect import collect_all
 from .derivatives.store import DerivativeStore
-from .evaluation import perp_bos_forward
+from .evaluation import base_rate_forward, perp_bos_forward
 
 __all__ = [
     "DEFAULT_JOBS_DIR",
@@ -328,10 +329,39 @@ def _collect_derivatives(now: int) -> str:
 
 def _update_forward(now: int) -> str:
     summary = perp_bos_forward.update(now, fetch=True)
+    updates = base_rate_forward.update_active(now=now)
+    failed = [item for item in updates if item.status == "error"]
+    if failed:
+        reasons = "; ".join(
+            f"{item.hypothesis_id}: {item.note}" for item in failed
+        )
+        raise RuntimeError(
+            f"perp_bos 已更新（records={summary.total}）；基率前向失败：{reasons}"
+        )
     return (
         f"records={summary.total} settled={summary.n} "
-        f"pending={summary.pending} open={summary.open}"
+        f"pending={summary.pending} open={summary.open}; "
+        f"base_rate={_format_base_rate_updates(updates)}"
     )
+
+
+def _format_base_rate_updates(
+    updates: Sequence[base_rate_forward.ForwardUpdate],
+) -> str:
+    if not updates:
+        return "none"
+    parts: list[str] = []
+    for item in updates:
+        if item.status == "skipped":
+            parts.append(f"{item.hypothesis_id} skipped")
+        elif item.status == "error":
+            parts.append(f"{item.hypothesis_id} error")
+        else:
+            parts.append(
+                f"{item.hypothesis_id} {item.status} "
+                f"n={item.n}/{item.min_forward_n} +{item.added}"
+            )
+    return ", ".join(parts)
 
 
 def _append_run(outcome: JobOutcome, jobs_dir: Path) -> None:

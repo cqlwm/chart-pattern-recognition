@@ -5584,3 +5584,21 @@ insufficient_bars 120、missing_kline 109、missing_market_cap 19、out_of_cap_r
 报告 `.data/trade-review/BASE_RATE_FORWARD_R-BASE-SQUEEZE-4H-LONG-002.md/.json`，未追加样本与
 台账。旧 ID 前向 CLI 仍返回 1 并打印作废原因；`evidence/trials.jsonl` 保持 124 行、哈希未变。
 详见 `.memory/93-preregistration-squeeze-usdm-4h-long-future5-v2.md` 与 `04-evaluation.md` 第四十三章。
+
+## 2026-12-30 · 基率前向采样接入常驻 jobs
+
+**问题**：`jobs._update_forward` 只更新 `perp_bos_forward`，冻结后的
+`R-BASE-SQUEEZE-4H-LONG-002` 不会自动累积前向样本。
+
+**实现**：`base_rate_forward` 抽出 `ForwardUpdate` / `update_prereg` / `update_active(now, intervals=("4h",))`，
+CLI 保持原参数与原返回语义；`jobs._update_forward` 在 `perp_bos_forward.update(now, fetch=True)`
+刷新 4h 缓存后调用 `update_active(now=now)`，detail 增加基率摘要，任一基率预注册 `error` 时标记
+forward 任务失败。void 与非 4h 预注册返回 `skipped`；`R-BASE-ATLAS-5M-001` 仍保持手动。
+
+**真实运行**：`update_active` 实际 registry 离线执行，`R-BASE-SQUEEZE-4H-LONG-002` 仍
+`pending n=0/100`（数据末端 `2026-12-29T08:00:00+00:00`），未建样本/未写 evidence；
+`evidence/trials.jsonl` 保持 124 行、哈希 `baa4be00...f5b1`，`BASE_RATES_PREREGS.json` 哈希未变；
+报告 `.data/trade-review/BASE_RATE_FORWARD_R-BASE-SQUEEZE-4H-LONG-002.*` 更新 `generated_at`。
+
+**验证**：全量 `uv run pytest -q` **4386 passed, 1 skipped**；`uv run pyright` 0 errors / 0 warnings；
+`uv run ruff check .` 通过。详见 `04-evaluation.md` 第四十四章。
