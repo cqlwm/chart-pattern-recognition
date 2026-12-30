@@ -7,7 +7,8 @@
 - 启动时各跑一次，补上停机缺口；之后按 UTC 对齐：
   - 衍生品：每小时第 5 分钟；
   - 前向：00/04/08/12/16/20 点第 5 分钟，先刷新 4h K 线，再更新
-    perp BOS paper 与基率预注册前向样本。
+    perp BOS paper 与基率 4h 预注册前向样本；随后补齐 5m 缓存并更新
+    基率 5m 预注册前向样本。
 - 单任务失败只记录，不杀进程；下一周期重试。
 - 运行记录追加到 `.data/jobs/runs.jsonl`，心跳写 `.data/jobs/heartbeat.json`。
 """
@@ -30,6 +31,10 @@ from .derivatives.client import build_client
 from .derivatives.collect import collect_all
 from .derivatives.store import DerivativeStore
 from .evaluation import base_rate_forward, perp_bos_forward
+from .instruments import Instrument
+from .market.klines_store import DEFAULT_CACHE_DIR as DEFAULT_KLINE_CACHE_DIR
+from .market.klines_store import KlineKey, KlineStore
+from .market.quotes import load_ohlcv_range
 
 __all__ = [
     "DEFAULT_JOBS_DIR",
@@ -38,6 +43,7 @@ __all__ = [
     "jobs_enabled",
     "next_derivatives_due",
     "next_forward_due",
+    "refresh_base_rate_5m",
     "run_forever",
     "run_once",
 ]
@@ -47,6 +53,8 @@ DERIVATIVES_MINUTE = 5
 FORWARD_MINUTE = 5
 FORWARD_HOURS = (0, 4, 8, 12, 16, 20)
 DERIVATIVES_PERIOD = "1h"
+BASE_RATE_5M_INTERVAL = "5m"
+_BASE_RATE_5M_LOOKBACK_SECONDS = 30 * 24 * 3600
 
 JobFn = Callable[[int], str]
 Clock = Callable[[], int]
@@ -329,20 +337,67 @@ def _collect_derivatives(now: int) -> str:
 
 def _update_forward(now: int) -> str:
     summary = perp_bos_forward.update(now, fetch=True)
-    updates = base_rate_forward.update_active(now=now)
+    try:
+        refreshed_5m = refresh_base_rate_5m(now)
+    except Exception as exc:  # 5m 失败仍需完成已就绪的 4h 采样
+        updates_4h = base_rate_forward.update_active(
+            now=now, intervals=("4h",)
+        )
+        detail_4h = _format_base_rate_updates(updates_4h)
+        raise RuntimeError(
+            f"perp_bos 已更新（records={summary.total}）；"
+            f"5m K 线刷新失败：{exc}；仅完成 4h 采样："
+            f"base_rate={detail_4h}"
+        ) from exc
+    updates = base_rate_forward.update_active(
+        now=now, intervals=("4h", BASE_RATE_5M_INTERVAL)
+    )
     failed = [item for item in updates if item.status == "error"]
     if failed:
         reasons = "; ".join(
             f"{item.hypothesis_id}: {item.note}" for item in failed
         )
         raise RuntimeError(
-            f"perp_bos 已更新（records={summary.total}）；基率前向失败：{reasons}"
+            f"perp_bos 已更新（records={summary.total}）；"
+            f"klines_5m={refreshed_5m}；基率前向失败：{reasons}"
         )
     return (
         f"records={summary.total} settled={summary.n} "
         f"pending={summary.pending} open={summary.open}; "
+        f"klines_5m={refreshed_5m}; "
         f"base_rate={_format_base_rate_updates(updates)}"
     )
+
+
+def refresh_base_rate_5m(
+    now: int,
+    *,
+    cache_dir: Path = DEFAULT_KLINE_CACHE_DIR,
+    symbols: Sequence[str] | None = None,
+) -> str:
+    """补齐冻结品种的 5m 已收盘缓存，供基率 5m 前向采样本地只读使用。"""
+    wanted = (
+        tuple(symbols)
+        if symbols is not None
+        else tuple(base_rate_forward.FROZEN_SYMBOLS)
+    )
+    store = KlineStore(cache_dir=cache_dir)
+    for symbol in wanted:
+        instrument = Instrument.usdm(symbol)
+        key = KlineKey.from_instrument(instrument, BASE_RATE_5M_INTERVAL)
+        stored = store.read(key)
+        if stored.frame.empty:
+            start = max(0, now - _BASE_RATE_5M_LOOKBACK_SECONDS)
+        else:
+            start = int(stored.frame["time"].max())
+        load_ohlcv_range(
+            instrument,
+            BASE_RATE_5M_INTERVAL,
+            start,
+            now,
+            cache_dir=cache_dir,
+        )
+    return f"{len(wanted)} symbols"
 
 
 def _format_base_rate_updates(

@@ -5602,3 +5602,22 @@ forward 任务失败。void 与非 4h 预注册返回 `skipped`；`R-BASE-ATLAS-
 
 **验证**：全量 `uv run pytest -q` **4386 passed, 1 skipped**；`uv run pyright` 0 errors / 0 warnings；
 `uv run ruff check .` 通过。详见 `04-evaluation.md` 第四十四章。
+
+## 2026-12-30 · 5m 结构图谱基率前向接入自动采样
+
+**问题**：`jobs` 只刷新 4h 缓存并调用 `update_active(now=now)`，`R-BASE-ATLAS-5M-001` 一直
+`skipped`，冻结后的 5m 结构图谱前向无法随常驻任务自动累积样本。
+
+**实现**：`jobs` 新增 `refresh_base_rate_5m(now)`：遍历 8 个冻结品种，从 5m 缓存末尾（空缓存回看
+30 天）调用 `load_ohlcv_range(..., cache_dir=.data/klines)` 增量补齐已收盘 K 线；`_update_forward`
+顺序改为 4h 刷新/paper → 5m 缓存刷新 → `update_active(now=now, intervals=("4h","5m"))`，
+detail 增加 `klines_5m=8 symbols`；5m 刷新失败时仍完成 4h 采样并标记 forward 错误。冻结定义、
+判据与 `spec_hash` 不变，不写 evidence/trials，不接前端/策略。
+
+**真实运行**：8 个冻结品种 5m 缓存末端统一补齐到 `2026-12-30T08:30:00+00:00`；
+`R-BASE-ATLAS-5M-001` 返回 `pending n=0/50`（不再 skipped），`R-BASE-SQUEEZE-4H-LONG-002` 返回
+`pending n=0/100`，旧 001 `skipped`；未创建前向样本 JSONL，`evidence/trials.jsonl` 保持 124 行、
+哈希 `baa4be00...f5b1` 未变，`BASE_RATES_PREREGS.json` 哈希未变。
+
+**验证**：`tests/test_jobs.py` 15 passed；全量 `uv run pytest -q` **4388 passed, 1 skipped**；
+`uv run pyright` 0 errors / 0 warnings；`uv run ruff check .` 通过。详见 `04-evaluation.md` 第四十五章。

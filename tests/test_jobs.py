@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import json
 import threading
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
+import pandas as pd
 import pytest
 
+from chart_pattern_recognition import jobs
 from chart_pattern_recognition.evaluation import base_rate_forward
+from chart_pattern_recognition.instruments import Instrument
 from chart_pattern_recognition.jobs import (
     jobs_enabled,
     next_derivatives_due,
@@ -18,6 +22,7 @@ from chart_pattern_recognition.jobs import (
     run_forever,
     run_once,
 )
+from chart_pattern_recognition.market.klines_store import KlineKey, KlineStore
 
 
 class _FakeClock:
@@ -222,14 +227,20 @@ def test_run_once_updates_base_rate_after_perp_bos(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     now = int(_utc(2026, 12, 7, 4, 5).timestamp())
-    calls: list[tuple[str, int, bool]] = []
+    calls: list[tuple[str, object]] = []
 
     def fake_perp(moment: int, *, fetch: bool = False) -> SimpleNamespace:
-        calls.append(("perp", moment, fetch))
+        calls.append(("perp", (moment, fetch)))
         return SimpleNamespace(total=3, n=2, pending=1, open=0)
 
-    def fake_base_rate(*, now: int) -> tuple[base_rate_forward.ForwardUpdate, ...]:
-        calls.append(("base_rate", now, False))
+    def fake_refresh_5m(moment: int) -> str:
+        calls.append(("refresh_5m", moment))
+        return "8 symbols"
+
+    def fake_base_rate(
+        *, now: int, intervals: Sequence[str] = ("4h",)
+    ) -> tuple[base_rate_forward.ForwardUpdate, ...]:
+        calls.append(("base_rate", tuple(intervals)))
         return (
             base_rate_forward.ForwardUpdate(
                 hypothesis_id="R-BASE-SQUEEZE-4H-LONG-002",
@@ -245,19 +256,21 @@ def test_run_once_updates_base_rate_after_perp_bos(
             base_rate_forward.ForwardUpdate(
                 hypothesis_id="R-BASE-ATLAS-5M-001",
                 interval="5m",
-                status="skipped",
+                status="pending",
                 n=0,
                 min_forward_n=50,
                 added=0,
                 total=0,
-                data_end=None,
+                data_end="2026-12-29T14:35:00+00:00",
                 ledger_rows=0,
-                note="interval=5m 未纳入自动前向",
             ),
         )
 
     monkeypatch.setattr(
         "chart_pattern_recognition.jobs.perp_bos_forward.update", fake_perp
+    )
+    monkeypatch.setattr(
+        "chart_pattern_recognition.jobs.refresh_base_rate_5m", fake_refresh_5m
     )
     monkeypatch.setattr(
         "chart_pattern_recognition.jobs.base_rate_forward.update_active",
@@ -273,14 +286,18 @@ def test_run_once_updates_base_rate_after_perp_bos(
 
     assert [item.status for item in outcomes] == ["ok"]
     assert calls == [
-        ("perp", now, True),
-        ("base_rate", now, False),
-    ], "应先刷新 4h 行情并更新 perp paper，再跑基率前向"
+        ("perp", (now, True)),
+        ("refresh_5m", now),
+        ("base_rate", ("4h", "5m")),
+    ], "应依次更新 4h、刷新 5m 缓存，再同时采样 4h 与 5m 基率"
+    assert "klines_5m=8 symbols" in outcomes[0].detail
     assert (
         "base_rate=R-BASE-SQUEEZE-4H-LONG-002 pending n=0/100 +0"
         in outcomes[0].detail
     )
-    assert "R-BASE-ATLAS-5M-001 skipped" in outcomes[0].detail
+    assert (
+        "R-BASE-ATLAS-5M-001 pending n=0/50 +0" in outcomes[0].detail
+    )
     runs = _read_runs(tmp_path)
     assert runs[0]["status"] == "ok"
     assert runs[0]["detail"] == outcomes[0].detail
@@ -294,7 +311,12 @@ def test_run_once_marks_forward_error_when_base_rate_fails(
     def fake_perp(moment: int, *, fetch: bool = False) -> SimpleNamespace:
         return SimpleNamespace(total=3, n=2, pending=1, open=0)
 
-    def fake_base_rate(*, now: int) -> tuple[base_rate_forward.ForwardUpdate, ...]:
+    def fake_refresh_5m(moment: int) -> str:
+        return "8 symbols"
+
+    def fake_base_rate(
+        *, now: int, intervals: Sequence[str] = ("4h",)
+    ) -> tuple[base_rate_forward.ForwardUpdate, ...]:
         return (
             base_rate_forward.ForwardUpdate(
                 hypothesis_id="R-BASE-SQUEEZE-4H-LONG-002",
@@ -314,6 +336,9 @@ def test_run_once_marks_forward_error_when_base_rate_fails(
         "chart_pattern_recognition.jobs.perp_bos_forward.update", fake_perp
     )
     monkeypatch.setattr(
+        "chart_pattern_recognition.jobs.refresh_base_rate_5m", fake_refresh_5m
+    )
+    monkeypatch.setattr(
         "chart_pattern_recognition.jobs.base_rate_forward.update_active",
         fake_base_rate,
     )
@@ -328,6 +353,7 @@ def test_run_once_marks_forward_error_when_base_rate_fails(
     assert [item.status for item in outcomes] == ["error"]
     assert outcomes[0].error is not None
     assert "perp_bos 已更新（records=3）" in outcomes[0].error
+    assert "klines_5m=8 symbols" in outcomes[0].error
     assert "基率前向失败" in outcomes[0].error
     assert "R-BASE-SQUEEZE-4H-LONG-002: 缺 4h K 线" in outcomes[0].error
     runs = _read_runs(tmp_path)
@@ -335,3 +361,122 @@ def test_run_once_marks_forward_error_when_base_rate_fails(
     recorded_error = runs[0]["error"]
     assert isinstance(recorded_error, str)
     assert "基率前向失败" in recorded_error
+
+
+def test_run_once_keeps_4h_sampling_when_5m_refresh_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = int(_utc(2026, 12, 7, 4, 5).timestamp())
+    base_rate_intervals: list[tuple[str, ...]] = []
+
+    def fake_perp(moment: int, *, fetch: bool = False) -> SimpleNamespace:
+        return SimpleNamespace(total=3, n=2, pending=1, open=0)
+
+    def fake_refresh_5m(moment: int) -> str:
+        raise RuntimeError("Binance 超时")
+
+    def fake_base_rate(
+        *, now: int, intervals: Sequence[str] = ("4h",)
+    ) -> tuple[base_rate_forward.ForwardUpdate, ...]:
+        base_rate_intervals.append(tuple(intervals))
+        assert tuple(intervals) == ("4h",)
+        return (
+            base_rate_forward.ForwardUpdate(
+                hypothesis_id="R-BASE-SQUEEZE-4H-LONG-002",
+                interval="4h",
+                status="pending",
+                n=0,
+                min_forward_n=100,
+                added=0,
+                total=0,
+                data_end="2026-12-29T08:00:00+00:00",
+                ledger_rows=0,
+            ),
+        )
+
+    monkeypatch.setattr(
+        "chart_pattern_recognition.jobs.perp_bos_forward.update", fake_perp
+    )
+    monkeypatch.setattr(
+        "chart_pattern_recognition.jobs.refresh_base_rate_5m", fake_refresh_5m
+    )
+    monkeypatch.setattr(
+        "chart_pattern_recognition.jobs.base_rate_forward.update_active",
+        fake_base_rate,
+    )
+
+    outcomes = run_once(
+        now=now,
+        jobs_dir=tmp_path,
+        derivatives=False,
+        forward=True,
+    )
+
+    assert [item.status for item in outcomes] == ["error"]
+    assert outcomes[0].error is not None
+    error = outcomes[0].error
+    assert "perp_bos 已更新（records=3）" in error
+    assert "5m K 线刷新失败：Binance 超时" in error
+    assert "仅完成 4h 采样" in error
+    assert "R-BASE-SQUEEZE-4H-LONG-002 pending n=0/100 +0" in error
+    assert base_rate_intervals == [("4h",)], "5m 刷新失败后只能跑 4h 采样"
+
+
+def testrefresh_base_rate_5m_uses_existing_tail_and_targets_frozen_symbols(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = int(_utc(2026, 12, 7, 4, 5).timestamp())
+    last_btc = now - 300
+    key = KlineKey.from_instrument(Instrument.usdm("BTCUSDT"), "5m")
+    KlineStore(cache_dir=tmp_path).write(
+        key,
+        pd.DataFrame(
+            {
+                "time": [last_btc],
+                "open": [1.0],
+                "high": [2.0],
+                "low": [0.5],
+                "close": [1.5],
+                "volume": [10.0],
+            }
+        ),
+        earliest_verified=None,
+    )
+    calls: list[tuple[str, str, int, int, Path]] = []
+
+    def fake_load(
+        instrument: Instrument,
+        interval: str,
+        start_ts: int,
+        end_ts: int,
+        *,
+        cache_dir: Path,
+    ) -> SimpleNamespace:
+        calls.append((instrument.key, interval, start_ts, end_ts, cache_dir))
+        return SimpleNamespace()
+
+    monkeypatch.setattr(
+        "chart_pattern_recognition.jobs.load_ohlcv_range", fake_load
+    )
+
+    summary = jobs.refresh_base_rate_5m(
+        now, cache_dir=tmp_path, symbols=("BTCUSDT", "ETHUSDT")
+    )
+
+    assert summary == "2 symbols"
+    assert calls == [
+        (
+            "binance:usdm:BTCUSDT",
+            "5m",
+            last_btc,
+            now,
+            tmp_path,
+        ),
+        (
+            "binance:usdm:ETHUSDT",
+            "5m",
+            now - 30 * 24 * 3600,
+            now,
+            tmp_path,
+        ),
+    ], "已有缓存从最后一根时间戳补起，空缓存回看 30 天"

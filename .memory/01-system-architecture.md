@@ -613,7 +613,7 @@ P2 不接 `/api/overview`、不改前端；它只回答“哪些 setup 有资格
   `evidence/trials.jsonl`（同 `spec_hash`）、过 `TrialLedger.guard_new_attempt` 预算后原子追加
   `.data/trade-review/BASE_RATES_PREREGS.json`。预注册（2026-12-30，三条含一条作废）：
   - `R-BASE-ATLAS-5M-001`（cell `40b4cfd15097454e`，spec `b216904687b6873e`，结构图谱 5m，
-    `.memory/90-preregistration-base-rate-atlas-5m-staircase.md`）；
+    由 `jobs` 前向任务自动刷新 5m 缓存并采样，`.memory/90-preregistration-base-rate-atlas-5m-staircase.md`）；
   - `R-BASE-SQUEEZE-4H-LONG-001`（cell `cef37372b596e086`，spec `895d7a09fd420de1`，
     usdm 4h 挤压释放·持续≥8根 → ATR14上升·未来5根；**审查修复后已作废**：绑定旧 2.0 口径与
     旧时间语义，修复时尚未产生前向样本；旧记录仅留 registry 作历史，不得用于前向判据，
@@ -634,10 +634,13 @@ P2 不接 `/api/overview`、不改前端；它只回答“哪些 setup 有资格
     上升率，结构图谱 = 同 group 全部 patterns）→ `.data/trade-review/BASE_RATE_FORWARD_{hypothesis_id}.md/.json`；
     终态（passed→C，killed→REJECTED）写 `evidence/base_rate_forward_*.json` 并追加 `trials.jsonl`。
   - `update_prereg` 复用上述扫描/追加/报告/落账逻辑并返回 `ForwardUpdate` 摘要，CLI 与 jobs 共用；
-    `update_active(now, intervals=("4h",))` 遍历 active 预注册，void 与非 4h 记录返回 skipped，
+    `update_active(now, intervals=("4h",))` 遍历 active 预注册，void 与非当前 intervals 记录返回 skipped，
     单个预注册失败返回 error 且不阻断其它记录；重复运行按 append-only 去重，终态 evidence 由台账幂等。
   - jobs 接入：`jobs._update_forward` 先 `perp_bos_forward.update(now, fetch=True)` 刷新增量 4h K 线，
-    再调用 `update_active(now=now)`；5m 结构图谱预注册暂保持手动，4h 触发时刻与心跳结构不变。
+    再调用 `refresh_base_rate_5m(now)` 用 `load_ohlcv_range(..., cache_dir=.data/klines)` 从缓存末端补齐
+    8 个冻结品种的 5m 已收盘 K 线（空缓存回看 30 天），最后
+    `update_active(now=now, intervals=("4h","5m"))` 同时采样 4h 与 5m 预注册；5m 刷新失败时仍完成
+    4h 采样并把 forward 标记失败；4h 触发时刻与心跳结构不变。
 - 池不写 `evidence/`、不入 `trials.jsonl`、不占多重检验 M、不做 Tier 判定、不碰 holdout；
   进入策略必须走「预注册 → evidence/trials」唯一出口。
 
@@ -1352,7 +1355,7 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
 | `cpr episode` | 以 `--at` 为 as-of 回放一段行情，显示前后文与当时结构 |
 | `cpr study triangle` | 三角形首次/二次跌破的胜率、盈亏比、PF、期望与分组统计 |
 | `cpr trader run` | 交易运行时（账本唯一写者） |
-| `cpr jobs run [--once]` | 服务器常驻任务：衍生品 1h 采集 + 前向 paper / 基率前向 4h 更新 |
+| `cpr jobs run [--once]` | 服务器常驻任务：衍生品 1h 采集 + 前向 paper / 基率前向 4h+5m 更新 |
 | `cpr scan run [--once]` | 区间收敛扫描：Top N 流动性过滤 × 多周期，候选与事件写 `.data/convergence/` |
 | `cpr pull derivatives\|forward` | 从服务器只读接口增量拉回本地，合并只增不删，写 watermark |
 | `cpr social outbox list\|next\|show` | 发帖队列只读取件，供 Agent 获取文案与图片路径 |
@@ -1743,7 +1746,7 @@ scan(cpr scan run)      ┘
 - `trader`：交易账本唯一写者，不暴露端口。
 - `jobs`：单进程顺序调度，避免并发写同一批文件：
   - 衍生品采集：每小时第 5 分钟，8 品种 × 4 指标，`period=1h`，回看 30 天；
-  - 前向 paper：00/04/08/12/16/20 点第 5 分钟；
+  - 前向 paper：00/04/08/12/16/20 点第 5 分钟；同轮刷新 4h 与 5m K 线并更新基率 4h/5m 前向样本；
   - 启动先各跑一次补停机缺口；单任务失败只记录、不杀进程；
   - 运行记录 `.data/jobs/runs.jsonl`，心跳 `.data/jobs/heartbeat.json`，
     compose healthcheck 以心跳 2 小时未更新判死。

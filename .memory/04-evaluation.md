@@ -2137,16 +2137,17 @@ tests/test_base_rate_prereg.py` 56 passed；全量 `uv run pytest -q` **4370 pas
   `update_active(now, intervals=("4h",))`：
   - `update_prereg` 抽取原 CLI 的扫描（结构图谱 / 挤压释放）、append-only 样本、判据评估、报告写入
     与终态 evidence / 台账逻辑，返回结构化摘要；作废预注册拒绝、无可用 K 线抛 `RuntimeError`；
-  - `update_active` 只自动处理 active 且区间在 `intervals` 内的预注册；void / 非 4h（当前
-    `R-BASE-ATLAS-5M-001`）返回 `skipped` 并说明原因；单个预注册失败返回 `error`，不阻断其它记录；
+  - `update_active` 只自动处理 active 且区间在 `intervals` 内的预注册；void / 非当前 intervals
+    （当时 `R-BASE-ATLAS-5M-001` 尚未在自动范围）返回 `skipped` 并说明原因；单个预注册失败返回
+    `error`，不阻断其它记录；
   - CLI `main` 复用 `update_prereg`，原有 `--hypothesis-id/--registry/--kline-dir/--samples/
     --output-dir/--ledger/--evidence-dir` 行为与作废/未知 ID 返回码保持不变。
 - `jobs._update_forward`：先执行现有 `perp_bos_forward.update(now, fetch=True)` 刷新 4h 缓存，
   再调用 `base_rate_forward.update_active(now=now)`；任务 detail 追加
   `base_rate=<id> <status> n=x/y +added`，有 error 时以 `perp_bos 已更新（...）；基率前向失败：...`
   标记任务失败，保留现有 4h 触发时刻、失败隔离、`runs.jsonl` 与 `heartbeat.json` 结构。
-- 5m 预注册不在本次自动范围：jobs 现有缓存同步只覆盖 8 主流 4h；`R-BASE-ATLAS-5M-001` 继续手动
-  运行，待后续单独接入 5m 数据同步后再扩展。
+- 5m 预注册当时不在本次自动范围：jobs 现有缓存同步只覆盖 8 主流 4h；`R-BASE-ATLAS-5M-001` 当时
+  继续手动运行，第四十五章已单独接入 5m 数据同步并扩展为自动采样。
 
 **真实 registry 验证**：离线调用 `update_active(now=当前 UTC)`：
 `R-BASE-SQUEEZE-4H-LONG-002` 返回 `pending n=0/100`，数据末端 `2026-12-29T08:00:00+00:00`，
@@ -2158,4 +2159,35 @@ tests/test_base_rate_prereg.py` 56 passed；全量 `uv run pytest -q` **4370 pas
 **验证**：`tests/test_base_rate_forward.py` 44 passed、`tests/test_jobs.py` 12 passed（新增覆盖
 4h 处理 / 5m 跳过、重复运行样本不重复、作废跳过、单预注册错误隔离、终态 evidence 只写一次、
 jobs 顺序与失败标记）；全量 `uv run pytest -q` **4386 passed, 1 skipped**；
+`uv run pyright` 0 errors / 0 warnings；`uv run ruff check .` 通过。
+
+## 四十五、5m 结构图谱基率前向接入自动采样（base-rate-forward-v1，2026-12-30）
+
+**背景**：`jobs` 前向任务原先只刷新 4h 缓存并只调用 `update_active(now=now)`，5m 预注册
+`R-BASE-ATLAS-5M-001` 始终被 `skipped`；本地 5m 缓存也落后于 4h 缓存，冻结定义只能靠手动 CLI
+采样，无法随常驻任务自动累积。
+
+**实现**：
+
+- `jobs.refresh_base_rate_5m(now, *, cache_dir=DEFAULT_KLINE_CACHE_DIR, symbols=None)`：
+  遍历冻结的 8 个品种，读取 `KlineStore` 中 5m 缓存；已有缓存从最后一根时间戳开始补，
+  空缓存回看 30 天，复用 `market.quotes.load_ohlcv_range(..., cache_dir=.data/klines)` 增量补齐
+  已收盘 5m K 线（`KlineStore` 仍负责去重、过滤未收盘与保留最新上限）；不直接访问网络以外的新
+  数据源，不改变 `base_rate_forward` 只读本地缓存的契约。
+- `jobs._update_forward` 顺序改为：`perp_bos_forward.update(now, fetch=True)` 刷新 4h 并更新 paper →
+  `refresh_base_rate_5m(now)` 补齐 5m 缓存 → `base_rate_forward.update_active(now=now,
+  intervals=("4h","5m"))` 同时采样 4h 与 5m 预注册；detail 增加 `klines_5m=<n> symbols`。
+- 失败隔离：5m 缓存刷新失败时不阻断已就绪的 4h 采样，仍调用 `update_active(intervals=("4h",))`，
+  随后以 `5m K 线刷新失败：...；仅完成 4h 采样：base_rate=...` 将 forward 标记为错误；单个预注册
+  错误仍与既有逻辑一致标记 forward 失败；不写 `evidence/`、不追加 `trials.jsonl`、不改预注册判据。
+
+**真实 registry 运行**：2026-12-30 对真实 `.data` 执行 `refresh_base_rate_5m(now)`，8 个冻结品种
+5m 缓存末端均由旧位置补齐到 `2026-12-30T08:30:00+00:00`（每文件保持 200000 根上限）；
+`update_active(now=now, intervals=("4h","5m"))` 返回 `R-BASE-ATLAS-5M-001 pending n=0/50`（不再
+`skipped`）、`R-BASE-SQUEEZE-4H-LONG-002 pending n=0/100`、旧 001 `skipped`；两预注册均未产生前向
+样本或台账，`evidence/trials.jsonl` 保持 124 行且 SHA-256 未变，
+`BASE_RATES_PREREGS.json` 哈希未变。
+
+**验证**：`tests/test_jobs.py` 15 passed（覆盖 4h→5m 刷新→4h/5m 采样顺序、5m 刷新失败后保留 4h
+采样、从缓存末端/空缓存回看 30 天的参数）；全量 `uv run pytest -q` **4388 passed, 1 skipped**；
 `uv run pyright` 0 errors / 0 warnings；`uv run ruff check .` 通过。

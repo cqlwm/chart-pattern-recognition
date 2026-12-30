@@ -96,12 +96,14 @@ lift +13.28pp（Wald 95% CI [+11.35, +15.20]pp，下限 +11.35pp）；广度 8/8
 
 ## 七、自动前向采样运行方式（2026-12-30）
 
-- 服务器 `jobs` 的 `forward` 任务每 4h 收盘后第 5 分钟先
-  `perp_bos_forward.update(now, fetch=True)` 刷新 8 主流 4h K 线，再调用
-  `base_rate_forward.update_active(now=now)`，自动处理本预注册（active、usdm 4h）；
-  5m `R-BASE-ATLAS-5M-001` 与 void 记录返回 `skipped`，仍按手动执行。
-- 自动更新只追加冻结后样本与更新
-  `.data/trade-review/BASE_RATE_FORWARD_R-BASE-SQUEEZE-4H-LONG-002.md/.json`；`pending` 不写
+- 服务器 `jobs` 的 `forward` 任务每 4h 收盘后第 5 分钟依次执行：
+  1. `perp_bos_forward.update(now, fetch=True)` 刷新 8 主流 4h K 线并更新 paper；
+  2. `refresh_base_rate_5m(now)` 从缓存末端补齐 8 主流 5m 已收盘 K 线（空缓存回看 30 天）；
+  3. `base_rate_forward.update_active(now=now, intervals=("4h","5m"))` 同时自动处理本预注册
+     （active、usdm 4h）与 `R-BASE-ATLAS-5M-001`（active、usdm 5m）；void 记录返回 `skipped`。
+- 5m 缓存刷新失败时仍完成本预注册的 4h 采样，并把 forward 任务标记为失败；自动更新只追加冻结后
+  样本与更新 `.data/trade-review/BASE_RATE_FORWARD_{hypothesis_id}.md/.json`；`pending` 不写
   evidence / 台账，终态由既有台账幂等保护只写一次。
-- 2026-12-30 离线首跑结果仍为 `pending n=0/100`，数据末端
-  `2026-12-29T08:00:00+00:00`；`evidence/trials.jsonl` 保持 124 行且哈希未变。
+- 2026-12-30 离线首跑结果：本预注册 `R-BASE-SQUEEZE-4H-LONG-002` 为 `pending n=0/100`，数据末端
+  `2026-12-29T08:00:00+00:00`；5m `R-BASE-ATLAS-5M-001` 为 `pending n=0/50`，5m 缓存末端
+  `2026-12-30T08:30:00+00:00`（不再 skipped）；`evidence/trials.jsonl` 保持 124 行且哈希未变。
