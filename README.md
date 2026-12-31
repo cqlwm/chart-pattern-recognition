@@ -177,7 +177,7 @@ npm run preview
 `src/chart_pattern_recognition/cli/`。查询类命令只读；写操作仅限 `data fetch`（补 K 线缓存）、
 `jobs`（采集/前向产物）、`pull`（合并本地数据）与 `trader`（交易账本）。
 
-#### 快速开始
+### 快速开始
 
 ```bash
 # 不依赖 console script 安装，直接从项目根目录运行
