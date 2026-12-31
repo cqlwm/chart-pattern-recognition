@@ -288,7 +288,7 @@ if [ "$START_WEB" -eq 1 ]; then
     exit 1
   }
   # uv run 会自动同步 Python 依赖，前端依赖缺失时补装一次
-  for web_dir in web web-arena; do
+  for web_dir in frontends/chart frontends/arena; do
     if [ ! -d "$ROOT_DIR/$web_dir/node_modules" ]; then
       echo "安装前端依赖（$web_dir）..."
       (cd "$ROOT_DIR/$web_dir" && npm install)
@@ -319,12 +319,12 @@ if [ "$START_SCAN" -eq 1 ]; then
   start_service scan "$ROOT_DIR" uv run cpr scan run
 fi
 if [ "$START_WEB" -eq 1 ]; then
-  start_service web "$ROOT_DIR/web" npm run dev -- \
+  start_service web "$ROOT_DIR/frontends/chart" npm run dev -- \
     --host "$FRONTEND_HOST" --port "$FRONTEND_PORT" --strictPort
   wait_port "研究前端" "$FRONTEND_HOST" "$FRONTEND_PORT" "$STARTED_PID"
 fi
 if [ "$START_ARENA_WEB" -eq 1 ]; then
-  start_service arena-web "$ROOT_DIR/web-arena" npm run dev -- \
+  start_service arena-web "$ROOT_DIR/frontends/arena" npm run dev -- \
     --host "$ARENA_FRONTEND_HOST" --port "$ARENA_FRONTEND_PORT" --strictPort
   wait_port "竞技场前端" "$ARENA_FRONTEND_HOST" "$ARENA_FRONTEND_PORT" "$STARTED_PID"
 fi

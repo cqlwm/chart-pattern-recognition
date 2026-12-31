@@ -1,0 +1,14 @@
+{
+  "command": "dev",
+  "root": "/Users/li/projects/chart-pattern-recognition/web-arena",
+  "configFile": null,
+  "mode": "development",
+  "pid": 9248,
+  "startTime": "darwin:Thu Dec 31 03:49:59 2026",
+  "urls": {
+    "local": [
+      "http://127.0.0.1:5174/"
+    ],
+    "network": []
+  }
+}

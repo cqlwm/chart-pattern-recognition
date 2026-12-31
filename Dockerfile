@@ -3,17 +3,17 @@
 # ---------- 前端构建 ----------
 FROM node:24-alpine AS web-build
 WORKDIR /web
-COPY web/package.json web/package-lock.json ./
+COPY frontends/chart/package.json frontends/chart/package-lock.json ./
 RUN npm ci --no-audit --no-fund
-COPY web/ ./
+COPY frontends/chart/ ./
 RUN npm run build
 
 # ---------- 竞技场前端构建 ----------
 FROM node:24-alpine AS arena-web-build
 WORKDIR /arena-web
-COPY web-arena/package.json web-arena/package-lock.json ./
+COPY frontends/arena/package.json frontends/arena/package-lock.json ./
 RUN npm ci --no-audit --no-fund
-COPY web-arena/ ./
+COPY frontends/arena/ ./
 RUN npm run build
 
 # ---------- 后端运行时 ----------
@@ -46,12 +46,12 @@ CMD ["uvicorn", "chart_pattern_recognition.server.app:app", "--host", "0.0.0.0",
 
 # ---------- 前端运行时 ----------
 FROM nginx:alpine AS web
-COPY docker/nginx.conf /etc/nginx/conf.d/default.conf
+COPY ops/docker/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=web-build /web/dist /usr/share/nginx/html
 EXPOSE 80
 
 # ---------- 竞技场前端运行时 ----------
 FROM nginx:alpine AS arena_web
-COPY docker/nginx.conf /etc/nginx/conf.d/default.conf
+COPY ops/docker/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=arena-web-build /arena-web/dist /usr/share/nginx/html
 EXPOSE 80
