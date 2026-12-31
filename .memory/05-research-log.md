@@ -3693,7 +3693,7 @@ ETH 单品种：多 1:1/2:1/3:1 = 53.5%/−0.167R、44.2%/+0.089R、39.5%/+0.345
 ## 2026-12-09 · R-STRUCTURE-ATLAS-001 Zigzag 结构图谱 Phase 1（描述性，KILLED）
 
 **来源**：用户要求为 AlphaTrend Zigzag 抽象出的市场结构设计“寻找优势结构”的方法，
-并持续工作。计划见 `.memory/49-structure-atlas-plan.md`。
+并持续工作。计划见 `.memory/97-structure-atlas-plan.md`。
 
 **冻结口径**：8 品种 × 5m/1h/4h；L=3–6 条已确认腿；token = `标签:ATR 幅度桶`
 （2/4/8 ATR）；未来 N=3/5/7/9 笔；基线 = 同品种 × 同锚点类型 × 同腿数 × 同 horizon

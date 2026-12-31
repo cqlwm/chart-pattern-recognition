@@ -1,6 +1,6 @@
 # 结构图谱 Phase 1 结果（2026-12-09）
 
-> 口径见 `.memory/49-structure-atlas-plan.md` 与
+> 口径见 `.memory/97-structure-atlas-plan.md` 与
 > `analysis/structure_atlas.py`。本文件只记录描述性结果与诊断，不是证据。
 
 ## 一、扫描规模

@@ -1,6 +1,6 @@
 """结构图谱报告：按周期聚合 token 窗口的未来 N 笔方向与同锚点基线。
 
-口径见 `analysis/structure_atlas.py` 与 `.memory/49-structure-atlas-plan.md`：
+口径见 `analysis/structure_atlas.py` 与 `.memory/97-structure-atlas-plan.md`：
 
 - 窗口 = L 条已确认腿（L=3..6），token = `标签:ATR 幅度桶`；
 - 未来 N 笔（N=3/5/7/9）的净位移以锚点确认根收盘为起点，按 ATR 归一；
