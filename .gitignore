@@ -17,3 +17,6 @@ frontends/*/dist/
 .env.*
 *.log
 
+
+# Vite 构建缓存（自动生成，不入库）
+.vite/
