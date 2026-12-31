@@ -97,7 +97,7 @@
 ## 四、复现
 
 ```bash
-uv run python -m chart_pattern_recognition.evaluation.notes_time_loss_cut_report
+uv run python -m chart_pattern_recognition.evaluation._archive.notes_time_loss_cut_report
 ```
 
 输出 `.data/trade-review/NOTES_TIME_LOSS_CUT.md/.json`、`evidence/notes_time_loss_cut.json`，

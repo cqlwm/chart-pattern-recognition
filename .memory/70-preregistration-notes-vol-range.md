@@ -132,7 +132,7 @@ atr_pct_t   = ATR14_t / close_t
 ## 四、复现
 
 ```bash
-uv run python -m chart_pattern_recognition.evaluation.notes_vol_range_report
+uv run python -m chart_pattern_recognition.evaluation._archive.notes_vol_range_report
 ```
 
 输出 `.data/trade-review/NOTES_VOL_RANGE.md/.json`、`evidence/notes_vol_range.json`，

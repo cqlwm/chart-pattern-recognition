@@ -82,7 +82,7 @@
 ## 四、复现
 
 ```bash
-uv run python -m chart_pattern_recognition.evaluation.notes_trailing_tp_report
+uv run python -m chart_pattern_recognition.evaluation._archive.notes_trailing_tp_report
 ```
 
 输出 `.data/trade-review/NOTES_TRAILING_TP.md/.json`、`evidence/notes_trailing_tp.json`，

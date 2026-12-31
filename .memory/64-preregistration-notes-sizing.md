@@ -113,7 +113,7 @@ d_t  = log(1 + m_t * r_t) - log(1 + mbar * r_t)
 ## 五、复现
 
 ```bash
-uv run python -m chart_pattern_recognition.evaluation.notes_sizing_report
+uv run python -m chart_pattern_recognition.evaluation._archive.notes_sizing_report
 ```
 
 输出 `.data/trade-review/NOTES_SIZING.md/.json`、`evidence/notes_sizing.json`，

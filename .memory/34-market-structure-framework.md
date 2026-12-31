@@ -9,7 +9,7 @@
 
 | 术语 | 定义 | 代码 |
 | --- | --- | --- |
-| 折点 | AlphaTrend 趋势段的极值点；`index` 是极值根，`confirm_index` 是下一段突破根（可知时刻） | `zigzag.py::ZigzagPivot` |
+| 折点 | AlphaTrend 趋势段的极值点；`index` 是极值根，`confirm_index` 是下一段突破根（可知时刻） | `core/zigzag.py::ZigzagPivot` |
 | 笔 | 相邻两个已确认折点之间的价格段；方向由终点折点类型决定 | `analysis/market_structure.py::Leg` / `build_raw_legs` |
 | 笔序列 | 折点严格交替形成的笔列表 | 同 `build_raw_legs` 的输出序列 |
 | 上升笔 / 下降笔 | 终点为 `HIGH` / `LOW` 的笔 | — |
@@ -26,7 +26,7 @@
 
 > **命名区分（重要）**：本框架的“笔”是**原始折点腿**，不做最小腿长过滤/合并；
 > 架构里 L3.5 的 `legs.py` 产出的是**量化腿**（过滤、合并、ATR 归一化），服务于
-> `patterns.py` 与相似性匹配。两者不是同一个对象。任何结构统计必须声明用的是
+> `core/patterns.py` 与相似性匹配。两者不是同一个对象。任何结构统计必须声明用的是
 > 原始笔还是量化腿。同理，本框架的 `StructureWindow` 不是 L3.6 `structure.py`
 > 的相似性编码窗口。
 
@@ -155,13 +155,13 @@
 
 | 对象 | 代码 | 状态 |
 | --- | --- | --- |
-| 折点 | `zigzag.py` | 已有 |
+| 折点 | `core/zigzag.py` | 已有 |
 | 标签 | `labels.py` | 已有 |
 | 区间 / 形状 | `range.py` | 已有 |
 | LevelBreak / BOS / CHoCH | `structure_breakout.py` | 已有 |
 | LevelBreak 方向审计 | `evaluation/level_bos_direction_report.py` | 已实现；预注册 39，日志 R-BOS-DIR-001；**4h BOS 仅空边通过，spot 多头不成立** |
 | 永续资金费审计 | `evaluation/perp_bos_funding_report.py` | 已实现；预注册 40，日志 R-PERP-BOS-001；**空头扣费后 +0.288R（候选），多头 −0.030R** |
-| 前向 paper 台账 | `evaluation/perp_bos_forward.py` | 已实现；预注册 41，日志 R-PERP-BOS-FWD-001；**冻结后 0 条，等新信号** |
+| 前向 paper 台账 | `research/perp_bos_forward.py` | 已实现；预注册 41，日志 R-PERP-BOS-FWD-001；**冻结后 0 条，等新信号** |
 | 结构健康度 SHI | `structure_health.py` | 已有 |
 | 背离 | `divergence.py` | 已有；只接受 price-only `Swing` |
 | 流动性池 / 扫单 | `liquidity.py`、`liquidity_sweep.py` | 已有 |

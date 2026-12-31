@@ -2,7 +2,7 @@
 
 **冻结时间**：2026-11-21
 **对应模块**：`strategy/builtins/alpha_breakout_no_overlap.py`（v2.0.0）、
-`strategy/alpha_breakout_no_overlap_report.py`（输出名 `ALPHA_BREAKOUT_NO_OVERLAP_V2`）
+`evaluation/alpha_breakout_no_overlap_report.py`（输出名 `ALPHA_BREAKOUT_NO_OVERLAP_V2`）
 **状态**：规则已冻结，待运行；v1（`.memory/20`）已 `REJECTED` 并保留，不覆盖其产物。
 
 ## 一、动机

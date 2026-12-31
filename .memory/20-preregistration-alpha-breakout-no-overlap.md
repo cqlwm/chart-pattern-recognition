@@ -2,7 +2,7 @@
 
 **冻结时间**：2026-11-20
 **规则指纹**：主检验 `cb985647bf95d30a`；确认窗口 `9c1ab27b5f76025c`；1m 诊断 `1731ffb2b8875f0e`
-**对应模块**：`zigzag.py`（AlphaTrend 折点）、`strategy/builtins/alpha_breakout_no_overlap.py`（新增）、`strategy/alpha_breakout_no_overlap_report.py`（新增）
+**对应模块**：`core/zigzag.py`（AlphaTrend 折点）、`strategy/builtins/alpha_breakout_no_overlap.py`（新增）、`evaluation/alpha_breakout_no_overlap_report.py`（新增）
 **状态**：已实现，已运行；主检验、确认窗口、1m 诊断三个口径全部 `REJECTED`
 
 ## 一、动机

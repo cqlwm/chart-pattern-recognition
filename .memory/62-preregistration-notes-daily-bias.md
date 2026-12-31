@@ -138,7 +138,7 @@ lift           = gross_mean - baseline_gross
 ## 四、复现
 
 ```bash
-uv run python -m chart_pattern_recognition.evaluation.notes_claims_report --study daily_bias
+uv run python -m chart_pattern_recognition.evaluation._archive.notes_claims_report --study daily_bias
 ```
 
 输出 `.data/trade-review/NOTES_DAILY_BIAS.md` 与 `NOTES_DAILY_BIAS.json`；

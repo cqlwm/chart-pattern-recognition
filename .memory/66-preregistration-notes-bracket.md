@@ -127,7 +127,7 @@ C74/C75 是**出场规则**，本身没有方向；必须挂在一个事先指�
 ## 四、复现
 
 ```bash
-uv run python -m chart_pattern_recognition.evaluation.notes_bracket_report
+uv run python -m chart_pattern_recognition.evaluation._archive.notes_bracket_report
 ```
 
 输出 `.data/trade-review/NOTES_BRACKET.md/.json`、`evidence/notes_bracket.json`，

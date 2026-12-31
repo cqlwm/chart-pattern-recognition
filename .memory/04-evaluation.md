@@ -146,7 +146,7 @@ label_sign = sign(label_atr)   # 0 → None
 
 `vol_na` = 回溯窗口内没有有效样本；`trend_na` = 未传入 EMA 或仍为 NaN。
 
-分位窗口严格不含当前根，否则 regime 本身带未来信息。EMA 由 `atr.py` 的
+分位窗口严格不含当前根，否则 regime 本身带未来信息。EMA 由 `core/atr.py` 的
 `ema_series` 计算后传入，评估层不 import 指标层。
 
 ## 七、基线
@@ -1938,7 +1938,7 @@ uv run python -m chart_pattern_recognition.evaluation.base_rate_report
   （n=118711，同 8 品种同周期所有有效 bar 的无条件 ATR14 上升率，不换）。
   草案与完整判据见 `.memory/92-preregistration-squeeze-usdm-4h-long-future5.md`；
   `spot 4h` 同格（`b9a09bed75eea51b`，n=2151，lift +10.2pp，下限 +8.0pp）只作跨市场复现背景。
-- **前向实现**（`evaluation/base_rate_forward.py`）：
+- **前向实现**（`research/base_rate_forward.py`）：
   - `parse_frozen_definition(condition, window, outcome=...)` 新增挤压释放分支 →
     `FrozenSqueeze(long_min_bars, window_bars)`（`挤压释放` 任意持续 / `挤压释放·持续≥N根`；
     结果口径必须为 `ATR14上升`）。
@@ -1992,7 +1992,7 @@ uv run python -m chart_pattern_recognition.evaluation.base_rate_forward --hypoth
    `base_rate_forward.collect_squeeze_forward` 均以 `settled_end = n - 1` 为右边界，事件/基线的
    结果窗终点要求 `i + k < n - 1`；最后一根 K 线的价格、ATR、状态不再影响统计或前向样本。
 3. **前端零轴状态点（P2）**：`squeezeRenderSpec` 不再只在状态切换根输出 marker，每个有效
-   动量点都输出一个零轴圆点（状态色）；`web/src/indicators.ts` 参数默认同步为 1.5。
+   动量点都输出一个零轴圆点（状态色）；`frontends/chart/src/indicators.ts` 参数默认同步为 1.5。
 4. **状态画像（P3）**：`tally_facts` 的 `runs` 只保留与动量有效区间相交的挤压段，
    `state_counts` 与 `momentum_bars` 同在 `[start, settled_end)` 口径。
 5. **时间语义（P3）**：前向样本 `confirm_time` 改为释放根**收盘时刻**、`end_time` 改为结果根
@@ -2024,7 +2024,7 @@ uv run python -m chart_pattern_recognition.evaluation.base_rate_forward --hypoth
 `declare_preregistration` 对同 `cell_id` 一律拒绝，缺少“作废后换新 ID 重开”的正规路径。
 
 **机制**（`research/base_rate_gate.py` + `evaluation/base_rate_prereg.py` +
-`evaluation/base_rate_forward.py`）：
+`research/base_rate_forward.py`）：
 
 - `Preregistration` 增加可选生命周期字段 `invalidated_at / invalidation_reason /
   superseded_by`，`is_active` 仅在未作废时为真；**这些字段不进入 `spec`，作废不改
@@ -2133,7 +2133,7 @@ tests/test_base_rate_prereg.py` 56 passed；全量 `uv run pytest -q` **4370 pas
 
 **实现**：
 
-- `evaluation/base_rate_forward.py` 新增 `ForwardUpdate`、`update_prereg(...)` 与
+- `research/base_rate_forward.py` 新增 `ForwardUpdate`、`update_prereg(...)` 与
   `update_active(now, intervals=("4h",))`：
   - `update_prereg` 抽取原 CLI 的扫描（结构图谱 / 挤压释放）、append-only 样本、判据评估、报告写入
     与终态 evidence / 台账逻辑，返回结构化摘要；作废预注册拒绝、无可用 K 线抛 `RuntimeError`；

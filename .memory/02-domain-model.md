@@ -68,7 +68,7 @@
 
 ## SqueezeMomentum（辅助指标输出，派生对象，不落库）
 
-`indicators.py` 原语 + `squeeze_momentum.py` 的逐 bar 输出，所有数组与输入等长。
+`core/indicators.py` 原语 + `core/squeeze_momentum.py` 的逐 bar 输出，所有数组与输入等长。
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
@@ -534,7 +534,7 @@ Binance Vision 月度 `fundingRate` 归档；前向 paper 用 `fapi` REST 增量
 
 ## ForwardRecord（前向 paper 记录，落盘 JSONL）
 
-`evaluation/perp_bos_forward.py` 的前向台账记录；每行一个 JSON 对象，
+`research/perp_bos_forward.py` 的前向台账记录；每行一个 JSON 对象，
 按 `key` 去重，已结算记录不重写。
 
 | 字段 | 类型 | 说明 |
@@ -1333,7 +1333,7 @@ notional × net`，`StrategyTrade.risk` 为含成本风险距离 d。`Barriers.t
 ## 行情身份（Instrument）
 
 所有行情/回测/证据的规范身份是 `Instrument(market, symbol)`，定义在叶子模块
-`chart_pattern_recognition/instruments.py`：
+`src/chart_pattern_recognition/core/instruments.py`：
 
 | 字段/枚举 | 取值 | 说明 |
 | --- | --- | --- |
@@ -2859,7 +2859,7 @@ width_start / width_end / score / bars_to_apex / known_at`。
   错误层级：`GateError` → `CandidateRequiredError`（非候选）/ `UncheckedCandidateError`
   （候选仍有未核验项）/ `DuplicatePreregistrationError`（同 active `cell_id` 或
   `hypothesis_id` 已使用）。
-- 前向对象（`evaluation/base_rate_forward.py`）：`FrozenPattern(anchor_kind, leg_count, pattern,
+- 前向对象（`research/base_rate_forward.py`）：`FrozenPattern(anchor_kind, leg_count, pattern,
   horizon)`（结构图谱冻结格文本解析）与 `FrozenSqueeze(long_min_bars, window_bars)`
   （挤压释放冻结格文本解析，`long_min_bars=None` 表示任意持续）；样本为
   `ForwardSample(symbol, confirm_time, anchor_index, confirm_index, entry_close, atr, end_time,

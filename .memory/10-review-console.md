@@ -169,7 +169,7 @@ class ReviewTrade(BaseModel):
     metrics_source: MetricsSource
 ```
 
-**枚举统一放 `chart_pattern_recognition/enums.py`**（按 `03-coding-design.md` 的枚举集中约定），禁止散落字符串。
+**枚举统一放 `src/chart_pattern_recognition/enums.py`**（按 `03-coding-design.md` 的枚举集中约定），禁止散落字符串。
 
 **存储分离**（原始数据只读，人工标注追加）：
 

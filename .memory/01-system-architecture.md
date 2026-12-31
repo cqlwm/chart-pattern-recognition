@@ -12,22 +12,22 @@
 | 层级 | 职责 | 实现 |
 | --- | --- | --- |
 | L0 输入 | OHLCV 行情（high/low/close/volume 必填，datetime 可选） | 调用方 DataFrame |
-| L0.1 数据探测 | 只读探测 Binance 衍生品端点：可用性、时间范围、字段、鉴权；不写行情库 | `data_probe.py` |
+| L0.1 数据探测 | 只读探测 Binance 衍生品端点：可用性、时间范围、字段、鉴权；不写行情库 | `pipelines/data_probe.py` |
 | L0.2 行情基础设施 | Binance 公共行情客户端、K 线 parquet 缓存、TTL 缓存、连接保活与市值快照；领域层唯一行情入口 | `market/`（`binance.py`、`quotes.py`、`klines_store.py`、`cache.py`、`keepalive.py`、`market_cap.py`） |
 | L0.3 宇宙普查 | `exchangeInfo` + `ticker/24hr` → 合约目录/类别/上市日/状态/流动性；与本地缓存/市值/盘口 join，按市值分层输出覆盖与成本事实 | `derivatives/universe.py`、`evaluation/universe_census_report.py`、`evaluation/market_cap_census_report.py` |
 | L0.4 标的池筛选 | 可交易性 → 流动性下限 → 容量上限 → 竞争密度（点差）四层漏斗；每个拒绝都记录原因，结果按成交额降序 | `derivatives/liquidity_screen.py` |
-| L1 指标 | 波动率自适应趋势线与方向状态 | `alpha_trend_indicator.py` |
+| L1 指标 | 波动率自适应趋势线与方向状态 | `core/alpha_trend_indicator.py` |
 | L2 信号 | 单仓持仓状态机 entry/exit（含门禁与止盈止损） | `strategy/`（`SignalFrame` + 引擎持仓策略） |
-| L3 结构 | 趋势段 → zigzag 折点 | `zigzag.py` |
+| L3 结构 | 趋势段 → zigzag 折点 | `core/zigzag.py` |
 | L3.4 市场结构框架 | MSF v1：折点/原始笔/三笔结构/重叠/破坏的术语、因果与级别 | `.memory/34-market-structure-framework.md` |
 | L3.5 量化腿 | 折点 → 量化腿（过滤、合并、ATR 归一化）；不是 MSF 的原始笔 | `legs.py`（规划中） |
 | L3.5b 市场结构对象 | MSF：原始笔 / 三笔结构 / 重叠区 / 结构突破；全部带 `known_at` | `analysis/market_structure.py` |
 | L3.6 编码 | 腿序列 → 结构窗口（特征向量 + 符号串）；不是 MSF 的三笔结构 | `structure.py`（规划中） |
-| L3.7 趋势K线 | AlphaTrend 翻转切段 → 每段聚合为一根 OHLCV；仅展示事实 | `trend_bars.py` |
+| L3.7 趋势K线 | AlphaTrend 翻转切段 → 每段聚合为一根 OHLCV；仅展示事实 | `core/trend_bars.py` |
 | L4.0 评估 | 段 → Episode（三重屏障、MFE/MAE、regime），基线、lift、闸门；公共契约在 `research/`，研究脚本与报告在 `evaluation/` | `research/`、`evaluation/` |
-| L4a 规则形态 | 基于折点 + ATR + 收盘价的确定性几何谓词（头肩/双顶/三角/楔形） | `patterns.py` |
+| L4a 规则形态 | 基于折点 + ATR + 收盘价的确定性几何谓词（头肩/双顶/三角/楔形） | `core/patterns.py` |
 | L4b 相似性 | 结构窗口 → kNN 历史类比与概率输出，需要语料库 | —（规划中） |
-| L4c 交易计划 | 形态 + 入场决策 → 结构止损、分层止盈、跟踪退出与成交模拟 | `entries.py`、`exits.py` |
+| L4c 交易计划 | 形态 + 入场决策 → 结构止损、分层止盈、跟踪退出与成交模拟 | `core/entries.py`、`core/exits.py` |
 | L4d 贝叶斯前向 | 低频策略的三态判定：怀疑先验 + 每笔净 R 更新 `P(μ>0)`；`confirm/observe/reject`，替代固定 n 门槛 | `evaluation/bayes_forward.py` |
 | L4.5a 快照 | 把折点/指标/形态折叠成 **as-of 市场状态快照** | `analysis/snapshot.py` |
 | L4.5b Setup | 在 as-of 折点上判定可证伪的交易假设（趋势回撤/区间反转/区间突破） | `analysis/setups.py` |
@@ -46,7 +46,7 @@
 | L4.5b 趋势通道 | 最近两个已确认高点/低点的线性通道 + 顺势收盘破线标记；仅图表事实 | `analysis/trend_channel.py` |
 | L4.5b 收敛内破 | 外层上升笔 + 递减高点/递增低点的收敛结构 + 跌破最近内部低点但守住外层低点的终低点；仅结构事实 | `analysis/convergent_spring.py` |
 | L4.5b 区间收敛 | 已确认 zigzag 折点的 4 点预警 / 6 点确认对称三角、绝对时间边界、顶点到期与收盘突破；仅结构事实，不产生交易信号 | `analysis/convergence.py` |
-| L5.2 收敛扫描 | 按 bar 收盘对齐的 tick 调度：选品、增量拉取、结构判定、候选与事件落 SQLite；不阻塞 API | `convergence_jobs.py`、`analysis/convergence_store.py` |
+| L5.2 收敛扫描 | 按 bar 收盘对齐的 tick 调度：选品、增量拉取、结构判定、候选与事件落 SQLite；不阻塞 API | `pipelines/convergence_jobs.py`、`analysis/convergence_store.py` |
 | L4.5b 屏障模拟 | 入场/止损/目标 + 时间屏障的逐根成交模拟（R 按真实风险归一） | `analysis/barriers.py` |
 | L4.5b 开盘区间突破 | 按会话时区构造 60 分钟开盘区间、首笔收盘突破与对侧区间止损；只做执行层事实与成交模拟 | `analysis/session_range.py` |
 | L4.5c Setup 证据 | setup 样本、方向匹配基线、CI/置换检验/FDR/holdout 与 kill list | `evaluation/setup_*.py` |
@@ -58,7 +58,7 @@
 | L4.5c BOS 方向审计 | 4h level BOS 多空拆分；多头/空头各自 6 条判据 + 时间块 bootstrap + 四态 | `evaluation/level_bos_direction_report.py` |
 | L4.5c 永续资金费审计 | USDT-M 4h BOS 多空 × 毛利/手续费/真实资金费/净 R；覆盖门槛 + 6 条判据 | `evaluation/perp_bos_funding_report.py` |
 | L4.5c 永续 BOS 独立品种复核 | 冻结 40 号规则搬到 19 个未参与品种（2023-11 → 2026-10）；6 条判据 + 三态（SURVIVES/FAILS/INCONCLUSIVE），M=1；结果 INCONCLUSIVE | `evaluation/perp_bos_indep_report.py` |
-| L4.5c 前向 paper 台账 | 冻结后只记录新信号；已收盘 4h bar、1 ATR/2 ATR/60 根、真实资金费；JSONL 追加与幂等 | `evaluation/perp_bos_forward.py` |
+| L4.5c 前向 paper 台账 | 冻结后只记录新信号；已收盘 4h bar、1 ATR/2 ATR/60 根、真实资金费；JSONL 追加与幂等 | `research/perp_bos_forward.py` |
 | L4.5c 扫单证据 | 8 品种 1h/4h × 三档 target × 同几何对照组；写 `evidence/liquidity_sweep.json` | `evaluation/liquidity_sweep_report.py` |
 | L4.5c 订单块证据 | 8 品种 1h/4h × pool/2R × 同腿同色对照；写 `evidence/order_block.json` | `evaluation/order_block_report.py` |
 | L4.5c 逐笔复盘 | 读样本与行情，重算入场前后结构、核对规则、归因盈亏，写 `.data/trade-review/` | `evaluation/trade_review.py` |
@@ -91,13 +91,13 @@
 | L5.4 横截面研究 | 4h × 100 COIN 宽面板 → 周频横截面动量（做多赢家/做空输家）十等分多空；train/holdout、时间块 bootstrap、随机对照、资金费敏感度；预注册/台账 | `evaluation/xs_weekly_report.py` |
 | L5.0 滚仓前沿 | 单仓位复利 × 四臂（风险恒定加仓/浮盈加仓/单层/随机对照）；首达概率与已实现回撤；描述性、不产候选 | `evaluation/roll_pyramid.py` |
 | L4.10 逐根回放 | TradingView 式 K 线回放：市场视图（as-of 快照一次预计算 + 帧缓存）与持仓视图（步进器，手动/策略两种模式）合成逐帧输出 | `replay/` |
-| L5 展示 | 行情获取、HTTP API、图表页面 | `server/`、`web/` |
+| L5 展示 | 行情获取、HTTP API、图表页面 | `server/`、`frontends/chart/` |
 | L5.1 CLI | 只读命令行：缓存盘点/补齐、as-of 快照、折点/形态、终端 K 线、区间回放、形态统计 | `cli/` |
-| L5.3 游戏竞技场 | AI 股神观赛：独立游戏库 + 只读 API + 独立前端（首页/详情/排行榜） | `arena/`、`server/arena/`、`web-arena/` |
+| L5.3 游戏竞技场 | AI 股神观赛：独立游戏库 + 只读 API + 独立前端（首页/详情/排行榜） | `arena/`、`server/arena/`、`frontends/arena/` |
 
 ## 模块职责
 
-### data_probe.py（L0.1）
+### pipelines/data_probe.py（L0.1）
 
 只读探测 Binance 衍生品端点：`default_specs()` 给出 funding / OI / basis / premiumIndexKlines /
 long-short / taker / aggTrades / forceOrders；`probe()` 发一次小样本请求，
@@ -202,9 +202,9 @@ long-short / taker / aggTrades / forceOrders；`probe()` 发一次小样本请�
 
 - `build_legs(pivots, atr, spec) -> list[Leg]`
   纯函数核心：只吃折点与 ATR 数组。负责最小腿长过滤、小腿合并、ATR 归一化。
-- ATR 由调用方传入；计算放在 `atr.py`（叶子工具），`legs.py` 与 `evaluation/` 共用它。
+- ATR 由调用方传入；计算放在 `core/atr.py`（叶子工具），`legs.py` 与 `evaluation/` 共用它。
 
-腿是形态识别与相似性匹配的原子单位；`zigzag.py` 保持"只找折点"的单一职责，不塞过滤开关。
+腿是形态识别与相似性匹配的原子单位；`core/zigzag.py` 保持"只找折点"的单一职责，不塞过滤开关。
 
 ### structure.py（L3.6，规划中）
 
@@ -212,7 +212,7 @@ long-short / taker / aggTrades / forceOrders；`probe()` 发一次小样本请�
   纯函数：把最近 N 条腿编码成定长特征向量 + 离散符号串。
 - 是 L4b 相似性编码的契约；L4a 规则形态不经过此层（见下）。
 
-### patterns.py（L4a）
+### core/patterns.py（L4a）
 
 `detect_patterns(pivots, atr, close, *, settled_index, spec) -> list[PatternMatch]`
 
@@ -450,7 +450,7 @@ P2 不接 `/api/overview`、不改前端；它只回答“哪些 setup 有资格
 
 ### analysis/chanlun/（L4.5b 缠论结构）
 
-- 纯分析包：`pipeline.py` 把 `zigzag_indicator` 的折点依次送入 `bi.py` → `segment.py` →
+- 纯分析包：`pipelines/pipeline.py` 把 `zigzag_indicator` 的折点依次送入 `bi.py` → `segment.py` →
   `zhongshu.py` → `signals.py`，输出 `ChanlunResult`；不 import server / FastAPI。
 - 笔 = 相邻 `ZigzagPivot` 的腿；线段 = 笔的特征序列划分（067/077 第一/第二种情况 +
   “线段必须被线段破坏”校验 + 反向段极值守卫：反向段确认前的新低/新高会刷新终点，
@@ -461,7 +461,7 @@ P2 不接 `/api/overview`、不改前端；它只回答“哪些 setup 有资格
   所有对象带 `known_index`；扩展未来 K 线不改变已确认对象（中枢只允许 end 变长与 GG/DD 更新）。
 - 口径与测试清单见 `.memory/55-chanlun-indicator-spec.md`。
 
-### analysis/convergence.py + convergence_jobs.py（L4.5b / L5.2 区间收敛扫描）
+### analysis/convergence.py + pipelines/convergence_jobs.py（L4.5b / L5.2 区间收敛扫描）
 
 - `analysis/convergence.py`：纯结构层。`evaluate_convergence(pivots, close, atr, times,
   *, interval, settled_index, spec)` 只消费已确认且 `confirm_index <= settled_index` 的
@@ -499,7 +499,7 @@ P2 不接 `/api/overview`、不改前端；它只回答“哪些 setup 有资格
   候选 DTO 暴露 `known_at`，前端卡片事实行展示「确认 MM-DD HH:MM UTC」。
 - `POST /cleanup` 只归档 `handled / ignored` 的候选；不提供物理删除，避免事件孤儿与
   SSE 游标回退。
-- `convergence_jobs.py`：tick 调度器。到期条件是该对的最后一根已收盘 bar 比上次处理的
+- `pipelines/convergence_jobs.py`：tick 调度器。到期条件是该对的最后一根已收盘 bar 比上次处理的
   新，因此 400 品种的 1h 增量每根 bar 只处理一次，与轮询频率无关；`fetch` / `detect` /
   `universe` 可注入，测试不触网；单对失败只计数、不中断整轮。`--once` 不限批次，
   用于全量回补；重复 `--once` 幂等（只更新已有候选，不产生重复事件）。
@@ -621,7 +621,7 @@ P2 不接 `/api/overview`、不改前端；它只回答“哪些 setup 有资格
   - `R-BASE-SQUEEZE-4H-LONG-002`（cell `cef37372b596e086`，spec `4b020dfa5928787c`，
     usdm 4h 挤压释放·持续≥8根 → ATR14上升·未来5根，修复后 1.5 默认口径、冻结日 2026-12-31；
     由 `jobs` 4h 前向任务自动采样，`.memory/93-preregistration-squeeze-usdm-4h-long-future5-v2.md`）。
-- `evaluation/base_rate_forward.py`（前向采样与判据，`base-rate-forward-v1`）：读 registry 的
+- `research/base_rate_forward.py`（前向采样与判据，`base-rate-forward-v1`）：读 registry 的
   `Preregistration` → `parse_frozen_definition`（结构图谱 → `FrozenPattern`；挤压释放 →
   `FrozenSqueeze`）→ 8 品种对应周期 klines 回放：
   - 结构图谱：`structure-atlas-v1` 口径 → `ForwardSample`；
@@ -733,7 +733,7 @@ P2 不接 `/api/overview`、不改前端；它只回答“哪些 setup 有资格
 - 案例 fixture 放在 `analysis/cases.py`，不写进 `evaluation/` 的统计样本；否则会把
   “已经走出来的样本”混进证据。
 
-### entries.py（L4c 入场）
+### core/entries.py（L4c 入场）
 
 `build_entry_plan(pattern, bars, atr, pivots, alpha_value, trend, is_breakout, mode, spec)
 -> EntryPlan | None`
@@ -743,7 +743,7 @@ P2 不接 `/api/overview`、不改前端；它只回答“哪些 setup 有资格
 - 只返回已触发的入场；未触发返回 `None`，调用方用 `None` 计 fill rate。
 - 所有入场必须发生在 `pattern.confirmed_at_index` 之后；回抽/延续只用已收盘 K 线。
 
-### exits.py（L4c 出场）
+### core/exits.py（L4c 出场）
 
 `build_exit_plan(pattern, bars, atr, pivots, alpha_value, spec, entry_index=...) -> ExitPlan | None`
 与 `simulate_exit(plan, bars, ...) -> TradeResult`
@@ -757,7 +757,7 @@ P2 不接 `/api/overview`、不改前端；它只回答“哪些 setup 有资格
 - 支持分层成交（TP1/TP2/runner）、保本移动、同根停损优先；输出 `TradeResult` 供评估层聚合。
 - 不产出交易信号；所有已知价位必须来自入场前已确认的折点或入场时已知的 AlphaTrend 值。
 
-### indicators.py（指标算术核心）
+### core/indicators.py（指标算术核心）
 
 `wilders_atr(high, low, close, period) / sma_seeded_ema(close, period) /
 money_flow_index(high, low, close, volume, period) / relative_strength_index(close, period) /
@@ -777,17 +777,17 @@ rolling_max / rolling_min / linear_regression_value / true_range`，全部纯 Py
   的参照校验；参照版本锁死在 0.8.2——实测 0.8.3 的 EMA 与 0.8.2 最多差 11 ulp，
   「标准答案」只能是某个确定构建。
 
-### atr.py（叶子工具）
+### core/atr.py（叶子工具）
 
 `atr_series(high, low, close, period=8) -> NDArray[np.float64]`，算术委派给
-`indicators.py` 的 `wilders_atr`，本模块只做维度/有限值校验与类型适配。
+`core/indicators.py` 的 `wilders_atr`，本模块只做维度/有限值校验与类型适配。
 指标层不输出 ATR，但归一化与止损距离都需要它；放在叶子位置让 L3.5 与 L4.0 共用，
 避免二者互相依赖，也避免各写一份。
 
-### squeeze_momentum.py（叶子工具）
+### core/squeeze_momentum.py（叶子工具）
 
-Squeeze Momentum（LazyBear SQZMOM_LB）的 Python 实现，算术原语在 `indicators.py`，
-本模块只做入参校验、拼装与状态判定；与 `atr.py` 同级，不 import 上层任何模块。
+Squeeze Momentum（LazyBear SQZMOM_LB）的 Python 实现，算术原语在 `core/indicators.py`，
+本模块只做入参校验、拼装与状态判定；与 `core/atr.py` 同级，不 import 上层任何模块。
 
 - `bollinger_bands(close, length=20, mult=2.0) -> (lower, upper)`：中轨 = SMA(close, length)，
   偏移 = mult × 总体标准差（Pine `stdev`，除以 N）；首根有效值在 index = length - 1。
@@ -808,7 +808,7 @@ Squeeze Momentum（LazyBear SQZMOM_LB）的 Python 实现，算术原语在 `ind
 原脚本，同时保留 `bb_mult` 显式覆写（例如传 2.0 使用声明值）。默认参数下两条中轨同为 SMA(close, 20)，
 `squeezeOn` 与 `squeezeOff` 互为反条件，NONE 只在轨道恰相等的边界出现；长度不同才有中间态。
 
-### pipeline.py（拼装层）
+### pipelines/pipeline.py（拼装层）
 
 `build_dataset(df, symbol, interval, *, atr_multiple, period, episode_config) -> EvaluationDataset`
 把 `zigzag_indicator → atr_series → build_episodes` 串成一次调用，返回行情副本、折点、
@@ -827,7 +827,7 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | `episodes.py` / `samples.py` / `setup_samples.py` | `research/` | 公共 Episode、样本与 setup 基线构造 |
 | `history.py` | `evaluation/` | 分页拉取 + parquet 缓存；唯一有 IO 的模块，行情客户端走 `market.binance` |
 
-### alpha_trend_indicator.py（L1，项目自有）
+### core/alpha_trend_indicator.py（L1，项目自有）
 
 `alpha_trend_indicator(df, atr_multiple=1.0, period=8) -> DataFrame`
 
@@ -845,7 +845,7 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 （EMA200 门禁 + 分层）、`alpha_htf_pyramid`（LTF/HTF 双周期门禁）承担。
 指标层只保留 L1 三列，不再输出任何交易信号。
 
-### zigzag.py
+### core/zigzag.py
 
 - `build_zigzag(high, low, trend, is_breakout, datetimes=None) -> list[ZigzagPivot]`
   纯函数核心：只吃数组，不依赖 AlphaTrend 计算过程。
@@ -855,7 +855,7 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 - `zigzag_indicator(df, atr_multiple=1.0, period=8) -> ZigzagResult`
   包装器：调用 `alpha_trend_indicator`，在副本上追加 `zigzag` 折线列，返回折点列表与段列表。
 
-### trend_bars.py（L3.7，展示事实）
+### core/trend_bars.py（L3.7，展示事实）
 
 `build_trend_bars(high, low, close, volume, is_breakout, *, settled_index) -> tuple[TrendBar, ...]`
 
@@ -982,7 +982,7 @@ round_trip`；名义价值 = 可用资金 × `risk` × 入场价 ÷ d，使触�
 | `replay/trader.py` | `ReplayTrader`：持仓视图，包住 `BacktestStepper`。`ReplayMode.MANUAL` 只接受手动动作、`STRATEGY` 只按策略信号自动推进，一个会话只能是一种模式。行情与信号都先裁到 `length` 根；`step(manual)` 推进一根、`step_to(i)` 跨多根（手动模式下等价于空仓等待，止损止盈照常触发）、`account()` 不推进只读当前估值；输出 `ReplayAccount`（已实现/未实现/权益 U、在场持仓、本根开平仓），所有金额按 `unit_notional` 从「单位名义」换算成 U |
 
 接入面：`server/replay.py` 把两层拼成一帧（`index` 与 `manual` 互斥，同给即 422；手动动作按
-「会话所在根」的收盘价生效），会话过期/被淘汰时删除返回 404。前端 `web/src/replay.ts` 是与 DOM
+「会话所在根」的收盘价生效），会话过期/被淘汰时删除返回 404。前端 `frontends/chart/src/replay.ts` 是与 DOM
 解耦的播放器状态机（1/4/10 根每秒、在途不重发、`play()` 立即推进第一根、`seek` 先暂停），
 `replayChart.ts` 在每帧把整窗行情裁到游标并清空带未来信息的结构（折点/形态/SMC/趋势速度），
 `replayPanel.ts` 负责开平仓按钮、账户/持仓/成交与权益曲线；`ChartView.setReplayPinned` 让 `render`
@@ -992,7 +992,7 @@ round_trip`；名义价值 = 可用资金 × `risk` × 入场价 ÷ d，使触�
 
 ### 行情身份（L0 叶子层）
 
-`chart_pattern_recognition/instruments.py` 是 `Market` 与 `Instrument` 的唯一来源，
+`src/chart_pattern_recognition/core/instruments.py` 是 `Market` 与 `Instrument` 的唯一来源，
 不依赖任何项目模块，供 `server` / `strategy` / `evaluation` / `cli` 共同导入：
 
 - `Market = SPOT | USDM | COINM`；本版本只支持 `SPOT`、`USDM`，`COINM` 仅保留枚举与解析入口。
@@ -1073,7 +1073,7 @@ round_trip`；名义价值 = 可用资金 × `risk` × 入场价 ÷ d，使触�
 队列只负责落盘与状态流转，不调用浏览器、不发网络请求。图片限制 8MB 且必须是 PNG；
 symbol/market/interval 复用 `Instrument` 与 `SUPPORTED_INTERVALS` 校验。
 
-### web/
+### frontends/chart/
 
 Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲染图表终端：
 
@@ -1094,7 +1094,7 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
 - 读数条：右上角只保留标的/周期 + OHLC + 涨跌幅/振幅；指标值按 `instanceId` 聚合到
   对应图例行，趋势通道显示当前下沿/上沿，Zigzag 显示最近折点与标签，缠论显示最近笔方向
   与幅度、线段方向、中枢区间和最近信号，挤压动量显示动量与挤压状态，成交量显示 Vol；
-  纯逻辑在 `web/src/indicatorReadouts.ts`，由 `ChartView` 推送、`web/src/legendView.ts`
+  纯逻辑在 `frontends/chart/src/indicatorReadouts.ts`，由 `ChartView` 推送、`frontends/chart/src/legendView.ts`
   写回图例行 DOM
 - 指标实例：每个实例有稳定 `instanceId`，同类型可添加多次，参数互不影响（TradingView 模型）。
   AlphaTrend / Zigzag / 趋势通道 / 结构健康度 / 缠论 / 日线 OHLC / Squeeze Momentum 走
@@ -1107,24 +1107,24 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
   未完成段用空心蜡烛 + LIVE 标记，`period` / `multiple` 与「未完成段」开关持久化；
   点击「时间」切回主图，趋势模式不改变任何指标、策略或证据。
 - SMC 结构标注：`/api/chart` 的 `smc` 字段提供 BOS/CHoCH、dealing range 与未扫流动性池；
-  `web/src/smcLayer.ts` 用 series primitive 绘制，作为「SMC 结构」指标可显隐；
+  `frontends/chart/src/smcLayer.ts` 用 series primitive 绘制，作为「SMC 结构」指标可显隐；
   只做结构标注，不产生交易信号
-- 交易时段：`web/src/sessions.ts` 按纽约时钟生成 ICT killzone 窗口（亚洲 20–00、
-  伦敦 02–05、纽约 07–10、伦敦收盘 10–12），自动处理夏令时；`web/src/sessionLayer.ts`
+- 交易时段：`frontends/chart/src/sessions.ts` 按纽约时钟生成 ICT killzone 窗口（亚洲 20–00、
+  伦敦 02–05、纽约 07–10、伦敦收盘 10–12），自动处理夏令时；`frontends/chart/src/sessionLayer.ts`
   用 series primitive 绘制背景色带与最近亚洲区间高低点。作为「交易时段」单例指标可显隐，
   `showAsiaRange` 只影响展示；不产生交易信号
 - 日内日线 OHLC：`/api/studies` 的 `daily_ohlc` study 返回与当前窗口相交的 UTC 自然日
   日线 OHLC（服务端按窗口首尾 UTC 日加载 1d 行情，1d 及以上周期不额外请求、返回空 bars）；
-  `web/src/dailyOhlc.ts` 负责自然日归一与配色（开/收按日线涨跌：上绿、下红、平灰，
-  最高/最低统一灰色），`web/src/dailyOhlcLayer.ts` 用 series primitive 在每个自然日
+  `frontends/chart/src/dailyOhlc.ts` 负责自然日归一与配色（开/收按日线涨跌：上绿、下红、平灰，
+  最高/最低统一灰色），`frontends/chart/src/dailyOhlcLayer.ts` 用 series primitive 在每个自然日
   区间的整段 K 线上画四条水平虚线；仅日内周期显示，1d 及以上自动隐藏，回放期清除，
   只做价位标注不产生交易信号
 - 挤压动量（Squeeze Momentum）：`/api/studies` 的 `squeeze_momentum` study 用
-  `squeeze_momentum.py` 计算，返回动量有效段逐根 `{time, momentum, state}`（−1 释放 /
+  `core/squeeze_momentum.py` 计算，返回动量有效段逐根 `{time, momentum, state}`（−1 释放 /
   0 无挤压 / 1 挤压中）；参数 `bbLength` / `bbMultiple` / `kcLength` / `kcMultiple` /
   `useTrueRange` 全部进入 study key（`squeeze_momentum:bbLength:bbMultiple:kcLength:kcMultiple:useTrueRange`），
   改动任一都会重新请求，与后端 `StudySpec.key` 逐字符一致。
-  `web/src/indicatorRender.ts` 生成柱体四态配色（亮绿/深绿/红/暗红，对齐 Pine 的
+  `frontends/chart/src/indicatorRender.ts` 生成柱体四态配色（亮绿/深绿/红/暗红，对齐 Pine 的
   lime/green/red/maroon，首根用 `nz(val[1]) = 0`）和逐根出现的零轴状态圆点
   （逐根绘制；挤压中亮白、无挤压蓝、已释放灰；Pine 黑色在深色主题换成亮白）与「动量」图例读数
   （预格式化 `x.xx · 挤压中/已释放/无挤压`）。`ChartView.setSqueezeMomentum` 在独立副图渲染：
@@ -1133,21 +1133,21 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
   副图组合变化时整组移除并按序重建（轻量图表会在最后一个 series 移除后自动删空 pane），
   数据更新只就地 `setData`。只做展示，不产生交易信号
 - 趋势速度：`/api/chart` 的 `trend_speed` 字段提供最近一段高低点的速度事实；
-  `web/src/trendSpeedLayer.ts` 绘制高点/低点两条拟合轨道线，右侧「趋势速度」抽屉
+  `frontends/chart/src/trendSpeedLayer.ts` 绘制高点/低点两条拟合轨道线，右侧「趋势速度」抽屉
   展示结构分类、速度、累计幅度、通道宽度与 R²。轨道线随抽屉开合显隐，不进入指标系统
 - 趋势通道：复合 study，自带自己的 AlphaTrend + Zigzag 计算与骨架。study 返回该实例的
   AlphaTrend 点、带 HH/HL 标签的 Zigzag 折点、最近 N 条上/下沿线与顺势破线事件；
-  `web/src/indicatorRender.ts` 生成骨架、通道线与 marker 描述，`web/src/chart.ts` 按实例 id
+  `frontends/chart/src/indicatorRender.ts` 生成骨架、通道线与 marker 描述，`frontends/chart/src/chart.ts` 按实例 id
   upsert 叠加层。与独立 Zigzag/AlphaTrend 实例互不影响，可同时显示多套折点结构；
   `lineCount`（默认 2）与 `showBreaks` 只影响展示，不触发重新计算；只做图表展示，不产生交易信号
 - 结构健康度（SHI）：`/api/studies` 的 `structure_health` study 逐根返回当前笔的侵蚀等级
   （pending/invalid/healthy/watch/alert/failed、side、ratio、amplitude_atr）；规则在
-  `chart_pattern_recognition/analysis/structure_health.py`（纯函数），服务端只做逐根推进，
-  不做任何统计推断。`web/src/structureHealthLayer.ts` 用 series primitive 画整高背景色带，
+  `src/chart_pattern_recognition/analysis/structure_health.py`（纯函数），服务端只做逐根推进，
+  不做任何统计推断。`frontends/chart/src/structureHealthLayer.ts` 用 series primitive 画整高背景色带，
   作为「结构健康度」单例指标默认关闭。只做状态标注，不产生交易信号；
   六档口径与验证门见 `.memory/33-indicator-structure-health.md`
 - 缠论结构：`/api/studies` 的 `chanlun` study 返回笔/线段/中枢/走势/背驰/三类买卖点；
-  `web/src/chanlunLayer.ts` 为每个实例挂载独立 series primitive 画中枢矩形，笔走单色
+  `frontends/chart/src/chanlunLayer.ts` 为每个实例挂载独立 series primitive 画中枢矩形，笔走单色
   overlay polyline（未确认末笔虚线），线段逐段生成 overlay 并按方向取色（向上绿
   `#34d399`、向下玫红 `#fb7185`），买卖点/背驰走 markers；图例读数显示最近笔方向与
   幅度、线段方向与笔数、中枢 `[ZD, ZG]` 与最近信号。`showBi` / `showSegments` / `showZhongshu` /
@@ -1155,7 +1155,7 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
   销毁 primitive，退出回放后按渲染计划重建。选区报告中的「Zigzag 折线段」是相邻确认
   折点腿，不是缠论线段。只做结构标注，不产生交易信号；
   口径见 `.memory/55-chanlun-indicator-spec.md`
-- 分型线段原型（实验）：`web/src/fractalSegments.ts` 从 `chanlun` study 的已确认笔本地
+- 分型线段原型（实验）：`frontends/chart/src/fractalSegments.ts` 从 `chanlun` study 的已确认笔本地
   计算「全局特征序列分型 + 顶底交替」线段，作为「分型线段原型」单例指标以橙色虚线
   叠加；不新增 API、不参与正式线段/策略，只用于与正式线段对照。
 - 策略：`/api/strategies` 读取注册表；添加后按当前 symbol/interval 调 `/api/backtest`，
@@ -1172,7 +1172,7 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
   日周季年周期盈亏图）、基准（策略 / 买入持有 / 超额 / 相关性 + 周期对比图）、保证金使用
   （效率 / 平均占用 / 追加保证金 / 总清算量 / 杠杆 + 利用率图）、增长与衰退（平均持续时间 /
   最大回撤 / 当前状态 / 比较 + 分段图）；展示行与格式化在 `backtestMetrics.ts` 纯函数中，
-  DTO 类型见 `web/src/types.ts` 的 `BacktestAnalytics`；交易清单、路径、研究记录页签保留；
+  DTO 类型见 `frontends/chart/src/types.ts` 的 `BacktestAnalytics`；交易清单、路径、研究记录页签保留；
   新增「交易分析」页签：分布（预期 / 异常值损益 / 胜率 / 盈亏平衡点 / 平均与最大盈亏 +
   全部/做多/做空收益分布直方图）、连续（最长/平均连胜连败 + 连胜连败图 + 涨幅榜/跌幅榜）、
   时间形态（最佳入场时间/日期/月份 / 平均持仓时长 + 小时/日/个月柱状图）、波动幅度
@@ -1197,22 +1197,22 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
   随策略工作区持久化并兼容旧缓存迁移；账户参数只影响展示派生，不改变 `spec_hash` 与台账
 - 折点：series markers，已确认/未确认用不同颜色；形态列表在右侧抽屉，支持搜索、跳转、
   区间高亮、颈线与轨道
-- 十字光标：价格轴提示由 `web/src/priceAxisTip.ts` 的 DOM 叠加层绘制，跟随鼠标纵向位置
+- 十字光标：价格轴提示由 `frontends/chart/src/priceAxisTip.ts` 的 DOM 叠加层绘制，跟随鼠标纵向位置
   显示所在行价格与相对最新收盘价的涨跌幅；关闭 LWC 自带的水平标签，保留垂直时间标签
-- 右键菜单：图表区右键打开 `web/src/chartContextMenu.ts` 的浮动菜单，只提供「复制价格」
+- 右键菜单：图表区右键打开 `frontends/chart/src/chartContextMenu.ts` 的浮动菜单，只提供「复制价格」
   「复制时间」；价格按鼠标纵坐标经主图（pane 0）价格轴换算，时间按横坐标经时间轴换算，
   无法换算的项禁用；时间统一按 UTC 显示（与图例读数同格式），复制结果用 toast 提示
-- 价格精度：`web/src/priceFormat.ts` 从最近 200 根 K 线 OHLC 推断最大小数位（上限 8），
+- 价格精度：`frontends/chart/src/priceFormat.ts` 从最近 200 根 K 线 OHLC 推断最大小数位（上限 8），
   写入蜡烛系列 `priceFormat`，价格轴、价格轴提示、右键复制与图例读数共用；
   切换标的/周期时随 `render` 重新计算
 - 绘图（P0）：左侧绘图栏（与右侧图标栏对称、占用独立宽度）提供做多仓位、做空仓位、
   测量、线段、射线、延长线、水平射线、水平线、垂直线、十字线、箭头、矩形；两点工具统一两次
   单击定点（第一次定起点、移动预览、第二次完成），单点工具一次单击。测量标签显示区间根数、
   时长、价差与相对起点价的百分比，根数按当前周期步长换算，切换周期后随绘图重新渲染。
-  `web/src/drawings.ts` 定义工具与屏幕几何，`web/src/timeAxis.ts` 负责跨周期的
+  `frontends/chart/src/drawings.ts` 定义工具与屏幕几何，`frontends/chart/src/timeAxis.ts` 负责跨周期的
   时间→横坐标映射（含 K 线内插值与留白区外推），`drawingLayer.ts` 用 series primitive 绘制，
   `drawingController.ts` 管理工具模式、选择、锚点拖动与删除；清空全部走
-  `web/src/confirmDialog.ts` 的页面内确认弹窗，不使用浏览器原生 confirm；
+  `frontends/chart/src/confirmDialog.ts` 的页面内确认弹窗，不使用浏览器原生 confirm；
   OHLC 磁吸默认开启、可切换并持久化，落点/预览/拖动会吸附到最近 K 线的 O/H/L/C 与 K 线时间；
   绘图按 `market:symbol` 共享（v2），每张绘图可设置「全部周期」或 6 个周期多选；
   读取时自动把 v1 的按周期绘图合并迁移为全部周期可见；与「区间」框选模式互斥
@@ -1221,7 +1221,7 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
   止损价与百分比，入场标签附盈亏比（`止盈距离 / 止损距离`，风险为 0 时显示「盈亏比 —」）。
   右边界由止盈锚点的时间决定，止损锚点只贡献价位，落点/拖动/读取都会归一化止损时间，
   盒子始终保持矩形；拖动整块盒体、拖止盈（同时改右边界）、拖止损（只改价位）语义分明。
-  `web/src/positionTool.ts` 只做纯计算（点数、百分比、盈亏比与文案），
+  `frontends/chart/src/positionTool.ts` 只做纯计算（点数、百分比、盈亏比与文案），
   `drawings.ts` 的 `positionGeometry` 产出屏幕几何并兼顾命中检测，
   `drawingLayer.ts` 负责填充与标签排版。与测量一样共用 v2 存储和「可见周期」过滤
 - 跨周期观察：`区间` 工具采用两次单击定矩形：第一次定角点，移动鼠标实时预览，
@@ -1269,7 +1269,7 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
 - 数据：`/api/chart` 与 `/api/overview` 相互独立；概览按 symbol 级固定五周期请求，
   打开面板或切换 symbol/market 时刷新，切换图表周期不请求；单周期失败只把该行置为错误态
 - 行情概览面板顶部渲染跨周期关键位表（平铺行，列：价格 / 周期 / 类型 / 来源 / 距现价 /
-  形成时间 / 突破时间），表格由 `web/src/overviewModel.ts` 的 `buildKeyLevelTable` /
+  形成时间 / 突破时间），表格由 `frontends/chart/src/overviewModel.ts` 的 `buildKeyLevelTable` /
   `sortKeyLevelRows` / `toggleKeyLevelSort` 纯函数格式化与排序，`overviewPanel.ts` 只负责
   DOM 与排序状态；表头点击切升/降序、默认保持后端顺序、空值置后；空表显示「无」
 - 自动刷新：顶部下拉控制每 30 秒 / 60 秒拉一次 `/api/chart` 或关闭（默认 30 秒，选择存
@@ -1279,7 +1279,7 @@ Vite + TypeScript 单页应用（`index.html`），`lightweight-charts` v5 渲�
   行情概览面板（概览只在打开/切换 symbol 时刷新）。重绘时保持视口：右边缘贴住最新则继续跟随，停在历史则按时间锚定，
   全览（fitContent）则继续全览。复盘模式、页面切到后台、绘图/框选进行中、手动加载
   进行中都会跳过本轮
-- 本地缓存（localStorage，`web/src/prefs.ts`）：上次的 `{market, symbol, interval}`；
+- 本地缓存（localStorage，`frontends/chart/src/prefs.ts`）：上次的 `{market, symbol, interval}`；
   旧裸 symbol 读取时按 spot 迁移；自选列表 `cpr.watchlist.v1` 存 `{market, symbol}`；
   指标工作区 `cpr.indicators.v2` 按顺序保存 `{instanceId, defId, params, visible}`，
   旧 `cpr.indicators.v1` 懒迁移，从未保存用默认集合，用户清空后保持空集合；策略工作区 `cpr.strategies.v1` 保存
@@ -1369,63 +1369,63 @@ CLI 只读；写操作仅限 `data fetch` 补 K 线缓存、`jobs` 写采集/前
 ## 依赖方向
 
 ```
-web (TypeScript) ──HTTP──→ server/app.py ──→ patterns.py ──→ zigzag.py ──→ alpha_trend_indicator.py
+web (TypeScript) ──HTTP──→ server/app.py ──→ core/patterns.py ──→ core/zigzag.py ──→ core/alpha_trend_indicator.py
                                   │                                │
-                                  └──→ atr.py ─────────────────────┘
-server/studies.py ──→ zigzag.py + analysis/trend_channel.py + analysis/chanlun/pipeline.py + analysis/snapshot.py + atr.py
+                                  └──→ core/atr.py ─────────────────────┘
+server/studies.py ──→ core/zigzag.py + analysis/trend_channel.py + analysis/chanlun/pipeline.py + analysis/snapshot.py + core/atr.py
 
-patterns.py ──→ entries.py ──→ exits.py ──→ evaluation/entry_exit_matrix.py
+core/patterns.py ──→ core/entries.py ──→ core/exits.py ──→ evaluation/entry_exit_matrix.py
                               └──→ evaluation/pattern_exits.py（单入场 × 多出场）
-pipeline.py ──→ zigzag.py + atr.py + research/episodes.py
+pipelines/pipeline.py ──→ core/zigzag.py + core/atr.py + research/episodes.py
 analysis/range.py ──→ 无（纯 range 分类）
-analysis/snapshot.py ──→ zigzag.py + atr.py + patterns.py + analysis/range.py
+analysis/snapshot.py ──→ core/zigzag.py + core/atr.py + core/patterns.py + analysis/range.py
 analysis/setups.py ──→ analysis/snapshot.py + analysis/range.py
 replay/session.py ──→ analysis/snapshot.py（只组合，不含快照逻辑）
 replay/trader.py ──→ strategy/{engine,contracts}.py（只组合，不含撮合逻辑）
-analysis/overview.py ──→ analysis/snapshot.py + analysis/range.py + atr.py + patterns.py
+analysis/overview.py ──→ analysis/snapshot.py + analysis/range.py + core/atr.py + core/patterns.py
 analysis/hypotheses.py ──→ 无（纯注册表）
-analysis/zone_entry.py ──→ atr.py（纯核心；HTF 掩码由调用方传入）
-analysis/swings.py ──→ zigzag.py（仅取 PivotKind 值对象）
-analysis/trendline.py ──→ zigzag.py（仅取 PivotKind / ZigzagPivot）
-analysis/trend_channel.py ──→ zigzag.py（仅取 PivotKind / ZigzagPivot）
-analysis/convergent_spring.py ──→ zigzag.py（仅取 PivotKind / ZigzagPivot）
-analysis/convergence.py ──→ intervals.py + zigzag.py（仅取 PivotKind / ZigzagPivot）
-analysis/convergence_store.py ──→ analysis/convergence.py + instruments.py + intervals.py
+analysis/zone_entry.py ──→ core/atr.py（纯核心；HTF 掩码由调用方传入）
+analysis/swings.py ──→ core/zigzag.py（仅取 PivotKind 值对象）
+analysis/trendline.py ──→ core/zigzag.py（仅取 PivotKind / ZigzagPivot）
+analysis/trend_channel.py ──→ core/zigzag.py（仅取 PivotKind / ZigzagPivot）
+analysis/convergent_spring.py ──→ core/zigzag.py（仅取 PivotKind / ZigzagPivot）
+analysis/convergence.py ──→ core/intervals.py + core/zigzag.py（仅取 PivotKind / ZigzagPivot）
+analysis/convergence_store.py ──→ analysis/convergence.py + core/instruments.py + core/intervals.py
 server/convergence.py ──→ analysis/{convergence,convergence_store}.py + server/convergence_schemas.py
-web/src/convergencePanel.ts ──→ convergenceApi.ts + convergenceModel.ts + instrument.ts
-convergence_jobs.py ──→ analysis/{convergence,convergence_store}.py + atr.py + zigzag.py + derivatives/universe.py + market/{binance,quotes}.py
-cli/commands.py ──→ convergence_jobs.py + analysis/convergence_store.py（`cpr scan`）
-evaluation/convergence_replay.py ──→ analysis/convergence.py + atr.py + zigzag.py + intervals.py
-evaluation/convergence_breakout.py ──→ evaluation/convergence_replay.py + analysis/convergence.py + atr.py
-evaluation/convergence_breakout_report.py ──→ evaluation/{convergence_breakout,convergence_replay}.py + instruments.py + analysis/convergence.py
-evaluation/convergence_reverse_break.py ──→ evaluation/{convergence_replay,convergence_breakout}.py + analysis/convergence.py + zigzag.py
-evaluation/convergence_reverse_break_report.py ──→ evaluation/convergence_reverse_break.py + instruments.py + analysis/convergence.py
-evaluation/convergence_follow_structure.py ──→ evaluation/{convergence_replay,convergence_reverse_break}.py + analysis/structure_stats.py + zigzag.py
-evaluation/convergence_follow_structure_report.py ──→ evaluation/convergence_follow_structure.py + instruments.py + analysis/{convergence,structure_stats}.py
-evaluation/convergence_setups.py ──→ evaluation/{convergence_replay,convergence_follow_structure,convergence_reverse_break,convergence_breakout}.py + atr.py + zigzag.py
-evaluation/convergence_setups_report.py ──→ evaluation/convergence_setups.py + research/stats.py + instruments.py
+frontends/chart/src/convergencePanel.ts ──→ convergenceApi.ts + convergenceModel.ts + instrument.ts
+pipelines/convergence_jobs.py ──→ analysis/{convergence,convergence_store}.py + core/atr.py + core/zigzag.py + derivatives/universe.py + market/{binance,quotes}.py
+cli/commands.py ──→ pipelines/convergence_jobs.py + analysis/convergence_store.py（`cpr scan`）
+evaluation/convergence_replay.py ──→ analysis/convergence.py + core/atr.py + core/zigzag.py + core/intervals.py
+evaluation/convergence_breakout.py ──→ evaluation/convergence_replay.py + analysis/convergence.py + core/atr.py
+evaluation/convergence_breakout_report.py ──→ evaluation/{convergence_breakout,convergence_replay}.py + core/instruments.py + analysis/convergence.py
+evaluation/convergence_reverse_break.py ──→ evaluation/{convergence_replay,convergence_breakout}.py + analysis/convergence.py + core/zigzag.py
+evaluation/convergence_reverse_break_report.py ──→ evaluation/convergence_reverse_break.py + core/instruments.py + analysis/convergence.py
+evaluation/convergence_follow_structure.py ──→ evaluation/{convergence_replay,convergence_reverse_break}.py + analysis/structure_stats.py + core/zigzag.py
+evaluation/convergence_follow_structure_report.py ──→ evaluation/convergence_follow_structure.py + core/instruments.py + analysis/{convergence,structure_stats}.py
+evaluation/convergence_setups.py ──→ evaluation/{convergence_replay,convergence_follow_structure,convergence_reverse_break,convergence_breakout}.py + core/atr.py + core/zigzag.py
+evaluation/convergence_setups_report.py ──→ evaluation/convergence_setups.py + research/stats.py + core/instruments.py
 research/base_rates.py ──→ research/stats.py（仅 wilson_interval）
 research/base_rate_gate.py ──→ research/base_rates.py + research/evidence.py（spec_hash_of）+ research/ledger.py
 evaluation/base_rate_report.py ──→ research/base_rates.py（只读 trade-review 既有报告 JSON + 核验 sidecar）
-evaluation/base_rate_checks.py ──→ evaluation/convergence_breakout.py + analysis/convergence.py + instruments.py
+evaluation/base_rate_checks.py ──→ evaluation/convergence_breakout.py + analysis/convergence.py + core/instruments.py
 evaluation/base_rate_prereg.py ──→ research/base_rate_gate.py + evaluation/base_rate_report.py
-evaluation/base_rate_forward.py ──→ research/base_rate_gate.py + research/base_rates.py + research/evidence.py + research/ledger.py + analysis/structure_atlas.py + evaluation/squeeze_momentum_report.py + squeeze_momentum.py + atr.py + zigzag.py + instruments.py
-analysis/structure_stats.py ──→ zigzag.py（仅取 PivotKind / ZigzagPivot）
+research/base_rate_forward.py ──→ research/base_rate_gate.py + research/base_rates.py + research/evidence.py + research/ledger.py + analysis/structure_atlas.py + evaluation/squeeze_momentum_report.py + core/squeeze_momentum.py + core/atr.py + core/zigzag.py + core/instruments.py
+analysis/structure_stats.py ──→ core/zigzag.py（仅取 PivotKind / ZigzagPivot）
 analysis/time_patterns.py ──→ 无（纯时间桶与开收盘）
 analysis/barriers.py ──→ 无（纯屏障模拟）
 analysis/event.py ──→ 无（纯枚举）
-analysis/pools.py ──→ analysis/swings.py + zigzag.py（PivotKind）
+analysis/pools.py ──→ analysis/swings.py + core/zigzag.py（PivotKind）
 analysis/liquidity_sweep.py ──→ analysis/swings.py + analysis/barriers.py（纯核心）
-analysis/price_zigzag.py ──→ analysis/swings.py + zigzag.py（纯核心）
+analysis/price_zigzag.py ──→ analysis/swings.py + core/zigzag.py（纯核心）
 analysis/order_block.py ──→ analysis/swings.py + analysis/barriers.py（纯核心）
-analysis/divergence.py ──→ analysis/swings.py（Swing）+ analysis/labels.py（pivot_label）+ zigzag.py（PivotKind）；振荡器与 ATR 由调用方传入
-indicators.py ──→ 无（纯算术，叶子；ATR / EMA / MFI / MACD 的唯一实现）
-analysis/chanlun/ ──→ zigzag.py（PivotKind / ZigzagPivot）+ indicators.py（macd）；不依赖 server
-atr.py ──→ indicators.py（wilders_atr / sma_seeded_ema；叶子，不反向依赖）
-oscillators.py ──→ indicators.py（money_flow_index / relative_strength_index；叶子；与 atr.py 同级）
-squeeze_momentum.py ──→ indicators.py（simple_moving_average / rolling_stdev / rolling_max / rolling_min / linear_regression_value / true_range；叶子；与 atr.py 同级）
-evaluation/squeeze_momentum_report.py ──→ squeeze_momentum.py + atr.py + research/stats.py（wilson_interval）+ instruments.py + evaluation/corpus.py（market_path）；不 import server/strategy
-evaluation/divergence_report.py ──→ analysis/divergence.py + analysis/price_zigzag.py + analysis/barriers.py + oscillators.py + atr.py + research/{evidence,ledger,stats}.py + evaluation/{rule_stats,setup_registry}.py
+analysis/divergence.py ──→ analysis/swings.py（Swing）+ analysis/labels.py（pivot_label）+ core/zigzag.py（PivotKind）；振荡器与 ATR 由调用方传入
+core/indicators.py ──→ 无（纯算术，叶子；ATR / EMA / MFI / MACD 的唯一实现）
+analysis/chanlun/ ──→ core/zigzag.py（PivotKind / ZigzagPivot）+ core/indicators.py（macd）；不依赖 server
+core/atr.py ──→ core/indicators.py（wilders_atr / sma_seeded_ema；叶子，不反向依赖）
+core/oscillators.py ──→ core/indicators.py（money_flow_index / relative_strength_index；叶子；与 core/atr.py 同级）
+core/squeeze_momentum.py ──→ core/indicators.py（simple_moving_average / rolling_stdev / rolling_max / rolling_min / linear_regression_value / true_range；叶子；与 core/atr.py 同级）
+evaluation/squeeze_momentum_report.py ──→ core/squeeze_momentum.py + core/atr.py + research/stats.py（wilson_interval）+ core/instruments.py + evaluation/corpus.py（market_path）；不 import server/strategy
+evaluation/divergence_report.py ──→ analysis/divergence.py + analysis/price_zigzag.py + analysis/barriers.py + core/oscillators.py + core/atr.py + research/{evidence,ledger,stats}.py + evaluation/{rule_stats,setup_registry}.py
 analysis/fvg.py ──→ 无（纯几何；ATR 由调用方传入）
 evaluation/liquidity_sweep_report.py ──→ analysis/liquidity_sweep.py + research/{evidence,ledger,samples,stats}.py + evaluation/setup_registry.py
 evaluation/smc_lth_report.py ──→ analysis/price_zigzag.py + analysis/liquidity_sweep.py + research/{evidence,ledger,samples,stats}.py + evaluation/{setup_registry,rule_stats}.py
@@ -1445,20 +1445,20 @@ server/app.py ──→ server/audit.py（只注册路由）
 evaluation/range_ablation.py ──→ research/setup_samples.py + research/stats.py
 evaluation/trade_review.py ──→ research/samples.py + analysis/setups.py + analysis/snapshot.py + analysis/range.py
 evaluation/exit_variants.py ──→ evaluation/trade_review.py + research/samples.py + research/episodes.py
-evaluation/pattern_confluence.py ──→ evaluation/trade_review.py + research/samples.py + patterns.py
+evaluation/pattern_confluence.py ──→ evaluation/trade_review.py + research/samples.py + core/patterns.py
 evaluation/mtf_pullback.py ──→ evaluation/zone_entry_report.py + research/setup_samples.py + evaluation/trade_review.py
 evaluation/structure_scan.py ──→ research/samples.py + evaluation/trade_review.py + research/episodes.py
-evaluation/structure_stats_report.py ──→ analysis/structure_stats.py + zigzag.py + atr.py + evaluation/corpus.py
-evaluation/convergent_spring_report.py ──→ analysis/{convergent_spring,barriers}.py + zigzag.py + atr.py + evaluation/corpus.py
+evaluation/structure_stats_report.py ──→ analysis/structure_stats.py + core/zigzag.py + core/atr.py + evaluation/corpus.py
+evaluation/convergent_spring_report.py ──→ analysis/{convergent_spring,barriers}.py + core/zigzag.py + core/atr.py + evaluation/corpus.py
 evaluation/time_pattern_report.py ──→ analysis/time_patterns.py + evaluation/{corpus,stats}.py
-evaluation/trendline_report.py ──→ analysis/trendline.py + analysis/barriers.py + atr.py + zigzag.py
+evaluation/trendline_report.py ──→ analysis/trendline.py + analysis/barriers.py + core/atr.py + core/zigzag.py
 evaluation/trendline_wide.py ──→ evaluation/trendline_report.py + analysis/trendline.py + analysis/barriers.py
-evaluation/trend_breakout_retest.py ──→ analysis/zone_entry.py + atr.py + episodes.py
+evaluation/trend_breakout_retest.py ──→ analysis/zone_entry.py + core/atr.py + episodes.py
 evaluation/breakout_filters.py ──→ evaluation/trend_breakout_retest.py
 server/app.py ──→ analysis/snapshot.py + analysis/overview.py
 server/app.py ──→ strategy/service.py + strategy/registry.py
 strategy/contracts.py ──→ 无（纯值对象）
-strategy/levels.py ──→ zigzag.py（PivotKind / ZigzagPivot）
+strategy/levels.py ──→ core/zigzag.py（PivotKind / ZigzagPivot）
 strategy/engine.py ──→ strategy/contracts.py
 strategy/stats.py ──→ strategy/contracts.py + research/stats.py
 strategy/account.py ──→ strategy/contracts.py + numpy（纯计算，不触网不读盘）
@@ -1466,25 +1466,25 @@ strategy/analytics.py ──→ strategy/{account,contracts,stats}.py + numpy（
 strategy/data.py ──→ market/klines_store.py（仅 continuous_start 纯函数；只读 parquet）
 strategy/service.py ──→ strategy/{engine,registry,data,stats,account,analytics}.py + research/{ledger,evidence}.py
 strategy/money_management.py ──→ 无（纯值对象 + numpy 可选）
-strategy/money_report.py ──→ strategy/{money_management,engine,registry,data}.py + builtins/alpha_double_break.py
-strategy/builtins/alpha_flip.py ──→ alpha_trend_indicator.py + strategy/contracts.py
-strategy/builtins/alpha_fade.py ──→ zigzag.py（指标+折点）+ analysis/snapshot.py（structure_state_series）+ atr.py + strategy/contracts.py
-strategy/builtins/alpha_flip_risk_sizing.py ──→ zigzag.py（指标+折点）+ strategy/{levels,contracts}.py
-strategy/builtins/alpha_double_break.py ──→ alpha_trend_indicator.py + strategy/contracts.py
-strategy/builtins/alpha_double_break_fvg.py ──→ analysis/fvg.py + alpha_trend_indicator.py + strategy/contracts.py
-strategy/builtins/alpha_fvg_break.py ──→ alpha_trend_indicator.py + analysis/fvg.py + atr.py + intervals.py + strategy/contracts.py（HTF 对齐：按 frame/htf 时间列自行推导收盘时刻，不依赖 server）
-strategy/alpha_double_break_fvg_report.py ──→ strategy/{data,engine,stats,registry,builtins/alpha_double_break_fvg}.py + research/{evidence,stats}.py
-strategy/alpha_fvg_break_report.py ──→ strategy/{data,engine,registry,builtins/alpha_fvg_break}.py + research/{evidence,stats}.py
-strategy/builtins/alpha_zigzag_fvg_pullback.py ──→ zigzag.py + analysis/fvg.py + atr.py + strategy/contracts.py
-strategy/builtins/daily_bias_structure.py ──→ alpha_trend_indicator.py + zigzag.py + analysis/snapshot.py + atr.py + strategy/{htf,levels,contracts}.py
-strategy/alpha_zigzag_fvg_pullback_report.py ──→ strategy/{data,engine,stats,registry,builtins/alpha_zigzag_fvg_pullback}.py + research/{evidence,stats}.py
+archive/money_report.py ──→ strategy/{money_management,engine,registry,data}.py + builtins/alpha_double_break.py
+strategy/builtins/alpha_flip.py ──→ core/alpha_trend_indicator.py + strategy/contracts.py
+strategy/builtins/alpha_fade.py ──→ core/zigzag.py（指标+折点）+ analysis/snapshot.py（structure_state_series）+ core/atr.py + strategy/contracts.py
+strategy/builtins/alpha_flip_risk_sizing.py ──→ core/zigzag.py（指标+折点）+ strategy/{levels,contracts}.py
+strategy/builtins/alpha_double_break.py ──→ core/alpha_trend_indicator.py + strategy/contracts.py
+strategy/builtins/alpha_double_break_fvg.py ──→ analysis/fvg.py + core/alpha_trend_indicator.py + strategy/contracts.py
+strategy/builtins/alpha_fvg_break.py ──→ core/alpha_trend_indicator.py + analysis/fvg.py + core/atr.py + core/intervals.py + strategy/contracts.py（HTF 对齐：按 frame/htf 时间列自行推导收盘时刻，不依赖 server）
+evaluation/alpha_double_break_fvg_report.py ──→ strategy/{data,engine,stats,registry,builtins/alpha_double_break_fvg}.py + research/{evidence,stats}.py
+evaluation/alpha_fvg_break_report.py ──→ strategy/{data,engine,registry,builtins/alpha_fvg_break}.py + research/{evidence,stats}.py
+strategy/builtins/alpha_zigzag_fvg_pullback.py ──→ core/zigzag.py + analysis/fvg.py + core/atr.py + strategy/contracts.py
+strategy/builtins/daily_bias_structure.py ──→ core/alpha_trend_indicator.py + core/zigzag.py + analysis/snapshot.py + core/atr.py + strategy/{htf,levels,contracts}.py
+evaluation/alpha_zigzag_fvg_pullback_report.py ──→ strategy/{data,engine,stats,registry,builtins/alpha_zigzag_fvg_pullback}.py + research/{evidence,stats}.py
 cli/app.py ──→ cli/commands.py
 cli/commands.py ──→ cli/{loader,view,render,triangle}.py
 cli/loader.py ──→ market/{quotes,klines_store,binance}.py
-cli/view.py ──→ analysis/snapshot.py + patterns.py + zigzag.py
-cli/triangle.py ──→ patterns.py + zigzag.py + atr.py
+cli/view.py ──→ analysis/snapshot.py + core/patterns.py + core/zigzag.py
+cli/triangle.py ──→ core/patterns.py + core/zigzag.py + core/atr.py
 legs.py ──→ structure.py ──→ L4b
-trend_bars.py ──→ alpha_trend_indicator.py（只读指标输出，不反向依赖）
+core/trend_bars.py ──→ core/alpha_trend_indicator.py（只读指标输出，不反向依赖）
 ```
 
 反向依赖被禁止：L1/L2 不得 import zigzag，L1~L3.6 不得 import L4 与 server；
@@ -1493,10 +1493,10 @@ trend_bars.py ──→ alpha_trend_indicator.py（只读指标输出，不反�
 （`evaluation/setup_*.py`）可消费 `analysis/setups.py`，因为证据层的职责就是验证 setup；
 `analysis/setups.py` 不得反向 import `evaluation/`。
 `legs.py` / `structure.py` 不得 import 指标层（ATR 由调用方传入）。
-`patterns.py` 只依赖 `zigzag` 的值对象、numpy 与标准库，不得 import `legs.py` /
+`core/patterns.py` 只依赖 `zigzag` 的值对象、numpy 与标准库，不得 import `legs.py` /
 `structure.py` / `evaluation/` / `server/`。
-`exits.py` 依赖 `patterns.py` 的值对象与 numpy，不得 import `server/` 或 `evaluation/`。
-`entries.py` 依赖 `patterns.py` 与 numpy，`exits.py` 可被 `entries.py` 的评估引用；
+`core/exits.py` 依赖 `core/patterns.py` 的值对象与 numpy，不得 import `server/` 或 `evaluation/`。
+`core/entries.py` 依赖 `core/patterns.py` 与 numpy，`core/exits.py` 可被 `core/entries.py` 的评估引用；
 反向依赖仍被禁止。
 
 基础设施与分层规则（2026-12-18 边界重构）：
@@ -1505,7 +1505,7 @@ trend_bars.py ──→ alpha_trend_indicator.py（只读指标输出，不反�
   `instruments`/`intervals` 与标准库；`server/`、`cli/`、`arena/`、`trading/`、
   `evaluation/`、`strategy/` 统一从 `market/` 读取行情，领域层**不得 import `server/`**。
 - `research/` 是公共研究契约层（证据、台账、统计、Episode、样本、审计指纹），只依赖
-  `analysis/`、`zigzag.py`、`instruments.py` 与标准库；**不得 import `evaluation/`、
+  `analysis/`、`core/zigzag.py`、`core/instruments.py` 与标准库；**不得 import `evaluation/`、
   `strategy/` 或 `server/`**。
 - `strategy/` 可 import `research/{stats,ledger,evidence,setup_samples}`、`analysis/`
   的只读检测与状态函数（`barriers.py`、`zone_entry.py`、`snapshot.py` 的
@@ -1514,10 +1514,10 @@ trend_bars.py ──→ alpha_trend_indicator.py（只读指标输出，不反�
 - `evaluation/` 保留研究脚本、报告与诊断入口，可单向依赖 `strategy/`、`research/`、
   `analysis/` 与 `market/`；不得被 `strategy/` 或 `research/` 反向依赖。
 - `server/` 只做 FastAPI 装配、router、DTO/presenter，可单向依赖领域层；`analysis/`、
-  `patterns.py`、L1~L3.6 与 `research/` 均不得 import `strategy/` 或 `server/`。
+  `core/patterns.py`、L1~L3.6 与 `research/` 均不得 import `strategy/` 或 `server/`。
 - `cli/` 是 L5.1 终端适配层，可单向 import `market/`、`server/` 只读 API、
   `analysis/snapshot.py` 与 L1~L4 的只读 API；`server/`、`analysis/`、`evaluation/`、
-  `patterns.py`、L1~L3.6 均不得 import `cli/`。CLI 不写 `evidence/`、不追加台账；
+  `core/patterns.py`、L1~L3.6 均不得 import `cli/`。CLI 不写 `evidence/`、不追加台账；
   `cli/triangle.py` 只做统计，不进入策略注册表，也不改变 Tier。
 - 以上边界由 `tests/test_module_boundaries.py` 的 AST import 检查守门。
 
@@ -1717,7 +1717,7 @@ trading/runner.py（独立进程，交易账本唯一写者）
 | `trading/service.py` | 账户/运行创建、参数校验、看板聚合；不触网 |
 | `server/trading.py` | `/api/trading/*` 只读接口 + commands 提交 |
 | `cli/commands.py` | `cpr trader run` 入口（独立进程） |
-| `web/` | 交易抽屉：账户切换、运行启停、持仓/订单、图上成交标记 |
+| `frontends/chart/` | 交易抽屉：账户切换、运行启停、持仓/订单、图上成交标记 |
 
 ### 进程形态
 
@@ -1797,7 +1797,7 @@ GET /api/query/jobs/{runs,heartbeat}
 
 ## 游戏竞技场（Arena，2026-12-18）
 
-- 定位：共用后端，另开独立前端 `web-arena/`（Vite + TypeScript + lightweight-charts，端口 5174），
+- 定位：共用后端，另开独立前端 `frontends/arena/`（Vite + TypeScript + lightweight-charts，端口 5174），
   做成 AI 自主交易、破产打工的观赛型 Web 游戏；用户只围观，无手动下单入口。
 - 后端：`arena/` 领域模块（枚举/对象/SQLite 存储/演示数据/服务）+ `server/arena/`（`router.py` / `schemas.py` / `presenters.py`）HTTP 接口；
   游戏库独立为 `.data/arena/arena.db`，不写 `trading.db`、研究证据或前向验证台账。
@@ -1808,4 +1808,4 @@ GET /api/query/jobs/{runs,heartbeat}
 - 详细设计见 `.memory/58-game-arena.md`。
 - P1 增加 tick 引擎（`arena/engine.py`、`arena/runner.py`、`arena/feed.py`）、工具网关（`arena/gateway.py` + `/api/arena/tools/*` 与交易/决策/复盘/打工写接口）和 AI Worker（`arena/llm.py`、`arena/worker.py`，`cpr arena run` / `cpr arena worker`）；tick 引擎是 live 游戏库唯一状态写者，工具写入以挂单/决策/复盘/打工请求入队。
 - P2 增加配置注册表（`arena/config_service.py` + `/api/arena/config`）与前端配置页 `#/config`：配置 LLM 提供商/模型、选手模型与运行参数、引擎/赛季参数；API Key 仍只从环境变量读取，不落库。
-- 部署：两个前端保持独立 app（`web/` 5173、`web-arena/` 5174），统一由 `Dockerfile`（`web` / `arena_web` target）、`docker-compose.yml`（`web` / `web-arena` 服务）与 `start.sh` 启动。
+- 部署：两个前端保持独立 app（`frontends/chart/` 5173、`frontends/arena/` 5174），统一由 `Dockerfile`（`web` / `arena_web` target）、`docker-compose.yml`（`web` / `web-arena` 服务）与 `start.sh` 启动。

@@ -107,7 +107,7 @@ target_dist    = 5.0 * R_price
 ## 五、复现
 
 ```bash
-uv run python -m chart_pattern_recognition.evaluation.notes_rr_bracket_report
+uv run python -m chart_pattern_recognition.evaluation._archive.notes_rr_bracket_report
 ```
 
 输出 `.data/trade-review/NOTES_RR_BRACKET.md/.json`、`evidence/notes_rr_bracket.json`，

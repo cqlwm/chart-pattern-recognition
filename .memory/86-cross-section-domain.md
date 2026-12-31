@@ -51,7 +51,7 @@
 
 ## 模块与依赖
 
-- 新报告/规则：`chart_pattern_recognition/evaluation/xs_*.py`；纯规则与 IO 入口同文件，
+- 新报告/规则：`src/chart_pattern_recognition/evaluation/xs_*.py`；纯规则与 IO 入口同文件，
   但纯函数部分必须可用内存对象直接测试（不读网络/磁盘）。
 - 依赖方向：`evaluation/xs_*` 可以 import `evaluation/coin_panel_report.py`、
   `evaluation/coin_xs_report.py`、`research/*`、`evidence_tier`；

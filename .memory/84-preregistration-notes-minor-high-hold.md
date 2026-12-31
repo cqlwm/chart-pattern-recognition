@@ -119,7 +119,7 @@
 ## 四、复现
 
 ```bash
-uv run python -m chart_pattern_recognition.evaluation.notes_minor_high_hold_report
+uv run python -m chart_pattern_recognition.evaluation._archive.notes_minor_high_hold_report
 ```
 
 输出 `.data/trade-review/NOTES_MINOR_HIGH_HOLD.md/.json`、

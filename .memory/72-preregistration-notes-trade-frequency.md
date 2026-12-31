@@ -108,7 +108,7 @@ H1: mean(d) > 0
 ## 四、复现
 
 ```bash
-uv run python -m chart_pattern_recognition.evaluation.notes_trade_frequency_report
+uv run python -m chart_pattern_recognition.evaluation._archive.notes_trade_frequency_report
 ```
 
 输出 `.data/trade-review/NOTES_TRADE_FREQUENCY.md/.json`、`evidence/notes_trade_frequency.json`，

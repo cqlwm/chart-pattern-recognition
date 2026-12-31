@@ -160,7 +160,7 @@ lift_arm = mean_t(r_treat - r_control)
 ## 四、复现
 
 ```bash
-uv run python -m chart_pattern_recognition.evaluation.notes_claims_report --study session
+uv run python -m chart_pattern_recognition.evaluation._archive.notes_claims_report --study session
 ```
 
 输出 `.data/trade-review/NOTES_SESSION.md` 与 `NOTES_SESSION.json`；

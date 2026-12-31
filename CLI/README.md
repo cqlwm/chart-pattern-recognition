@@ -1,7 +1,7 @@
 # CLI
 
 复用项目缓存、指标、折点与形态逻辑的命令行。源码在
-`chart_pattern_recognition/cli/`，本目录只放入口与说明，避免复制业务逻辑。
+`src/chart_pattern_recognition/cli/`，本目录只放入口与说明，避免复制业务逻辑。
 查询类命令只读；写操作仅限 `data fetch`（补 K 线缓存）、`jobs`（采集/前向产物）、
 `pull`（合并本地数据）与 `trader`（交易账本）。
 

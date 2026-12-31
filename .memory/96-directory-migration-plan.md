@@ -104,3 +104,34 @@ D1 上 `src/` 布局 · D2 部署入口留根、`docker/` 与 `cloudflare/` 进 
 ## 4. 执行记录
 
 （执行时逐批追加）
+
+### 起跑线
+
+- 迁移前快照：`7fa84f8 chore: 迁移前快照（smc 策略工作、目录结构方案与迁移计划）`
+- 基线：pytest 4441 passed / 1 failed（既有 `test_real_cache_reproduces_existing_midsmall_report`：本地缓存数据漂移）/ 1 skipped；pyright 0 errors；ruff All passed；web 67、web-arena 5 个前端测试通过。
+
+### B1 `e92861b` refactor: 目录迁移 B1——归档收纳、报告脚本迁回 evaluation
+
+- 建 `archive/`、`ops/`、`.data/probes/`；`demos/`、包内 `migrations/`、`paper_demo.py`、`money_report.py` → `archive/`；`tests/test_migration_instruments.py` 随其迁移模块归档。
+- 清 `evidence/*.bak-*` 共 9 个；根目录 `leg_chip_*.txt` → `.data/probes/`；`docker/` → `ops/docker/`；`cloudflare/` 为无源码空壳 → 删除。
+- `strategy/*_report.py` 5 个 → `evaluation/`，同步改 import 与 5 个测试文件。
+- 验证：pytest **4433 passed / 1 failed / 1 skipped**（-8 = 随迁移归档的测试）；pyright 0 errors；ruff All passed。
+
+### B2 `8de61c2` refactor: 目录迁移 B2——前端归位 frontends/chart 与 frontends/arena
+
+- `web/` → `frontends/chart/`；`web-arena/` → `frontends/arena/`；Dockerfile、start.sh、.gitignore、.dockerignore 同步；nginx 配置走 `ops/docker/nginx.conf`。
+- 验证：两前端 `npm test`（67 + 5 文件）与 `npm run build` 通过；`docker build --target web|arena_web` 成功；`tests/test_start_script.py` 11 passed。
+
+### B3 `4b5c23d` refactor: 目录迁移 B3——源码树 src/ 布局，顶层模块归入 core/ 与 pipelines/
+
+- `chart_pattern_recognition/` → `src/chart_pattern_recognition/`；19 个顶层 `.py` → `core/`（13）/ `pipelines/`（5）/ `archive/`（paper_demo）。批量重写 396 个文件的 import（含 tests 的 monkeypatch 字符串与 `-m` 路径）。
+- 配置：pyproject `packages`/`pythonpath = ["src", "."]`（tests 内 `from tests.xxx import` 需要 `.`）、pyrightconfig include + extraPaths、Dockerfile COPY、`test_module_boundaries` 的 `_PACKAGE`。
+- 验证：pytest **4432 passed / 1 failed / 1 skipped**（-1 skip 为 `plotext` extra 被 `uv sync` 移除，已用 `uv sync --extra charts` 恢复）；pyright 0；ruff All passed；`uv run cpr --help`、`./CLI/cpr --help` 正常；`docker build --target app` 成功且镜像内 import 正常。
+
+### B4 `278da8a` refactor: 目录迁移 B4——前向台账与共享基建下沉 research，未引用评估脚本归档 _archive
+
+- 共享基建下沉：`research/squeeze_scan.py`（12 个符号，来自 squeeze_momentum_report）、`research/funding.py`（6 个符号，来自 smc_ob_v2）；`evaluation/perp_bos_forward.py`、`evaluation/base_rate_forward.py` → `research/`。
+- 引用方同步：server/query_api、cli/app、pipelines/pull、pipelines/jobs、evaluation（candidate_beta_audit、squeeze_midsmall_report）、6 个测试文件。
+- `evaluation/_archive/`：25 个无引用脚本（引用规则见 95 附录）；归档内相对 import 上升一层。
+- 边界：`tests/test_module_boundaries.py` 新增 3 条契约（共 7 个边界测试通过）。
+- 验证：pytest **4436 passed / 1 failed / 1 skipped**；pyright 0；ruff All passed。

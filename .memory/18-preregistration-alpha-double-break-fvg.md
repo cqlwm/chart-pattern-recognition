@@ -2,7 +2,7 @@
 
 **冻结时间**：2026-11-19
 **规则指纹**：待实现后由报告模块的 `spec_hash()` 生成；指纹回填时不得伴随任何规则改动，任何改动都是 `alpha-double-break-fvg-v2`
-**对应模块**：`analysis/fvg.py`（新增）、`strategy/builtins/alpha_double_break_fvg.py`（新增）、`strategy/alpha_double_break_fvg_report.py`（新增）
+**对应模块**：`analysis/fvg.py`（新增）、`strategy/builtins/alpha_double_break_fvg.py`（新增）、`evaluation/alpha_double_break_fvg_report.py`（新增）
 **状态**：注册，未运行
 
 ---

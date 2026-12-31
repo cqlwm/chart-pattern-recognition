@@ -2,7 +2,7 @@
 
 ## 定位
 
-- 共用现有量化后端，**另开一套独立前端** `web-arena/`，做成“电竞赛事转播台 + 养成游戏”。
+- 共用现有量化后端，**另开一套独立前端** `frontends/arena/`，做成“电竞赛事转播台 + 养成游戏”。
 - 多 AI 各自持有模拟账户，在 Binance USDT-M 永续上自主交易、复盘、破产打工；用户只围观。
 - 本阶段（P0）只交付三块核心观赛页面与只读 API：
   - 竞技场首页 `#/`
@@ -15,13 +15,13 @@
 
 | 层 | 模块 | 职责 |
 | --- | --- | --- |
-| 领域枚举 | `chart_pattern_recognition/arena/enums.py` | 选手状态、打工职业、事件类型、决策动作、周期、订单状态、平仓原因 |
-| 领域对象 | `chart_pattern_recognition/arena/models.py` | `Season / Agent / PeriodStat / EquityPoint / Position / Order / Trade / Decision / Review / WorkState / Event` |
-| 存储 | `chart_pattern_recognition/arena/store.py` | 独立 SQLite `.data/arena/arena.db`；整包替换写入 + 只读查询；事件查询联表带出选手名与代表色 |
-| 演示数据 | `chart_pattern_recognition/arena/demo.py` | `build_demo_dataset(now)` 生成确定性演示数据集（净值曲线、持仓、挂单、成交、决策、复盘、事件、打工状态） |
-| 服务 | `chart_pattern_recognition/arena/service.py` | 排名、排名变化、净值竞速、高光、打工进度、强平距离、详情聚合；不依赖 FastAPI |
-| HTTP | `chart_pattern_recognition/server/arena/`（`router.py` / `schemas.py` / `presenters.py`） | `/api/arena/*` 路由、Pydantic DTO 与 View→DTO 映射 |
-| 前端 | `web-arena/` | 独立 Vite + TypeScript + lightweight-charts 应用，默认端口 5174，代理 `/api` 到 8000 |
+| 领域枚举 | `src/chart_pattern_recognition/arena/enums.py` | 选手状态、打工职业、事件类型、决策动作、周期、订单状态、平仓原因 |
+| 领域对象 | `src/chart_pattern_recognition/arena/models.py` | `Season / Agent / PeriodStat / EquityPoint / Position / Order / Trade / Decision / Review / WorkState / Event` |
+| 存储 | `src/chart_pattern_recognition/arena/store.py` | 独立 SQLite `.data/arena/arena.db`；整包替换写入 + 只读查询；事件查询联表带出选手名与代表色 |
+| 演示数据 | `src/chart_pattern_recognition/arena/demo.py` | `build_demo_dataset(now)` 生成确定性演示数据集（净值曲线、持仓、挂单、成交、决策、复盘、事件、打工状态） |
+| 服务 | `src/chart_pattern_recognition/arena/service.py` | 排名、排名变化、净值竞速、高光、打工进度、强平距离、详情聚合；不依赖 FastAPI |
+| HTTP | `src/chart_pattern_recognition/server/arena/`（`router.py` / `schemas.py` / `presenters.py`） | `/api/arena/*` 路由、Pydantic DTO 与 View→DTO 映射 |
+| 前端 | `frontends/arena/` | 独立 Vite + TypeScript + lightweight-charts 应用，默认端口 5174，代理 `/api` 到 8000 |
 
 ## 领域口径
 
@@ -104,9 +104,9 @@ arena_events(id INTEGER PK AUTOINCREMENT, ts, kind, agent_id, symbol, message)
 - `server/arena/` 提供 `configure(db_path, now_fn)` 供测试注入；首次访问且库为空时自动播种演示数据。
 - API 只读，不提供下单、重置、干预入口。
 
-## 前端 `web-arena/`
+## 前端 `frontends/arena/`
 
-- 技术栈：Vite + 原生 TypeScript + `lightweight-charts`，与现有 `web/` 同源但完全独立，端口 5174。
+- 技术栈：Vite + 原生 TypeScript + `lightweight-charts`，与现有 `frontends/chart/` 同源但完全独立，端口 5174。
 - 部署：保持两个独立前端 app；`Dockerfile`（`arena-web-build` → `arena_web`）、`docker-compose.yml`
   （`web-arena` 服务，`ARENA_FRONTEND_PORT` 默认 5174）与 `start.sh`（`web`/`both` 同时启动 5173 与 5174）均已纳入。
 - 路由：hash 路由；`#/` 竞技场首页、`#/agent/{id}` 选手详情、`#/leaderboard` 排行榜。
@@ -117,7 +117,7 @@ arena_events(id INTEGER PK AUTOINCREMENT, ts, kind, agent_id, symbol, message)
 - 选手详情：头部身份与核心指标、打工面板（若打工中）、净值曲线对比 BTC 基准、持仓与挂单、
   成交时间线、决策流（含工具调用与 `no_trade` 理由）、复盘卡片、选手事件。
 - 排行榜：今日/本周/赛季切换；前三名领奖台 + 全量榜单；点击行进入选手详情。
-- 前端纯逻辑模块（格式化、路由解析、竞速序列选择、关注存储）必须有 Node 测试，测试方式与 `web/` 一致。
+- 前端纯逻辑模块（格式化、路由解析、竞速序列选择、关注存储）必须有 Node 测试，测试方式与 `frontends/chart/` 一致。
 
 ## P1：Tick 引擎、工具网关与 AI Worker（2026-12-18）
 

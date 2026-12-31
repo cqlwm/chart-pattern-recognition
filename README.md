@@ -55,7 +55,7 @@ uv run uvicorn chart_pattern_recognition.server.app:app --reload --port 8000
 终端二，启动前端：
 
 ```bash
-cd web
+cd frontends/chart
 npm install
 npm run dev
 ```
@@ -165,7 +165,7 @@ spec hash、方向、入场/出场时间与价格、持仓根数、净回报、M
 生产构建与本地预览（preview 同样代理 `/api`）：
 
 ```bash
-cd web
+cd frontends/chart
 npm run build
 npm run preview
 ```
@@ -563,11 +563,11 @@ GET /api/chart?symbol=BTCUSDT&market=spot&interval=1h&limit=500
 
 ## 结构出场评估
 
-`exits.py` 把已确认形态翻译成结构止损、分层止盈与跟踪退出；评估脚本读取 `.data/*.parquet`
+`core/exits.py` 把已确认形态翻译成结构止损、分层止盈与跟踪退出；评估脚本读取 `.data/*.parquet`
 缓存，不触网：
 
 ```bash
-uv run python -m chart_pattern_recognition.evaluation.pattern_report
+uv run python -m chart_pattern_recognition.evaluation._archive.pattern_report
 ```
 
 报告按 `形态 × 出场模式` 输出样本数、胜率、均值/中位数 R、TP1/TP2 命中率、MFE 捕获率与
@@ -587,7 +587,7 @@ uv run python -m chart_pattern_recognition.evaluation.entry_exit_report
 regime 分层 walk-forward：
 
 ```bash
-uv run python -m chart_pattern_recognition.evaluation.walk_forward_report
+uv run python -m chart_pattern_recognition.evaluation._archive.walk_forward_report
 ```
 
 按训练窗内 `vol × trend` regime 选择入场×出场，再在紧随其后的完整测试窗评估；
@@ -638,7 +638,7 @@ uv run python -m chart_pattern_recognition.evaluation.setup_report        # 证�
 uv run python -m chart_pattern_recognition.evaluation.zone_entry_report   # 证据 + 样本
 uv run python -m chart_pattern_recognition.evaluation.liquidity_sweep_report  # SMC 扫单证据 + 样本
 uv run python -m chart_pattern_recognition.evaluation.order_block_report      # SMC 订单块证据 + 样本
-uv run python -m chart_pattern_recognition.evaluation.pct_brackets            # 诊断：固定百分比括号账本
+uv run python -m chart_pattern_recognition.evaluation._archive.pct_brackets            # 诊断：固定百分比括号账本
 uv run python -m chart_pattern_recognition.evaluation.trailing_exits          # 诊断：固定止盈 vs 移动止损
 uv run python -m chart_pattern_recognition.evaluation.generated_report --batch 6
 # 重建样本等产物：允许重跑台账里已记录的 spec（幂等，不增加 M）
@@ -1122,7 +1122,7 @@ uv run python -m chart_pattern_recognition.evaluation.zone_entry_report
 uv run uvicorn chart_pattern_recognition.server.app:app --port 8000
 
 # 2) 前端
-cd web && npm run dev
+cd frontends/chart && npm run dev
 
 # 3) 交易运行时（交易账本唯一写者，另开一个终端）
 uv run cpr trader run
@@ -1172,7 +1172,7 @@ uv run pytest
 uv run pyright
 uv run ruff check .
 
-cd web
+cd frontends/chart
 npm run typecheck
 npm run build
 ```
@@ -1180,19 +1180,22 @@ npm run build
 ## 目录
 
 ```
-chart_pattern_recognition/
-  alpha_trend_indicator.py   # AlphaTrend 指标与交易信号
-  zigzag.py                  # 趋势段 -> zigzag 折点
-  atr.py                     # ATR 叶子工具
-  patterns.py                # 头肩/双顶/三角/楔形识别
-  entries.py                 # 突破/回抽/延续/AlphaTrend 入场变体
-  exits.py                   # 结构止损 / 分层止盈 / 跟踪退出
-  analysis/                  # 快照 / setup / 假设 / paper 卡 / 监控 / 回放 / 日志
-  evaluation/                # Episode / 证据行 / 台账 / 生成器 / 各报告 CLI
-  paper_demo.py              # H1 ETH case: P3-paper + P4 monitor CLI
-  server/                    # FastAPI + Binance 客户端 + studies/研究面只读 API
-tests/                       # zigzag、形态、入场、出场、setup 与 API 测试（不触网）
-web/                         # Vite + TypeScript：图表终端（指标/策略叠加）
-evidence/                    # 统一证据 JSON + trials.jsonl 台账
-.memory/                     # 架构、领域模型、编码设计
+src/chart_pattern_recognition/
+  core/              # 指标/结构底座：alpha_trend_indicator、zigzag、atr、patterns、entries、exits …
+  pipelines/         # 数据管道：pull、jobs、convergence_jobs、pipeline、data_probe
+  analysis/          # 快照 / setup / 假设 / paper 卡 / 监控 / 回放 / 日志
+  market/  strategy/  trading/  derivatives/  review/  replay/  arena/
+  research/          # 研究基建：evidence / ledger / stats / 前向台账（被策略与 jobs 依赖）
+  evaluation/        # 一次性评估脚本与报告 CLI（不进入运行路径）
+    _archive/        # 不被引用的历史评估脚本
+  server/            # FastAPI + Binance 客户端 + studies/研究面只读 API
+  cli/               # 命令行入口（cpr）
+frontends/chart/     # Vite + TypeScript：图表终端（指标/策略叠加）
+frontends/arena/     # Vite + TypeScript：AI 股神竞技场前端
+tests/               # zigzag、形态、入场、出场、setup 与 API 测试（不触网）
+evidence/            # 统一证据 JSON + trials.jsonl 台账（审计台账唯一出口）
+reports/             # 研究产出报告（按主题分目录）
+.memory/             # 架构、领域模型、编码设计、预注册与结论（审计文档）
+ops/                 # 部署附属：docker/nginx.conf、cloudflare 收集器
+archive/             # 一次性历史：demos、migrations、paper_demo、money_report
 ```

@@ -103,7 +103,7 @@ sl_level = entry * (1 - d * 0.03)
 ## 四、复现
 
 ```bash
-uv run python -m chart_pattern_recognition.evaluation.notes_limit_tp_report
+uv run python -m chart_pattern_recognition.evaluation._archive.notes_limit_tp_report
 ```
 
 输出 `.data/trade-review/NOTES_LIMIT_TP.md/.json`、`evidence/notes_limit_tp.json`，

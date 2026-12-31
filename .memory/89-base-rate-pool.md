@@ -2,12 +2,12 @@
 
 - **冻结时间**：2026-12-29；**v4 扩展**：2026-12-30（新增 `squeeze_expansion` 族，只收挤压扩张格）
 - **契约版本**：`base-rate-v4`（v1 → v2：新增 3 个族、可选诊断字段 `breadth / discovery_lift / holdout_lift`、`lift_ci`、候选排序 `rank_candidates`；v2 → v3：新增可选诊断字段 `leave_one_out_lift`（稀疏事件族留一品种 lift 下限），候选规则允许它在 `breadth` 不可测时替代广度核验；sidecar 升 `base-rate-checks-v2`；v3 → v4：`BaseRateFamily` 新增 `squeeze_expansion`，`base_rate_report.py` 白名单接入默认口径 `SQUEEZE_MOMENTUM_{market}_{interval}.json`）
-- **契约实现**：`chart_pattern_recognition/research/base_rates.py`
-- **汇总/适配**：`chart_pattern_recognition/evaluation/base_rate_report.py`
-- **核验补齐（sidecar）**：`chart_pattern_recognition/evaluation/base_rate_checks.py`
+- **契约实现**：`src/chart_pattern_recognition/research/base_rates.py`
+- **汇总/适配**：`src/chart_pattern_recognition/evaluation/base_rate_report.py`
+- **核验补齐（sidecar）**：`src/chart_pattern_recognition/evaluation/base_rate_checks.py`
   → `.data/trade-review/BASE_RATES_CHECKS_usdm.json`
-- **唯一出口（Step 3）**：`chart_pattern_recognition/research/base_rate_gate.py`
-  + `chart_pattern_recognition/evaluation/base_rate_prereg.py`
+- **唯一出口（Step 3）**：`src/chart_pattern_recognition/research/base_rate_gate.py`
+  + `src/chart_pattern_recognition/evaluation/base_rate_prereg.py`
   → `.data/trade-review/BASE_RATES_PREREGS.json`
 - **产物**：`.data/trade-review/BASE_RATES.md` / `.data/trade-review/BASE_RATES.json`
 - **首个预注册**：`.memory/90-preregistration-base-rate-atlas-5m-staircase.md`
@@ -231,7 +231,7 @@ EDGE 发现目前依赖"手写预注册 → Episode/屏障 → 净 R → 统计�
 
 ## 七·续、前向采样与判据：`base_rate_forward`（base-rate-forward-v1）
 
-`evaluation/base_rate_forward.py`：把预注册变成可执行的前向检查；只读本地
+`research/base_rate_forward.py`：把预注册变成可执行的前向检查；只读本地
 `.data/klines/usdm/{symbol}_{interval}.parquet`（默认 5m，按预注册周期取文件），不触网。
 
 - 输入：`BASE_RATES_PREREGS.json` 的 `Preregistration`；**void 记录直接拒绝（CLI 返回 1，

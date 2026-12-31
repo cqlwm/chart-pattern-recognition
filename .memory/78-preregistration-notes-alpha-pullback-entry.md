@@ -117,7 +117,7 @@ AlphaValue 时，按 `-d` 方向入场，净期望 > 0。
 ## 四、复现
 
 ```bash
-uv run python -m chart_pattern_recognition.evaluation.notes_alpha_pullback_report
+uv run python -m chart_pattern_recognition.evaluation._archive.notes_alpha_pullback_report
 ```
 
 输出 `.data/trade-review/NOTES_ALPHA_PULLBACK.md/.json`、`evidence/notes_alpha_pullback.json`，

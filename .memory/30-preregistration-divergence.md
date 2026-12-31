@@ -30,7 +30,7 @@
 ## 二、为什么必须先做这个（已知缺口，事先写死）
 
 **1. 折点源只能用价格-only，不能用 AlphaTrend zigzag。**
-`alpha_trend_indicator.py` 的方向由 `mfi >= 50` 决定，zigzag 折点已经是 MFI 条件下的
+`core/alpha_trend_indicator.py` 的方向由 `mfi >= 50` 决定，zigzag 折点已经是 MFI 条件下的
 产物；在它上面判 MFI 背离是自指。本预注册用 `analysis/price_zigzag.py`
 （k×ATR 回撤 + close 确认，`smc-lth-v1` 口径，**不改 k**）。
 
@@ -161,7 +161,7 @@ uv run python -m chart_pattern_recognition.evaluation.divergence_report
 ## 九、当前状态
 
 - **2026-12-04**：预注册冻结，指纹 `af2c3814999445c7`。
-  `oscillators.py`（11 项测试）与 `analysis/divergence.py`（29 项测试）已实现并全绿，
+  `core/oscillators.py`（11 项测试）与 `analysis/divergence.py`（29 项测试）已实现并全绿，
   含 as-of 未来污染不变性验证。
 - **2026-12-04 首轮评估完成 → 两个 spec 全部 `REJECTED`，本预注册结案。**
   闸一（不计成本）即否决：隐藏背离本体命中 33.6% < 对照 35.8%；

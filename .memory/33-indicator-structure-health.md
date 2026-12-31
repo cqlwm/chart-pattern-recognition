@@ -163,7 +163,7 @@ L3 只在 v2 使用，且必须满足样本下限。
 
 ## 六、实现形态
 
-模块：`chart_pattern_recognition/analysis/structure_health.py`（L4.5b 结构事实层，
+模块：`src/chart_pattern_recognition/analysis/structure_health.py`（L4.5b 结构事实层，
 与 `structure_events.py` / `dealing_range.py` 同级）
 
 
@@ -265,7 +265,7 @@ G2 未过不得使用 survival；G3 未过不得把它当过滤器接进策略�
 
 ## 十、实施状态（v1，2026-12-06 回填）
 
-**代码**：`chart_pattern_recognition/analysis/structure_health.py`
+**代码**：`src/chart_pattern_recognition/analysis/structure_health.py`
 （`Grade` / `StructureSpec` / `StructureState` / `structure_state`），
 15 项单测见 `tests/test_structure_health.py`。
 
@@ -304,11 +304,11 @@ G2 未过不得使用 survival；G3 未过不得把它当过滤器接进策略�
 - **后端**：`/api/studies` 新增 `structure_health` kind，逐根返回
   `{time, grade, side, ratio, amplitude_atr}`；`grade` 为字符串，`pending` 时后两项为 `null`。
   服务端用与 chart 同一份窗口的 K 线、同一套 zigzag 规则推进，不引入任何统计量。
-- **前端注册**：`web/src/indicators.ts` 新增「结构健康度」单例指标，`kind: overlay`、
+- **前端注册**：`frontends/chart/src/indicators.ts` 新增「结构健康度」单例指标，`kind: overlay`、
   `source: study`、`defaultVisible: false`，参数只有 `period` / `atrMultiple`（与 study 规格一致）。
-- **透出**：`web/src/indicatorRender.ts` 把点阵放进 `plan.structureHealth`，不产生任何线或 marker；
-  `web/src/main.ts` 交给 `ChartView.setStructureHealth`。
-- **绘制**：`web/src/structureHealthLayer.ts` 用 series primitive 画整高背景色带，
+- **透出**：`frontends/chart/src/indicatorRender.ts` 把点阵放进 `plan.structureHealth`，不产生任何线或 marker；
+  `frontends/chart/src/main.ts` 交给 `ChartView.setStructureHealth`。
+- **绘制**：`frontends/chart/src/structureHealthLayer.ts` 用 series primitive 画整高背景色带，
   按等级取色——healthy 绿、watch 黄、alert 橙、failed 红、invalid 灰、pending 透明。
   只画视口内的点（二分定位起止索引），不整窗扫。
 - **切换行为**：`applyData` 时清空色带，等下一次 study 返回再填；切 symbol/interval 不会残留旧等级。

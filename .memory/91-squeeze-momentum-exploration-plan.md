@@ -31,7 +31,7 @@
 > 审查修复前旧默认 2.0 的历史报告保留为 `_bb2` 后缀；Stage 2 改为用 `--bb-multiple 2.0`
 > 做参数敏感性对照。
 
-### 输出语义（与 `squeeze_momentum.py` / 前端一致）
+### 输出语义（与 `core/squeeze_momentum.py` / 前端一致）
 
 - `state`：`SqueezeState.ON=1`（BB 完全在 KC 内 = 挤压中）、`OFF=-1`（BB 完全在 KC 外 =
   已释放）、`NONE=0`（交错）。默认 `bb_length == kc_length` 时 `NONE` 几乎不出现（保留）。
@@ -159,7 +159,7 @@
 
 ### Stage 4 · 预注册与前向（最后一步，未到不启动）
 - 唯一出口：`research/base_rate_gate.py` → `evaluation/base_rate_prereg.py`
-  写 `Preregistration`（固定一个格、测量窗、样本范围、判据）；`evaluation/base_rate_forward.py`
+  写 `Preregistration`（固定一个格、测量窗、样本范围、判据）；`research/base_rate_forward.py`
   做冻结后的前向统计（目标 ≥ 100 笔）。
 - 只有前向通过后才谈回测/产品提示；前端提醒是最后一步，不是探索工具。
 - **执行结果（2026-12-30）**：只选 `usdm 4h` 长挤压释放（`挤压释放·持续≥8根 → ATR14上升 @ 未来5根`，
@@ -183,7 +183,7 @@
 2. 不为了「好看」改 `k`、阈值、品种池或时间范围重试同一假设。
 3. 不把单格 `lift > 0` 当作 edge；不把 Wilson/Wald 区间当作正式假设检验。
 4. 不在前端加「买卖提示」；副图继续只显示柱子与零轴状态点。
-5. 不改 `squeeze_momentum.py` 的计算口径（本计划只读它的输出）。
+5. 不改 `core/squeeze_momentum.py` 的计算口径（本计划只读它的输出）。
 
 ## 复现
 

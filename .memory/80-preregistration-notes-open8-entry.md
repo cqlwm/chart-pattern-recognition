@@ -84,7 +84,7 @@
 ## 四、复现
 
 ```bash
-uv run python -m chart_pattern_recognition.evaluation.notes_open8_report
+uv run python -m chart_pattern_recognition.evaluation._archive.notes_open8_report
 ```
 
 输出 `.data/trade-review/NOTES_OPEN8.md/.json`、`evidence/notes_open8.json`，

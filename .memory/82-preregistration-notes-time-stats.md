@@ -85,7 +85,7 @@
 ## 四、复现
 
 ```bash
-uv run python -m chart_pattern_recognition.evaluation.notes_time_stats_report
+uv run python -m chart_pattern_recognition.evaluation._archive.notes_time_stats_report
 ```
 
 输出 `.data/trade-review/NOTES_TIME_STATS.md/.json`、`evidence/notes_time_stats.json`，

@@ -1,6 +1,6 @@
-# 目录结构方案（提议，待确认）
+# 目录结构方案
 
-状态：**提议**（2026-12-31）。确认后按「分批执行」迁移代码；未确认前不动任何文件。
+状态：**已执行**（2026-12-31）。D1–D5 已确认，按 `.memory/96-directory-migration-plan.md` 分批执行；结果见该文档「执行记录」与文末「执行结果附记」。
 
 ## 一、现状的问题
 
@@ -142,3 +142,14 @@ chart-pattern-recognition/
 3. **新增产出** = 按第五节的准入表落位，根目录零产物。
 4. **结构检查** = `uv run lint-imports` 纳入提交前必跑（与 pytest/pyright/ruff 并列）。
 5. **每季度**：跑一次「90 天无引用 → 归档」清单，只动 `_archive/` 与 `archive/`。
+
+## 十、执行结果附记（2026-12-31）
+
+按 96 计划执行完毕（commit 7fa84f8 起）。与方案的关键差异：
+
+1. `migrations/` 实际位于包内 `chart_pattern_recognition/migrations/`（不在根目录），已迁 `archive/migrations/`；其测试 `tests/test_migration_instruments.py` 随迁移模块一并归档。
+2. `cloudflare/` 只剩未入库的 `node_modules` 残留、无源码，直接删除（未建 `ops/cloudflare/`）；`docker/` → `ops/docker/`。
+3. `evaluation` 归档判定：原计划「90 天无提交」在迁移窗口失效（项目仅 3 个月、近期批量改路径普遍有改动），改用**引用规则**——未被 tests 引用且无其它 evaluation 模块引用（inbound=0）的脚本 → `evaluation/_archive/`，共 **25 个**；`cost_frontier`、`execution_cost` 因被 tests 以 `from evaluation import x` 引用而保留。
+4. 边界检查复用并扩展 `tests/test_module_boundaries.py`（AST 扫描），新增 3 条：`core` 只依赖自身；除 `evaluation` 外包禁止 import `evaluation`；`pipelines` 禁 `server`/`strategy`/`cli`/`evaluation`。未引入 import-linter（避免双工具）。
+5. `evaluation/perp_bos_forward.py`、`evaluation/base_rate_forward.py` 上移至 `research/`（被 jobs/server/cli/pull 引用）；共享原语拆出 `research/squeeze_scan.py`（挤压扫描核心）与 `research/funding.py`（资金费读取）。
+6. `tests/` 按域分目录仍按 D4 延后，本次未做。

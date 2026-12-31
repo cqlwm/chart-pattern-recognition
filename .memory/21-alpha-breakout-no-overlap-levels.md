@@ -3,7 +3,7 @@
 **问题**：三线无重叠确认后，做空时的中间腿高点、做多时的中间腿低点，是否是一个
 “很难被突破”的压力/支撑？行情在它外侧持续多久、多久突破；顺势段又走了多久、多远？
 
-**对应模块**：`strategy/alpha_breakout_no_overlap_levels_report.py`
+**对应模块**：`evaluation/alpha_breakout_no_overlap_levels_report.py`
 **产物**：`.data/trade-review/ALPHA_BREAKOUT_NO_OVERLAP_LEVELS*.md/.json`
 **性质**：描述性研究；不写 evidence、不写台账、不计算成本，不作为策略结论。
 

@@ -50,7 +50,7 @@ v1 结果（INSUFFICIENT）保留在案并计入 M；v2 把“1 小时反转”�
 ## 四、复现
 
 ```bash
-uv run python -m chart_pattern_recognition.evaluation.notes_open8_report
+uv run python -m chart_pattern_recognition.evaluation._archive.notes_open8_report
 ```
 
 同一报告输出 v1 2 臂 + v2 2 臂；台账 `notes-open8-entry` 4 行。

@@ -2,7 +2,7 @@
 
 **冻结时间**：2026-11-19
 **规则指纹**：`9101bd9779cd31b5`（报告模块 `spec_hash()` 生成；回填时不得伴随任何规则改动，任何改动都是 `alpha-zigzag-fvg-pullback-v2`）
-**对应模块**：`zigzag.py`（段视图）、`analysis/fvg.py`（首个缺口查询）、`strategy/contracts.py` + `strategy/engine.py`（`LimitFills` 首触成交）、`strategy/builtins/alpha_zigzag_fvg_pullback.py`（新增）、`strategy/alpha_zigzag_fvg_pullback_report.py`（新增）
+**对应模块**：`core/zigzag.py`（段视图）、`analysis/fvg.py`（首个缺口查询）、`strategy/contracts.py` + `strategy/engine.py`（`LimitFills` 首触成交）、`strategy/builtins/alpha_zigzag_fvg_pullback.py`（新增）、`evaluation/alpha_zigzag_fvg_pullback_report.py`（新增）
 **状态**：已实现，未运行全量
 
 ## 一、动机

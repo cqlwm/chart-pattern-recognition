@@ -125,7 +125,7 @@ uv run pytest tests/test_fib_continuation.py   # 规则层单测
 uv run pyright                                  # 类型
 uv run ruff check .                             # Lint
 
-uv run python -m chart_pattern_recognition.evaluation.fib_continuation_report
+uv run python -m chart_pattern_recognition.evaluation._archive.fib_continuation_report
 ```
 
 产物：`.data/trade-review/FIB_CONTINUATION_spot_1h.md/.json`。

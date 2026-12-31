@@ -3,7 +3,7 @@
 - **冻结时刻**：2026-12-07 06:00 UTC（`registered_at = 1796623200`）
 - **指纹**：`162388c84f89876e`
 - **上游证据**：R-PERP-BOS-001 / `.memory/40-preregistration-perp-bos-funding.md`
-- **代码**：`chart_pattern_recognition/evaluation/perp_bos_forward.py`
+- **代码**：`src/chart_pattern_recognition/research/perp_bos_forward.py`
 - **台账**：`.data/forward/perp_bos_short.jsonl`（追加式 JSONL）
 - **报告**：`.data/trade-review/PERP_BOS_SHORT_FORWARD.md`
 

@@ -11,15 +11,15 @@
 4. **类型安全**：折点用 `@dataclass(frozen=True, slots=True)`；方向用 `IntEnum` 而非魔法数字；
    所有公共函数带完整类型注解，通过 `pyright` strict。
 5. **常量集中**：列名常量定义在各模块顶部，禁止在函数体内散落字符串字面量。
-6. **行情身份单一来源**：`instruments.py` 是 `Market` / `Instrument` 的唯一来源；
+6. **行情身份单一来源**：`core/instruments.py` 是 `Market` / `Instrument` 的唯一来源；
    API、缓存、回测 spec、台账、证据一律使用 `Instrument(market, symbol)`，禁止只传裸
    `symbol`。`market` 在 HTTP/CLI/前端输入边界之后必填，后端不得猜测市场；`.P` 等
    展示别名只允许出现在输入边界，不得写入缓存路径、spec_hash 或证据。
 7. **同 symbol 不同市场严格隔离**：spot 与 usdm 的 `BTCUSDT` 必须命中不同缓存目录、
    不同 spec_hash、不同成交记录；任何“先现货后合约”的自动回退都视为缺陷。
 8. **指标算术只有一份**：ATR / EMA / MFI / MACD 与挤压动量原语（SMA / 总体标准差 /
-   滚动极值 / 线性回归端点 / 真实波幅）的唯一实现在 `indicators.py`，
-   `atr.py`、`oscillators.py`、`squeeze_momentum.py` 只做入参校验与类型适配；
+   滚动极值 / 线性回归端点 / 真实波幅）的唯一实现在 `core/indicators.py`，
+   `core/atr.py`、`core/oscillators.py`、`core/squeeze_momentum.py` 只做入参校验与类型适配；
    改算术必须同步模块 docstring 里的契约条目与 `tests/test_indicators_conformance.py`
    的参照版本，否则派生输出会静默漂移。MACD（12/26/9）由缠论背驰层消费；现有
    `evaluation/alpha_flip_context.macd_series` 在 Phase 4 迁入 `indicators.macd` 并保持行为不变，
@@ -28,16 +28,16 @@
 ## 模块结构
 
 ```
-chart_pattern_recognition/
-  alpha_trend_indicator.py      # L1 指标（项目自有，唯一 L1 事实来源）
-  zigzag.py                     # L3 结构
-  trend_bars.py                 # L3.7 趋势 K 线聚合（展示事实）
-  atr.py                        # ATR 叶子工具（L3.5 / L4.0 / L4a 共用）
-  oscillators.py                # MFI 叶子工具（背离事实层用；与 atr.py 同级）
-  squeeze_momentum.py           # Squeeze Momentum 叶子工具（BB / KC / 挤压三态 / 回归动量；与 atr.py 同级）
-  patterns.py                   # L4a 规则形态：折点窗口 + ATR + 收盘价
-  entries.py                    # L4c 入场变体：突破/回抽/延续/AlphaTrend
-  exits.py                      # L4c 交易计划：结构止损 + 分层止盈 + 跟踪退出
+src/chart_pattern_recognition/
+  core/alpha_trend_indicator.py      # L1 指标（项目自有，唯一 L1 事实来源）
+  core/zigzag.py                     # L3 结构
+  core/trend_bars.py                 # L3.7 趋势 K 线聚合（展示事实）
+  core/atr.py                        # ATR 叶子工具（L3.5 / L4.0 / L4a 共用）
+  core/oscillators.py                # MFI 叶子工具（背离事实层用；与 core/atr.py 同级）
+  core/squeeze_momentum.py           # Squeeze Momentum 叶子工具（BB / KC / 挤压三态 / 回归动量；与 core/atr.py 同级）
+  core/patterns.py                   # L4a 规则形态：折点窗口 + ATR + 收盘价
+  core/entries.py                    # L4c 入场变体：突破/回抽/延续/AlphaTrend
+  core/exits.py                      # L4c 交易计划：结构止损 + 分层止盈 + 跟踪退出
   analysis/
     range.py                    # L4.5a RangeContext：形状/位置/宽度/边界触碰
     snapshot.py                 # L4.5a as-of 市场状态快照（纯核心 + 包装器）
@@ -69,11 +69,11 @@ chart_pattern_recognition/
       zhongshu.py               # 3 线段重叠 → 中枢；中枢关系 → 走势
       signals.py                # MACD 面积 → 背驰；1/2/3 类买卖点
       fractal_segments.py       # 实验原型：全局分型连接（不接入 API/策略）
-      pipeline.py               # 组装：zigzag → bi → segment → zhongshu → signals
+      pipelines/pipeline.py               # 组装：zigzag → bi → segment → zhongshu → signals
   legs.py                       # L3.5 腿：过滤 + 归一化（L4b 用，规划中）
   structure.py                  # L3.6 编码：特征向量 + 符号串（L4b 用，规划中）
-  pipeline.py                   # 拼装：指标 → 折点 → ATR → Episode
-  convergence_jobs.py           # L5.2 收敛扫描 tick 调度：按 bar 收盘对齐、失败隔离
+  pipelines/pipeline.py                   # 拼装：指标 → 折点 → ATR → Episode
+  pipelines/convergence_jobs.py           # L5.2 收敛扫描 tick 调度：按 bar 收盘对齐、失败隔离
   paper_demo.py                 # CLI：H1 ETH case 的 P3-paper + P4 monitor
   replay/
     session.py                  # L4.10 逐根回放：市场视图（预计算 + 帧缓存 + 按时间定位）
@@ -234,7 +234,7 @@ tests/
   test_keepalive.py             # 保活：活跃窗口、空闲淘汰、失败吞掉、线程启停
   test_klines_store.py          # 磁盘缓存：间距缺口、已收盘过滤、原子写、元数据、空洞后移起点
   test_quotes.py                # 分层读取：稳态尾部刷新、中间缺口、头部核实、空洞后移起点、降级
-web/
+frontends/chart/
   src/                          # Vite + TS 前端
     replay.ts                   # L4.10 播放器状态机（速度、在途保护、seek/play/pause），与 DOM 解耦
     replay.test.ts              # 播放器 8 组断言（node 直跑）
@@ -247,7 +247,7 @@ web/
 ## 结构中间层设计（L3.5 / L3.6）
 
 两层都是 `pivots → legs → window` 的纯函数，只吃数组，不 import 指标层。ATR 由调用方传入；
-`atr.py` 是第三方 `ta` 库的薄封装，放在**叶子位置**，让 `legs.py` 与 `evaluation/` 都能依赖它
+`core/atr.py` 是第三方 `ta` 库的薄封装，放在**叶子位置**，让 `legs.py` 与 `evaluation/` 都能依赖它
 而不互相依赖。这样换掉 AlphaTrend（例如换成真正的 ATR 阈值 ZigZag）时，这两层一行都不用改。
 
 ```python
@@ -317,7 +317,7 @@ def encode_window(
 
 ## L4a 形态层设计
 
-`patterns.py` 是纯函数核心：只吃 `pivots + atr + close`，不 import 指标层、`legs.py`、
+`core/patterns.py` 是纯函数核心：只吃 `pivots + atr + close`，不 import 指标层、`legs.py`、
 `structure.py`、`evaluation/` 或 `server/`。
 
 ```python
@@ -353,7 +353,7 @@ def detect_patterns(
 
 ## L4c 交易计划层设计
 
-### 入场变体（entries.py）
+### 入场变体（core/entries.py）
 
 ```python
 def build_entry_plan(
@@ -378,9 +378,9 @@ def build_entry_plan(
 - 入场计划只描述“在哪里进”，不重复止损/止盈；`exits.build_exit_plan` 接收
   `entry_index` 覆盖默认确认根。
 
-### 出场计划（exits.py）
+### 出场计划（core/exits.py）
 
-`exits.py` 只做两件事：**把形态翻译成价位**，**按 K 线模拟成交**。不识别形态、不计算统计。
+`core/exits.py` 只做两件事：**把形态翻译成价位**，**按 K 线模拟成交**。不识别形态、不计算统计。
 
 ```python
 def build_exit_plan(
@@ -1109,7 +1109,7 @@ class PriceZigzagSpec:
 def detect_price_zigzag(high, low, close, atr, *, spec) -> tuple[Swing, ...]: ...
 ```
 
-1. **价格-only**：只用 high/low/close/ATR，不引入 AlphaTrend/MFI，避免与另一个趋势模型混淆；这是与 `zigzag.py` 的关键边界。
+1. **价格-only**：只用 high/low/close/ATR，不引入 AlphaTrend/MFI，避免与另一个趋势模型混淆；这是与 `core/zigzag.py` 的关键边界。
 2. **确认口径**：从运行极值回撤 `k × ATR[extreme_index]` 且以 close 确认；`confirm_index` 是触发根，不是极值根。
 3. **同根双触发**：仅初始无方向阶段可能同时满足；高点优先，之后每根最多一个触发。
 4. **折点价格**：极值根的 `high` / `low`，不取 close。
@@ -1729,7 +1729,7 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
 
 ## 数据可用性探测（L0.1，2026-11-17）
 
-- `data_probe.py` 是只读工具：`ProbeSpec` 描述端点、参数、时间字段、是否需要
+- `pipelines/data_probe.py` 是只读工具：`ProbeSpec` 描述端点、参数、时间字段、是否需要
   鉴权/签名；`probe()` 发一次小样本请求，把 HTTP 状态、记录数、首末时间、字段与
   错误收敛为 `ProbeResult`，任何异常都不抛出；`run_probes()` 顺序执行，只在请求
   之间 sleep。
@@ -1777,36 +1777,36 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
 
 ## 前端设计
 
-- `web/src/types.ts` 手写 API 类型，与 `schemas.py` 一一对应；不做代码生成，字段少且稳定。
-- `web/src/api.ts` 只负责 fetch 与错误提取（FastAPI 的 `detail`）。
-- `web/src/trendChart.ts` 是独立的趋势 K 线视图，不复用主图实例：
+- `frontends/chart/src/types.ts` 手写 API 类型，与 `schemas.py` 一一对应；不做代码生成，字段少且稳定。
+- `frontends/chart/src/api.ts` 只负责 fetch 与错误提取（FastAPI 的 `detail`）。
+- `frontends/chart/src/trendChart.ts` 是独立的趋势 K 线视图，不复用主图实例：
   `trendAxis.ts` 把段序号映射成固定步长的合成时间戳，保证等宽；`tickMarkFormatter`
   与 `timeFormatter` 只输出段号，真实时间由 `TrendBar.start_time/end_time` 在读数里展示。
   未完成段用空心蜡烛 + LIVE 标记；成交量独立 pane；`trendReadout.ts` 生成两行读数。
   模式与 `period/multiple/showIncomplete` 存 prefs，切回时间图不改变任何指标或策略。
-- `web/src/chart.ts` 封装 lightweight-charts：创建图表、设置数据、更新 markers、十字光标图例。
-  **只做图表适配**：指标实例的线/标记由 `web/src/indicatorRender.ts` 生成描述，
+- `frontends/chart/src/chart.ts` 封装 lightweight-charts：创建图表、设置数据、更新 markers、十字光标图例。
+  **只做图表适配**：指标实例的线/标记由 `frontends/chart/src/indicatorRender.ts` 生成描述，
   `ChartView.syncOverlays(prefix, specs)` / `syncMarkerContributions(prefix, contributions)`
   按实例 id upsert 与清理；不再持有单例 AlphaTrend/Zigzag series，也不从 `ChartResponse`
   直接画指标。买卖点由 `ChartView` 持有 `trades + openPositions + selectedTrade`：点击交易
   清单行时重算策略 markers，选中笔放大并标「入 / 出」，其余笔降透明度；帧末未平仓持仓
   额外画入场箭头 + 最后一根「持」标记，`exit_kind=open` 的成交不画出场方块；折点与形态
-  markers 不受影响。marker 生成逻辑抽到 `web/src/strategyMarkers.ts`，由 Node 测试脚本覆盖
-  已平仓/未平仓/DROP/空头镜像；多来源合并/去重抽到 `web/src/markerMerge.ts`。
+  markers 不受影响。marker 生成逻辑抽到 `frontends/chart/src/strategyMarkers.ts`，由 Node 测试脚本覆盖
+  已平仓/未平仓/DROP/空头镜像；多来源合并/去重抽到 `frontends/chart/src/markerMerge.ts`。
   回测买卖点统一弱化（未选中 60% 透明、其他笔选中时 30%），把视觉重心让给交易台。
-- **交易台订单圆标**：`web/src/tradeMarkerLayer.ts` 用 series primitive 在 canvas 上画
-  `B/S/C/H` 圆标（文字在圆内），规格由 `web/src/tradeMarkers.ts` 纯函数生成：多单绿色 B
+- **交易台订单圆标**：`frontends/chart/src/tradeMarkerLayer.ts` 用 series primitive 在 canvas 上画
+  `B/S/C/H` 圆标（文字在圆内），规格由 `frontends/chart/src/tradeMarkers.ts` 纯函数生成：多单绿色 B
   在 K 线下方、空单红色 S 在上方，平仓 C 与入场同色且画在相反一侧，未平仓用琥珀色 H；
   同 bar 同侧按 stack 向外堆叠。`ChartView.setTradingOverlay` 只转发给该图层，不再混入
   `buildStrategyMarkers`；交易台按 run 的「图表」开关和当前图表标的双重过滤后再下发。
-- **指标实例模型**：`web/src/indicatorInstances.ts` 负责 `{instanceId, def, params, visible}`
-  的创建、命名、参数清洗与 v1→v2 迁移；`web/src/indicatorStudies.ts` 负责 study key、
-  请求构造与 dataset 索引；`web/src/studiesApi.ts` 是唯一 `POST /api/studies` I/O；
-  `web/src/indicatorRender.ts` 把实例 + dataset 转成 overlay/marker/缠论图层/文本读数描述；
+- **指标实例模型**：`frontends/chart/src/indicatorInstances.ts` 负责 `{instanceId, def, params, visible}`
+  的创建、命名、参数清洗与 v1→v2 迁移；`frontends/chart/src/indicatorStudies.ts` 负责 study key、
+  请求构造与 dataset 索引；`frontends/chart/src/studiesApi.ts` 是唯一 `POST /api/studies` I/O；
+  `frontends/chart/src/indicatorRender.ts` 把实例 + dataset 转成 overlay/marker/缠论图层/文本读数描述；
   缠论线段逐段生成 overlay，按方向取色（up 绿 / down 玫红）。分型线段原型由
-  `web/src/fractalSegments.ts` 从 chanlun 已确认笔本地计算（连续同类分型取最低底/
+  `frontends/chart/src/fractalSegments.ts` 从 chanlun 已确认笔本地计算（连续同类分型取最低底/
   最高顶，同价取较晚），作为橙色虚线 overlay 对照，不接入正式口径。缠论中枢由
-  `web/src/chanlunLayer.ts` 按实例挂载 series primitive，
+  `frontends/chart/src/chanlunLayer.ts` 按实例挂载 series primitive，
   `ChartView.syncChanlunLayers(prefix, specs)` 与 `setSupplementalReadouts` 负责 upsert 与清理；
   实例隐藏或进入回放时销毁 primitive，退出回放后按计划重建。上述模块不得
   import `chart.ts`，必须可在 Node 零依赖测试中直接运行。
@@ -1901,7 +1901,7 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
 - **绘图栏布局**：工具栏放在 `.workspace` 左侧的独立 rail 中（与右侧图标栏同宽），
   `.chart-wrap` 用 `padding-left: var(--rail-width)` 让出空间，因此不会与左上角图例/指标
   行重叠；窄高度时 rail 内部滚动，不改变图表宽度。
-- **页面内确认框**：`web/src/confirmDialog.ts` 基于现有 `.modal` 设计，Promise 化暴露
+- **页面内确认框**：`frontends/chart/src/confirmDialog.ts` 基于现有 `.modal` 设计，Promise 化暴露
   `open({title, message, confirmLabel})`；默认聚焦「取消」，Esc/遮罩取消，关闭后归还焦点。
   绘图控制器通过注入的 `confirm` 回调调用它，禁止在业务代码里直接使用原生 `confirm`；
   弹窗打开时控制器忽略 Delete/Esc 等快捷键。
@@ -1910,9 +1910,9 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
   最近 K 线，横向需在 K 线中心 `max(6, barSpacing/2)` 像素内；再在 O/H/L/C 中找与鼠标 y
   最近且不超过 8px 的价位。命中返回 `{ time: bar.time, price: 关键价 }`，否则回退自由落点；
   右侧留白区没有 K 线，不会误吸附到最后一根。
-- `web/src/patternLayer.ts` 封装形态叠加：区间高亮 primitive、颈线/轨道 LineSeries、
+- `frontends/chart/src/patternLayer.ts` 封装形态叠加：区间高亮 primitive、颈线/轨道 LineSeries、
   跳转逻辑。`chart.ts` 只负责合并 markers 与转发 `focusPattern`。
-- `web/src/main.ts` 只做组合根：从 `elements.ts` 取页面元素、组装控制器并转接 DOM 事件，
+- `frontends/chart/src/main.ts` 只做组合根：从 `elements.ts` 取页面元素、组装控制器并转接 DOM 事件，
   不持有行情加载、指标或策略实现。
 - **前端运行态分层（2026-12-15）**：
   - `elements.ts` 集中声明页面元素选择器（`queryAppElements`），缺失立即抛出可读错误。
@@ -1929,7 +1929,7 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
   - 依赖规则：每个状态只有一个写入者；控制器之间只通过构造注入的回调协作，禁止新增
     全局 `AppContext` 或让控制器互相 import 内部状态；`ChartController` 不直接操作 DOM、
     结果面板或图例。
-- `web/src/prefs.ts` 只负责 localStorage 读写与校验：symbol/interval 偏好、按
+- `frontends/chart/src/prefs.ts` 只负责 localStorage 读写与校验：symbol/interval 偏好、按
   `symbol:interval` 分 key 的时间轴视图（`barSpacing` + `rightOffset`）、
   指标工作区 `cpr.indicators.v2` 与策略工作区 `cpr.strategies.v1`。读取失败的
   缓存一律当作不存在，写入失败（隐私模式/配额）静默忽略，不影响主流程。
@@ -1973,19 +1973,19 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
   按钮位置按 `priceScale('right').width()` 与 `timeScale().height()` 动态计算，
   尺寸变化时重算；最新 K 线在视口内（`getVisibleLogicalRange().to >= 最后一根索引`）
   时隐藏，点击跳转后立即落盘。
-- **价格轴十字光标提示**：`web/src/priceAxisTip.ts` 用 DOM 叠加层跟随鼠标纵向位置，
+- **价格轴十字光标提示**：`frontends/chart/src/priceAxisTip.ts` 用 DOM 叠加层跟随鼠标纵向位置，
   显示鼠标所在行的价格与相对最新收盘价的涨跌幅（两位小数、带符号）。LWC 自带水平标签
   只能显示价格，因此关闭 `crosshair.horzLine.labelVisible`，垂直时间标签保留；价格文本
   复用 `series.priceFormatter()` 与轴刻度保持相同小数位；提示条宽度随
   `priceScale('right').width()` 同步，鼠标移出图表或落在副图（`paneIndex !== 0`）时隐藏，
   纵向位置夹在第一副图高度内避免溢出。
-- **图表右键菜单**：`web/src/chartContextMenu.ts` 在 `#chart` 的 `contextmenu` 事件上打开；
+- **图表右键菜单**：`frontends/chart/src/chartContextMenu.ts` 在 `#chart` 的 `contextmenu` 事件上打开；
   价格用 `series.coordinateToPrice` 且限定 pane 0 的高度，时间用
   `timeScale().coordinateToTime` 且限定时间轴宽度，换算失败时对应项禁用并显示「—」；
   菜单同时展示待复制值，点击后复制并关闭，点击空白、滚轮、Esc 或图表重新加载数据都会关闭，
-  靠近视口边缘时向左/上翻转。剪贴板统一走 `web/src/clipboard.ts`（Clipboard API 失败退回
+  靠近视口边缘时向左/上翻转。剪贴板统一走 `frontends/chart/src/clipboard.ts`（Clipboard API 失败退回
   `execCommand`），结果用 toast 提示；时间的复制格式与图例读数一致：`YYYY-MM-DD HH:MM UTC`。
-- **价格精度动态化**：`web/src/priceFormat.ts` 的 `inferPricePrecision` 取最近 200 根
+- **价格精度动态化**：`frontends/chart/src/priceFormat.ts` 的 `inferPricePrecision` 取最近 200 根
   OHLC 的最大小数位（单根价格可能恰好以 0 结尾，不能只看最后一根），上限 8（LWC
   `priceFormat.precision` 的上限）。`ChartView.render` 把它写入蜡烛系列的
   `{ precision, minMove: 10^-precision }`；价格轴与 `priceFormatter()`（轴提示、右键菜单）
@@ -2038,13 +2038,13 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
 
 ### 多图工作区（2026-12-02）
 
-- `web/src/layout.ts` 只放纯布局模型：布局 ID、单元格数量、默认周期阶梯。
+- `frontends/chart/src/layout.ts` 只放纯布局模型：布局 ID、单元格数量、默认周期阶梯。
   布局切换、slot 复用、新面板默认周期都走纯函数，由 Node 测试脚本覆盖。
-- `web/src/chartSync.ts` 只放跨周期时间换算：logical index → 时间窗口、时间 → 最近 K 线。
+- `frontends/chart/src/chartSync.ts` 只放跨周期时间换算：logical index → 时间窗口、时间 → 最近 K 线。
   时间轴联动必须按时间窗口同步，禁止直接复制 logical range；右侧留白不参与同步。
-- `web/src/studyWorkspace.ts` 放 `StudyWorkspace` 类型与 `chartScopeKey` / `chartFrameKey`
+- `frontends/chart/src/studyWorkspace.ts` 放 `StudyWorkspace` 类型与 `chartScopeKey` / `chartFrameKey`
   纯函数；每个面板持有一份，`IndicatorController.syncStudies(pane, data, query)` 只更新该面板。
-- `web/src/chartWorkspace.ts` 负责面板 DOM、`ChartView` 实例、布局、活动面板与联动；
+- `frontends/chart/src/chartWorkspace.ts` 负责面板 DOM、`ChartView` 实例、布局、活动面板与联动；
   不负责行情加载、指标计算、策略回测与侧栏渲染。它通过回调把「面板创建 / 周期变更 /
   活动面板变更 / 读数」交给组合根（`main.ts`）注入的处理器，避免业务逻辑进入布局层。
 - `ChartView` 必须支持多实例：新增 `dispose()`、`viewKeyNamespace`、
@@ -2096,7 +2096,7 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
 
 ### 证据层
 
-- `evidence_tier.py` 是叶子模块，只放 `EvidenceTier`；`analysis/` 与 `evaluation/`
+- `core/evidence_tier.py` 是叶子模块，只放 `EvidenceTier`；`analysis/` 与 `evaluation/`
   都 import 它，避免把枚举绑在某一层造成循环依赖。
 - `research/evidence.py` 只做数据契约与稳定序列化，不 import 行情/指标/server。
 - 无基线时 `baseline_n / baseline_mean / lift / p_value / p_adjusted` 一律 None；
@@ -2330,8 +2330,8 @@ L4c 交易计划全部手工构造 `PatternMatch / bars / atr / pivots / alpha`�
 `activeChartSession.ts` / `panePresenter.ts` / `activeViewSync.ts` / `requestGuard.ts` /
 `chartController.ts` / `chartModeUi.ts` / `indicatorController.ts` / `legendView.ts` /
 `strategyDesk.ts` / `elements.ts`）用 `npm --prefix web run test` 的零依赖 Node 断言脚本
-锁定输出，不新增依赖；`web/scripts/run-tests.mjs` 自动发现 `web/src/*.test.ts`，
-新增测试文件无需改 `web/package.json`，失败即非零退出。
+锁定输出，不新增依赖；`frontends/chart/scripts/run-tests.mjs` 自动发现 `frontends/chart/src/*.test.ts`，
+新增测试文件无需改 `frontends/chart/package.json`，失败即非零退出。
 
 趋势 K 线前端验收额外覆盖：时间/趋势模式往返切换、序数轴刻度只显示段号、
 十字光标读数、未完成段空心 + LIVE、成交量 pane、窄屏读数可见。
@@ -2351,7 +2351,7 @@ uv run ruff check .
 - L4a 规则形态消费 `pivots + atr + close`，只读，不反向修改指标层；新增形态只加
   matcher 与 `PatternKind`，状态/评分/去重统一走 `_finalize`，不得各写一份时点逻辑。
 - L4c 交易计划消费 `PatternMatch + bars + atr + pivots + AlphaTrend`，只读；新增出场方式只加
-  `ExitSpec` 字段或一个分支，不得把结构判定塞回 `patterns.py`。
+  `ExitSpec` 字段或一个分支，不得把结构判定塞回 `core/patterns.py`。
 - L4b 相似性引擎消费 `StructureWindow`，只读；不要与 L4a 共用腿合并。
 - 最小腿长 / 最小振幅过滤已落在 `legs.py`（L4b）与 `PatternSpec`（L4a），**不要**
   把可选开关塞回 `build_zigzag`。
@@ -2432,9 +2432,9 @@ uv run ruff check .
 
 ## 周期清单与月线缓存（2026-11-25）
 
-- `chart_pattern_recognition/intervals.py::SUPPORTED_INTERVALS` 是后端唯一周期清单，
+- `src/chart_pattern_recognition/core/intervals.py::SUPPORTED_INTERVALS` 是后端唯一周期清单，
   与 Binance 对齐：1m/3m/5m/15m/30m/1h/2h/4h/6h/8h/12h/1d/3d/1w/1M；前端
-  `web/src/timeframes.ts::INTERVALS` 必须同步。
+  `frontends/chart/src/timeframes.ts::INTERVALS` 必须同步。
 - 固定周期用 `interval_seconds`；`1M` 是日历月，禁止用固定秒数。未收盘过滤、
   缺口检测、分页、窗口平移与运行时推进统一使用 `bar_open` / `next_open` /
   `bar_close` / `shift_open` / `bars_between`；复盘窗口、趋势 K 线段时长与 CLI
@@ -2442,7 +2442,7 @@ uv run ruff check .
 - 缓存按 `{market}/{symbol}_{interval_slug}.parquet` 分文件，bar 以交易所 `openTime`
   存储；月线不会与日线/周线共用文件。缺口判断比较相邻 open 是否等于
   `next_open(interval, prev)`，因此 28/30/31 天的月份不会被误报缺口。
-- **月线缓存 slug**：`instruments.py::interval_slug` 把 `1M` 写成 `1month`，
+- **月线缓存 slug**：`core/instruments.py::interval_slug` 把 `1M` 写成 `1month`，
   `interval_from_slug` 负责还原。macOS 默认大小写不敏感，`1m` 与 `1M` 会落到同一个
   `BTCUSDT_1m.parquet`，同一文件混入分钟线与月线后所有读取都会错乱；因此
   `kline_cache_path`、`KlineStore._path`、CLI 缓存盘点与 `evaluation/corpus.py`

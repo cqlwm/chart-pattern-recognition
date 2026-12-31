@@ -81,7 +81,7 @@
 
 ### P1 结构图谱扫描器（完成）
 
-- 新增 `chart_pattern_recognition/analysis/structure_atlas.py`：
+- 新增 `src/chart_pattern_recognition/analysis/structure_atlas.py`：
   - `AtlasSpec` / `StructureToken` / `AtlasWindow` / `AtlasForward` / `AtlasScan`；
   - `build_atlas_windows(symbol, interval, pivots, atr, *, settled_index, spec)`；
   - `measure_atlas_forward(scan, window, close, atr)`；
@@ -92,7 +92,7 @@
 
 ### P2 图谱报告（8 品种 × 5m/1h/4h）
 
-- 新增 `chart_pattern_recognition/evaluation/structure_atlas_report.py`：
+- 新增 `src/chart_pattern_recognition/evaluation/structure_atlas_report.py`：
   - 只读 `.data/klines/usdm/`，按品种 × 周期扫描；
   - 聚合 `L × 符号串` 的 n / up 率 / lift / Wilson / 广度 / 分年；
   - 交易口径 `1R/2R/3R` 净 R 留给 P3 的候选（全窗口逐笔模拟成本过高，

@@ -450,17 +450,17 @@ class BacktestAnalyticsDTO(BaseModel):
 
 | 模块 | 变更 |
 | --- | --- |
-| `web/src/types.ts` | 新增 analytics 类型与请求字段 |
-| `web/src/strategyModel.ts` | `ActiveStrategy` 增 `account`（initialCapital / sizing / orderNotional / leverageLong / leverageShort）与测试期字段（`rangeMode` / `rangeStart` / `rangeEnd`） |
-| `web/src/prefs.ts` | 持久化新字段；旧缓存缺失时回默认 |
-| `web/src/settingsDialog.ts` | 新增「测试期」选择与「账户模拟」输入 |
-| `web/src/backtestMetrics.ts`（新） | 纯函数：DTO → 展示行与格式化（U、%、比率、时长）；分布/周期数据处理；单测覆盖 |
-| `web/src/backtestCharts.ts`（新） | 纯 SVG 渲染：权益+基准曲线、回撤曲线、保证金利用率、收益分布直方图、连胜连败图、时间形态柱状图、增长衰退图、周期盈亏柱状图 |
-| `web/src/strategyResults.ts` | 重组概览（表现/回撤 + 摘要卡 + 所有指标 5 子页签）；新增交易分析页签（4 子页签）；交易清单增列与导出；保留路径/研究记录 |
-| `web/src/resultsPanel.ts` / `main.ts` / `index.html` | 新 DOM 容器与事件绑定 |
-| `web/src/style.css` | 新面板样式 |
-| `web/src/tradeRows.ts` | 编号改用 `trade.number` |
-| `web/src/tradeReport.ts` | 复制文本增补账户口径字段（可选） |
+| `frontends/chart/src/types.ts` | 新增 analytics 类型与请求字段 |
+| `frontends/chart/src/strategyModel.ts` | `ActiveStrategy` 增 `account`（initialCapital / sizing / orderNotional / leverageLong / leverageShort）与测试期字段（`rangeMode` / `rangeStart` / `rangeEnd`） |
+| `frontends/chart/src/prefs.ts` | 持久化新字段；旧缓存缺失时回默认 |
+| `frontends/chart/src/settingsDialog.ts` | 新增「测试期」选择与「账户模拟」输入 |
+| `frontends/chart/src/backtestMetrics.ts`（新） | 纯函数：DTO → 展示行与格式化（U、%、比率、时长）；分布/周期数据处理；单测覆盖 |
+| `frontends/chart/src/backtestCharts.ts`（新） | 纯 SVG 渲染：权益+基准曲线、回撤曲线、保证金利用率、收益分布直方图、连胜连败图、时间形态柱状图、增长衰退图、周期盈亏柱状图 |
+| `frontends/chart/src/strategyResults.ts` | 重组概览（表现/回撤 + 摘要卡 + 所有指标 5 子页签）；新增交易分析页签（4 子页签）；交易清单增列与导出；保留路径/研究记录 |
+| `frontends/chart/src/resultsPanel.ts` / `main.ts` / `index.html` | 新 DOM 容器与事件绑定 |
+| `frontends/chart/src/style.css` | 新面板样式 |
+| `frontends/chart/src/tradeRows.ts` | 编号改用 `trade.number` |
+| `frontends/chart/src/tradeReport.ts` | 复制文本增补账户口径字段（可选） |
 
 ### 6.3 实现阶段需同步的文档
 
@@ -520,7 +520,7 @@ class BacktestAnalyticsDTO(BaseModel):
 
 ### 8.2 前端
 
-- 新增 `web/src/backtestMetrics.test.ts`、`web/src/backtestCharts.test.ts`；更新 `tradeRows.test.ts`
+- 新增 `frontends/chart/src/backtestMetrics.test.ts`、`frontends/chart/src/backtestCharts.test.ts`；更新 `tradeRows.test.ts`
 - `npm run typecheck`、`npm test`、`npm run build` 全通过
 
 ### 8.3 必测场景对应

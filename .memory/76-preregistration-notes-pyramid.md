@@ -96,7 +96,7 @@ AlphaTrend 信号各加 1/3 仓”（分批）的每笔净收益，高于“首�
 ## 四、复现
 
 ```bash
-uv run python -m chart_pattern_recognition.evaluation.notes_pyramid_report
+uv run python -m chart_pattern_recognition.evaluation._archive.notes_pyramid_report
 ```
 
 输出 `.data/trade-review/NOTES_PYRAMID.md/.json`、`evidence/notes_pyramid.json`，

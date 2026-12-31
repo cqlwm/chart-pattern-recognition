@@ -31,7 +31,7 @@ BTCUSDT 1h/4h 浏览器冒烟通过（笔/线段/中枢/图例读数/显隐开�
 
 ### 2.1 笔（Bi）
 
-输入是 `zigzag.py` 的 `ZigzagPivot` 序列（严格高低交替，已确认折点不重绘）。
+输入是 `core/zigzag.py` 的 `ZigzagPivot` 序列（严格高低交替，已确认折点不重绘）。
 
 | 项 | 口径 |
 | --- | --- |
@@ -496,7 +496,7 @@ uv run ruff check .
 
 两边在 09:30 顶一致；原型更接近分型 Zigzag，不能替代正式线段口径。
 
-前端对照 overlay：`web/src/fractalSegments.ts` 从 `chanlun` study 的已确认笔本地计算同一套
+前端对照 overlay：`frontends/chart/src/fractalSegments.ts` 从 `chanlun` study 的已确认笔本地计算同一套
 分型线段，作为「分型线段原型」指标以橙色虚线叠加在主图；不新增 API、不参与正式线段/策略。
 
 ## 九、原文依据

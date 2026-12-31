@@ -58,7 +58,7 @@ v1 对 C52 是**不具约束力的测试（non-binding）**，不能算作对规
 ## 四、复现
 
 ```bash
-uv run python -m chart_pattern_recognition.evaluation.notes_time_loss_cut_report
+uv run python -m chart_pattern_recognition.evaluation._archive.notes_time_loss_cut_report
 ```
 
 同一报告同时输出 v1 与 v2 两个臂；`evidence/notes_time_loss_cut.json` 含 2 条记录；

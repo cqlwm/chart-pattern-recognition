@@ -696,7 +696,7 @@ V2 的 meanR ≈ 0（PF 1.07 但靠均值往返），无止盈版 meanR 最高�
 下一笔风险（10→20→40→80），输后回到 10U，一轮累计盈利超 100U 重置。
 
 **实现**：`strategy/money_management.py`（纯计算：`simulate_fixed` / `simulate_ladder` /
-`select_concurrent` / `split_walk_forward`，17 例单测）+ `strategy/money_report.py`
+`select_concurrent` / `split_walk_forward`，17 例单测）+ `archive/money_report.py`
 （对比报告，产物 `.data/trade-review/MONEY_MANAGEMENT.md`）。
 
 **口径**：`alpha_double_break_v3` 取真 1:1（1R 止盈/止损、关反转出场），spot+usdm 全语料，
@@ -2649,7 +2649,7 @@ uv run python -m chart_pattern_recognition.evaluation.time_pattern_report \
 uv run python -m chart_pattern_recognition.evaluation.divergence_report --no-ledger
 ```
 
-**产物**：`evidence/divergence.json`；实现见 `oscillators.py`、
+**产物**：`evidence/divergence.json`；实现见 `core/oscillators.py`、
 `analysis/divergence.py`、`evaluation/divergence_report.py`；
 测试 `tests/test_oscillators.py`（11）、`tests/test_divergence.py`（29）、
 `tests/test_divergence_report.py`（24），含 as-of 未来污染不变性验证。
@@ -3247,7 +3247,7 @@ SOL/XRP 的 2022-02/03 月度归档各缺 30 根，用日归档补齐。补齐�
 
 **预注册**：`.memory/41-preregistration-perp-bos-forward-paper.md`
 （`perp-bos-short-forward-v1`，指纹 `162388c84f89876e`）。
-**代码**：`evaluation/perp_bos_forward.py`（15 项单测）。
+**代码**：`research/perp_bos_forward.py`（15 项单测）。
 **台账**：`.data/forward/perp_bos_short.jsonl`（首次运行 0 条）。
 **报告**：`.data/trade-review/PERP_BOS_SHORT_FORWARD.md`。
 
@@ -4540,7 +4540,7 @@ uv run python -m chart_pattern_recognition.evaluation.convergence_setups_report 
 **复现**：
 
 ```bash
-uv run python -m chart_pattern_recognition.evaluation.notes_claims_report --study all
+uv run python -m chart_pattern_recognition.evaluation._archive.notes_claims_report --study all
 ```
 
 ## 2026-12-28 · 统计实现修正：lift 与置换检验的双乘方向 bug
@@ -4650,8 +4650,8 @@ SOL 0.8839 / 0.0052 / 99.5% / 1.0013；DOGE 0.8821 / 0.0039 / 99.6% / 1.0019。
 **复现**：
 
 ```bash
-uv run python -m chart_pattern_recognition.evaluation.notes_sizing_report
-uv run python -m chart_pattern_recognition.evaluation.notes_ema_report
+uv run python -m chart_pattern_recognition.evaluation._archive.notes_sizing_report
+uv run python -m chart_pattern_recognition.evaluation._archive.notes_ema_report
 ```
 
 ## 2026-12-28 · R-NOTES-BRACKET-001 交易心得 C74/C75 3% 括号 + 24h 时间屏障（REJECTED ×3）
@@ -4728,8 +4728,8 @@ C08 `sar_break_alpha_ok`（SAR 突破 + AlphaValue 支持），各配 `plain_sar
 **复现**：
 
 ```bash
-uv run python -m chart_pattern_recognition.evaluation.notes_bracket_report
-uv run python -m chart_pattern_recognition.evaluation.notes_sar_report
+uv run python -m chart_pattern_recognition.evaluation._archive.notes_bracket_report
+uv run python -m chart_pattern_recognition.evaluation._archive.notes_sar_report
 ```
 
 ## 2026-12-28 · R-NOTES-BREAKOUT-TIME-001 交易心得 C42 突破时间的胜率（24 桶全 REJECTED）
@@ -4807,8 +4807,8 @@ uv run python -m chart_pattern_recognition.evaluation.notes_sar_report
 **复现**：
 
 ```bash
-uv run python -m chart_pattern_recognition.evaluation.notes_breakout_time_report
-uv run python -m chart_pattern_recognition.evaluation.notes_limit_tp_report
+uv run python -m chart_pattern_recognition.evaluation._archive.notes_breakout_time_report
+uv run python -m chart_pattern_recognition.evaluation._archive.notes_limit_tp_report
 ```
 
 ## 2026-12-28 · R-NOTES-VOL-RANGE-001 交易心得 C70/C92 日线波动率定日内边界（REJECTED ×3；C92 描述性部分成立）
@@ -4857,7 +4857,7 @@ uv run python -m chart_pattern_recognition.evaluation.notes_limit_tp_report
 **复现**：
 
 ```bash
-uv run python -m chart_pattern_recognition.evaluation.notes_vol_range_report
+uv run python -m chart_pattern_recognition.evaluation._archive.notes_vol_range_report
 ```
 
 ## 2026-12-28 · R-NOTES-VOL-PULLBACK-001 交易心得 C45 放量回落时入场（REJECTED / C）
@@ -4895,7 +4895,7 @@ uv run python -m chart_pattern_recognition.evaluation.notes_vol_range_report
 **复现**：
 
 ```bash
-uv run python -m chart_pattern_recognition.evaluation.notes_vol_pullback_report
+uv run python -m chart_pattern_recognition.evaluation._archive.notes_vol_pullback_report
 ```
 
 ## 2026-12-28 · R-NOTES-TRADE-FREQUENCY-001 交易心得 C63 频繁交易与手续费（机制对比 A）
@@ -4934,7 +4934,7 @@ DOGE +1.145%）；日级别 sparse 更优占比 67.3%；**Tier A**（针对 `d` 
 **复现**：
 
 ```bash
-uv run python -m chart_pattern_recognition.evaluation.notes_trade_frequency_report
+uv run python -m chart_pattern_recognition.evaluation._archive.notes_trade_frequency_report
 ```
 
 ## 2026-12-28 · R-NOTES-TIME-LOSS-CUT-001 交易心得 C52 被套 24h 平仓（v1 无约束；v2 为 C）
@@ -5010,8 +5010,8 @@ uv run python -m chart_pattern_recognition.evaluation.notes_trade_frequency_repo
 **复现**：
 
 ```bash
-uv run python -m chart_pattern_recognition.evaluation.notes_time_loss_cut_report
-uv run python -m chart_pattern_recognition.evaluation.notes_rr_bracket_report
+uv run python -m chart_pattern_recognition.evaluation._archive.notes_time_loss_cut_report
+uv run python -m chart_pattern_recognition.evaluation._archive.notes_rr_bracket_report
 ```
 
 ## 2026-12-28 · R-NOTES-PYRAMID-001 交易心得 C73 5m AlphaTrend 分批入场（REJECTED）
@@ -5074,8 +5074,8 @@ uv run python -m chart_pattern_recognition.evaluation.notes_rr_bracket_report
 **复现**：
 
 ```bash
-uv run python -m chart_pattern_recognition.evaluation.notes_pyramid_report
-uv run python -m chart_pattern_recognition.evaluation.notes_rebreak_report
+uv run python -m chart_pattern_recognition.evaluation._archive.notes_pyramid_report
+uv run python -m chart_pattern_recognition.evaluation._archive.notes_rebreak_report
 ```
 
 ## 2026-12-28 · R-NOTES-ALPHA-PULLBACK-001 交易心得 C24 / C25 AlphaValue 回调状态机（REJECTED ×2）
@@ -5108,7 +5108,7 @@ uv run python -m chart_pattern_recognition.evaluation.notes_rebreak_report
 **复现**：
 
 ```bash
-uv run python -m chart_pattern_recognition.evaluation.notes_alpha_pullback_report
+uv run python -m chart_pattern_recognition.evaluation._archive.notes_alpha_pullback_report
 ```
 
 ## 2026-12-28 · R-NOTES-TRAILING-TP-001 交易心得 C23 多头趋势下跟踪止盈（对比 Tier A，非可交易）
@@ -5162,8 +5162,8 @@ uv run python -m chart_pattern_recognition.evaluation.notes_alpha_pullback_repor
 **复现**：
 
 ```bash
-uv run python -m chart_pattern_recognition.evaluation.notes_trailing_tp_report
-uv run python -m chart_pattern_recognition.evaluation.notes_open8_report
+uv run python -m chart_pattern_recognition.evaluation._archive.notes_trailing_tp_report
+uv run python -m chart_pattern_recognition.evaluation._archive.notes_open8_report
 ```
 
 ## 2026-12-28 · R-NOTES-TIME-STATS-001 交易心得 C41 每日极值/突破时间统计（描述性 C）
@@ -5210,8 +5210,8 @@ uv run python -m chart_pattern_recognition.evaluation.notes_open8_report
 **复现**：
 
 ```bash
-uv run python -m chart_pattern_recognition.evaluation.notes_time_stats_report
-uv run python -m chart_pattern_recognition.evaluation.notes_mtf_resonance_report
+uv run python -m chart_pattern_recognition.evaluation._archive.notes_time_stats_report
+uv run python -m chart_pattern_recognition.evaluation._archive.notes_mtf_resonance_report
 ```
 
 ## 2026-12-28 · R-NOTES-MINOR-HIGH-HOLD-001 交易心得 C17 / C18 站稳/未站稳回调入场（REJECTED ×2）
@@ -5257,7 +5257,7 @@ uv run python -m chart_pattern_recognition.evaluation.notes_mtf_resonance_report
 **复现**：
 
 ```bash
-uv run python -m chart_pattern_recognition.evaluation.notes_minor_high_hold_report
+uv run python -m chart_pattern_recognition.evaluation._archive.notes_minor_high_hold_report
 ```
 
 ## 2026-12-28 · R-NOTES-FVG-OB-001 交易心得 C95/C96 FVG/OB 共振（REJECTED ×3，共振反而更差）
@@ -5286,7 +5286,7 @@ uv run python -m chart_pattern_recognition.evaluation.notes_minor_high_hold_repo
 **复现**：
 
 ```bash
-uv run python -m chart_pattern_recognition.evaluation.notes_fvg_ob_report
+uv run python -m chart_pattern_recognition.evaluation._archive.notes_fvg_ob_report
 ```
 
 ## 2026-12-28 · R-XS-WEEKLY-MOMENTUM-001 横截面周频动量（KILLED，CI 跨 0）
@@ -5444,7 +5444,7 @@ uv run python -m chart_pattern_recognition.evaluation.base_rate_report
 
 **来源**：`.memory/91-squeeze-momentum-exploration-plan.md` Stage 4；人工建议采纳为唯一格选择。
 草案/判据 `.memory/92-preregistration-squeeze-usdm-4h-long-future5.md`；实现
-`evaluation/base_rate_forward.py` 新增挤压释放前向分支。
+`research/base_rate_forward.py` 新增挤压释放前向分支。
 
 **唯一预注册**：`usdm 4h` · `挤压释放·持续≥8根` → `ATR14上升` · `未来5根`
 （`cell_id = cef37372b596e086`）→ `R-BASE-SQUEEZE-4H-LONG-001`，

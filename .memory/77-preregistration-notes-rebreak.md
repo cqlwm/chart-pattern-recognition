@@ -113,7 +113,7 @@
 ## 四、复现
 
 ```bash
-uv run python -m chart_pattern_recognition.evaluation.notes_rebreak_report
+uv run python -m chart_pattern_recognition.evaluation._archive.notes_rebreak_report
 ```
 
 输出 `.data/trade-review/NOTES_REBREAK.md/.json`、`evidence/notes_rebreak.json`，

@@ -104,7 +104,7 @@ BH-FDR 校正后显著、跨品种稳健。
 ## 四、复现
 
 ```bash
-uv run python -m chart_pattern_recognition.evaluation.notes_breakout_time_report
+uv run python -m chart_pattern_recognition.evaluation._archive.notes_breakout_time_report
 ```
 
 输出 `.data/trade-review/NOTES_BREAKOUT_TIME.md/.json`、`evidence/notes_breakout_time.json`，

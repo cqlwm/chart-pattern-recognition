@@ -122,7 +122,7 @@ Tier（对每个臂分别判定）：
 ## 四、复现
 
 ```bash
-uv run python -m chart_pattern_recognition.evaluation.notes_fvg_ob_report
+uv run python -m chart_pattern_recognition.evaluation._archive.notes_fvg_ob_report
 ```
 
 输出 `.data/trade-review/NOTES_FVG_OB.md/.json`、`evidence/notes_fvg_ob.json`，

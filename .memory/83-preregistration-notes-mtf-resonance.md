@@ -100,7 +100,7 @@
 ## 四、复现
 
 ```bash
-uv run python -m chart_pattern_recognition.evaluation.notes_mtf_resonance_report
+uv run python -m chart_pattern_recognition.evaluation._archive.notes_mtf_resonance_report
 ```
 
 输出 `.data/trade-review/NOTES_MTF_RESONANCE.md/.json`、`evidence/notes_mtf_resonance.json`，
