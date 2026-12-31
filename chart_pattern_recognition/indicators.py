@@ -44,6 +44,7 @@ __all__ = [
     "linear_regression_value",
     "macd",
     "money_flow_index",
+    "relative_strength_index",
     "rolling_max",
     "rolling_min",
     "rolling_stdev",
@@ -288,6 +289,58 @@ def money_flow_index(
         mfi[i] = 100.0 * (clamped / total)
 
     return mfi
+
+
+def _rsi_value(avg_gain: float, avg_loss: float) -> float:
+    """按 Wilder 平均涨跌幅计算 RSI，含 TA-Lib 的零分母退化口径。"""
+    if avg_loss == 0.0:
+        return 0.0 if avg_gain == 0.0 else 100.0
+    rs = avg_gain / avg_loss
+    return 100.0 - 100.0 / (1.0 + rs)
+
+
+def relative_strength_index(
+    close: NDArray[np.float64],
+    period: int,
+) -> NDArray[np.float64]:
+    """Wilder 相对强弱指标（RSI），算术口径对齐 TA-Lib ``RSI``。
+
+    - 第 0 根没有前收；种子为第 ``1..period`` 根涨跌额中上涨/下跌幅度的简单平均，
+      因此首个有效值在 ``index = period``，前 ``period`` 根为 NaN。
+    - 之后按 ``avg = fma((period-1)/period, prev, (1/period) * x)`` 递推（与 ``wilders_atr`` 同风格）。
+    - ``avg_loss == 0`` 时：若 ``avg_gain == 0``（种子期全平）返回 ``0.0``，否则返回 ``100.0``。
+    - 校验在叶子 ``oscillators.rsi_series`` 完成；本函数要求 ``close`` 为一维有限值序列、``period >= 2``。
+    """
+    if period < 2:
+        raise ValueError(f"RSI period 必须 >= 2，实际 {period}")
+    count = close.shape[0]
+    out = np.full(count, np.nan, dtype=np.float64)
+    if period >= count:
+        return out
+
+    avg_gain = 0.0
+    avg_loss = 0.0
+    for i in range(1, period + 1):
+        change = float(close[i] - close[i - 1])
+        if change > 0.0:
+            avg_gain += change
+        elif change < 0.0:
+            avg_loss -= change
+    avg_gain /= period
+    avg_loss /= period
+    out[period] = _rsi_value(avg_gain, avg_loss)
+
+    beta = (period - 1) / period
+    alpha = 1.0 - beta
+    for i in range(period + 1, count):
+        change = float(close[i] - close[i - 1])
+        gain = max(0.0, change)
+        loss = -change if change < 0.0 else 0.0
+        avg_gain = math.fma(beta, avg_gain, alpha * gain)
+        avg_loss = math.fma(beta, avg_loss, alpha * loss)
+        out[i] = _rsi_value(avg_gain, avg_loss)
+
+    return out
 
 
 def true_range(

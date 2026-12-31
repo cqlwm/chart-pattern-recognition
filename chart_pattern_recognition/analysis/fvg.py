@@ -131,7 +131,9 @@ def detect_fvgs(
             continue
 
         invalid_index = length
-        for later in range(index + 1, length):
+        # 只需扫描到年龄上界 `index + max_age_bars + 1`：最终结果取 min 时与扫到全段末尾严格等价
+        scan_stop = min(length, index + max_age_bars + 1)
+        for later in range(index + 1, scan_stop):
             later_close = float(close[later])
             if side is FvgSide.BULLISH and later_close < gap_low:
                 invalid_index = later

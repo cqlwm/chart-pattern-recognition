@@ -1599,6 +1599,18 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
    `INDEPENDENT` + `DROP`，`max_concurrent=0` / `max_per_direction=0`（不限并发、
    可多空同持），无 `exit_*`、无反向平仓，`exit_mode=STATIC`。
 
+24. **ZigZag 扫流动性 × CHoCH × FVG/OB 回踩（`smc_zigzag_sweep_choch`）**：
+   `builtins/smc_zigzag_sweep_choch.py` 复用 `detect_price_zigzag`（外层/内层两个 ATR 阈值）、
+   `detect_fvgs` 与 `oscillators.rsi_series`，按 bar 逐根推进双向模式状态机（只跟踪形态，不跟踪仓位）。
+   所有历史折点通过按 `confirm_index` 分桶的可见队列注入，严禁使用未确认折点或把折点极值时间当确认时间；
+   CHoCH 参考低点只取形成于扫盘极值之前的已确认内层折点（回退外层中间折点）；CHoCH 后同时等待两类回踩区：
+   破位点区（CHoCH 参考位本身，支撑阻力转换，`sr_retest` 开关，`t > choch_index` 可触碰）与 CHoCH 后
+   `fvg_bars` 窗口内形成的 FVG 区（严格 `t > zone_ready_index` 才可触碰），任一首触当根收盘评估入场；
+   `EXIT`/`STOP` 交给统一引擎，策略输出 `STATIC` 屏障（stop/target 有限、deadline=`i+max_hold`）
+   + `SINGLE` + `DROP` + 可选 `cooldown_bars`。注册进 `_BUILTINS` 末尾，前端通过 `/api/strategies` 的
+   `ParamSpec` 元数据自动生成参数表单并调用 `/api/backtest`，无需新增前端分支代码；`intervals=SUPPORTED_INTERVALS`
+   保证前端任意周期可运行。详情与边界见 `.memory/94-strategy-smc-zigzag-sweep-choch.md`。
+
 ### 策略层测试清单
 
 1. 多/空各一次往返，入场价=信号根收盘、收益按成本扣减。
@@ -1674,6 +1686,11 @@ def monitor_trade(card, bars, *, timeout_bars=None, fee=..., slippage=...) -> Pa
     翻转根入场、止损取当时可见已确认前低/前高、无效跳过、`reward_multiple`/`risk_pct`/
     `trail_start_r`/`trail_distance_r`/`max_hold_bars`/`initial_capital` 接线、
     可配置关闭、默认持仓不超 500 根、`INDEPENDENT` 不限并发、截断无前视。
+23. **ZigZag 扫损 CHoCH FVG/OB 回踩**：双层 ZigZag 等高点/等低点与 Higher Low 参考位（含回退、排除扫盘后
+    低点）、扫盘超时与 CHoCH 最小位移、FVG/OB 交集与非重合开关、区域形成后才允许回踩、FVG 远端与扫盘极值
+    收盘失效、回踩超时、RSI 背离与 50 中轴过滤、pool/2R/3R 目标与 `min_rr`、止损缓冲与几何边界、多空单向模式、
+    多空镜像对称、同根多空互斥、`STATIC` 校验、`run_backtest` 端到端、`/api/backtest`（full 不写台账）与
+    `/api/strategies` 元数据、多截断点逐位无前视与幂等性。
 
 ## 逐根回放设计（L4.10）
 

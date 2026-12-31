@@ -67,6 +67,7 @@ _EXPECTED_MODES: dict[str, ExitMode] = {
     "daily_bias_trend_pullback": ExitMode.HYBRID,
     "daily_bias_countertrend_retest": ExitMode.HYBRID,
     "alpha_fvg_break": ExitMode.HYBRID,
+    "smc_zigzag_sweep_choch": ExitMode.STATIC,
 }
 
 

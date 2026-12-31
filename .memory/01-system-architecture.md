@@ -760,7 +760,8 @@ P2 不接 `/api/overview`、不改前端；它只回答“哪些 setup 有资格
 ### indicators.py（指标算术核心）
 
 `wilders_atr(high, low, close, period) / sma_seeded_ema(close, period) /
-money_flow_index(high, low, close, volume, period) / macd(close, fast, slow, signal)`，
+money_flow_index(high, low, close, volume, period) / relative_strength_index(close, period) /
+macd(close, fast, slow, signal)`，
 以及 Squeeze Momentum 用的窗口原语 `simple_moving_average / rolling_stdev /
 rolling_max / rolling_min / linear_regression_value / true_range`，全部纯 Python（numpy）实现。
 
@@ -911,6 +912,7 @@ ATR 与 Episode 列表。**只拼装，不重复任何一层逻辑**；回测、
 | `builtins/daily_bias_structure.py` | `daily_bias_trend_pullback` / `daily_bias_countertrend_retest`：5m 执行、1d 前一日日K实体定偏向（`requires_htf=True`，`htf_minutes=1440`）。顺势回踩 = 结构同向 + 回抽 EMA200 + AlphaTrend 重新同向且收盘越过 `alpha_value`；逆势转折 = 结构反向 + 首次 LH/HL 确认后回抽该折点 + AlphaTrend 重新同向且收盘越过 `alpha_value`。止损取关键位 ± `stop_buffer_atr`，止盈取满足 `min_rr` 的最近对侧已确认折点；日偏向反转平仓；单仓。口径见 `.memory/28-preregistration-daily-bias-structure.md` |
 | `builtins/alpha_zigzag_fvg_pullback.py` | `alpha_zigzag_fvg_pullback`：线段确认后做已确认段方向（base `invert=1`）；段内首个同向 FVG 近端边缘挂限价，首触成交；止盈放回调段首个反向 FVG；无 FVG 回退到反转根收盘；下一反转收盘出场、无价格止损；单仓 |
 | `builtins/alpha_breakout_no_overlap.py` | `alpha_breakout_no_overlap`：折点确认根做新段方向；仅当最近三条折点腿（折点价格区间）没有共同价格区域时入场；止损取最近反向确认折点极值并固定不动，止盈按 `risk_reward`（默认 3）倍 R；取消反向突破平仓、单仓；`require_no_overlap=0` 关闭过滤器；`invert=1` 为镜像 |
+| `builtins/smc_zigzag_sweep_choch.py` | `smc_zigzag_sweep_choch`：外层价格 ZigZag 最近两个高点/低点近似等高/等低（`eq_tolerance_atr`）→ 反向刺破池线（扫流动性）→ 内层价格 ZigZag 最后抬升/降低折点（缺失回退外层中间折点）被收盘突破（看跌/看涨 CHoCH）且位移 ≥ `min_drop_atr` → 并行等待两类回踩区：破位点区（CHoCH 参考位本身，支撑阻力转换，默认 `sr_retest=1` 开启）或 `fvg_bars` 内形成的同向 FVG 区（默认直接以 FVG 为回踩区；`require_ob_overlap=1` 时要求与 OB 有正宽度重合交集）→ 任一区被首次回踩触及且未收盘击穿各自远端时市价入场；可选 RSI 背离与 RSI 50 中轴过滤；止损为扫盘极值 ∓ `stop_buffer_atr`×ATR，目标 pool/2R/3R 且满足 `min_rr`；`STATIC` + `SINGLE` + `DROP`，支持全部周期、多空可切；口径见 `.memory/94-strategy-smc-zigzag-sweep-choch.md` |
 
 策略是**向量化布尔信号**而不是 `on_bar` 对象：可纯函数测试、与指标层同构、天然无前视；
 持仓状态机只在 `engine.py` 出现一次。
@@ -1420,7 +1422,7 @@ analysis/divergence.py ──→ analysis/swings.py（Swing）+ analysis/labels.
 indicators.py ──→ 无（纯算术，叶子；ATR / EMA / MFI / MACD 的唯一实现）
 analysis/chanlun/ ──→ zigzag.py（PivotKind / ZigzagPivot）+ indicators.py（macd）；不依赖 server
 atr.py ──→ indicators.py（wilders_atr / sma_seeded_ema；叶子，不反向依赖）
-oscillators.py ──→ indicators.py（money_flow_index；叶子；与 atr.py 同级）
+oscillators.py ──→ indicators.py（money_flow_index / relative_strength_index；叶子；与 atr.py 同级）
 squeeze_momentum.py ──→ indicators.py（simple_moving_average / rolling_stdev / rolling_max / rolling_min / linear_regression_value / true_range；叶子；与 atr.py 同级）
 evaluation/squeeze_momentum_report.py ──→ squeeze_momentum.py + atr.py + research/stats.py（wilson_interval）+ instruments.py + evaluation/corpus.py（market_path）；不 import server/strategy
 evaluation/divergence_report.py ──→ analysis/divergence.py + analysis/price_zigzag.py + analysis/barriers.py + oscillators.py + atr.py + research/{evidence,ledger,stats}.py + evaluation/{rule_stats,setup_registry}.py

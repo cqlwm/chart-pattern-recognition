@@ -1,4 +1,4 @@
-"""振荡器叶子模块：MFI，供背离事实层使用。
+"""振荡器叶子模块：MFI 与 RSI，供背离事实层与策略层使用。
 
 与 `atr.py` 同为叶子位置：算术实现在纯 Python 的 `indicators.py`，本模块只做入参
 校验与类型适配，让 `analysis/` 与 `evaluation/` 都能依赖它而不互相依赖。
@@ -13,9 +13,9 @@ from __future__ import annotations
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-from .indicators import money_flow_index
+from .indicators import money_flow_index, relative_strength_index
 
-__all__ = ["mfi_series"]
+__all__ = ["mfi_series", "rsi_series"]
 
 
 def _finite_series(values: ArrayLike, name: str) -> NDArray[np.float64]:
@@ -71,3 +71,32 @@ def mfi_series(
         raise ValueError("high/low/close/volume 长度必须一致")
 
     return money_flow_index(high_arr, low_arr, close_arr, volume_arr, period)
+
+
+def rsi_series(close: ArrayLike, period: int = 14) -> NDArray[np.float64]:
+    """计算 Wilder RSI，warmup 区为 NaN（首个有效值在 ``index = period``）。
+
+    算术口径见 `indicators.relative_strength_index`：种子取第 `1..period` 根涨跌的简单平均，
+    全平种子返回 0.0、纯涨返回 100.0（与 TA-Lib 0.8.2 一致，误差 ≤1e-12）。
+
+    Parameters
+    ----------
+    close : ArrayLike
+        收盘价一维序列。
+    period : int, optional
+        RSI 周期，需 ≥ 2（TA-Lib 同要求），默认 14。
+
+    Returns
+    -------
+    NDArray[np.float64]
+        与输入等长，取值 [0, 100]；空输入返回空数组。
+
+    Raises
+    ------
+    ValueError
+        `close` 非一维、含 NaN/Inf，或 `period` < 2。
+    """
+    if period < 2:
+        raise ValueError(f"period 必须 >= 2，实际 {period}")
+    close_arr = _finite_series(close, "close")
+    return relative_strength_index(close_arr, period)

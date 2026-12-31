@@ -39,6 +39,7 @@ from .builtins.htf_pullback import HtfPullback, HtfPullbackV2, HtfPullbackV3
 from .builtins.setups import RangeBreakout, RangeReversal, TrendPullback
 from .builtins.smc import LiquiditySweep, OrderBlockRetest
 from .builtins.smc_structure_fvg import SmcStructureFvg
+from .builtins.smc_zigzag_sweep_choch import SmcZigzagSweepChochStrategy
 from .builtins.symmetric_triangle import SymmetricTriangleBreakout
 from .builtins.trendline import TrendlineBreakKeylevel
 from .builtins.zone import ZoneEntry
@@ -81,6 +82,7 @@ _BUILTINS: tuple[Strategy, ...] = (
     DailyBiasCountertrendRetest(),
     AlphaFvgBreak(),
     AlphaFlipRiskSizing(),
+    SmcZigzagSweepChochStrategy(),
 )
 
 STRATEGIES: dict[str, Strategy] = {item.id: item for item in _BUILTINS}

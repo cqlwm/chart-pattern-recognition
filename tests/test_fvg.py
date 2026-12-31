@@ -159,6 +159,22 @@ def test_fvg_age_limit() -> None:
     assert len(active[4]) == 0
 
 
+def test_fvg_age_limit_ignores_invalidation_beyond_max_age() -> None:
+    # formed=2 看涨缺口 gap_low=100.0，直到第 6 根收盘 99.0 才收盘跌破；
+    # max_age_bars=1 时 expires_index 必须取年龄上界 2+1+1=4，而不是窗口外失效根 6。
+    high, low, close, atr = _arrays(
+        [101.0, 102.0, 106.0, 105.0, 105.0, 105.0, 104.0],
+        [100.0, 101.0, 103.0, 101.0, 101.0, 101.0, 98.0],
+        [100.5, 101.5, 105.0, 102.0, 102.0, 102.0, 99.0],
+    )
+
+    fvgs = detect_fvgs(high, low, close, atr, max_age_bars=1)
+
+    assert len(fvgs) == 1
+    assert fvgs[0].formed_index == 2
+    assert fvgs[0].expires_index == 4
+
+
 # ---------------------------------------------------------------------------
 # 活动列表与选择
 # ---------------------------------------------------------------------------

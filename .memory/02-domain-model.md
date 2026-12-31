@@ -1134,6 +1134,32 @@ notional × net`，`StrategyTrade.risk` 为含成本风险距离 d。`Barriers.t
    （空）；成交价按限价记账，不模拟跳空改善。
 5. 成交根的 `barriers` 仍按该根索引读取；引擎跳过入场根本身，因此成交根不判止盈。
 
+### ZigZag 扫流动性 × CHoCH × FVG/OB 回踩策略（`smc_zigzag_sweep_choch`）
+
+纯策略层派生对象，不落库；`family = strategy-smc-zigzag-sweep-choch`，默认全区间/训练段回测不写台账。
+
+- `SweepChochSpec`：不可变参数快照，字段与 `ParamSpec` 一一对应（`direction_mode` 0 双向 / 1 仅多 / 2 仅空；
+  `atr_period`、`zigzag_k`、`inner_k`、`eq_tolerance_atr`、`min_separation_bars`、`min_pullback_atr`、
+  `max_choch_bars`、`min_drop_atr`、`fvg_bars`、`min_gap_atr`、`require_ob_overlap`、`sr_retest`、`max_retest_bars`、
+  `rsi_divergence`、`rsi_mid_filter`、`rsi_period`、`stop_buffer_atr`、`target_rule`（0 pool / 1 2R / 2 3R）、
+  `min_rr`、`max_hold`、`cooldown_bars`）。
+- `SetupStage`：`IDLE → SWEPT → RETEST → IDLE`（每次完成入场信号、超时或失效即回到 `IDLE`；
+  同一对外层折点对只武装一次）。多空各一个独立跟踪器，策略内不维护持仓或撮合状态。
+- 折点与缺口可见性：外层/内层折点分别来自 `analysis/price_zigzag.py`（外层 `zigzag_k`、内层 `inner_k`），
+  在 bar `t` 只消费 `confirm_index <= t` 的折点；CHoCH 参考位要求 `confirm_index < t` 且折点形成于扫盘极值之前，
+  不用扫盘后新形成的低点冒充 Higher Low；FVG 区回踩必须发生在 `t > zone_ready_index`（区域已完全确认之后）。
+- 两个并行回踩区（任一区首次被触碰即在当根收盘评估入场，随后消耗 setup）：`sr_retest=1`（默认）时破位点区
+  就是 CHoCH 参考位 `level`（支撑阻力转换），从 `t > choch_index` 起可触碰，`t - choch_index > max_retest_bars`
+  或收盘回到 `level` 另一侧即失效；FVG 区只取扫盘极值之后形成、在当根仍有效（未收盘击穿远端）的同向 FVG，
+  OB 为 FVG 首根之前、不早于扫盘极值根的最后一根异色 K 线（无则取扫盘极值根），区间取 `[low, high]`；
+  `require_ob_overlap`（默认 0）为 1 时 FVG 区为 FVG ∩ OB 非空交集，否则（默认）为 FVG 本身，收盘击穿 FVG 远端
+  或 `t - zone_ready_index > max_retest_bars` 即失效。收盘击穿扫盘极值或两区都失效即整体作废。
+- 屏障与方向：入场价为信号根收盘；止损 = 扫盘极值 ± `stop_buffer_atr`×ATR；目标按 `target_rule`（pool 为入场价
+  外侧最近且截至入场根未被刺破的已确认外层对侧折点）；pool 无可用目标或盈亏比 < `min_rr` 跳过。同根多空同时
+  触发则整根放弃，绝不同时输出 `entry_long` 与 `entry_short`。
+- RSI 口径：`oscillators.rsi_series`（Wilder RSI，首个有效值在 `index = period`，全平种子按 TA-Lib 口径为 0，
+  纯涨为 100）；背离比较扫盘极值根与第二个池折点根的已收盘 RSI；50 中轴过滤为入场根 RSI < 50（空）/ > 50（多）。
+
 ### 研究台状态（DeskStatus）
 
 `draft / pending / failed / passed / retired`，由证据行与台账推导，不重算统计。

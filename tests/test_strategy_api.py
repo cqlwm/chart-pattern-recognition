@@ -98,6 +98,7 @@ def test_strategies_endpoint_lists_flip_strategy() -> None:
         "daily_bias_countertrend_retest",
         "alpha_fvg_break",
         "alpha_flip_risk_sizing",
+        "smc_zigzag_sweep_choch",
     ]
     assert [param["name"] for param in rows[0]["params"]] == [
         "atr_period",
