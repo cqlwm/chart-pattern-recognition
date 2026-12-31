@@ -1592,35 +1592,29 @@ P0 只有事实快照与日志；`MarketSnapshot` 不计算 R、不产出 setup�
 
 ## 运行形态
 
+`start.sh` 只有两个参数：`--runtime local|docker`（默认 `local`）与
+`--services a,b,c|all`（默认 `all`）。服务名与 `docker-compose.yml` 的 service 一致：
+`chart-backend`、`chart-frontend`、`arena-frontend`、`trader`、`jobs`、`scan`。
+
 ```bash
-./start.sh                    # 本地默认：API + 前端 + 收敛扫描，不启动 trader/jobs
-./start.sh --trader           # 追加交易运行时（本地调试账本）
-./start.sh --no-scan          # 去掉收敛扫描（只做图表/研究时用）
-./start.sh --docker           # Docker：api + scan
-./start.sh --docker --server  # 服务器：api + scan + trader + jobs 常驻
+./start.sh                                            # 本地全部服务（= --runtime local --services all）
+./start.sh --services chart-backend,chart-frontend    # 本地只起后端 + 图表前端
+./start.sh --services chart-backend,chart-frontend,arena-frontend,scan   # 不含 trader/jobs
+./start.sh --runtime docker                           # Docker 全部服务（后台）
+./start.sh --runtime docker --services chart-backend,scan
+./start.sh --dry-run                                  # 只打印解析结果与将执行的命令
 ```
+
+- `--services` 精确指定服务集合（逗号分隔，`all` = 全部 6 个），按
+  `chart-backend → chart-frontend → arena-frontend → trader → jobs → scan` 归一化；
+  未知服务/空列表退出码 2。
+- `--runtime docker` 一律后台 `docker compose up -d --build <services>`；无前台模式。
+- 默认 `all` 在本机也会同时启动 `trader` 与 `jobs`；只做图表/研究时显式给出
+  不含它们的服务列表，避免与服务器上的账本/前向数据产生两个写者。
+- `scan` 只读 K 线、写 `.data/convergence/`，不参与交易执行。
 
 页面不直接访问 Binance：行情、AlphaTrend、zigzag、形态与策略回测都在 Python 侧完成。
 图表展示层的 EMA/成交量由前端从已加载 K 线计算，只用于显示，不参与策略、证据或研究判定。
-
-参数矩阵（`start.sh --dry-run` 可打印解析结果）：
-
-| 命令 | api | web | trader | jobs | scan |
-| --- | --- | --- | --- | --- | --- |
-| `./start.sh` | ✅ | ✅ | ❌ | ❌ | ✅ |
-| `./start.sh --no-scan` | ✅ | ✅ | ❌ | ❌ | ❌ |
-| `./start.sh --trader` | ✅ | ✅ | ✅ | ❌ | ✅ |
-| `./start.sh --docker` | ✅ | ❌ | ❌ | ❌ | ✅ |
-| `./start.sh --docker --service both` | ✅ | ✅ | ❌ | ❌ | ✅ |
-| `./start.sh --docker --server` | ✅ | ❌ | ✅ | ✅ | ✅ |
-| `./start.sh --docker --server --service both` | ✅ | ✅ | ✅ | ✅ | ✅ |
-
-- `--service backend|web|both` 只控制前端；Docker 默认 `backend`，本地默认 `both`。
-- `--role local|server` 控制运行时；本地默认 `local`（不启动 trader/jobs），
-  `--server` 是 `--role server` 的简写。
-- `scan` 默认随 API 启动（本地与 Docker 都是），`--no-scan` 关闭；它只读 K 线、
-  写 `.data/convergence/`，不参与交易执行，因此不受 `--role` 影响。
-- Docker 默认后台 `up -d --build`；`--foreground` 前台跟随日志。
 
 ## 复盘台（L4.9，2026-11-14 落地）
 
@@ -1732,19 +1726,19 @@ uv run cpr trader run
 两者共享 `.data/trading/trading.db`（WAL）。研究服务崩溃不应中断交易运行时；
 交易运行时崩溃后，下次启动按账本恢复运行与持仓，并从最新已收盘 bar 继续。
 
-### 部署形态（Docker，2026-12-12 改为五服务）
+### 部署形态（Docker，2026-12-31 六服务）
 
-`docker-compose.yml` 定义五个服务，共用同一个后端镜像，由 `start.sh` 选择启动哪些：
+`docker-compose.yml` 定义六个服务，服务名与 `start.sh --services` 一致；四个后端服务共用同一个后端镜像：
 
 ```
-web(nginx) ──/api──▶ api(uvicorn)
-                       ├─ .data/、evidence/ bind mount
+chart-frontend(nginx) ──/api──▶ chart-backend(uvicorn)
+arena-frontend(nginx)  ──/api──▶        ├─ .data/、evidence/ bind mount
 trader(cpr trader run) ─┐
 jobs(cpr jobs run)      ├─ 共享同一份 .data bind mount
 scan(cpr scan run)      ┘
 ```
 
-- `api`：只读研究/图表接口 + `/api/query/*`；不写账本。
+- `chart-backend`：只读研究/图表接口 + `/api/query/*`；不写账本。
 - `trader`：交易账本唯一写者，不暴露端口。
 - `jobs`：单进程顺序调度，避免并发写同一批文件：
   - 衍生品采集：每小时第 5 分钟，8 品种 × 4 指标，`period=1h`，回看 30 天；
@@ -1753,11 +1747,12 @@ scan(cpr scan run)      ┘
   - 运行记录 `.data/jobs/runs.jsonl`，心跳 `.data/jobs/heartbeat.json`，
     compose healthcheck 以心跳 2 小时未更新判死。
 - `scan`：收敛扫描常驻进程，只读 K 线、写 `.data/convergence/`；心跳由每轮结束写入，
-  compose healthcheck 以心跳 30 分钟未更新判死。默认随 API 启动，`--no-scan` 关闭。
-  与 API 通过 SQLite WAL 共享候选库，不需要消息队列。
-- `web`：`npm run build` 产物由 nginx 托管并反代 `/api` 到 `api:8000`；无热更新。
+  compose healthcheck 以心跳 30 分钟未更新判死。由 `--services` 选择（默认 `all` 含）。
+  与 chart-backend 通过 SQLite WAL 共享候选库，不需要消息队列。
+- `chart-frontend`：`npm run build` 产物由 nginx 托管并反代 `/api` 到 `chart-backend:8000`；无热更新。
+- `arena-frontend`：同样 nginx 托管，监听 `ARENA_FRONTEND_PORT`（默认 5174）。
 - 所有服务 `restart: unless-stopped`、`TZ=UTC`；宿主端口由 `BACKEND_PORT` /
-  `FRONTEND_PORT` 控制。
+  `FRONTEND_PORT` / `ARENA_FRONTEND_PORT` 控制。
 
 跨容器共享 `.data` 的前提是 Linux 宿主：SQLite WAL 与 parquet 的 POSIX 锁在
 bind mount 上可靠。macOS Docker Desktop 的 virtiofs 对跨容器锁支持不完整，
@@ -1808,4 +1803,4 @@ GET /api/query/jobs/{runs,heartbeat}
 - 详细设计见 `.memory/58-game-arena.md`。
 - P1 增加 tick 引擎（`arena/engine.py`、`arena/runner.py`、`arena/feed.py`）、工具网关（`arena/gateway.py` + `/api/arena/tools/*` 与交易/决策/复盘/打工写接口）和 AI Worker（`arena/llm.py`、`arena/worker.py`，`cpr arena run` / `cpr arena worker`）；tick 引擎是 live 游戏库唯一状态写者，工具写入以挂单/决策/复盘/打工请求入队。
 - P2 增加配置注册表（`arena/config_service.py` + `/api/arena/config`）与前端配置页 `#/config`：配置 LLM 提供商/模型、选手模型与运行参数、引擎/赛季参数；API Key 仍只从环境变量读取，不落库。
-- 部署：两个前端保持独立 app（`frontends/chart/` 5173、`frontends/arena/` 5174），统一由 `Dockerfile`（`web` / `arena_web` target）、`docker-compose.yml`（`web` / `web-arena` 服务）与 `start.sh` 启动。
+- 部署：两个前端保持独立 app（`frontends/chart/` 5173、`frontends/arena/` 5174），统一由 `Dockerfile`（`web` / `arena_web` target）、`docker-compose.yml`（`chart-frontend` / `arena-frontend` 服务）与 `start.sh` 启动。

@@ -29,21 +29,23 @@
 
 ## 启动
 
-一键启动本地开发服务（默认后端 + 前端，Ctrl+C 同时停止；首次运行会自动补装
-前端依赖，日志按 `[back]` / `[web]` / `[trader]` 前缀分流）：
+`start.sh` 只有两个参数：`--runtime local|docker`（默认 `local`）与
+`--services a,b,c|all`（默认 `all`）。服务名：`chart-backend`、`chart-frontend`、
+`arena-frontend`、`trader`、`jobs`、`scan`（与 `docker-compose.yml` 的 service 一一对应）。
 
 ```bash
-./start.sh            # 后端 + 前端 + 收敛扫描
-./start.sh --trader   # 追加交易运行时（本地模拟盘）
-./start.sh --no-scan  # 只做图表/研究，不跑全市场扫描
+./start.sh                                            # 本地全部服务（= --runtime local --services all）
+./start.sh --services chart-backend,chart-frontend    # 本地只起后端 + 图表前端
+./start.sh --services chart-backend,chart-frontend,arena-frontend,scan   # 本地不跑 trader/jobs
+./start.sh --dry-run                                  # 只打印解析结果与将执行的命令
 ```
 
-本地默认**不启动**交易运行时会话与服务器任务，避免和服务器上的账本/前向数据
-产生两个写者；需要本地跑交易账本时显式加 `--trader`。收敛扫描默认随 API 启动，
-只读 K 线、写 `.data/convergence/`，不参与交易执行。
+> 默认 `--services all` 会同时启动 `trader`（账本唯一写者）与 `jobs`（常驻采集/前向任务）。
+> 只做图表/研究时显式给出不含它们的服务列表，避免与服务器上的账本/前向数据产生两个写者。
 
-端口可通过环境变量覆盖：`BACKEND_PORT` / `FRONTEND_PORT`。
-任一服务退出时，其余服务会一并停止。
+Ctrl+C 同时停止全部服务；首次运行会自动补装前端依赖，日志按 `[chart-backend]` /
+`[chart-frontend]` 等前缀分流。端口可通过环境变量覆盖：`BACKEND_PORT` /
+`FRONTEND_PORT` / `ARENA_FRONTEND_PORT`。任一服务退出时，其余服务会一并停止。
 
 也可手动分别启动。终端一，启动后端与交易运行时：
 
@@ -65,17 +67,17 @@ npm run dev
 ### Docker 部署
 
 ```bash
-./start.sh --docker                      # API + 收敛扫描（默认）
-./start.sh --docker --service both       # API + 扫描 + 前端
-./start.sh --docker --server             # 服务器：API + 扫描 + trader + jobs
-./start.sh --docker --server --service both   # 全部服务
+./start.sh --runtime docker                                   # 全部 6 个服务（后台）
+./start.sh --runtime docker --services chart-backend,scan     # 只起后端 + 收敛扫描
+./start.sh --runtime docker --services chart-backend,trader,jobs
 ```
 
-- 五个服务共用后端镜像：`api`（uvicorn）、`scan`（`cpr scan run`，区间收敛扫描）、
+- 六个服务与 `--services` 同名：`chart-backend`（uvicorn）、
+  `chart-frontend`（nginx 托管图表终端，反代 `/api` 到 `chart-backend:8000`）、
+  `arena-frontend`（nginx 托管竞技场前端）、`scan`（`cpr scan run`，区间收敛扫描）、
   `trader`（`cpr trader run`，账本唯一写者）、
-  `jobs`（衍生品 1h 采集 + 前向 paper 4h 更新）、`web`（nginx 托管生产构建，
-  反代 `/api` 到 `api:8000`）。
-- 默认后台启动（`up -d --build`）；`--foreground` 前台跟随日志。
+  `jobs`（衍生品 1h 采集 + 前向 paper 4h 更新）。
+- Docker 模式一律后台启动（`up -d --build`）。
   查看日志 `docker compose logs -f`，停止 `docker compose down`。
 - `.data/`（行情缓存、采集数据、交易账本、jobs 运行记录）与 `evidence/` 以
   bind mount 持久化；所有服务 `restart: unless-stopped`、`TZ=UTC`。
@@ -88,7 +90,7 @@ npm run dev
 服务器上的更新方式：
 
 ```bash
-git pull && ./start.sh --docker --server
+git pull && ./start.sh --runtime docker
 ```
 
 ### 服务器查询接口与本地拉取
@@ -99,7 +101,7 @@ K 线不长期存。接口只读、Bearer token 鉴权：
 ```bash
 # 服务器启动时设置 token；未设置时仅允许回环地址访问
 export CPR_QUERY_TOKEN='<长随机串>'
-./start.sh --docker --server
+./start.sh --runtime docker
 ```
 
 ```http
@@ -1233,7 +1235,7 @@ uv run python -m chart_pattern_recognition.evaluation.zone_entry_report
 ## 交易台（P0 模拟盘）
 
 在图表终端内接入受控执行层。P0 只支持本地模拟账户与币安 USDT-M 永续，
-不接实盘/测试网。`./start.sh --trader` 会同时拉起 API、前端与交易运行时；
+不接实盘/测试网。`./start.sh`（默认全部服务）会同时拉起 API、两端前端与交易运行时；
 手动启动方式如下：
 
 ```bash

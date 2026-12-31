@@ -1,10 +1,8 @@
 name: chart-pattern-recognition
 
-# 服务共用同一个后端镜像；start.sh 只启动需要的服务：
-#   backend（默认）→ api + scan
-#   web / both      → api + web + web-arena + scan
-#   --server        → 追加 trader + jobs
-#   --no-scan       → 去掉 scan
+# 服务名与 start.sh --services 的取值一致（chart-backend / chart-frontend /
+# arena-frontend / trader / jobs / scan）；start.sh 把服务列表直接传给 compose。
+# 默认：./start.sh --runtime docker 启动全部服务。
 x-app: &app
   build:
     context: .
@@ -16,7 +14,7 @@ x-app: &app
   restart: unless-stopped
 
 services:
-  api:
+  chart-backend:
     <<: *app
     command:
       - uvicorn
@@ -89,25 +87,25 @@ services:
       retries: 3
       start_period: 300s
 
-  web:
+  chart-frontend:
     build:
       context: .
       target: web
     image: chart-pattern-recognition-web:local
     depends_on:
-      api:
+      chart-backend:
         condition: service_healthy
     ports:
       - "${FRONTEND_PORT:-5173}:80"
     restart: unless-stopped
 
-  web-arena:
+  arena-frontend:
     build:
       context: .
       target: arena_web
     image: chart-pattern-recognition-arena-web:local
     depends_on:
-      api:
+      chart-backend:
         condition: service_healthy
     ports:
       - "${ARENA_FRONTEND_PORT:-5174}:80"

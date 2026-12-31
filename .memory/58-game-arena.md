@@ -108,7 +108,7 @@ arena_events(id INTEGER PK AUTOINCREMENT, ts, kind, agent_id, symbol, message)
 
 - 技术栈：Vite + 原生 TypeScript + `lightweight-charts`，与现有 `frontends/chart/` 同源但完全独立，端口 5174。
 - 部署：保持两个独立前端 app；`Dockerfile`（`arena-web-build` → `arena_web`）、`docker-compose.yml`
-  （`web-arena` 服务，`ARENA_FRONTEND_PORT` 默认 5174）与 `start.sh`（`web`/`both` 同时启动 5173 与 5174）均已纳入。
+  （`arena-frontend` 服务，`ARENA_FRONTEND_PORT` 默认 5174）与 `start.sh`（`--services` 含 `arena-frontend` 时启动 5174）均已纳入。
 - 路由：hash 路由；`#/` 竞技场首页、`#/agent/{id}` 选手详情、`#/leaderboard` 排行榜。
 - 视觉：暗色电竞转播台风格，选手固定代表色与首字母头像；状态徽章区分交易/持仓/复盘/打工/破产；
   涨绿跌红（币安习惯）；用户无手动交易入口。
