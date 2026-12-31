@@ -12,7 +12,12 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from chart_pattern_recognition.atr import atr_series
+from chart_pattern_recognition.core.atr import atr_series
+from chart_pattern_recognition.core.instruments import Market
+from chart_pattern_recognition.core.squeeze_momentum import (
+    SqueezeState,
+    squeeze_momentum,
+)
 from chart_pattern_recognition.evaluation.corpus import market_path
 from chart_pattern_recognition.evaluation.squeeze_momentum_report import (
     BaselineKey,
@@ -39,9 +44,7 @@ from chart_pattern_recognition.evaluation.squeeze_momentum_report import (
     squeeze_runs,
     tally_facts,
 )
-from chart_pattern_recognition.instruments import Market
 from chart_pattern_recognition.research.stats import wilson_interval
-from chart_pattern_recognition.squeeze_momentum import SqueezeState, squeeze_momentum
 
 
 def _bars_from_close(

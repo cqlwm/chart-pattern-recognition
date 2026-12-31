@@ -1,4 +1,5 @@
 {
   "typeCheckingMode": "strict",
-  "include": ["chart_pattern_recognition", "tests"]
+  "include": ["src/chart_pattern_recognition", "tests"],
+  "extraPaths": ["src"]
 }

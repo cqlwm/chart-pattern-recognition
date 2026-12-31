@@ -10,7 +10,7 @@ from chart_pattern_recognition.analysis.convergent_spring import (
     detect_convergent_springs,
     spec_hash,
 )
-from chart_pattern_recognition.zigzag import PivotKind, ZigzagPivot
+from chart_pattern_recognition.core.zigzag import PivotKind, ZigzagPivot
 
 
 def _pivot(

@@ -12,7 +12,7 @@ from chart_pattern_recognition.analysis.pools import (
     resolve_target,
 )
 from chart_pattern_recognition.analysis.swings import Swing
-from chart_pattern_recognition.zigzag import PivotKind
+from chart_pattern_recognition.core.zigzag import PivotKind
 
 
 def _swing(index: int, price: float, kind: PivotKind, confirm: int | None = None) -> Swing:

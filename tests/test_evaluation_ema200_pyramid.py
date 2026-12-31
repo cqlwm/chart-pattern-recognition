@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import numpy as np
 
+from chart_pattern_recognition.core.instruments import Market
 from chart_pattern_recognition.evaluation.alpha_ema200_pyramid import (
     build_cycles,
     drawdown,
     symbol_pnl_curve,
 )
-from chart_pattern_recognition.instruments import Market
 from chart_pattern_recognition.strategy.contracts import ExitKind, StrategyTrade
 
 

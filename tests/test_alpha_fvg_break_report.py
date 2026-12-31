@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from chart_pattern_recognition.core.instruments import Market
 from chart_pattern_recognition.evaluation.alpha_fvg_break_report import (
     COST,
     GroupSummary,
@@ -15,7 +16,6 @@ from chart_pattern_recognition.evaluation.alpha_fvg_break_report import (
     summarize_group,
     summarize_symbol,
 )
-from chart_pattern_recognition.instruments import Market
 from chart_pattern_recognition.strategy.contracts import ExitKind, StrategyTrade
 
 

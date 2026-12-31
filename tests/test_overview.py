@@ -38,14 +38,14 @@ from chart_pattern_recognition.analysis.snapshot import (
     TrendSide,
     build_snapshot,
 )
-from chart_pattern_recognition.patterns import (
+from chart_pattern_recognition.core.patterns import (
     FormingReason,
     PatternDirection,
     PatternKind,
     PatternMatch,
     PatternStatus,
 )
-from chart_pattern_recognition.zigzag import PivotKind, ZigzagPivot
+from chart_pattern_recognition.core.zigzag import PivotKind, ZigzagPivot
 
 
 def _frame(

@@ -11,7 +11,7 @@ from chart_pattern_recognition.analysis.dealing_range import (
     dealing_range,
 )
 from chart_pattern_recognition.analysis.swings import Swing
-from chart_pattern_recognition.zigzag import PivotKind
+from chart_pattern_recognition.core.zigzag import PivotKind
 
 
 def _swing(index: int, kind: PivotKind, price: float, *, right: int = 2) -> Swing:

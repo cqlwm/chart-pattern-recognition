@@ -10,7 +10,7 @@ from chart_pattern_recognition.analysis.liquidity import (
     untapped_pools,
 )
 from chart_pattern_recognition.analysis.swings import Swing
-from chart_pattern_recognition.zigzag import PivotKind
+from chart_pattern_recognition.core.zigzag import PivotKind
 
 
 def _swing(index: int, kind: PivotKind, price: float, *, right: int = 2) -> Swing:

@@ -19,7 +19,7 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
-from chart_pattern_recognition.indicators import (
+from chart_pattern_recognition.core.indicators import (
     linear_regression_value,
     rolling_max,
     rolling_min,
@@ -27,7 +27,7 @@ from chart_pattern_recognition.indicators import (
     simple_moving_average,
     true_range,
 )
-from chart_pattern_recognition.squeeze_momentum import (
+from chart_pattern_recognition.core.squeeze_momentum import (
     SqueezeMomentum,
     SqueezeState,
     bollinger_bands,

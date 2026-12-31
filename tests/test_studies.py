@@ -10,7 +10,6 @@ import pandas as pd
 import pytest
 from numpy.typing import ArrayLike
 
-from chart_pattern_recognition.alpha_trend_indicator import alpha_trend_indicator
 from chart_pattern_recognition.analysis.chanlun import (
     CHANLUN_VERSION,
     chanlun_analysis,
@@ -26,6 +25,16 @@ from chart_pattern_recognition.analysis.trend_channel import (
     TrendChannel,
     build_trend_channel,
     latest_channel_lines,
+)
+from chart_pattern_recognition.core.alpha_trend_indicator import alpha_trend_indicator
+from chart_pattern_recognition.core.squeeze_momentum import (
+    SqueezeState,
+    squeeze_momentum,
+)
+from chart_pattern_recognition.core.zigzag import (
+    ZigzagPivot,
+    ZigzagResult,
+    zigzag_indicator,
 )
 from chart_pattern_recognition.server import studies as studies_module
 from chart_pattern_recognition.server.studies import (
@@ -46,15 +55,6 @@ from chart_pattern_recognition.server.studies import (
     TrendChannelStudy,
     ZigzagStudy,
     build_study_datasets,
-)
-from chart_pattern_recognition.squeeze_momentum import (
-    SqueezeState,
-    squeeze_momentum,
-)
-from chart_pattern_recognition.zigzag import (
-    ZigzagPivot,
-    ZigzagResult,
-    zigzag_indicator,
 )
 
 
@@ -174,7 +174,7 @@ def test_zigzag_study_uses_custom_params_and_labels() -> None:
 
 
 def test_zigzag_labels_match_chart_for_default_params() -> None:
-    from chart_pattern_recognition.instruments import Instrument, Market
+    from chart_pattern_recognition.core.instruments import Instrument, Market
     from chart_pattern_recognition.server.chart_payloads import build_chart_response
 
     df = _frame()

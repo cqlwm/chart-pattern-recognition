@@ -6,13 +6,13 @@ import numpy as np
 import pandas as pd
 
 from chart_pattern_recognition.analysis.chip_distribution import ChipSpec
+from chart_pattern_recognition.core.instruments import Market
 from chart_pattern_recognition.evaluation.chip_distribution_report import (
     ascii_histogram,
     build_spec,
     probe_symbol,
     render_text,
 )
-from chart_pattern_recognition.instruments import Market
 
 
 def _frame(bars: int = 240) -> pd.DataFrame:

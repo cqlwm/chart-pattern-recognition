@@ -19,6 +19,7 @@ from chart_pattern_recognition.analysis.structure_events import (
     StructureEventKind,
     TrendBias,
 )
+from chart_pattern_recognition.core.zigzag import PivotKind
 from chart_pattern_recognition.strategy.builtins.smc_structure_fvg import plan_signals
 from chart_pattern_recognition.strategy.contracts import (
     FrameEnd,
@@ -26,7 +27,6 @@ from chart_pattern_recognition.strategy.contracts import (
     TrailingStop,
 )
 from chart_pattern_recognition.strategy.registry import get_strategy, param_defaults
-from chart_pattern_recognition.zigzag import PivotKind
 
 
 def _event(index: int, direction: int, close: float = 100.0) -> StructureEvent:

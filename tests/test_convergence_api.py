@@ -18,10 +18,10 @@ from chart_pattern_recognition.analysis.convergence import (
     ConvergenceStructure,
 )
 from chart_pattern_recognition.analysis.convergence_store import ConvergenceStore
-from chart_pattern_recognition.instruments import Market
+from chart_pattern_recognition.core.instruments import Market
+from chart_pattern_recognition.core.zigzag import PivotKind
 from chart_pattern_recognition.server import convergence
 from chart_pattern_recognition.server.app import app
-from chart_pattern_recognition.zigzag import PivotKind
 
 _NOW = 1_700_000_000
 

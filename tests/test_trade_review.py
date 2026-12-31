@@ -11,6 +11,7 @@ import pandas as pd
 import pytest
 
 from chart_pattern_recognition.analysis.snapshot import StructureState
+from chart_pattern_recognition.core.zigzag import PivotKind, ZigzagPivot
 from chart_pattern_recognition.evaluation.trade_review import (
     DEFAULT_REVIEW_SPEC,
     ReasonKind,
@@ -29,7 +30,6 @@ from chart_pattern_recognition.research.samples import (
     SampleOutcome,
     SampleRecord,
 )
-from chart_pattern_recognition.zigzag import PivotKind, ZigzagPivot
 
 _ENTRY_TIME = 50 * 3600
 _LOWER_STEP = 900

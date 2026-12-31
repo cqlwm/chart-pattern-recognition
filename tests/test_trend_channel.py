@@ -12,7 +12,7 @@ from chart_pattern_recognition.analysis.trend_channel import (
     build_trend_channel,
     latest_channel_lines,
 )
-from chart_pattern_recognition.zigzag import PivotKind, ZigzagPivot
+from chart_pattern_recognition.core.zigzag import PivotKind, ZigzagPivot
 
 
 def _pivot(

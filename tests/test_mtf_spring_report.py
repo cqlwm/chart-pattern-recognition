@@ -13,10 +13,10 @@ from chart_pattern_recognition.analysis.mtf_spring import (
     MtfTrade,
     SweepEvent,
 )
+from chart_pattern_recognition.core.zigzag import PivotKind, ZigzagPivot
 from chart_pattern_recognition.evaluation.mtf_spring_report import (
     summarize_trades,
 )
-from chart_pattern_recognition.zigzag import PivotKind, ZigzagPivot
 
 
 def _pivot(

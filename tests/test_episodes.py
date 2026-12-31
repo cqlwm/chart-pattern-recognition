@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from chart_pattern_recognition.core.zigzag import PivotKind, ZigzagPivot
 from chart_pattern_recognition.research.episodes import (
     DEFAULT_EPISODE_CONFIG,
     EpisodeConfig,
@@ -21,7 +22,6 @@ from chart_pattern_recognition.research.episodes import (
     build_episode,
     build_episodes,
 )
-from chart_pattern_recognition.zigzag import PivotKind, ZigzagPivot
 
 
 def _frame(

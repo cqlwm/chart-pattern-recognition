@@ -12,17 +12,17 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
-from chart_pattern_recognition import jobs
+from chart_pattern_recognition.core.instruments import Instrument
 from chart_pattern_recognition.evaluation import base_rate_forward
-from chart_pattern_recognition.instruments import Instrument
-from chart_pattern_recognition.jobs import (
+from chart_pattern_recognition.market.klines_store import KlineKey, KlineStore
+from chart_pattern_recognition.pipelines import jobs
+from chart_pattern_recognition.pipelines.jobs import (
     jobs_enabled,
     next_derivatives_due,
     next_forward_due,
     run_forever,
     run_once,
 )
-from chart_pattern_recognition.market.klines_store import KlineKey, KlineStore
 
 
 class _FakeClock:
@@ -267,13 +267,13 @@ def test_run_once_updates_base_rate_after_perp_bos(
         )
 
     monkeypatch.setattr(
-        "chart_pattern_recognition.jobs.perp_bos_forward.update", fake_perp
+        "chart_pattern_recognition.pipelines.jobs.perp_bos_forward.update", fake_perp
     )
     monkeypatch.setattr(
-        "chart_pattern_recognition.jobs.refresh_base_rate_5m", fake_refresh_5m
+        "chart_pattern_recognition.pipelines.jobs.refresh_base_rate_5m", fake_refresh_5m
     )
     monkeypatch.setattr(
-        "chart_pattern_recognition.jobs.base_rate_forward.update_active",
+        "chart_pattern_recognition.pipelines.jobs.base_rate_forward.update_active",
         fake_base_rate,
     )
 
@@ -333,13 +333,13 @@ def test_run_once_marks_forward_error_when_base_rate_fails(
         )
 
     monkeypatch.setattr(
-        "chart_pattern_recognition.jobs.perp_bos_forward.update", fake_perp
+        "chart_pattern_recognition.pipelines.jobs.perp_bos_forward.update", fake_perp
     )
     monkeypatch.setattr(
-        "chart_pattern_recognition.jobs.refresh_base_rate_5m", fake_refresh_5m
+        "chart_pattern_recognition.pipelines.jobs.refresh_base_rate_5m", fake_refresh_5m
     )
     monkeypatch.setattr(
-        "chart_pattern_recognition.jobs.base_rate_forward.update_active",
+        "chart_pattern_recognition.pipelines.jobs.base_rate_forward.update_active",
         fake_base_rate,
     )
 
@@ -395,13 +395,13 @@ def test_run_once_keeps_4h_sampling_when_5m_refresh_fails(
         )
 
     monkeypatch.setattr(
-        "chart_pattern_recognition.jobs.perp_bos_forward.update", fake_perp
+        "chart_pattern_recognition.pipelines.jobs.perp_bos_forward.update", fake_perp
     )
     monkeypatch.setattr(
-        "chart_pattern_recognition.jobs.refresh_base_rate_5m", fake_refresh_5m
+        "chart_pattern_recognition.pipelines.jobs.refresh_base_rate_5m", fake_refresh_5m
     )
     monkeypatch.setattr(
-        "chart_pattern_recognition.jobs.base_rate_forward.update_active",
+        "chart_pattern_recognition.pipelines.jobs.base_rate_forward.update_active",
         fake_base_rate,
     )
 
@@ -456,7 +456,7 @@ def testrefresh_base_rate_5m_uses_existing_tail_and_targets_frozen_symbols(
         return SimpleNamespace()
 
     monkeypatch.setattr(
-        "chart_pattern_recognition.jobs.load_ohlcv_range", fake_load
+        "chart_pattern_recognition.pipelines.jobs.load_ohlcv_range", fake_load
     )
 
     summary = jobs.refresh_base_rate_5m(

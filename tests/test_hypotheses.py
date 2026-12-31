@@ -9,7 +9,7 @@ from chart_pattern_recognition.analysis.hypotheses import (
     HypothesisId,
     get_hypothesis,
 )
-from chart_pattern_recognition.evidence_tier import EvidenceTier
+from chart_pattern_recognition.core.evidence_tier import EvidenceTier
 
 
 def test_h1_is_registered_as_insufficient_case_study() -> None:

@@ -12,7 +12,7 @@ from chart_pattern_recognition.analysis.range import (
     range_context,
 )
 from chart_pattern_recognition.analysis.snapshot import PivotFact, PivotLabel
-from chart_pattern_recognition.zigzag import PivotKind
+from chart_pattern_recognition.core.zigzag import PivotKind
 
 
 def _fact(

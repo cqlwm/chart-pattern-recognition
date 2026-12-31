@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from httpx2 import Response
 
 import chart_pattern_recognition.server.app as api_module
-from chart_pattern_recognition.instruments import Instrument
+from chart_pattern_recognition.core.instruments import Instrument
 from chart_pattern_recognition.market import quotes
 from chart_pattern_recognition.market.binance import BinanceError
 from chart_pattern_recognition.server import research_api, windows

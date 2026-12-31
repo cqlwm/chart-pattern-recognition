@@ -15,7 +15,7 @@ from chart_pattern_recognition.analysis.structure_events import (
     StructureEventKind,
     TrendBias,
 )
-from chart_pattern_recognition.zigzag import PivotKind, ZigzagPivot
+from chart_pattern_recognition.core.zigzag import PivotKind, ZigzagPivot
 
 
 def _pivot(

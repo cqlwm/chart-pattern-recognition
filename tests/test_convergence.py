@@ -21,7 +21,7 @@ from chart_pattern_recognition.analysis.convergence import (
     structure_state,
     track_breakouts,
 )
-from chart_pattern_recognition.zigzag import PivotKind, ZigzagPivot
+from chart_pattern_recognition.core.zigzag import PivotKind, ZigzagPivot
 
 _INTERVAL = "1h"
 _START = 1_700_000_000

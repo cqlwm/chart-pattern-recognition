@@ -14,7 +14,7 @@ from chart_pattern_recognition.analysis.chanlun import (
     chanlun_analysis,
     chanlun_from_zigzag,
 )
-from chart_pattern_recognition.zigzag import zigzag_indicator
+from chart_pattern_recognition.core.zigzag import zigzag_indicator
 
 
 def _bars(seed: int = 42, legs: int = 40) -> pd.DataFrame:

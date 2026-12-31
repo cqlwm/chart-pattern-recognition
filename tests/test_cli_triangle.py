@@ -14,7 +14,7 @@ from chart_pattern_recognition.cli.triangle import (
     simulate,
     summarize,
 )
-from chart_pattern_recognition.patterns import (
+from chart_pattern_recognition.core.patterns import (
     PatternDirection,
     PatternKind,
     PatternMatch,
@@ -22,7 +22,7 @@ from chart_pattern_recognition.patterns import (
     PatternVertex,
     VertexRole,
 )
-from chart_pattern_recognition.zigzag import PivotKind
+from chart_pattern_recognition.core.zigzag import PivotKind
 
 
 def _frame() -> pd.DataFrame:

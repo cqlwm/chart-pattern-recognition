@@ -6,8 +6,8 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
-from chart_pattern_recognition.indicators import relative_strength_index
-from chart_pattern_recognition.oscillators import rsi_series
+from chart_pattern_recognition.core.indicators import relative_strength_index
+from chart_pattern_recognition.core.oscillators import rsi_series
 
 try:  # pragma: no cover - 未装 dev 依赖时跳过参照对拍
     import talib as _talib

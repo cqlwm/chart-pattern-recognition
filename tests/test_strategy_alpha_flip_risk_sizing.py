@@ -18,7 +18,8 @@ import pandas as pd
 import pytest
 from numpy.typing import NDArray
 
-from chart_pattern_recognition.instruments import Instrument, Market
+from chart_pattern_recognition.core.instruments import Instrument, Market
+from chart_pattern_recognition.core.zigzag import PivotKind, zigzag_indicator
 from chart_pattern_recognition.strategy.builtins.alpha_flip_risk_sizing import (
     AlphaFlipRiskSizing,
     select_flip_risk_entries,
@@ -40,7 +41,6 @@ from chart_pattern_recognition.strategy.registry import (
     param_defaults,
     resolve_params,
 )
-from chart_pattern_recognition.zigzag import PivotKind, zigzag_indicator
 
 _SPOT = Instrument(Market.SPOT, "TESTUSDT")
 _COST = CostModel()

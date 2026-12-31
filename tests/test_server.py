@@ -22,8 +22,20 @@ from chart_pattern_recognition.analysis.structure_events import (
     TrendBias,
 )
 from chart_pattern_recognition.analysis.trend_speed import TrendShape
-from chart_pattern_recognition.instruments import Instrument, Market
-from chart_pattern_recognition.intervals import next_open, shift_open
+from chart_pattern_recognition.core.instruments import Instrument, Market
+from chart_pattern_recognition.core.intervals import next_open, shift_open
+from chart_pattern_recognition.core.patterns import (
+    GuideRole,
+    PatternDirection,
+    PatternGuide,
+    PatternKind,
+    PatternMatch,
+    PatternStatus,
+    PatternVertex,
+    VertexRole,
+)
+from chart_pattern_recognition.core.squeeze_momentum import squeeze_momentum
+from chart_pattern_recognition.core.zigzag import PivotKind, zigzag_indicator
 from chart_pattern_recognition.market import binance, quotes
 from chart_pattern_recognition.market.binance import (
     BinanceError,
@@ -36,20 +48,8 @@ from chart_pattern_recognition.market.binance import (
     klines_to_frame,
 )
 from chart_pattern_recognition.market.klines_store import KlineKey, KlineStore
-from chart_pattern_recognition.patterns import (
-    GuideRole,
-    PatternDirection,
-    PatternGuide,
-    PatternKind,
-    PatternMatch,
-    PatternStatus,
-    PatternVertex,
-    VertexRole,
-)
 from chart_pattern_recognition.server import chart_payloads, windows
 from chart_pattern_recognition.server.chart_schemas import ChartResponse
-from chart_pattern_recognition.squeeze_momentum import squeeze_momentum
-from chart_pattern_recognition.zigzag import PivotKind, zigzag_indicator
 
 _SPOT = Instrument(Market.SPOT, "BTCUSDT")
 _ZHIPU_SPOT = Instrument(Market.SPOT, "ZHIPUUSDT")

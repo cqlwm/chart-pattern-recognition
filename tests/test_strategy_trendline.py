@@ -18,16 +18,16 @@ from chart_pattern_recognition.analysis.trendline import (
     TrendLineRole,
     TrendLineSpec,
 )
+from chart_pattern_recognition.core.zigzag import (
+    PivotKind,
+    ZigzagPivot,
+    ZigzagResult,
+)
 from chart_pattern_recognition.strategy.builtins.trendline import (
     TrendlineBreakKeylevel,
 )
 from chart_pattern_recognition.strategy.levels import select_key_level_target
 from chart_pattern_recognition.strategy.registry import get_strategy
-from chart_pattern_recognition.zigzag import (
-    PivotKind,
-    ZigzagPivot,
-    ZigzagResult,
-)
 
 
 def _pivot(

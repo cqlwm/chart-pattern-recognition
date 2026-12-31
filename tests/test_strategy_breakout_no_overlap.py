@@ -15,7 +15,12 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from chart_pattern_recognition.instruments import Instrument, Market
+from chart_pattern_recognition.core.instruments import Instrument, Market
+from chart_pattern_recognition.core.zigzag import (
+    PivotKind,
+    ZigzagPivot,
+    zigzag_indicator,
+)
 from chart_pattern_recognition.strategy.builtins.alpha_breakout_no_overlap import (
     AlphaBreakoutNoOverlap,
     has_no_common_overlap,
@@ -28,7 +33,6 @@ from chart_pattern_recognition.strategy.contracts import (
 )
 from chart_pattern_recognition.strategy.engine import run_backtest
 from chart_pattern_recognition.strategy.registry import get_strategy
-from chart_pattern_recognition.zigzag import PivotKind, ZigzagPivot, zigzag_indicator
 
 _LENGTH = 80
 

@@ -10,8 +10,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from chart_pattern_recognition.alpha_trend_indicator import alpha_trend_indicator
-from chart_pattern_recognition.instruments import Instrument, Market
+from chart_pattern_recognition.core.alpha_trend_indicator import alpha_trend_indicator
+from chart_pattern_recognition.core.instruments import Instrument, Market
 from chart_pattern_recognition.strategy.builtins.alpha_double_break import (
     AlphaDoubleBreakV2,
     AlphaDoubleBreakV6,

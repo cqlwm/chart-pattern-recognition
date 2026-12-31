@@ -14,7 +14,7 @@ import math
 import pytest
 
 from chart_pattern_recognition.analysis.chanlun import Bi, BiDirection, build_bis
-from chart_pattern_recognition.zigzag import PivotKind, ZigzagPivot
+from chart_pattern_recognition.core.zigzag import PivotKind, ZigzagPivot
 
 
 def _pivot(

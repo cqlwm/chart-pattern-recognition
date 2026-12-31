@@ -10,16 +10,16 @@ import pytest
 from chart_pattern_recognition.analysis.convergence_store import (
     ConvergenceStore,
 )
-from chart_pattern_recognition.convergence_jobs import (
-    ConvergenceScanner,
-    ScanSpec,
-    UniverseEntry,
-)
-from chart_pattern_recognition.instruments import Instrument
+from chart_pattern_recognition.core.instruments import Instrument
 from chart_pattern_recognition.market import binance
 from chart_pattern_recognition.market.binance import (
     BinanceError,
     RateLimitSnapshot,
+)
+from chart_pattern_recognition.pipelines.convergence_jobs import (
+    ConvergenceScanner,
+    ScanSpec,
+    UniverseEntry,
 )
 
 _HANDLER = Callable[[httpx.Request], httpx.Response]

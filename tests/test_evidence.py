@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from chart_pattern_recognition.instruments import Market
+from chart_pattern_recognition.core.instruments import Market
 from chart_pattern_recognition.research.evidence import (
     SCHEMA_VERSION,
     EvidenceFile,

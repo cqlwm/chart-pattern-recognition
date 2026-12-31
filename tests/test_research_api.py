@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from chart_pattern_recognition.instruments import Market
+from chart_pattern_recognition.core.instruments import Market
 from chart_pattern_recognition.research.evidence import (
     EvidenceFile,
     EvidenceRecord,

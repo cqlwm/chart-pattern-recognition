@@ -9,8 +9,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from chart_pattern_recognition.atr import atr_series, ema_series
-from chart_pattern_recognition.pipeline import build_dataset
+from chart_pattern_recognition.core.atr import atr_series, ema_series
+from chart_pattern_recognition.pipelines.pipeline import build_dataset
 from chart_pattern_recognition.research.episodes import (
     EpisodeConfig,
     Outcome,

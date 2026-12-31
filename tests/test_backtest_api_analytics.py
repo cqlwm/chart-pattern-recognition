@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from httpx2 import Response
 
 import chart_pattern_recognition.server.app as api_module
-from chart_pattern_recognition.instruments import Instrument, Market
+from chart_pattern_recognition.core.instruments import Instrument, Market
 from chart_pattern_recognition.market import quotes
 from chart_pattern_recognition.market.klines_store import empty_frame
 from chart_pattern_recognition.server import research_api, windows

@@ -7,7 +7,8 @@ import pandas as pd
 import pytest
 
 from chart_pattern_recognition.analysis.swings import Swing
-from chart_pattern_recognition.atr import atr_series
+from chart_pattern_recognition.core.atr import atr_series
+from chart_pattern_recognition.core.zigzag import PivotKind
 from chart_pattern_recognition.strategy.builtins.breakout_trend import (
     BreakoutTrendLong,
     stop_levels,
@@ -24,7 +25,6 @@ from chart_pattern_recognition.strategy.registry import (
     param_defaults,
     resolve_params,
 )
-from chart_pattern_recognition.zigzag import PivotKind
 
 
 def _frame(close: np.ndarray, high: np.ndarray, low: np.ndarray) -> pd.DataFrame:

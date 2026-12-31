@@ -20,8 +20,8 @@ import pytest
 from numpy.typing import NDArray
 
 from chart_pattern_recognition.analysis.fvg import Fvg, FvgSide
-from chart_pattern_recognition.instruments import Instrument, Market
-from chart_pattern_recognition.intervals import SUPPORTED_INTERVALS
+from chart_pattern_recognition.core.instruments import Instrument, Market
+from chart_pattern_recognition.core.intervals import SUPPORTED_INTERVALS
 from chart_pattern_recognition.strategy.builtins.alpha_fvg_break import (
     AlphaFvgBreak,
     plan_signals,

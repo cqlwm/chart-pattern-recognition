@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from chart_pattern_recognition.instruments import Market
+from chart_pattern_recognition.core.instruments import Market
 from chart_pattern_recognition.strategy.account import (
     AccountConfig,
     AccountSizing,

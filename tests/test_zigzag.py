@@ -15,8 +15,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from chart_pattern_recognition.alpha_trend_indicator import alpha_trend_indicator
-from chart_pattern_recognition.zigzag import (
+from chart_pattern_recognition.core.alpha_trend_indicator import alpha_trend_indicator
+from chart_pattern_recognition.core.zigzag import (
     PivotKind,
     ZigzagPivot,
     build_zigzag,

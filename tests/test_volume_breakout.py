@@ -9,7 +9,7 @@ from chart_pattern_recognition.analysis.volume_breakout import (
     VolumeBreakoutSpec,
     scan_volume_breakouts,
 )
-from chart_pattern_recognition.zigzag import PivotKind, ZigzagPivot
+from chart_pattern_recognition.core.zigzag import PivotKind, ZigzagPivot
 
 
 def _pivot(

@@ -29,7 +29,7 @@ url = "https://mirrors.aliyun.com/pypi/simple/"
 default = true
 
 [tool.hatch.build.targets.wheel]
-packages = ["chart_pattern_recognition"]
+packages = ["src/chart_pattern_recognition"]
 
 [dependency-groups]
 dev = [
@@ -43,4 +43,4 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["."]
+pythonpath = ["src", "."]

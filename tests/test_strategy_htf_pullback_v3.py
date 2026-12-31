@@ -9,7 +9,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from chart_pattern_recognition.instruments import Instrument, Market
+from chart_pattern_recognition.core.instruments import Instrument, Market
+from chart_pattern_recognition.core.zigzag import PivotKind, ZigzagPivot
 from chart_pattern_recognition.strategy.builtins.htf_pullback import (
     HtfPullbackV3,
     widen_stop_with_htf,
@@ -28,7 +29,6 @@ from chart_pattern_recognition.strategy.htf import (
     swing_level_series,
 )
 from chart_pattern_recognition.strategy.registry import get_strategy, resolve_params
-from chart_pattern_recognition.zigzag import PivotKind, ZigzagPivot
 
 _CACHE = Path(".data/klines/usdm")
 

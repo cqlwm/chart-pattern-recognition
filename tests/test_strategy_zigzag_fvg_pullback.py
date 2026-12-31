@@ -12,7 +12,13 @@ import pandas as pd
 import pytest
 
 from chart_pattern_recognition.analysis.fvg import Fvg, FvgSide
-from chart_pattern_recognition.instruments import Instrument, Market
+from chart_pattern_recognition.core.instruments import Instrument, Market
+from chart_pattern_recognition.core.zigzag import (
+    PivotKind,
+    ZigzagPivot,
+    ZigzagSegment,
+    zigzag_indicator,
+)
 from chart_pattern_recognition.strategy.builtins.alpha_flip import AlphaBreakoutFlip
 from chart_pattern_recognition.strategy.builtins.alpha_zigzag_fvg_pullback import (
     AlphaZigzagFvgPullback,
@@ -25,12 +31,6 @@ from chart_pattern_recognition.strategy.contracts import (
 )
 from chart_pattern_recognition.strategy.engine import run_backtest
 from chart_pattern_recognition.strategy.registry import get_strategy
-from chart_pattern_recognition.zigzag import (
-    PivotKind,
-    ZigzagPivot,
-    ZigzagSegment,
-    zigzag_indicator,
-)
 
 _SPOT = Instrument(Market.SPOT, "BTCUSDT")
 _PARAMS = {

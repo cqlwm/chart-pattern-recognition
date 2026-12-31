@@ -13,13 +13,13 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from chart_pattern_recognition.atr import atr_series, ema_series
-from chart_pattern_recognition.indicators import (
+from chart_pattern_recognition.core.atr import atr_series, ema_series
+from chart_pattern_recognition.core.indicators import (
     money_flow_index,
     sma_seeded_ema,
     wilders_atr,
 )
-from chart_pattern_recognition.oscillators import mfi_series
+from chart_pattern_recognition.core.oscillators import mfi_series
 
 # 收盘 9/11/10/12 的 TR：2.0 / 3.0 / 1.0 / 4.0，period=2 时种子=(3.0+1.0)/2=2.0
 _ATR_HIGH = np.array([10.0, 12.0, 11.0, 13.0])

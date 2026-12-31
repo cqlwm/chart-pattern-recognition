@@ -6,8 +6,8 @@ from collections.abc import Callable, Sequence
 
 import pytest
 
+from chart_pattern_recognition.core.instruments import Market
 from chart_pattern_recognition.derivatives.universe import Ticker24h
-from chart_pattern_recognition.instruments import Market
 from chart_pattern_recognition.server.tickers import TickerService
 
 Clock = Callable[[], float]

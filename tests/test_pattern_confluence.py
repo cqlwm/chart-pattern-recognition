@@ -8,6 +8,12 @@ from typing import cast
 
 import pytest
 
+from chart_pattern_recognition.core.patterns import (
+    PatternDirection,
+    PatternKind,
+    PatternMatch,
+    PatternStatus,
+)
 from chart_pattern_recognition.evaluation.pattern_confluence import (
     ConfluenceSample,
     ConfluenceSpec,
@@ -16,12 +22,6 @@ from chart_pattern_recognition.evaluation.pattern_confluence import (
     render_markdown,
     summarize,
     write_report,
-)
-from chart_pattern_recognition.patterns import (
-    PatternDirection,
-    PatternKind,
-    PatternMatch,
-    PatternStatus,
 )
 from chart_pattern_recognition.research.samples import (
     SampleOutcome,

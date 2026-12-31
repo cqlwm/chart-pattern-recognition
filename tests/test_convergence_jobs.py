@@ -27,7 +27,23 @@ from chart_pattern_recognition.analysis.convergence_settings import (
 from chart_pattern_recognition.analysis.convergence_store import (
     ConvergenceStore,
 )
-from chart_pattern_recognition.convergence_jobs import (
+from chart_pattern_recognition.core.instruments import Instrument, Market
+from chart_pattern_recognition.core.zigzag import PivotKind
+from chart_pattern_recognition.derivatives.liquidity_screen import (
+    ScreenedContract,
+)
+from chart_pattern_recognition.derivatives.universe import (
+    ContractInfo,
+    ContractStatus,
+    ContractType,
+    UnderlyingType,
+)
+from chart_pattern_recognition.market.binance import (
+    BinanceError,
+    OhlcvResult,
+    RateLimitSnapshot,
+)
+from chart_pattern_recognition.pipelines.convergence_jobs import (
     AdaptiveLimiter,
     ConvergenceScanner,
     DetectFn,
@@ -38,22 +54,6 @@ from chart_pattern_recognition.convergence_jobs import (
     UniverseFn,
     entries_from_screen,
 )
-from chart_pattern_recognition.derivatives.liquidity_screen import (
-    ScreenedContract,
-)
-from chart_pattern_recognition.derivatives.universe import (
-    ContractInfo,
-    ContractStatus,
-    ContractType,
-    UnderlyingType,
-)
-from chart_pattern_recognition.instruments import Instrument, Market
-from chart_pattern_recognition.market.binance import (
-    BinanceError,
-    OhlcvResult,
-    RateLimitSnapshot,
-)
-from chart_pattern_recognition.zigzag import PivotKind
 
 _NOW = 1_700_000_000
 _STEP = 3_600

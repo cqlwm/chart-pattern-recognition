@@ -6,7 +6,7 @@ import ast
 from collections.abc import Iterator
 from pathlib import Path
 
-_PACKAGE = Path(__file__).resolve().parents[1] / "chart_pattern_recognition"
+_PACKAGE = Path(__file__).resolve().parents[1] / "src" / "chart_pattern_recognition"
 
 
 def _package_imports(package: str) -> Iterator[tuple[str, str]]:

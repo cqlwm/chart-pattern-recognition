@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from chart_pattern_recognition.oscillators import mfi_series
+from chart_pattern_recognition.core.oscillators import mfi_series
 
 _PERIOD = 14
 

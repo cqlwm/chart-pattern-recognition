@@ -483,6 +483,6 @@ def test_main_writes_report(tmp_path: Path) -> None:
 
 
 def test_load_bars_missing_returns_none(tmp_path: Path) -> None:
-    from chart_pattern_recognition.instruments import Market
+    from chart_pattern_recognition.core.instruments import Market
 
     assert load_bars(tmp_path, "BTCUSDT", "5m", Market.USDM) is None

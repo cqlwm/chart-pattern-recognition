@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 
-from chart_pattern_recognition.data_probe import (
+from chart_pattern_recognition.pipelines.data_probe import (
     ProbeResult,
     ProbeSpec,
     default_specs,

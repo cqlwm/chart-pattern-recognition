@@ -12,6 +12,7 @@ import pandas as pd
 
 from chart_pattern_recognition.analysis.range import RangeLocation, RangeShape
 from chart_pattern_recognition.analysis.setups import SetupId
+from chart_pattern_recognition.core.zigzag import PivotKind, ZigzagPivot
 from chart_pattern_recognition.evaluation.range_ablation import (
     AblationCell,
     AblationStatus,
@@ -26,7 +27,6 @@ from chart_pattern_recognition.research.setup_samples import (
     SetupDataset,
     build_setup_dataset,
 )
-from chart_pattern_recognition.zigzag import PivotKind, ZigzagPivot
 
 
 def test_status_boundaries() -> None:

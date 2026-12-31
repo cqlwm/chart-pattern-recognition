@@ -32,7 +32,7 @@ WORKDIR /app
 COPY pyproject.toml uv.lock README.md ./
 # 先装第三方依赖（不含项目本身），代码变更时不必重装依赖层
 RUN uv sync --frozen --no-dev --no-install-project
-COPY chart_pattern_recognition ./chart_pattern_recognition
+COPY src/chart_pattern_recognition ./src/chart_pattern_recognition
 RUN uv sync --frozen --no-dev
 ENV PATH="/app/.venv/bin:$PATH"
 

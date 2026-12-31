@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from chart_pattern_recognition.instruments import Market
+from chart_pattern_recognition.core.instruments import Market
 from chart_pattern_recognition.strategy.contracts import (
     ExitKind,
     PathShape,

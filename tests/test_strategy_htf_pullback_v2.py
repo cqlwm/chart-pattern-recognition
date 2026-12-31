@@ -18,7 +18,8 @@ import pandas as pd
 import pytest
 
 from chart_pattern_recognition.analysis.labels import PivotLabel
-from chart_pattern_recognition.instruments import Instrument, Market
+from chart_pattern_recognition.core.instruments import Instrument, Market
+from chart_pattern_recognition.core.zigzag import PivotKind, ZigzagPivot
 from chart_pattern_recognition.strategy.builtins.htf_pullback import (
     HtfPullback,
     HtfPullbackV2,
@@ -31,7 +32,6 @@ from chart_pattern_recognition.strategy.htf import (
     build_anchor_events,
 )
 from chart_pattern_recognition.strategy.registry import get_strategy, resolve_params
-from chart_pattern_recognition.zigzag import PivotKind, ZigzagPivot
 
 _CACHE = Path(".data/klines/usdm")
 

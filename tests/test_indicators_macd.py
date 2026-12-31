@@ -11,7 +11,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from chart_pattern_recognition.indicators import macd
+from chart_pattern_recognition.core.indicators import macd
 
 
 def _close_series(n: int = 600) -> np.ndarray:

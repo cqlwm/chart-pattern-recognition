@@ -16,8 +16,8 @@ from chart_pattern_recognition.cli.render import (
     render_chart,
     require_rows,
 )
-from chart_pattern_recognition.instruments import Market
-from chart_pattern_recognition.zigzag import PivotKind, ZigzagPivot
+from chart_pattern_recognition.core.instruments import Market
+from chart_pattern_recognition.core.zigzag import PivotKind, ZigzagPivot
 
 
 def _frame(bars: int = 30) -> pd.DataFrame:

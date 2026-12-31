@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from chart_pattern_recognition.instruments import Market
+from chart_pattern_recognition.core.instruments import Market
 from chart_pattern_recognition.market.klines_store import (
     KlineKey,
     KlineStore,

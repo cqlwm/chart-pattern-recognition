@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from chart_pattern_recognition.core.evidence_tier import EvidenceTier
 from chart_pattern_recognition.evaluation.coin_panel_report import Panel
 from chart_pattern_recognition.evaluation.xs_weekly_report import (
     FAMILY,
@@ -33,7 +34,6 @@ from chart_pattern_recognition.evaluation.xs_weekly_report import (
     weekly_cross_section,
     write_report,
 )
-from chart_pattern_recognition.evidence_tier import EvidenceTier
 from chart_pattern_recognition.research.ledger import TrialLedger
 
 _FROZEN_HASH = "681810cfd7a73af9"

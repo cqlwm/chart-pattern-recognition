@@ -8,8 +8,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from chart_pattern_recognition.evidence_tier import EvidenceTier
-from chart_pattern_recognition.instruments import Instrument, Market
+from chart_pattern_recognition.core.evidence_tier import EvidenceTier
+from chart_pattern_recognition.core.instruments import Instrument, Market
 from chart_pattern_recognition.research.evidence import load_evidence
 from chart_pattern_recognition.strategy.contracts import (
     Barriers,

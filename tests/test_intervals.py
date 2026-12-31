@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from chart_pattern_recognition.intervals import (
+from chart_pattern_recognition.core.intervals import (
     SUPPORTED_INTERVALS,
     bar_close,
     bar_open,

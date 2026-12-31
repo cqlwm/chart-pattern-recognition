@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from chart_pattern_recognition.core.evidence_tier import EvidenceTier
+from chart_pattern_recognition.core.instruments import Market
 from chart_pattern_recognition.evaluation.msf_atlas import (
     CELLS,
     CellRow,
@@ -19,8 +21,6 @@ from chart_pattern_recognition.evaluation.msf_falsify_report import (
     trial_records,
     write_report,
 )
-from chart_pattern_recognition.evidence_tier import EvidenceTier
-from chart_pattern_recognition.instruments import Market
 
 _DATA_START = "2018-01-01T00:00:00+00:00"
 _DATA_END = "2026-12-07T00:00:00+00:00"

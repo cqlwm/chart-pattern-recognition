@@ -7,7 +7,7 @@ from typing import cast
 
 import pytest
 
-from chart_pattern_recognition.instruments import Market
+from chart_pattern_recognition.core.instruments import Market
 from chart_pattern_recognition.social.outbox import (
     MAX_IMAGE_BYTES,
     OutboxStore,

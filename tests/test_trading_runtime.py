@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 from pandas import DataFrame
 
-from chart_pattern_recognition.instruments import Instrument, Market
+from chart_pattern_recognition.core.instruments import Instrument, Market
 from chart_pattern_recognition.strategy.contracts import (
     Barriers,
     ExitKind,

@@ -18,6 +18,7 @@ from chart_pattern_recognition.analysis.structure_stats import (
     measure_forward,
     scan_containments,
 )
+from chart_pattern_recognition.core.zigzag import PivotKind, ZigzagPivot
 from chart_pattern_recognition.evaluation.structure_stats_report import (
     BaselineSample,
     ForwardSample,
@@ -26,7 +27,6 @@ from chart_pattern_recognition.evaluation.structure_stats_report import (
     spec_hash,
 )
 from chart_pattern_recognition.research.stats import wilson_interval
-from chart_pattern_recognition.zigzag import PivotKind, ZigzagPivot
 
 
 def _pivot(

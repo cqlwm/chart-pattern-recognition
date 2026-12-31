@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 
 from chart_pattern_recognition.analysis.barriers import simulate_barrier
-from chart_pattern_recognition.instruments import Instrument, Market
+from chart_pattern_recognition.core.instruments import Instrument, Market
 from chart_pattern_recognition.strategy.contracts import (
     Barriers,
     CostModel,

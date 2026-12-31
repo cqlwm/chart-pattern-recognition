@@ -11,7 +11,7 @@ from collections.abc import Sequence
 import numpy as np
 import pytest
 
-from chart_pattern_recognition.patterns import (
+from chart_pattern_recognition.core.patterns import (
     PATTERN_NAMES,
     FormingReason,
     GuideRole,
@@ -25,7 +25,7 @@ from chart_pattern_recognition.patterns import (
     dedupe_patterns,
     detect_patterns,
 )
-from chart_pattern_recognition.zigzag import PivotKind, ZigzagPivot
+from chart_pattern_recognition.core.zigzag import PivotKind, ZigzagPivot
 
 HIGH = PivotKind.HIGH
 LOW = PivotKind.LOW

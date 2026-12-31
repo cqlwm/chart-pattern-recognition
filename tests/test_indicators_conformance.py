@@ -32,8 +32,8 @@ import pandas as pd
 import pytest
 from numpy.typing import NDArray
 
-import chart_pattern_recognition.alpha_trend_indicator as alpha_v1
-from chart_pattern_recognition.indicators import (
+import chart_pattern_recognition.core.alpha_trend_indicator as alpha_v1
+from chart_pattern_recognition.core.indicators import (
     linear_regression_value,
     money_flow_index,
     rolling_max,

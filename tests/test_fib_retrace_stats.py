@@ -13,7 +13,7 @@ from chart_pattern_recognition.analysis.fib_retrace_stats import (
     scan_fib_retraces,
     spec_hash,
 )
-from chart_pattern_recognition.zigzag import PivotKind, ZigzagPivot, ZigzagSegment
+from chart_pattern_recognition.core.zigzag import PivotKind, ZigzagPivot, ZigzagSegment
 
 
 def _pivot(

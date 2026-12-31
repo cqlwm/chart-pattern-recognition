@@ -17,7 +17,7 @@ from chart_pattern_recognition.evaluation.perp_bos_forward import (
     load_ledger,
     write_ledger,
 )
-from chart_pattern_recognition.pull import (
+from chart_pattern_recognition.pipelines.pull import (
     PullError,
     Watermarks,
     pull_derivatives,

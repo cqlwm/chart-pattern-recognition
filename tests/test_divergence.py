@@ -19,9 +19,9 @@ from chart_pattern_recognition.analysis.divergence import (
 from chart_pattern_recognition.analysis.invariance import poison_future
 from chart_pattern_recognition.analysis.price_zigzag import detect_price_zigzag
 from chart_pattern_recognition.analysis.swings import Swing
-from chart_pattern_recognition.atr import atr_series
-from chart_pattern_recognition.oscillators import mfi_series
-from chart_pattern_recognition.zigzag import PivotKind
+from chart_pattern_recognition.core.atr import atr_series
+from chart_pattern_recognition.core.oscillators import mfi_series
+from chart_pattern_recognition.core.zigzag import PivotKind
 
 _ATR = 1.0
 

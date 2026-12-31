@@ -18,8 +18,8 @@ import chart_pattern_recognition.server.app as api_module
 from chart_pattern_recognition.analysis.fvg import Fvg, FvgSide
 from chart_pattern_recognition.analysis.price_zigzag import Swing
 from chart_pattern_recognition.analysis.swings import PivotKind
-from chart_pattern_recognition.instruments import Instrument, Market
-from chart_pattern_recognition.intervals import SUPPORTED_INTERVALS
+from chart_pattern_recognition.core.instruments import Instrument, Market
+from chart_pattern_recognition.core.intervals import SUPPORTED_INTERVALS
 from chart_pattern_recognition.server import research_api, windows
 from chart_pattern_recognition.strategy.builtins.smc_zigzag_sweep_choch import (
     SetupStage,

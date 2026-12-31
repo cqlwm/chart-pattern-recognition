@@ -11,6 +11,7 @@ from chart_pattern_recognition.analysis.volume_breakout import (
     VolumeBreakoutEvent,
     VolumeBreakoutSpec,
 )
+from chart_pattern_recognition.core.zigzag import PivotKind
 from chart_pattern_recognition.evaluation.volume_breakout_report import (
     BreakoutReport,
     Group,
@@ -22,7 +23,6 @@ from chart_pattern_recognition.evaluation.volume_breakout_report import (
     summarize,
     symbol_lifts,
 )
-from chart_pattern_recognition.zigzag import PivotKind
 
 
 def _leg(

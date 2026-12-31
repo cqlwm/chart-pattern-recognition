@@ -11,7 +11,7 @@ import pytest
 from numpy.typing import NDArray
 from pandas import DataFrame
 
-from chart_pattern_recognition.exits import (
+from chart_pattern_recognition.core.exits import (
     ExitMode,
     ExitPlan,
     ExitSpec,
@@ -21,7 +21,7 @@ from chart_pattern_recognition.exits import (
     build_fixed_atr_plan,
     simulate_exit,
 )
-from chart_pattern_recognition.patterns import (
+from chart_pattern_recognition.core.patterns import (
     GuideRole,
     PatternDirection,
     PatternGuide,
@@ -31,7 +31,7 @@ from chart_pattern_recognition.patterns import (
     PatternVertex,
     VertexRole,
 )
-from chart_pattern_recognition.zigzag import PivotKind, ZigzagPivot
+from chart_pattern_recognition.core.zigzag import PivotKind, ZigzagPivot
 
 HIGH = PivotKind.HIGH
 LOW = PivotKind.LOW

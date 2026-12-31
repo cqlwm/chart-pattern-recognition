@@ -9,7 +9,7 @@ import pytest
 
 from chart_pattern_recognition.cli.app import build_parser
 from chart_pattern_recognition.cli.commands import make_context
-from chart_pattern_recognition.instruments import Market
+from chart_pattern_recognition.core.instruments import Market
 from chart_pattern_recognition.social.outbox import (
     OutboxStore,
     SocialPostDraft,

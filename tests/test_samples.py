@@ -15,6 +15,7 @@ from chart_pattern_recognition.analysis.range import (
 )
 from chart_pattern_recognition.analysis.setups import SetupId
 from chart_pattern_recognition.analysis.snapshot import StructureState, TrendSide
+from chart_pattern_recognition.core.zigzag import PivotKind
 from chart_pattern_recognition.research.episodes import Episode, Outcome
 from chart_pattern_recognition.research.samples import (
     SampleOutcome,
@@ -27,7 +28,6 @@ from chart_pattern_recognition.research.samples import (
     write_samples,
 )
 from chart_pattern_recognition.research.setup_samples import SetupSample
-from chart_pattern_recognition.zigzag import PivotKind
 
 
 def _episode(**overrides: object) -> Episode:

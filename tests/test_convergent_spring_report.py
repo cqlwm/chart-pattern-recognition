@@ -11,6 +11,7 @@ from chart_pattern_recognition.analysis.barriers import BarrierKind
 from chart_pattern_recognition.analysis.convergent_spring import (
     DEFAULT_CONVERGENT_SPRING_SPEC,
 )
+from chart_pattern_recognition.core.zigzag import PivotKind, ZigzagPivot
 from chart_pattern_recognition.evaluation.convergent_spring_report import (
     SpringTrade,
     build_spring_scan,
@@ -18,7 +19,6 @@ from chart_pattern_recognition.evaluation.convergent_spring_report import (
     summarize_trades,
 )
 from chart_pattern_recognition.research.stats import wilson_interval
-from chart_pattern_recognition.zigzag import PivotKind, ZigzagPivot
 
 
 def _pivot(

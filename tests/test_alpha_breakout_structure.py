@@ -7,6 +7,7 @@ import pandas as pd
 import pytest
 
 from chart_pattern_recognition.analysis.swings import Swing
+from chart_pattern_recognition.core.zigzag import PivotKind
 from chart_pattern_recognition.evaluation.alpha_breakout_structure import (
     DEFAULT_STRUCTURE_SPEC,
     Features,
@@ -15,7 +16,6 @@ from chart_pattern_recognition.evaluation.alpha_breakout_structure import (
     extract_features,
     quintile_bins,
 )
-from chart_pattern_recognition.zigzag import PivotKind
 
 
 def _frame(highs: list[float], lows: list[float], closes: list[float]) -> pd.DataFrame:

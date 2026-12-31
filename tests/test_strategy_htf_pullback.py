@@ -8,6 +8,7 @@ import pytest
 from numpy.typing import NDArray
 
 from chart_pattern_recognition.analysis.labels import PivotLabel
+from chart_pattern_recognition.core.zigzag import PivotKind, ZigzagPivot
 from chart_pattern_recognition.strategy.builtins.htf_pullback import (
     PullbackSelection,
     build_signal_frame,
@@ -22,7 +23,6 @@ from chart_pattern_recognition.strategy.htf import (
     confirmed_labels,
 )
 from chart_pattern_recognition.strategy.registry import get_strategy, resolve_params
-from chart_pattern_recognition.zigzag import PivotKind, ZigzagPivot
 
 
 def _pivot(index: int, price: float, kind: PivotKind, confirm: int) -> ZigzagPivot:

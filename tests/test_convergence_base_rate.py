@@ -8,6 +8,13 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from chart_pattern_recognition.core.instruments import Market
+from chart_pattern_recognition.core.patterns import (
+    PatternDirection,
+    PatternKind,
+    PatternMatch,
+    PatternStatus,
+)
 from chart_pattern_recognition.evaluation.convergence_base_rate import (
     ConvergenceEvent,
     PatternSide,
@@ -18,13 +25,6 @@ from chart_pattern_recognition.evaluation.convergence_base_rate import (
     spec_hash,
     summarize,
     to_events,
-)
-from chart_pattern_recognition.instruments import Market
-from chart_pattern_recognition.patterns import (
-    PatternDirection,
-    PatternKind,
-    PatternMatch,
-    PatternStatus,
 )
 
 

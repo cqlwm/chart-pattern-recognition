@@ -15,7 +15,7 @@ from chart_pattern_recognition.analysis.key_levels import (
     build_key_level_facts,
 )
 from chart_pattern_recognition.analysis.snapshot import SnapshotInputs
-from chart_pattern_recognition.zigzag import PivotKind, ZigzagPivot
+from chart_pattern_recognition.core.zigzag import PivotKind, ZigzagPivot
 
 
 def _frame(

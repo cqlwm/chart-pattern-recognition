@@ -15,6 +15,7 @@ from datetime import UTC, date, datetime
 import pandas as pd
 import pytest
 
+from chart_pattern_recognition.core.evidence_tier import EvidenceTier
 from chart_pattern_recognition.evaluation.notes_claims import (
     COST,
     DailyObs,
@@ -36,7 +37,6 @@ from chart_pattern_recognition.evaluation.notes_claims import (
     tier_for,
     volatility_ratios,
 )
-from chart_pattern_recognition.evidence_tier import EvidenceTier
 
 _T0 = 1_704_067_200  # 2024-01-01 00:00 UTC
 _DAY = 86_400

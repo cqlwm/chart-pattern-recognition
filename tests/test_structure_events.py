@@ -12,7 +12,7 @@ from chart_pattern_recognition.analysis.structure_events import (
     structure_events_visible_at,
 )
 from chart_pattern_recognition.analysis.swings import Swing
-from chart_pattern_recognition.zigzag import PivotKind
+from chart_pattern_recognition.core.zigzag import PivotKind
 
 
 def _swing(index: int, kind: PivotKind, price: float, *, right: int = 2) -> Swing:

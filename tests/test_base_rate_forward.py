@@ -15,6 +15,10 @@ from chart_pattern_recognition.analysis.structure_atlas import (
     AtlasSpec,
     build_atlas_windows,
 )
+from chart_pattern_recognition.core.evidence_tier import EvidenceTier
+from chart_pattern_recognition.core.instruments import Market
+from chart_pattern_recognition.core.squeeze_momentum import SqueezeState
+from chart_pattern_recognition.core.zigzag import PivotKind, ZigzagPivot
 from chart_pattern_recognition.evaluation.base_rate_forward import (
     FORWARD_VERSION,
     FROZEN_SYMBOLS,
@@ -47,8 +51,6 @@ from chart_pattern_recognition.evaluation.base_rate_forward import (
 from chart_pattern_recognition.evaluation.squeeze_momentum_report import (
     SymbolFacts,
 )
-from chart_pattern_recognition.evidence_tier import EvidenceTier
-from chart_pattern_recognition.instruments import Market
 from chart_pattern_recognition.research.base_rate_gate import (
     Preregistration,
     registry_payload,
@@ -56,8 +58,6 @@ from chart_pattern_recognition.research.base_rate_gate import (
 from chart_pattern_recognition.research.base_rates import BaseRateCell, BaseRateFamily
 from chart_pattern_recognition.research.evidence import load_evidence
 from chart_pattern_recognition.research.ledger import TrialLedger
-from chart_pattern_recognition.squeeze_momentum import SqueezeState
-from chart_pattern_recognition.zigzag import PivotKind, ZigzagPivot
 
 _PATTERN = "LH:4-8|LL:>=8|LH:4-8|LL:>=8|LH:4-8"
 _CONDITION = f"结构图谱·高锚点·5腿·{_PATTERN}"

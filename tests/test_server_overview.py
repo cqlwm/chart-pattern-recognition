@@ -10,7 +10,7 @@ import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
-from chart_pattern_recognition.instruments import Instrument
+from chart_pattern_recognition.core.instruments import Instrument
 from chart_pattern_recognition.market import quotes
 from chart_pattern_recognition.market.binance import BinanceError, OhlcvResult
 from chart_pattern_recognition.server import app as api_module

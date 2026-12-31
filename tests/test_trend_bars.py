@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from chart_pattern_recognition.trend_bars import (
+from chart_pattern_recognition.core.trend_bars import (
     TrendBar,
     build_trend_bars,
     trend_bars_indicator,

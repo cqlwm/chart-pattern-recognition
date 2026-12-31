@@ -18,6 +18,8 @@ from chart_pattern_recognition.analysis.divergence import (
     DivergenceSpec,
 )
 from chart_pattern_recognition.analysis.event import EventRole
+from chart_pattern_recognition.core.evidence_tier import EvidenceTier
+from chart_pattern_recognition.core.instruments import Market
 from chart_pattern_recognition.evaluation.divergence_report import (
     DivergenceRecord,
     GateOneResult,
@@ -28,8 +30,6 @@ from chart_pattern_recognition.evaluation.divergence_report import (
     record_trials,
     summarize_kind,
 )
-from chart_pattern_recognition.evidence_tier import EvidenceTier
-from chart_pattern_recognition.instruments import Market
 from chart_pattern_recognition.research.evidence import EvidenceFile, EvidenceRecord
 from chart_pattern_recognition.research.ledger import TrialLedger
 
@@ -280,7 +280,7 @@ def test_evaluate_frame_barrier_matches_spec() -> None:
 
 
 def _atr_of(frame: pd.DataFrame) -> np.ndarray:
-    from chart_pattern_recognition.atr import atr_series
+    from chart_pattern_recognition.core.atr import atr_series
 
     return atr_series(
         frame["high"].to_numpy(dtype=np.float64),

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from chart_pattern_recognition.core.instruments import Market
 from chart_pattern_recognition.evaluation.alpha_breakout_no_overlap_report import (
     COST,
     INTERVAL,
@@ -12,7 +13,6 @@ from chart_pattern_recognition.evaluation.alpha_breakout_no_overlap_report impor
     spec_hash,
     summarize_arm,
 )
-from chart_pattern_recognition.instruments import Market
 from chart_pattern_recognition.strategy.contracts import ExitKind, StrategyTrade
 
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from chart_pattern_recognition.patterns import (
+from chart_pattern_recognition.core.patterns import (
     PatternDirection,
     PatternKind,
     PatternMatch,

@@ -6,13 +6,13 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from chart_pattern_recognition.core.instruments import Market
 from chart_pattern_recognition.evaluation.alpha_double_break_fvg_report import (
     COST,
     fvg_effect,
     resample_5m_to_15m,
     summarize_arm,
 )
-from chart_pattern_recognition.instruments import Market
 from chart_pattern_recognition.strategy.contracts import ExitKind, StrategyTrade
 
 

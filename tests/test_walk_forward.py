@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import pytest
 
-from chart_pattern_recognition.entries import EntryMode
+from chart_pattern_recognition.core.entries import EntryMode
+from chart_pattern_recognition.core.exits import FillReason
+from chart_pattern_recognition.core.patterns import PatternKind
 from chart_pattern_recognition.evaluation.entry_exit_matrix import EntryExitSample
 from chart_pattern_recognition.evaluation.pattern_exits import ExitVariant
 from chart_pattern_recognition.evaluation.walk_forward import (
@@ -12,8 +14,6 @@ from chart_pattern_recognition.evaluation.walk_forward import (
     strategy_counts,
     walk_forward,
 )
-from chart_pattern_recognition.exits import FillReason
-from chart_pattern_recognition.patterns import PatternKind
 
 DAY = 86_400
 

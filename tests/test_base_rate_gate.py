@@ -9,8 +9,8 @@ from typing import cast
 
 import pytest
 
-from chart_pattern_recognition.evidence_tier import EvidenceTier
-from chart_pattern_recognition.instruments import Market
+from chart_pattern_recognition.core.evidence_tier import EvidenceTier
+from chart_pattern_recognition.core.instruments import Market
 from chart_pattern_recognition.research.base_rate_gate import (
     BASE_RATE_PREREG_VERSION,
     DEFAULT_MIN_FORWARD_N,

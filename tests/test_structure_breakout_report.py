@@ -5,6 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from chart_pattern_recognition.core.zigzag import PivotKind, ZigzagPivot
 from chart_pattern_recognition.evaluation.excess_r import Frame
 from chart_pattern_recognition.evaluation.structure_breakout_report import (
     Stats,
@@ -14,7 +15,6 @@ from chart_pattern_recognition.evaluation.structure_breakout_report import (
     flip_entries,
     summarize,
 )
-from chart_pattern_recognition.zigzag import PivotKind, ZigzagPivot
 
 
 def _pivot(index: int, kind: PivotKind, confirm: int | None) -> ZigzagPivot:

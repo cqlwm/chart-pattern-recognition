@@ -7,14 +7,14 @@ import pandas as pd
 import pytest
 from pandas import DataFrame
 
-from chart_pattern_recognition.entries import (
+from chart_pattern_recognition.core.entries import (
     DEFAULT_ENTRY_SPEC,
     EntryMode,
     EntryPlan,
     EntrySpec,
     build_entry_plan,
 )
-from chart_pattern_recognition.patterns import (
+from chart_pattern_recognition.core.patterns import (
     GuideRole,
     PatternDirection,
     PatternGuide,
@@ -24,7 +24,7 @@ from chart_pattern_recognition.patterns import (
     PatternVertex,
     VertexRole,
 )
-from chart_pattern_recognition.zigzag import PivotKind
+from chart_pattern_recognition.core.zigzag import PivotKind
 
 HIGH = PivotKind.HIGH
 LOW = PivotKind.LOW

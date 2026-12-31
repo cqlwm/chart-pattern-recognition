@@ -14,12 +14,12 @@ from datetime import UTC, datetime
 
 import pytest
 
+from chart_pattern_recognition.core.instruments import Instrument, Market
 from chart_pattern_recognition.evaluation.alpha_breakout_5m import (
     SYMBOLS,
     build_trades,
     load_5m,
 )
-from chart_pattern_recognition.instruments import Instrument, Market
 from chart_pattern_recognition.strategy import BacktestQuery, run_query
 
 _START = datetime(2024, 11, 1, tzinfo=UTC)

@@ -15,7 +15,7 @@ from chart_pattern_recognition.analysis.swings import (
     first_pierce_map,
     swings_visible_at,
 )
-from chart_pattern_recognition.zigzag import PivotKind
+from chart_pattern_recognition.core.zigzag import PivotKind
 
 
 def _frame(highs: Sequence[float], lows: Sequence[float]) -> pd.DataFrame:

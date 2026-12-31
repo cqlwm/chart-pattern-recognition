@@ -14,7 +14,8 @@ import numpy as np
 import pytest
 from pandas import DataFrame
 
-from chart_pattern_recognition.atr import atr_series
+from chart_pattern_recognition.core.atr import atr_series
+from chart_pattern_recognition.core.zigzag import PivotKind, ZigzagPivot
 from chart_pattern_recognition.evaluation.alpha_breakout_no_overlap_levels_report import (
     build_level_events,
     distance_bins,
@@ -23,7 +24,6 @@ from chart_pattern_recognition.evaluation.alpha_breakout_no_overlap_levels_repor
     summarize_cohort,
     summarize_prebreak,
 )
-from chart_pattern_recognition.zigzag import PivotKind, ZigzagPivot
 
 
 def _pivot(

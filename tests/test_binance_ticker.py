@@ -7,7 +7,7 @@ from collections.abc import Callable
 import httpx
 import pytest
 
-from chart_pattern_recognition.instruments import Market
+from chart_pattern_recognition.core.instruments import Market
 from chart_pattern_recognition.market import binance
 from chart_pattern_recognition.market.binance import BinanceError, RateLimitSnapshot
 

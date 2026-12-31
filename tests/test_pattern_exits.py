@@ -7,15 +7,8 @@ import pandas as pd
 import pytest
 from pandas import DataFrame
 
-from chart_pattern_recognition.evaluation.pattern_exits import (
-    ExitVariant,
-    PatternExitSample,
-    aggregate,
-    evaluate_pattern_exits,
-    split_by_time,
-)
-from chart_pattern_recognition.exits import FillReason
-from chart_pattern_recognition.patterns import (
+from chart_pattern_recognition.core.exits import FillReason
+from chart_pattern_recognition.core.patterns import (
     GuideRole,
     PatternDirection,
     PatternGuide,
@@ -25,7 +18,14 @@ from chart_pattern_recognition.patterns import (
     PatternVertex,
     VertexRole,
 )
-from chart_pattern_recognition.zigzag import PivotKind, ZigzagPivot
+from chart_pattern_recognition.core.zigzag import PivotKind, ZigzagPivot
+from chart_pattern_recognition.evaluation.pattern_exits import (
+    ExitVariant,
+    PatternExitSample,
+    aggregate,
+    evaluate_pattern_exits,
+    split_by_time,
+)
 
 HIGH = PivotKind.HIGH
 LOW = PivotKind.LOW

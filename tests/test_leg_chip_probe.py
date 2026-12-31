@@ -9,6 +9,7 @@ import pandas as pd
 import pytest
 
 from chart_pattern_recognition.analysis.chip_distribution import ChipBin
+from chart_pattern_recognition.core.instruments import Market
 from chart_pattern_recognition.evaluation.leg_chip_probe import (
     LegFeatureRow,
     SpreadCi,
@@ -23,7 +24,6 @@ from chart_pattern_recognition.evaluation.leg_chip_probe import (
     subgroup_spreads,
     threshold_lift,
 )
-from chart_pattern_recognition.instruments import Market
 
 _JAN_2024 = 1_704_067_200
 _ONE_DAY = 86_400

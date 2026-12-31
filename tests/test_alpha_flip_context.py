@@ -15,6 +15,7 @@ from chart_pattern_recognition.analysis.divergence import (
     DivergenceRole,
 )
 from chart_pattern_recognition.analysis.labels import PivotLabel
+from chart_pattern_recognition.core.zigzag import PivotKind
 from chart_pattern_recognition.evaluation.alpha_breakout_structure import (
     StructureSpec,
 )
@@ -40,7 +41,6 @@ from chart_pattern_recognition.evaluation.alpha_flip_context import (
     quintile_bins,
     year_bins,
 )
-from chart_pattern_recognition.zigzag import PivotKind
 
 _TEST_SPEC = ContextSpec(
     atr_period=8,

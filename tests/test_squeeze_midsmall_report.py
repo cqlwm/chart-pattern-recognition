@@ -11,6 +11,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from chart_pattern_recognition.core.instruments import Market
+from chart_pattern_recognition.core.squeeze_momentum import SqueezeState
 from chart_pattern_recognition.evaluation.base_rate_forward import (
     FrozenSqueeze,
     collect_squeeze_forward,
@@ -32,8 +34,6 @@ from chart_pattern_recognition.evaluation.squeeze_midsmall_report import (
     select_universe,
 )
 from chart_pattern_recognition.evaluation.squeeze_momentum_report import SymbolFacts
-from chart_pattern_recognition.instruments import Market
-from chart_pattern_recognition.squeeze_momentum import SqueezeState
 
 _TARGET = FrozenSqueeze(long_min_bars=8, window_bars=5)
 

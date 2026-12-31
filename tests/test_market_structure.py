@@ -19,7 +19,7 @@ from chart_pattern_recognition.analysis.market_structure import (
 )
 from chart_pattern_recognition.analysis.structure_events import StructureEventKind
 from chart_pattern_recognition.analysis.structure_stats import WindowShape
-from chart_pattern_recognition.zigzag import PivotKind, ZigzagPivot
+from chart_pattern_recognition.core.zigzag import PivotKind, ZigzagPivot
 
 
 def _pivot(

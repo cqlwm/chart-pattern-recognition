@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from chart_pattern_recognition.instruments import Instrument, Market
+from chart_pattern_recognition.core.instruments import Instrument, Market
 from chart_pattern_recognition.strategy.builtins.alpha_ema200_pyramid import (
     AlphaEma200Pyramid,
     build_signal_frame,

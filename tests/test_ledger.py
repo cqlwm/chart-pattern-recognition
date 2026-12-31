@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from chart_pattern_recognition.instruments import Market
+from chart_pattern_recognition.core.instruments import Market
 from chart_pattern_recognition.research.evidence import EvidenceTier
 from chart_pattern_recognition.research.ledger import (
     DEFAULT_FAMILY_BUDGET,

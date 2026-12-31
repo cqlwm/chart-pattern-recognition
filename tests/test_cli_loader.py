@@ -14,7 +14,7 @@ from chart_pattern_recognition.cli.loader import (
     validate_interval,
 )
 from chart_pattern_recognition.cli.timeparse import TimeRange
-from chart_pattern_recognition.instruments import Instrument, Market
+from chart_pattern_recognition.core.instruments import Instrument, Market
 from chart_pattern_recognition.market.binance import OhlcvResult
 from chart_pattern_recognition.market.klines_store import KlineKey, KlineStore
 

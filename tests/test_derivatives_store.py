@@ -7,6 +7,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
+from chart_pattern_recognition.core.instruments import Market
 from chart_pattern_recognition.derivatives.contracts import (
     METRIC_SPECS,
     Metric,
@@ -17,7 +18,6 @@ from chart_pattern_recognition.derivatives.store import (
     merge_frames,
     missing_bars,
 )
-from chart_pattern_recognition.instruments import Market
 
 _T0 = 1_700_000_000
 _HOUR = 3_600

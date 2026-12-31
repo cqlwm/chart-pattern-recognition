@@ -27,8 +27,8 @@ from chart_pattern_recognition.analysis.convergence import (
 from chart_pattern_recognition.analysis.convergence_store import (
     ConvergenceStore,
 )
-from chart_pattern_recognition.instruments import Market
-from chart_pattern_recognition.zigzag import PivotKind
+from chart_pattern_recognition.core.instruments import Market
+from chart_pattern_recognition.core.zigzag import PivotKind
 
 
 def _structure(

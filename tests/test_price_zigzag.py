@@ -12,7 +12,7 @@ from chart_pattern_recognition.analysis.price_zigzag import (
     PriceZigzagSpec,
     detect_price_zigzag,
 )
-from chart_pattern_recognition.zigzag import PivotKind
+from chart_pattern_recognition.core.zigzag import PivotKind
 
 _CLOSES: list[float] = [
     100,

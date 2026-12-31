@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from chart_pattern_recognition.core.evidence_tier import EvidenceTier
 from chart_pattern_recognition.evaluation.msf_break_report import Criterion
 from chart_pattern_recognition.evaluation.perp_bos_funding_report import Sample
 from chart_pattern_recognition.evaluation.perp_bos_indep_report import (
@@ -39,7 +40,6 @@ from chart_pattern_recognition.evaluation.perp_bos_indep_report import (
     trial_params,
     write_report,
 )
-from chart_pattern_recognition.evidence_tier import EvidenceTier
 from chart_pattern_recognition.research.ledger import TrialLedger
 
 _ORIGINAL_EIGHT = frozenset(

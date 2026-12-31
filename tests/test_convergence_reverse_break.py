@@ -21,6 +21,7 @@ from chart_pattern_recognition.analysis.convergence import (
     ConvergenceState,
     ConvergenceStructure,
 )
+from chart_pattern_recognition.core.zigzag import PivotKind, ZigzagPivot
 from chart_pattern_recognition.evaluation.convergence_replay import (
     ReplayEpisode,
     StageEvent,
@@ -33,7 +34,6 @@ from chart_pattern_recognition.evaluation.convergence_reverse_break import (
     measure_sample,
     samples_from_episodes,
 )
-from chart_pattern_recognition.zigzag import PivotKind, ZigzagPivot
 
 _START = 1_700_000_000
 _STEP = 3_600

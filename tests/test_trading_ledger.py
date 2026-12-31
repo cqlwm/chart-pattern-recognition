@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from chart_pattern_recognition.instruments import Instrument, Market
+from chart_pattern_recognition.core.instruments import Instrument, Market
 from chart_pattern_recognition.trading.enums import (
     AccountKind,
     AccountStatus,

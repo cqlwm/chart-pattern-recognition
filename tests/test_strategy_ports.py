@@ -33,13 +33,13 @@ from chart_pattern_recognition.analysis.zone_entry import (
     detect_zone_setups,
     htf_trend_mask,
 )
-from chart_pattern_recognition.atr import atr_series, ema_series
+from chart_pattern_recognition.core.atr import atr_series, ema_series
+from chart_pattern_recognition.core.zigzag import zigzag_indicator
 from chart_pattern_recognition.research.setup_samples import (
     facts_until,
     precompute_facts,
 )
 from chart_pattern_recognition.strategy.registry import get_strategy, resolve_params
-from chart_pattern_recognition.zigzag import zigzag_indicator
 
 _CACHE = Path(".data/klines/spot")
 

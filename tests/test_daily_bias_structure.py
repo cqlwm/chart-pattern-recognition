@@ -12,6 +12,7 @@ from numpy.typing import NDArray
 from pandas import DataFrame
 
 from chart_pattern_recognition.analysis.labels import PivotLabel
+from chart_pattern_recognition.core.zigzag import PivotKind, ZigzagPivot
 from chart_pattern_recognition.strategy.builtins.daily_bias_structure import (
     DailyBiasCountertrendRetest,
     DailyBiasTrendPullback,
@@ -27,7 +28,6 @@ from chart_pattern_recognition.strategy.contracts import (
     PositionPolicy,
 )
 from chart_pattern_recognition.strategy.registry import get_strategy, param_defaults
-from chart_pattern_recognition.zigzag import PivotKind, ZigzagPivot
 
 _DAY = 86_400
 _T0 = 1_704_067_200  # 2024-01-01 00:00 UTC
