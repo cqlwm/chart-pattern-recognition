@@ -22,16 +22,16 @@ from typing import cast
 import numpy as np
 import pandas as pd
 
-from ..core.alpha_trend_indicator import alpha_trend_indicator
-from ..core.instruments import Market
-from ..research.evidence import (
+from ...core.alpha_trend_indicator import alpha_trend_indicator
+from ...core.instruments import Market
+from ...research.evidence import (
     SCHEMA_VERSION,
     EvidenceFile,
     EvidenceRecord,
     save_evidence,
 )
-from ..research.ledger import TrialLedger, TrialRecord
-from .notes_breakout_time import (
+from ...research.ledger import TrialLedger, TrialRecord
+from ..notes_breakout_time import (
     COST,
     HOURS,
     SYMBOLS,
@@ -42,8 +42,8 @@ from .notes_breakout_time import (
     first_signal_per_hour_indices,
     forward_obs,
 )
-from .notes_claims import tier_for
-from .setup_registry import bh_adjust
+from ..notes_claims import tier_for
+from ..setup_registry import bh_adjust
 
 _DATA_DIR = Path(".data")
 _OUTPUT_DIR = Path(".data/trade-review")

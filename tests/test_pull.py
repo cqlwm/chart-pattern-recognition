@@ -12,17 +12,17 @@ import pytest
 
 from chart_pattern_recognition.derivatives.contracts import Metric
 from chart_pattern_recognition.derivatives.store import DerivativeStore
-from chart_pattern_recognition.evaluation.perp_bos_forward import (
-    Record,
-    load_ledger,
-    write_ledger,
-)
 from chart_pattern_recognition.pipelines.pull import (
     PullError,
     Watermarks,
     pull_derivatives,
     pull_forward,
     resolve_server,
+)
+from chart_pattern_recognition.research.perp_bos_forward import (
+    Record,
+    load_ledger,
+    write_ledger,
 )
 
 Handler = Callable[[httpx.Request], httpx.Response]

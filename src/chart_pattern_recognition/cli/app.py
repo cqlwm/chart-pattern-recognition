@@ -10,9 +10,9 @@ from pathlib import Path
 from ..core.instruments import Market
 from ..core.intervals import SUPPORTED_INTERVALS
 from ..derivatives.contracts import Metric
-from ..evaluation.perp_bos_forward import LEDGER_PATH
 from ..market.klines_store import DEFAULT_CACHE_DIR
 from ..pipelines.pull import DEFAULT_WATERMARK_PATH
+from ..research.perp_bos_forward import LEDGER_PATH
 from ..social.outbox import DEFAULT_OUTBOX_ROOT, SocialPostStatus
 from .arena_commands import run_arena, run_arena_worker
 from .commands import (

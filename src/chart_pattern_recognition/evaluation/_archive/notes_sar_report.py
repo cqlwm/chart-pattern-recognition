@@ -1,64 +1,71 @@
-"""交易心得 C17 / C18 小高点突破后站稳/未站稳回调入场验证报告。
+"""交易心得 C07–C10 AlphaValue + SAR 验证报告。
 
 只读 `.data/klines/usdm/{symbol}_5m.parquet`，写：
 
-- `.data/trade-review/NOTES_MINOR_HIGH_HOLD.md/.json`
-- `evidence/notes_minor_high_hold.json`
-- 追加 `evidence/trials.jsonl`（2 行）
+- `.data/trade-review/NOTES_SAR.md/.json`
+- `evidence/notes_sar.json`
+- 追加 `evidence/trials.jsonl`
 
-口径见 `.memory/84-preregistration-notes-minor-high-hold.md`。
+口径见 `.memory/67-preregistration-notes-sar.md`。
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
 import numpy as np
+import pandas as pd
 
-from ..core.instruments import Market
-from ..research.evidence import (
+from ...core.alpha_trend_indicator import alpha_trend_indicator
+from ...core.instruments import Market
+from ...research.evidence import (
     SCHEMA_VERSION,
     EvidenceFile,
     EvidenceRecord,
     save_evidence,
 )
-from ..research.ledger import TrialLedger, TrialRecord
-from .notes_alpha_pullback import simulate_events
-from .notes_alpha_shared import (
-    COST,
-    DATA_END,
-    DATA_START,
-    SPLIT_TS,
-    SYMBOLS,
-    load_alpha_5m,
+from ...research.ledger import TrialLedger, TrialRecord
+from ..notes_bracket import COST, SYMBOLS, Trade, analyze_trades, exit_reason_counts
+from ..notes_claims import tier_for
+from ..notes_sar import (
+    SAR_ARMS,
+    parabolic_sar,
+    run_sar_strategy,
+    sar_spec,
+    sar_spec_hash,
 )
-from .notes_bracket import Trade, analyze_trades, exit_reason_counts
-from .notes_claims import tier_for
-from .notes_minor_high_hold import (
-    MINOR_HIGH_ARMS,
-    build_hold_events,
-    minor_high_spec,
-    minor_high_spec_hash,
-)
-from .setup_registry import bh_adjust
+from ..setup_registry import bh_adjust
 
 _DATA_DIR = Path(".data")
 _OUTPUT_DIR = Path(".data/trade-review")
 _EVIDENCE_DIR = Path("evidence")
 _TRIALS_PATH = _EVIDENCE_DIR / "trials.jsonl"
-_FAMILY = "notes-minor-high-hold"
-_VERSION = "notes-minor-high-hold-v1"
-_FAMILY_BUDGET = 15
+_FAMILY = "notes-sar"
+_VERSION = "notes-sar-v1"
+_FAMILY_BUDGET = 20
+
+_DATA_START = "2025-02-01T00:00:00+00:00"
+_DATA_END = "2026-12-19T00:00:00+00:00"
+_WINDOW_START = int(datetime(2025, 2, 1, 0, 0, tzinfo=UTC).timestamp())
+_WINDOW_END = int(datetime(2026, 12, 19, 0, 0, tzinfo=UTC).timestamp())
+_SPLIT_TS = int(datetime(2026, 5, 1, 0, 0, tzinfo=UTC).timestamp())
+
+_ARM_RULES: dict[str, tuple[str, str]] = {
+    "alpha_break_plain": ("alpha_break_sar_ok", "plain_sar_flip"),
+    "alpha_break_doc_exit": ("alpha_break_sar_ok", "doc_c09_c10"),
+    "sar_break_plain": ("sar_break_alpha_ok", "plain_sar_flip"),
+    "sar_break_doc_exit": ("sar_break_alpha_ok", "doc_c09_c10"),
+}
 
 
 @dataclass(frozen=True, slots=True)
-class _ArmOutcome:
+class _SarArm:
     arm: str
     spec_hash: str
     n: int
@@ -74,7 +81,24 @@ class _ArmOutcome:
     by_symbol: dict[str, dict[str, object]]
     exit_counts: dict[str, int]
     positive_symbols: int
-    funnel: dict[str, int]
+
+
+def _load_5m(data_dir: Path, symbol: str) -> pd.DataFrame:
+    path = data_dir / "klines" / "usdm" / f"{symbol}_5m.parquet"
+    if not path.exists():
+        raise FileNotFoundError(f"缺少行情缓存: {path}")
+    frame = pd.read_parquet(path).sort_values("time").reset_index(drop=True)
+    frame = alpha_trend_indicator(frame, atr_multiple=1.0, period=8)
+    _, sar_dir = parabolic_sar(
+        np.asarray(frame["high"], dtype=np.float64),
+        np.asarray(frame["low"], dtype=np.float64),
+        np.asarray(frame["close"], dtype=np.float64),
+    )
+    frame["sar_dir"] = sar_dir
+    frame = frame[
+        (frame["time"] >= _WINDOW_START) & (frame["time"] < _WINDOW_END)
+    ]
+    return frame.reset_index(drop=True)
 
 
 def _symbol_stats(trades: Sequence[Trade]) -> dict[str, object]:
@@ -89,38 +113,31 @@ def _symbol_stats(trades: Sequence[Trade]) -> dict[str, object]:
     }
 
 
-def _run_arm(data_dir: Path, arm: str) -> _ArmOutcome:
+def _run_arm(frames: Mapping[str, pd.DataFrame], arm: str) -> _SarArm:
+    entry_rule, exit_rule = _ARM_RULES[arm]
     all_trades: list[Trade] = []
     unresolved = 0
     by_symbol: dict[str, dict[str, object]] = {}
-    funnel_total: dict[str, int] = {}
     for symbol in SYMBOLS:
-        frame = load_alpha_5m(data_dir, symbol)
-        times = np.asarray(frame["time"], dtype=np.int64)
-        closes = np.asarray(frame["close"], dtype=np.float64)
-        events, funnel = build_hold_events(
-            times,
+        frame = frames[symbol]
+        trades, skipped = run_sar_strategy(
+            np.asarray(frame["open"], dtype=np.float64),
             np.asarray(frame["high"], dtype=np.float64),
             np.asarray(frame["low"], dtype=np.float64),
-            closes,
+            np.asarray(frame["close"], dtype=np.float64),
+            np.asarray(frame["time"], dtype=np.int64),
+            np.asarray(frame["alpha_value"], dtype=np.float64),
+            np.asarray(frame["sar_dir"], dtype=np.int64),
             symbol=symbol,
-            arm=arm,
-        )
-        for key, value in funnel.items():
-            funnel_total[key] = funnel_total.get(key, 0) + value
-        trades, skipped = simulate_events(
-            events,
-            times,
-            closes,
-            np.sign(np.asarray(frame["trend"], dtype=np.int64)).astype(np.int64),
-            symbol=symbol,
+            entry_rule=entry_rule,
+            exit_rule=exit_rule,
         )
         all_trades.extend(trades)
         unresolved += skipped
         by_symbol[symbol] = _symbol_stats(trades)
     summary = analyze_trades(
         all_trades,
-        split_ts=SPLIT_TS,
+        split_ts=_SPLIT_TS,
         block_seconds=30 * 86_400,
         n_boot=2000,
         seed=0,
@@ -131,9 +148,9 @@ def _run_arm(data_dir: Path, arm: str) -> _ArmOutcome:
         if isinstance(stats.get("mean_net"), float)
         and cast(float, stats["mean_net"]) > 0.0
     )
-    return _ArmOutcome(
+    return _SarArm(
         arm=arm,
-        spec_hash=minor_high_spec_hash(arm),
+        spec_hash=sar_spec_hash(arm),
         n=summary.n,
         unresolved=unresolved,
         mean_net=summary.mean_net,
@@ -147,12 +164,12 @@ def _run_arm(data_dir: Path, arm: str) -> _ArmOutcome:
         by_symbol=by_symbol,
         exit_counts=exit_reason_counts(all_trades),
         positive_symbols=positive,
-        funnel=funnel_total,
     )
 
 
 def build_result(data_dir: Path = _DATA_DIR) -> dict[str, object]:
-    outcomes = [_run_arm(data_dir, arm) for arm in MINOR_HIGH_ARMS]
+    frames = {symbol: _load_5m(data_dir, symbol) for symbol in SYMBOLS}
+    outcomes = [_run_arm(frames, arm) for arm in SAR_ARMS]
     pvalues = {item.arm: item.p_value for item in outcomes}
     ledger = TrialLedger(_TRIALS_PATH)
     hashes = [item.spec_hash for item in outcomes]
@@ -174,24 +191,23 @@ def build_result(data_dir: Path = _DATA_DIR) -> dict[str, object]:
             positive_symbols=item.positive_symbols,
             total_symbols=len(SYMBOLS),
         )
+        extras: dict[str, object] = {
+            "by_symbol": item.by_symbol,
+            "exit_counts": item.exit_counts,
+            "unresolved": item.unresolved,
+            "cost_round_trip": COST,
+            "spec": sar_spec(item.arm),
+        }
         record = EvidenceRecord(
-            hypothesis_id=f"R-NOTES-MINOR-HIGH-HOLD-001:{item.arm}",
+            hypothesis_id=f"R-NOTES-SAR-001:{item.arm}",
             version=_VERSION,
             family=_FAMILY,
             market=Market.USDM,
             tier=tier,
-            reason=(
-                f"n={item.n}; unresolved={item.unresolved}; "
-                f"net={item.mean_net:+.4%}; "
-                f"CI=[{item.ci_low:+.4%},{item.ci_high:+.4%}]; "
-                f"p_adj={p_adj:.4f}; train={item.train_mean:+.4%}; "
-                f"holdout={item.holdout_mean:+.4%}; "
-                f"pos={item.positive_symbols}/{len(SYMBOLS)}; "
-                f"exits={item.exit_counts}; funnel={item.funnel}"
-            ),
+            reason="",
             spec_hash=item.spec_hash,
-            data_start=DATA_START,
-            data_end=DATA_END,
+            data_start=_DATA_START,
+            data_end=_DATA_END,
             n=item.n,
             mean=item.mean_net,
             median=item.median_net,
@@ -209,14 +225,18 @@ def build_result(data_dir: Path = _DATA_DIR) -> dict[str, object]:
             positive_symbols=item.positive_symbols,
             total_symbols=len(SYMBOLS),
             timeframe_consistent=None,
-            extras={
-                "unresolved": item.unresolved,
-                "exit_counts": item.exit_counts,
-                "funnel": item.funnel,
-                "by_symbol": item.by_symbol,
-                "cost_round_trip": COST,
-                "spec": minor_high_spec(item.arm),
-            },
+            extras=extras,
+        )
+        record = replace(
+            record,
+            reason=(
+                f"n={item.n}; unresolved={item.unresolved}; "
+                f"net={item.mean_net:+.4%}; "
+                f"CI=[{item.ci_low:+.4%},{item.ci_high:+.4%}]; "
+                f"p_adj={p_adj:.4f}; train={item.train_mean:+.4%}; "
+                f"holdout={item.holdout_mean:+.4%}; "
+                f"pos={item.positive_symbols}/{len(SYMBOLS)}; exits={item.exit_counts}"
+            ),
         )
         records.append(record)
 
@@ -232,18 +252,27 @@ def _pct(value: float | None) -> str:
     return "—" if value is None else f"{value:+.4%}"
 
 
+def _exit_text(counts: Mapping[str, int]) -> str:
+    total = sum(counts.values())
+    if total == 0:
+        return "—"
+    return " / ".join(
+        f"{key}:{value / total:.1%}" for key, value in sorted(counts.items())
+    )
+
+
 def _render_markdown(
-    outcomes: Sequence[_ArmOutcome],
+    outcomes: Sequence[_SarArm],
     records: Sequence[EvidenceRecord],
     m: int,
     generated_at: str,
 ) -> list[str]:
     lines: list[str] = [
-        "# 交易心得验证：C17 / C18 小高点突破后站稳/未站稳回调入场",
+        "# 交易心得验证：C07–C10 AlphaValue + SAR",
         "",
         f"- 生成时间：{generated_at}",
-        f"- 数据窗口：{DATA_START} → {DATA_END}",
-        "- 小高点=3 根左右分形 pivot high；收盘突破；检查后续 5 根定“站稳/未站稳”；60 根内回调触水平收盘确认入场；单仓；AlphaTrend 反向或 24h 出场；14bp",
+        f"- 数据窗口：{_DATA_START} → {_DATA_END}",
+        "- 5m 执行；AlphaTrend `period=8, atr_multiple=1.0`；SAR `step=0.02, max=0.2`；单仓；最长 288 根；成本 14bp",
         f"- 多重检验 M：{m}",
         "",
         "| 臂 | n | 未平仓 | 净均值 | 中位 | 胜率 | 95% CI | p_adj | train / holdout | 正品种 | Tier | 出场分布 |",
@@ -257,11 +286,8 @@ def _render_markdown(
             f"{record.p_adjusted if record.p_adjusted is not None else float('nan'):.4f} | "
             f"{_pct(item.train_mean)} / {_pct(item.holdout_mean)} | "
             f"{item.positive_symbols}/{len(SYMBOLS)} | {record.tier.value} | "
-            f"{item.exit_counts} |"
+            f"{_exit_text(item.exit_counts)} |"
         )
-    lines.extend(["", "## 事件漏斗", ""])
-    for item in outcomes:
-        lines.append(f"- `{item.arm}`：{item.funnel}")
     lines.extend(["", "## 分品种", ""])
     for item, record in zip(outcomes, records, strict=True):
         lines.extend(
@@ -277,14 +303,38 @@ def _render_markdown(
             mean_net = stats.get("mean_net")
             win_rate = stats.get("win_rate")
             reasons = stats.get("exit_reasons")
+            mean_txt = (
+                _pct(float(mean_net))
+                if isinstance(mean_net, (int, float))
+                else "—"
+            )
+            win_txt = (
+                f"{float(win_rate):.1%}"
+                if isinstance(win_rate, (int, float))
+                else "—"
+            )
+            reason_text = (
+                _exit_text(cast(dict[str, int], reasons))
+                if isinstance(reasons, dict)
+                else "—"
+            )
             lines.append(
-                f"| {symbol} | {stats.get('n')} | "
-                f"{_pct(float(mean_net)) if isinstance(mean_net, (int, float)) else '—'} | "
-                f"{f'{float(win_rate):.1%}' if isinstance(win_rate, (int, float)) else '—'} | "
-                f"{reasons if isinstance(reasons, dict) else '—'} |"
+                f"| {symbol} | {stats.get('n')} | {mean_txt} | "
+                f"{win_txt} | {reason_text} |"
             )
         lines.append("")
-    lines.extend(["## 结论", ""])
+    by_arm = {item.arm: item for item in outcomes}
+    lines.extend(
+        [
+            "## 增量检验（描述性）：doc_exit − plain（同入场）",
+            "",
+            f"- `alpha_break`: {_pct(by_arm['alpha_break_doc_exit'].mean_net - by_arm['alpha_break_plain'].mean_net)} / 笔",
+            f"- `sar_break`: {_pct(by_arm['sar_break_doc_exit'].mean_net - by_arm['sar_break_plain'].mean_net)} / 笔",
+            "",
+            "## 结论",
+            "",
+        ]
+    )
     for record in records:
         arm = record.hypothesis_id.split(":")[-1]
         lines.append(f"- `{arm}` → **{record.tier.value}**：{record.reason}")
@@ -297,19 +347,19 @@ def _write(
     output_dir: Path,
     evidence_dir: Path,
 ) -> EvidenceFile:
-    outcomes = cast(list[_ArmOutcome], result["outcomes"])
+    outcomes = cast(list[_SarArm], result["outcomes"])
     records = cast(list[EvidenceRecord], result["records"])
     generated_at = str(result["generated_at"])
     m = int(str(result["m"]))
     evidence = EvidenceFile(
         generated_at=generated_at,
-        data_start=DATA_START,
-        data_end=DATA_END,
+        data_start=_DATA_START,
+        data_end=_DATA_END,
         config={"m": m, "exploratory": False},
         records=tuple(records),
         schema_version=SCHEMA_VERSION,
     )
-    save_evidence(evidence_dir / "notes_minor_high_hold.json", evidence)
+    save_evidence(evidence_dir / "notes_sar.json", evidence)
     arms_json: list[dict[str, object]] = []
     for item, record in zip(outcomes, records, strict=True):
         arms_json.append(
@@ -329,7 +379,6 @@ def _write(
                 "holdout_mean": item.holdout_mean,
                 "positive_symbols": item.positive_symbols,
                 "exit_counts": item.exit_counts,
-                "funnel": item.funnel,
                 "by_symbol": item.by_symbol,
             }
         )
@@ -339,11 +388,11 @@ def _write(
         "arms": arms_json,
     }
     output_dir.mkdir(parents=True, exist_ok=True)
-    (output_dir / "NOTES_MINOR_HIGH_HOLD.json").write_text(
+    (output_dir / "NOTES_SAR.json").write_text(
         json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
     )
-    (output_dir / "NOTES_MINOR_HIGH_HOLD.md").write_text(
+    (output_dir / "NOTES_SAR.md").write_text(
         "\n".join(_render_markdown(outcomes, records, m, generated_at)) + "\n",
         encoding="utf-8",
     )
@@ -367,11 +416,11 @@ def _append_trials(evidence: EvidenceFile, trials_path: Path = _TRIALS_PATH) -> 
                 recorded_at=evidence.generated_at,
                 params={
                     "cost_round_trip": COST,
-                    "pivot_side_bars": 3.0,
-                    "hold_check_bars": 5.0,
-                    "pullback_window_bars": 60.0,
+                    "sar_step": 0.02,
+                    "sar_max": 0.2,
+                    "max_hold_bars": 288.0,
                 },
-                note="notes minor-high-hold preregistered; R-NOTES-MINOR-HIGH-HOLD-001",
+                note="notes sar preregistered; R-NOTES-SAR-001",
             )
             for record in fresh
         ]
@@ -379,7 +428,7 @@ def _append_trials(evidence: EvidenceFile, trials_path: Path = _TRIALS_PATH) -> 
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="交易心得 C17/C18 站稳/未站稳回调验证")
+    parser = argparse.ArgumentParser(description="交易心得 C07–C10 AlphaValue + SAR 验证")
     parser.add_argument("--data-dir", type=Path, default=_DATA_DIR)
     parser.add_argument("--output-dir", type=Path, default=_OUTPUT_DIR)
     parser.add_argument("--evidence-dir", type=Path, default=_EVIDENCE_DIR)
@@ -391,10 +440,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     written = 0 if args.no_ledger else _append_trials(evidence)
     for record in evidence.records:
         print(
-            f"[{record.hypothesis_id}] n={record.n} mean={_pct(record.mean)} "
-            f"tier={record.tier.value}"
+            f"[{record.hypothesis_id}] n={record.n} "
+            f"mean={_pct(record.mean)} tier={record.tier.value}"
         )
-    print(f"notes_minor_high_hold: written, trials +{written}")
+    print(f"notes_sar: written, trials +{written}")
     return 0
 
 

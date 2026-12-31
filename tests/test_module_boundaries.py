@@ -118,3 +118,61 @@ def test_strategy_does_not_import_evaluation() -> None:
         frozenset({"evaluation"}),
         reason="strategy 不得反向依赖 evaluation（公共契约已下沉到 research）",
     )
+
+
+def _subpackages() -> tuple[str, ...]:
+    """包下的一级子包目录（排除 __pycache__）。"""
+    return tuple(
+        path.name
+        for path in sorted(_PACKAGE.iterdir())
+        if path.is_dir() and path.name != "__pycache__"
+    )
+
+
+def test_only_evaluation_may_import_evaluation() -> None:
+    """除 evaluation 自身外，任何包都不得 import evaluation（产品域与研究脚本隔离）。"""
+    packages = [name for name in _subpackages() if name != "evaluation"]
+    for required in ("core", "pipelines", "research"):
+        assert required in packages, f"缺少子包：{required}"
+    violations = [
+        f"{source} -> {target}"
+        for package in packages
+        for source, target in _package_imports(package)
+        if target.split(".")[0] == "evaluation"
+    ]
+    assert not violations, "产品域不得依赖 evaluation：\n" + "\n".join(violations)
+
+
+def test_core_package_depends_only_on_itself() -> None:
+    """core 是底座：不得依赖任何业务域、管道、研究层或评估包。"""
+    _assert_no_imports(
+        "core",
+        frozenset(
+            {
+                "analysis",
+                "arena",
+                "cli",
+                "derivatives",
+                "evaluation",
+                "market",
+                "pipelines",
+                "replay",
+                "research",
+                "review",
+                "server",
+                "social",
+                "strategy",
+                "trading",
+            }
+        ),
+        reason="core 底座只能依赖自身",
+    )
+
+
+def test_pipelines_does_not_import_upper_layers() -> None:
+    """pipelines 数据管道不得依赖 server/strategy/cli/evaluation。"""
+    _assert_no_imports(
+        "pipelines",
+        frozenset({"server", "strategy", "cli", "evaluation"}),
+        reason="pipelines 不得依赖上层与评估包",
+    )

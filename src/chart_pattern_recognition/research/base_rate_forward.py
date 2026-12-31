@@ -60,11 +60,11 @@ from ..core.evidence_tier import EvidenceTier
 from ..core.instruments import Market, interval_slug
 from ..core.intervals import bar_close
 from ..core.zigzag import zigzag_indicator
-from ..research.base_rate_gate import Preregistration, load_registry
-from ..research.base_rates import BaseRateFamily
-from ..research.evidence import EvidenceFile, EvidenceRecord, save_evidence
-from ..research.ledger import DEFAULT_FAMILY_BUDGET, TrialLedger, TrialRecord
-from .squeeze_momentum_report import (
+from .base_rate_gate import Preregistration, load_registry
+from .base_rates import BaseRateFamily
+from .evidence import EvidenceFile, EvidenceRecord, save_evidence
+from .ledger import DEFAULT_FAMILY_BUDGET, TrialLedger, TrialRecord
+from .squeeze_scan import (
     ScanSpec,
     SymbolFacts,
     build_facts,

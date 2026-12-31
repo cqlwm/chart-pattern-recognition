@@ -22,18 +22,18 @@ from typing import cast
 import numpy as np
 import pandas as pd
 
-from ..core.alpha_trend_indicator import alpha_trend_indicator
-from ..core.instruments import Market
-from ..research.evidence import (
+from ...core.alpha_trend_indicator import alpha_trend_indicator
+from ...core.instruments import Market
+from ...research.evidence import (
     SCHEMA_VERSION,
     EvidenceFile,
     EvidenceRecord,
     save_evidence,
 )
-from ..research.ledger import TrialLedger, TrialRecord
-from .notes_bracket import COST, SYMBOLS, Trade, analyze_trades, exit_reason_counts
-from .notes_claims import tier_for
-from .notes_vol_range import (
+from ...research.ledger import TrialLedger, TrialRecord
+from ..notes_bracket import COST, SYMBOLS, Trade, analyze_trades, exit_reason_counts
+from ..notes_claims import tier_for
+from ..notes_vol_range import (
     ATR_PERIOD,
     FALLBACK_TP_PCT,
     VOL_RANGE_ARMS,
@@ -43,7 +43,7 @@ from .notes_vol_range import (
     vol_range_spec,
     vol_range_spec_hash,
 )
-from .setup_registry import bh_adjust
+from ..setup_registry import bh_adjust
 
 _DATA_DIR = Path(".data")
 _OUTPUT_DIR = Path(".data/trade-review")

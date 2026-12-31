@@ -39,7 +39,7 @@ from ..analysis.structure_breakout import detect_structure_breaks
 from ..analysis.structure_events import StructureEventKind
 from ..core.atr import atr_series
 from ..core.zigzag import zigzag_indicator
-from .smc_ob_v2 import FundingSeries, load_funding
+from .funding import FundingSeries, load_funding
 
 __all__ = [
     "BAR_SECONDS",

@@ -47,14 +47,14 @@ from numpy.typing import NDArray
 from ..core.alpha_trend_indicator import alpha_trend_indicator
 from ..core.atr import atr_series
 from ..core.instruments import Instrument, Market
+from ..research.perp_bos_forward import REGISTERED_AT as BOS_REGISTERED_AT
+from ..research.perp_bos_forward import load_ledger as load_bos_ledger
 from ..strategy.engine import run_backtest
 from ..strategy.registry import get_strategy, resolve_params
 from .alpha_breakout_5m import flip_trades
 from .boundary_momentum import PREREGISTERED_AT as BOUNDARY_PREREGISTERED_AT
 from .boundary_momentum import load_ledger as load_boundary_ledger
 from .corpus import market_path
-from .perp_bos_forward import REGISTERED_AT as BOS_REGISTERED_AT
-from .perp_bos_forward import load_ledger as load_bos_ledger
 from .perp_bos_funding_report import load_samples
 
 _MAJORS = (

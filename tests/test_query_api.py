@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 
 from chart_pattern_recognition.derivatives.contracts import Metric
 from chart_pattern_recognition.derivatives.store import DerivativeStore
-from chart_pattern_recognition.evaluation.perp_bos_forward import Record, write_ledger
+from chart_pattern_recognition.research.perp_bos_forward import Record, write_ledger
 from chart_pattern_recognition.server import query_api
 from chart_pattern_recognition.trading.ledger import TradingLedger
 

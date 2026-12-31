@@ -21,16 +21,16 @@ from typing import cast
 import numpy as np
 import pandas as pd
 
-from ..core.evidence_tier import EvidenceTier
-from ..core.instruments import Market
-from ..research.evidence import (
+from ...core.evidence_tier import EvidenceTier
+from ...core.instruments import Market
+from ...research.evidence import (
     SCHEMA_VERSION,
     EvidenceFile,
     EvidenceRecord,
     save_evidence,
 )
-from ..research.ledger import TrialLedger, TrialRecord
-from .notes_alpha_shared import (
+from ...research.ledger import TrialLedger, TrialRecord
+from ..notes_alpha_shared import (
     DATA_END,
     DATA_START,
     SPLIT_TS,
@@ -38,7 +38,7 @@ from .notes_alpha_shared import (
     WINDOW_END,
     WINDOW_START,
 )
-from .notes_time_stats import (
+from ..notes_time_stats import (
     BUCKETS,
     EVENT_TYPES,
     N_SIM,
@@ -49,7 +49,7 @@ from .notes_time_stats import (
     time_stats_spec,
     time_stats_spec_hash,
 )
-from .setup_registry import bh_adjust
+from ..setup_registry import bh_adjust
 
 _DATA_DIR = Path(".data")
 _OUTPUT_DIR = Path(".data/trade-review")

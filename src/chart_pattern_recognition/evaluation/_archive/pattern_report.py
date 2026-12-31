@@ -13,11 +13,11 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from ..core.atr import atr_series
-from ..core.patterns import detect_patterns
-from ..core.zigzag import zigzag_indicator
-from .corpus import spot_files
-from .pattern_exits import (
+from ...core.atr import atr_series
+from ...core.patterns import detect_patterns
+from ...core.zigzag import zigzag_indicator
+from ..corpus import spot_files
+from ..pattern_exits import (
     ExitSummary,
     PatternExitSample,
     aggregate,

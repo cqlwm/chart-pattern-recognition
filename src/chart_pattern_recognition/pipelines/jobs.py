@@ -31,10 +31,10 @@ from ..core.instruments import Instrument
 from ..derivatives.client import build_client
 from ..derivatives.collect import collect_all
 from ..derivatives.store import DerivativeStore
-from ..evaluation import base_rate_forward, perp_bos_forward
 from ..market.klines_store import DEFAULT_CACHE_DIR as DEFAULT_KLINE_CACHE_DIR
 from ..market.klines_store import KlineKey, KlineStore
 from ..market.quotes import load_ohlcv_range
+from ..research import base_rate_forward, perp_bos_forward
 
 __all__ = [
     "DEFAULT_JOBS_DIR",

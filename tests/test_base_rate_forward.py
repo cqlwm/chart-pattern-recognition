@@ -19,7 +19,10 @@ from chart_pattern_recognition.core.evidence_tier import EvidenceTier
 from chart_pattern_recognition.core.instruments import Market
 from chart_pattern_recognition.core.squeeze_momentum import SqueezeState
 from chart_pattern_recognition.core.zigzag import PivotKind, ZigzagPivot
-from chart_pattern_recognition.evaluation.base_rate_forward import (
+from chart_pattern_recognition.evaluation.squeeze_momentum_report import (
+    SymbolFacts,
+)
+from chart_pattern_recognition.research.base_rate_forward import (
     FORWARD_VERSION,
     FROZEN_SYMBOLS,
     ForwardSample,
@@ -47,9 +50,6 @@ from chart_pattern_recognition.evaluation.base_rate_forward import (
     select_non_overlapping,
     update_active,
     update_prereg,
-)
-from chart_pattern_recognition.evaluation.squeeze_momentum_report import (
-    SymbolFacts,
 )
 from chart_pattern_recognition.research.base_rate_gate import (
     Preregistration,

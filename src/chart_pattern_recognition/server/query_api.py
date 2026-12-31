@@ -36,7 +36,7 @@ from ..derivatives.contracts import (
     Metric,
 )
 from ..derivatives.store import DerivativeStore
-from ..evaluation.perp_bos_forward import LEDGER_PATH, Record, load_ledger
+from ..research.perp_bos_forward import LEDGER_PATH, Record, load_ledger
 from ..trading.ledger import TradingReader
 
 SCHEMA_VERSION = 1

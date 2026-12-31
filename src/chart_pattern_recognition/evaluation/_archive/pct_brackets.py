@@ -27,14 +27,14 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from ..analysis.order_block import (
+from ...analysis.order_block import (
     DEFAULT_ORDER_BLOCK_SPEC,
     OrderBlockSetup,
     detect_order_block_events,
 )
-from ..analysis.pools import TargetRule
-from ..core.atr import atr_series
-from .corpus import spot_path
+from ...analysis.pools import TargetRule
+from ...core.atr import atr_series
+from ..corpus import spot_path
 
 _DATA_DIR = Path(".data")
 _OUTPUT_DIR = Path(".data/trade-review")

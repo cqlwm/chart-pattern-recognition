@@ -22,16 +22,16 @@ from typing import cast
 import numpy as np
 import pandas as pd
 
-from ..core.alpha_trend_indicator import alpha_trend_indicator
-from ..core.instruments import Market
-from ..research.evidence import (
+from ...core.alpha_trend_indicator import alpha_trend_indicator
+from ...core.instruments import Market
+from ...research.evidence import (
     SCHEMA_VERSION,
     EvidenceFile,
     EvidenceRecord,
     save_evidence,
 )
-from ..research.ledger import TrialLedger, TrialRecord
-from .notes_alpha_shared import (
+from ...research.ledger import TrialLedger, TrialRecord
+from ..notes_alpha_shared import (
     COST,
     DATA_END,
     DATA_START,
@@ -40,8 +40,8 @@ from .notes_alpha_shared import (
     WINDOW_END,
     WINDOW_START,
 )
-from .notes_claims import tier_for
-from .notes_mtf_resonance import (
+from ..notes_claims import tier_for
+from ..notes_mtf_resonance import (
     MTF_ARMS,
     MtfDayObs,
     SubsetObs,
@@ -53,7 +53,7 @@ from .notes_mtf_resonance import (
     mtf_resonance_spec_hash,
     resonance_obs,
 )
-from .setup_registry import bh_adjust
+from ..setup_registry import bh_adjust
 
 _DATA_DIR = Path(".data")
 _OUTPUT_DIR = Path(".data/trade-review")

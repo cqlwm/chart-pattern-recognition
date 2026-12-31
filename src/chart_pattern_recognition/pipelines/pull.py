@@ -30,7 +30,7 @@ from ..derivatives.contracts import (
     Metric,
 )
 from ..derivatives.store import DerivativeStore, merge_frames
-from ..evaluation.perp_bos_forward import (
+from ..research.perp_bos_forward import (
     LEDGER_PATH,
     Record,
     load_ledger,

@@ -22,23 +22,23 @@ from typing import cast
 import numpy as np
 import pandas as pd
 
-from ..analysis.fvg import detect_fvgs
-from ..analysis.order_block import (
+from ...analysis.fvg import detect_fvgs
+from ...analysis.order_block import (
     DEFAULT_ORDER_BLOCK_SPEC,
     detect_order_block_events,
 )
-from ..core.alpha_trend_indicator import alpha_trend_indicator
-from ..core.atr import atr_series
-from ..core.instruments import Market
-from ..research.evidence import (
+from ...core.alpha_trend_indicator import alpha_trend_indicator
+from ...core.atr import atr_series
+from ...core.instruments import Market
+from ...research.evidence import (
     SCHEMA_VERSION,
     EvidenceFile,
     EvidenceRecord,
     save_evidence,
 )
-from ..research.ledger import TrialLedger, TrialRecord
-from .notes_alpha_pullback import EntryEvent, simulate_events
-from .notes_alpha_shared import (
+from ...research.ledger import TrialLedger, TrialRecord
+from ..notes_alpha_pullback import EntryEvent, simulate_events
+from ..notes_alpha_shared import (
     COST,
     DATA_END,
     DATA_START,
@@ -47,9 +47,9 @@ from .notes_alpha_shared import (
     WINDOW_END,
     WINDOW_START,
 )
-from .notes_bracket import Trade, analyze_trades, exit_reason_counts
-from .notes_claims import tier_for
-from .notes_fvg_ob import (
+from ..notes_bracket import Trade, analyze_trades, exit_reason_counts
+from ..notes_claims import tier_for
+from ..notes_fvg_ob import (
     ATR_PERIOD,
     FVG_MAX_AGE_BARS,
     FVG_MIN_GAP_ATR,
@@ -62,7 +62,7 @@ from .notes_fvg_ob import (
     fvg_ob_spec_hash,
     select_resonant,
 )
-from .setup_registry import bh_adjust
+from ..setup_registry import bh_adjust
 
 _DATA_DIR = Path(".data")
 _OUTPUT_DIR = Path(".data/trade-review")

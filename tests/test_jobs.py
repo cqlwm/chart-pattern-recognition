@@ -13,7 +13,6 @@ import pandas as pd
 import pytest
 
 from chart_pattern_recognition.core.instruments import Instrument
-from chart_pattern_recognition.evaluation import base_rate_forward
 from chart_pattern_recognition.market.klines_store import KlineKey, KlineStore
 from chart_pattern_recognition.pipelines import jobs
 from chart_pattern_recognition.pipelines.jobs import (
@@ -23,6 +22,7 @@ from chart_pattern_recognition.pipelines.jobs import (
     run_forever,
     run_once,
 )
+from chart_pattern_recognition.research import base_rate_forward
 
 
 class _FakeClock:

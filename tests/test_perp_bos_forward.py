@@ -10,8 +10,8 @@ import pandas as pd
 import pytest
 
 from chart_pattern_recognition.analysis.structure_events import StructureEventKind
-from chart_pattern_recognition.evaluation import perp_bos_forward as fw
 from chart_pattern_recognition.evaluation.smc_ob_v2 import FundingSeries
+from chart_pattern_recognition.research import perp_bos_forward as fw
 
 
 def _frame(

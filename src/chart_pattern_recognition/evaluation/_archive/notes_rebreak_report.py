@@ -21,15 +21,15 @@ from typing import cast
 
 import numpy as np
 
-from ..core.instruments import Market
-from ..research.evidence import (
+from ...core.instruments import Market
+from ...research.evidence import (
     SCHEMA_VERSION,
     EvidenceFile,
     EvidenceRecord,
     save_evidence,
 )
-from ..research.ledger import TrialLedger, TrialRecord
-from .notes_alpha_shared import (
+from ...research.ledger import TrialLedger, TrialRecord
+from ..notes_alpha_shared import (
     COST,
     DATA_END,
     DATA_START,
@@ -37,8 +37,8 @@ from .notes_alpha_shared import (
     SYMBOLS,
     load_alpha_5m,
 )
-from .notes_claims import tier_for
-from .notes_rebreak import (
+from ..notes_claims import tier_for
+from ..notes_rebreak import (
     REBREAK_ARMS,
     ContrastSummary,
     DayDiff,
@@ -50,7 +50,7 @@ from .notes_rebreak import (
     rebreak_spec_hash,
     segment_records,
 )
-from .setup_registry import bh_adjust
+from ..setup_registry import bh_adjust
 
 _DATA_DIR = Path(".data")
 _OUTPUT_DIR = Path(".data/trade-review")

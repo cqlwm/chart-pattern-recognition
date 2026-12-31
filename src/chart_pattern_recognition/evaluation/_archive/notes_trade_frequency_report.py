@@ -22,18 +22,18 @@ from typing import cast
 import numpy as np
 import pandas as pd
 
-from ..core.alpha_trend_indicator import alpha_trend_indicator
-from ..core.instruments import Market
-from ..research.evidence import (
+from ...core.alpha_trend_indicator import alpha_trend_indicator
+from ...core.instruments import Market
+from ...research.evidence import (
     SCHEMA_VERSION,
     EvidenceFile,
     EvidenceRecord,
     save_evidence,
 )
-from ..research.ledger import TrialLedger, TrialRecord
-from .notes_bracket import COST, SYMBOLS, Trade
-from .notes_claims import tier_for
-from .notes_trade_frequency import (
+from ...research.ledger import TrialLedger, TrialRecord
+from ..notes_bracket import COST, SYMBOLS, Trade
+from ..notes_claims import tier_for
+from ..notes_trade_frequency import (
     FREQUENT_HORIZON_BARS,
     SPARSE_HORIZON_BARS,
     FrequencySummary,
@@ -45,7 +45,7 @@ from .notes_trade_frequency import (
     trade_frequency_spec,
     trade_frequency_spec_hash,
 )
-from .setup_registry import bh_adjust
+from ..setup_registry import bh_adjust
 
 _DATA_DIR = Path(".data")
 _OUTPUT_DIR = Path(".data/trade-review")

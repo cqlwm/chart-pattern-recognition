@@ -13,10 +13,6 @@ import pytest
 
 from chart_pattern_recognition.core.instruments import Market
 from chart_pattern_recognition.core.squeeze_momentum import SqueezeState
-from chart_pattern_recognition.evaluation.base_rate_forward import (
-    FrozenSqueeze,
-    collect_squeeze_forward,
-)
 from chart_pattern_recognition.evaluation.squeeze_midsmall_report import (
     DEFAULT_CAP_MAX_USD,
     DEFAULT_CAP_MIN_USD,
@@ -34,6 +30,10 @@ from chart_pattern_recognition.evaluation.squeeze_midsmall_report import (
     select_universe,
 )
 from chart_pattern_recognition.evaluation.squeeze_momentum_report import SymbolFacts
+from chart_pattern_recognition.research.base_rate_forward import (
+    FrozenSqueeze,
+    collect_squeeze_forward,
+)
 
 _TARGET = FrozenSqueeze(long_min_bars=8, window_bars=5)
 

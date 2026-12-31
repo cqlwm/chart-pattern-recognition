@@ -24,15 +24,15 @@ from typing import cast
 import numpy as np
 import pandas as pd
 
-from ..core.instruments import Market
-from ..research.evidence import (
+from ...core.instruments import Market
+from ...research.evidence import (
     SCHEMA_VERSION,
     EvidenceFile,
     EvidenceRecord,
     save_evidence,
 )
-from ..research.ledger import TrialLedger, TrialRecord
-from .notes_claims import (
+from ...research.ledger import TrialLedger, TrialRecord
+from ..notes_claims import (
     COST,
     DAILY_ARMS,
     SESSION_ARMS,
@@ -58,7 +58,7 @@ from .notes_claims import (
     tier_for,
     volatility_ratios,
 )
-from .setup_registry import bh_adjust
+from ..setup_registry import bh_adjust
 
 _DATA_DIR = Path(".data")
 _OUTPUT_DIR = Path(".data/trade-review")

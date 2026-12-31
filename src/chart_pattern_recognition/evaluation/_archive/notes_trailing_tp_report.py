@@ -22,17 +22,17 @@ from typing import cast
 import numpy as np
 import pandas as pd
 
-from ..core.alpha_trend_indicator import alpha_trend_indicator
-from ..core.atr import atr_series, ema_series
-from ..core.instruments import Market
-from ..research.evidence import (
+from ...core.alpha_trend_indicator import alpha_trend_indicator
+from ...core.atr import atr_series, ema_series
+from ...core.instruments import Market
+from ...research.evidence import (
     SCHEMA_VERSION,
     EvidenceFile,
     EvidenceRecord,
     save_evidence,
 )
-from ..research.ledger import TrialLedger, TrialRecord
-from .notes_alpha_shared import (
+from ...research.ledger import TrialLedger, TrialRecord
+from ..notes_alpha_shared import (
     COST,
     DATA_END,
     DATA_START,
@@ -41,8 +41,8 @@ from .notes_alpha_shared import (
     WINDOW_END,
     WINDOW_START,
 )
-from .notes_claims import tier_for
-from .notes_trailing_tp import (
+from ..notes_claims import tier_for
+from ..notes_trailing_tp import (
     ATR_PERIOD,
     MAX_HOLD_BARS,
     DayObs,
@@ -54,7 +54,7 @@ from .notes_trailing_tp import (
     trailing_tp_spec,
     trailing_tp_spec_hash,
 )
-from .setup_registry import bh_adjust
+from ..setup_registry import bh_adjust
 
 _DATA_DIR = Path(".data")
 _OUTPUT_DIR = Path(".data/trade-review")

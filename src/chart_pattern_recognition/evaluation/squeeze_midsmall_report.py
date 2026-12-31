@@ -22,7 +22,7 @@ from numpy.typing import NDArray
 from ..core.instruments import Market, interval_slug
 from ..core.intervals import bar_close
 from ..market.market_cap import MarketCapStore
-from .base_rate_forward import (
+from ..research.base_rate_forward import (
     FROZEN_SQUEEZE_FINGERPRINT,
     FrozenSqueeze,
     SymbolScan,
