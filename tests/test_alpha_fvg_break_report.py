@@ -1,4 +1,4 @@
-"""`strategy/alpha_fvg_break_report.py` 的汇总与渲染测试。"""
+"""`evaluation/alpha_fvg_break_report.py` 的汇总与渲染测试。"""
 
 from __future__ import annotations
 
@@ -6,8 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from chart_pattern_recognition.instruments import Market
-from chart_pattern_recognition.strategy.alpha_fvg_break_report import (
+from chart_pattern_recognition.evaluation.alpha_fvg_break_report import (
     COST,
     GroupSummary,
     Study,
@@ -16,6 +15,7 @@ from chart_pattern_recognition.strategy.alpha_fvg_break_report import (
     summarize_group,
     summarize_symbol,
 )
+from chart_pattern_recognition.instruments import Market
 from chart_pattern_recognition.strategy.contracts import ExitKind, StrategyTrade
 
 

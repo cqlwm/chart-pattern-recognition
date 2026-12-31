@@ -18,5 +18,3 @@ web-arena/dist/
 .env.*
 *.log
 
-# 本地探针输出（只读诊断草稿，不入库）
-/leg_chip_*.txt

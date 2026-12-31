@@ -15,7 +15,7 @@ import pytest
 from pandas import DataFrame
 
 from chart_pattern_recognition.atr import atr_series
-from chart_pattern_recognition.strategy.alpha_breakout_no_overlap_levels_report import (
+from chart_pattern_recognition.evaluation.alpha_breakout_no_overlap_levels_report import (
     build_level_events,
     distance_bins,
     kaplan_meier,

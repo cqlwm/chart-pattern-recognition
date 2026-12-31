@@ -32,10 +32,10 @@ from pandas import DataFrame
 
 from ..instruments import Instrument, Market
 from ..research.evidence import spec_hash_of
-from .builtins.alpha_breakout_no_overlap import AlphaBreakoutNoOverlap
-from .contracts import CostModel, ExitKind, Strategy, StrategyTrade
-from .data import load_corpus
-from .engine import run_backtest
+from ..strategy.builtins.alpha_breakout_no_overlap import AlphaBreakoutNoOverlap
+from ..strategy.contracts import CostModel, ExitKind, Strategy, StrategyTrade
+from ..strategy.data import load_corpus
+from ..strategy.engine import run_backtest
 
 SYMBOLS: tuple[str, ...] = (
     "BTCUSDT",
@@ -713,7 +713,7 @@ def render_markdown(study: Study) -> str:
         "## 复现",
         "",
         "```bash",
-        "uv run python -m chart_pattern_recognition.strategy.alpha_breakout_no_overlap_report",
+        "uv run python -m chart_pattern_recognition.evaluation.alpha_breakout_no_overlap_report",
         "```",
         "",
         ("确认窗口：`--start 2021-01-01 --end 2024-11-01 "

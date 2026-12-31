@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from chart_pattern_recognition.strategy.alpha_zigzag_fvg_pullback_report import (
+from chart_pattern_recognition.evaluation.alpha_zigzag_fvg_pullback_report import (
     COST,
     INTERVAL,
     ArmSummary,

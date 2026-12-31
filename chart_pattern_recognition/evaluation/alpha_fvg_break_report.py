@@ -24,11 +24,11 @@ from pandas import DataFrame
 from ..instruments import Instrument, Market
 from ..research.evidence import spec_hash_of
 from ..research.stats import block_bootstrap_ci
-from .builtins.alpha_fvg_break import AlphaFvgBreak
-from .contracts import CostModel, ExitKind, StrategyTrade
-from .data import load_corpus, split_index
-from .engine import run_backtest
-from .registry import resolve_params
+from ..strategy.builtins.alpha_fvg_break import AlphaFvgBreak
+from ..strategy.contracts import CostModel, ExitKind, StrategyTrade
+from ..strategy.data import load_corpus, split_index
+from ..strategy.engine import run_backtest
+from ..strategy.registry import resolve_params
 
 MAJORS: tuple[str, ...] = (
     "BTCUSDT",

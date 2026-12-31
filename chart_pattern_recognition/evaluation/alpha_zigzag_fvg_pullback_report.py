@@ -28,15 +28,15 @@ from pandas import DataFrame
 from ..instruments import Instrument, Market
 from ..research.evidence import spec_hash_of
 from ..research.stats import StatsConfig, compare
-from .builtins.alpha_zigzag_fvg_pullback import (
+from ..strategy.builtins.alpha_zigzag_fvg_pullback import (
     PreparedSignals,
     plan_signals,
     prepare,
 )
-from .contracts import CostModel, StrategyTrade
-from .data import load_corpus
-from .engine import run_backtest
-from .stats import summarize_trades
+from ..strategy.contracts import CostModel, StrategyTrade
+from ..strategy.data import load_corpus
+from ..strategy.engine import run_backtest
+from ..strategy.stats import summarize_trades
 
 SYMBOLS: tuple[str, ...] = (
     "BTCUSDT",

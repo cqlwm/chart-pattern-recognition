@@ -29,12 +29,12 @@ from pandas import DataFrame
 from ..instruments import Instrument, Market
 from ..research.evidence import spec_hash_of
 from ..research.stats import StatsConfig, compare, summarize
-from .builtins.alpha_double_break_fvg import AlphaDoubleBreakFvg
-from .contracts import CostModel, ExitKind, StrategyTrade
-from .data import load_corpus
-from .engine import run_backtest
-from .registry import resolve_params
-from .stats import summarize_trades
+from ..strategy.builtins.alpha_double_break_fvg import AlphaDoubleBreakFvg
+from ..strategy.contracts import CostModel, ExitKind, StrategyTrade
+from ..strategy.data import load_corpus
+from ..strategy.engine import run_backtest
+from ..strategy.registry import resolve_params
+from ..strategy.stats import summarize_trades
 
 SYMBOLS: tuple[str, ...] = (
     "BTCUSDT",

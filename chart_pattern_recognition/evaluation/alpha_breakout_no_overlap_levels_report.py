@@ -29,9 +29,9 @@ from pandas import DataFrame
 from ..atr import atr_series
 from ..instruments import Instrument, Market
 from ..intervals import interval_seconds
+from ..strategy.builtins.alpha_breakout_no_overlap import has_no_common_overlap
+from ..strategy.data import load_corpus
 from ..zigzag import PivotKind, ZigzagPivot, zigzag_indicator
-from .builtins.alpha_breakout_no_overlap import has_no_common_overlap
-from .data import load_corpus
 
 Side = Literal["long", "short"]
 
