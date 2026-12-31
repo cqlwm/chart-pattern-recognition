@@ -135,3 +135,20 @@ D1 上 `src/` 布局 · D2 部署入口留根、`docker/` 与 `cloudflare/` 进 
 - `evaluation/_archive/`：25 个无引用脚本（引用规则见 95 附录）；归档内相对 import 上升一层。
 - 边界：`tests/test_module_boundaries.py` 新增 3 条契约（共 7 个边界测试通过）。
 - 验证：pytest **4436 passed / 1 failed / 1 skipped**；pyright 0；ruff All passed。
+
+### B5 `f098576` docs: 目录迁移 B5——文档路径同步与 95/96 方案执行记录
+
+- README / AGENTS / CLI/README / .memory 共 25+ 篇文档路径同步：`src/chart_pattern_recognition/`、`frontends/chart|arena/`、`core/|pipelines/` 模块名、`research/` 前向模块、归档模块路径与 `_archive` 命令；README 目录块重写。
+- 95 文档状态改为「已执行」并附执行结果附记；96 追加本记录。
+
+### 终验（B5 后）
+
+| 项 | 结果 |
+| --- | --- |
+| `uv run pytest -q --basetemp=.pytest-tmp` | 4436 passed / 1 failed（既有 squeeze 数据漂移）/ 1 skipped |
+| `uv run pyright` | 0 errors, 0 warnings |
+| `uv run ruff check .` | All checks passed |
+| `uv run cpr --help` / `./CLI/cpr --help` | 正常 |
+| `frontends/chart` npm test / build | 通过（67 个测试文件） |
+| `frontends/arena` npm test / build | 通过（5 个测试文件） |
+| `docker build --target app / web / arena_web` | 成功；镜像内 import 正常 |
